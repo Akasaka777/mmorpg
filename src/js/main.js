@@ -1,0 +1,166 @@
+// Ars Gladii — entry point: boot, title, character creation, game loop.
+import * as THREE from 'three';
+import { Renderer } from './render/renderer.js';
+import { Input } from './core/input.js';
+import { Audio } from './audio/audio.js';
+import { UI } from './ui/ui.js';
+import { Game, loadSave, hasSave } from './game/game.js';
+import { newSave } from './game/stats.js';
+import { TitleScene, showTitle, showCreation } from './ui/title.js';
+import { getType, CAST_IDS, playerType } from './data/cast.js';
+import { Puppet } from './puppet/puppet.js';
+import { makeAnimator } from './puppet/anim.js';
+import { buildField } from './world/field.js';
+import { getFloor } from './data/floors.js';
+import { THEMES } from './data/themes.js';
+import { ITEMS, genEquipment } from './data/items.js';
+import { addExp } from './game/stats.js';
+
+const params = new URLSearchParams(location.search);
+const DEFAULT_SETTINGS = { bgm: 0.55, sfx: 0.8, sens: 1, invertY: false, shake: 'normal', quality: 'high', fullscreen: false };
+function loadSettings() { try { return { ...DEFAULT_SETTINGS, ...JSON.parse(localStorage.getItem('ars-gladii-settings') || '{}') }; } catch (e) { return { ...DEFAULT_SETTINGS }; } }
+const bootBar = (p, msg) => { const b = document.getElementById('bootbar'); if (b) b.style.width = Math.round(p * 100) + '%'; const m = document.getElementById('bootmsg'); if (m && msg) m.textContent = msg; };
+const frameWait = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
+
+async function boot() {
+  bootBar(0.1, 'フォントを読み込み中…');
+  await Promise.all([document.fonts.load('500 20px AGRound'), document.fonts.load('800 20px AGRound'), document.fonts.load('900 20px AGTitle')]).catch(() => {});
+  const R = new Renderer(document.getElementById('stage'));
+  window.__R = R;
+  if (params.has('gallery')) { gallery(R); hideBoot(); return; }
+  if (params.has('field')) { fieldTest(R); hideBoot(); return; }
+  const settings = loadSettings();
+  R.setQuality(settings.quality);
+  bootBar(0.25, 'サウンドを準備中…');
+  const audio = new Audio(); await audio.init(); audio.setVolumes(settings.bgm, settings.sfx);
+  const input = new Input(R.canvas);
+  const ui = new UI(audio);
+  bootBar(0.45, 'キャラクターを描画中…'); await frameWait();
+  for (const id of ['mira', 'garrd', 'elna', 'rio', 'guard', 'slime', 'rabbit', 'wolf']) { getType(id); }
+  bootBar(0.7, '浮遊島を生成中…'); await frameWait();
+  const title = new TitleScene(R); title.build();
+  bootBar(1, '準備完了'); await frameWait();
+  const app = { R, input, ui, audio, settings, title, game: null, mode: 'title' };
+  window.__AG = app;
+  // main loop
+  let last = performance.now();
+  const loop = (now) => {
+    const dt = Math.min(0.05, Math.max(0, (now - last) / 1000)); last = now;
+    if (app.mode === 'title' && app.title) app.title.update(dt);
+    else if (app.game) { const n = (window.__dbg && window.__dbg.steps) || 1; for (let i = 0; i < n; i++) { app.game.update(n > 1 ? 0.05 : dt); if (i < n - 1) input.endFrame(); } }
+    ui.frame(dt, app.mode === 'game' ? app.game : null);
+    R.render();
+    input.endFrame();
+    requestAnimationFrame(loop);
+  };
+  requestAnimationFrame(loop);
+  hideBoot();
+  window.addEventListener('ag-title', () => toTitle(app));
+  window.addEventListener('ag-locklost', () => { const g = app.game; if (app.mode === 'game' && g && !g.cutscene && !ui.modalOpen()) ui.menus.open('status'); });
+  toTitle(app, true);
+  window.__ready = true;
+}
+function hideBoot() { const b = document.getElementById('boot'); if (b) { b.classList.add('hide'); setTimeout(() => b.remove(), 600); } }
+
+function toTitle(app, first) {
+  const { ui, R, audio } = app;
+  if (app.game) { app.game.stop(); app.game = null; }
+  ui.showHud(false); ui.menus.el.classList.remove('on'); ui.setGame(null);
+  app.input.wantLock = false; app.input.exitLock();
+  if (!app.title) { app.title = new TitleScene(R); app.title.build(); }
+  app.mode = 'title';
+  audio.music('title');
+  const start = (save, isNew) => {
+    ui.screen.classList.remove('on'); ui.screen.innerHTML = '';
+    ui.fade(1, async () => {
+      app.title.dispose(); app.title = null;
+      const game = new Game(R, app.input, ui, audio, app.settings); app.game = game; ui.setGame(game);
+      app.mode = 'game'; app.input.wantLock = true;
+      ui.showHud(true);
+      const pr = game.start(save, isNew);
+      ui.fade(0);
+      await pr;
+      if (isNew) ui.hint('クリックで視点をロック。マウスで見回し、WASDで移動。Escでメニュー。');
+    });
+  };
+  showTitle(ui, {
+    hasSave: hasSave(),
+    onContinue: () => { const s = loadSave(); if (s) start(migrate(s), false); },
+    onNew: () => {
+      const go = () => showCreation(ui, (name, look) => start(newSave(name, look), true), () => toTitle(app));
+      if (hasSave()) askConfirm(ui, 'セーブデータを上書きして、はじめから始めますか？', go); else go();
+    },
+    onSettings: () => titleSettings(app),
+    onQuit: window.agNative ? () => window.agNative.quit() : null,
+  });
+  void first;
+}
+function askConfirm(ui, text, onYes) {
+  const box = document.createElement('div');
+  box.style.cssText = 'position:fixed;inset:0;z-index:60;display:flex;align-items:center;justify-content:center;background:rgba(5,8,20,0.6)';
+  box.innerHTML = `<div class="panel" style="padding:calc(var(--u)*24) calc(var(--u)*30);text-align:center;font-size:calc(var(--u)*17);font-weight:800;max-width:calc(var(--u)*560)"><p style="margin:0 0 calc(var(--u)*18)">${text}</p><button class="btn red" data-y>上書きして始める</button> <button class="btn sub" data-n>やめる</button></div>`;
+  document.body.appendChild(box);
+  box.querySelector('[data-y]').onclick = () => { ui.audio.play('ui_ok'); box.remove(); onYes(); };
+  box.querySelector('[data-n]').onclick = () => { ui.audio.play('ui_close'); box.remove(); };
+}
+function migrate(s) { s.chests = s.chests || {}; s.beacons = s.beacons || {}; s.flags = s.flags || {}; s.kills = s.kills || {}; return s; }
+
+function titleSettings(app) {
+  const { ui } = app; const st = app.settings;
+  const fake = { settings: st, applySettings: () => {}, R: app.R, audio: app.audio, input: app.input, save: null };
+  ui.menus.game = fake;
+  const render = () => {
+    ui.menus.frame('設定', [], '', ui.menus.tab_settings(), () => {});
+    ui.menus.bind_settings = ui.menus.bind_settings.bind(ui.menus);
+    const orig = ui.menus.render; ui.menus.render = () => { render(); ui.menus.render = orig; };
+    ui.menus.bind_settings();
+    ui.menus.el.querySelector('[data-close]').onclick = () => { ui.menus.el.classList.remove('on'); ui.menus.el.innerHTML = ''; ui.menus.render = orig; };
+  };
+  render();
+}
+
+// -------------------------------------------------------------- developer views (used for visual QA)
+function gallery(R) {
+  const scene = R.scene;
+  R.applyTheme(THEMES.meadow);
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(80, 80), new THREE.MeshLambertMaterial({ color: 0x9fbf86 }));
+  ground.rotation.x = -Math.PI / 2; scene.add(ground);
+  const ids = (params.get('gallery') || CAST_IDS.join(',')).split(',').filter(Boolean);
+  const list = []; const anim = params.get('anim') || 'idle';
+  ids.forEach((id, i) => {
+    const sc = Number(params.get('scale') || 1);
+    const type = id === 'player' ? playerType({ hair: params.get('hair') || 'spiky' }, {}) : getType(id, null, sc);
+    const pp = new Puppet(type, { scale: sc }); const an = makeAnimator(pp);
+    const cols = Math.min(ids.length, 8);
+    pp.root.position.set((i % cols - (cols - 1) / 2) * 2.0 * sc, 0, -Math.floor(i / cols) * 2.6);
+    if (params.has('back')) pp.setView('back');
+    scene.add(pp.root); list.push({ pp, an, id });
+  });
+  const cam = R.camera; const rows = Math.ceil(ids.length / 8); const zoom = Number(params.get('zoom') || 1);
+  cam.position.set(0, (1.4 + rows * 0.5) / zoom + 0.6, (7 + rows * 1.5) / zoom); cam.lookAt(0, 0.9, -(rows - 1) * 1.3);
+  const speed = Number(params.get('speed') || 0);
+  const step = (dt) => { for (const o of list) { if (anim !== 'idle' && !o.an.acting) o.an.play(anim, { windup: 0.6, active: 0.2, recover: 0.6 }); o.an.update(dt, { speed, guard: params.has('guard') }); } };
+  window.__step = (secs) => { const n = Math.round(secs * 60); for (let i = 0; i < n; i++) step(1 / 60); R.render(); };
+  window.__step(Number(params.get('t') || 1)); window.__ready = true;
+}
+function fieldTest(R) {
+  const f = getFloor(Number(params.get('field') || 1));
+  const area = buildField(f, 'high'); R.applyTheme(THEMES[f.theme]); R.scene.add(area.group);
+  const cam = R.camera; const view = params.get('view') || 'town'; const tc = area.townCenter;
+  if (view === 'town') { cam.position.set(tc[0] + 18, 14, tc[1] + 30); cam.lookAt(tc[0], 2, tc[1]); }
+  else if (view === 'spire') { cam.position.set(-40, 20, 90); cam.lookAt(0, 30, 0); }
+  else if (view === 'top') { cam.position.set(0, 380, 60); cam.lookAt(0, 0, 0); }
+  else if (view === 'field') { const p = area.path[2]; cam.position.set(p[0] + 20, area.heightAt(p[0], p[1]) + 9, p[1] + 25); cam.lookAt(p[0], area.heightAt(p[0], p[1]) + 1, p[1]); }
+  else if (view === 'gate') { cam.position.set(tc[0], 8, tc[1] - 60); cam.lookAt(tc[0], 3, tc[1] - 20); }
+  R.followShadow(new THREE.Vector3(cam.position.x, 0, cam.position.z - 20)); R.render(); window.__ready = true;
+}
+// debug helpers exposed for automated testing
+window.__dbg = {
+  steps: 1,
+  info() { const r = window.__R.renderer.info; return { calls: r.render.calls, tris: r.render.triangles, geos: r.memory.geometries, tex: r.memory.textures }; },
+  give(lv = 10) { const g = window.__AG.game; const s = g.save; while (s.level < lv) { s.exp = 0; s.level++; s.statPoints += 3; s.skillPoints += 1; } g.player.recompute(); g.player.hp = g.player.stats.maxHp; },
+  gear(floor = 3, rarity = 4) { const g = window.__AG.game; const it = genEquipment(floor, 'weapon', rarity); g.save.gear.push(it); g.save.equipped.weapon = it.uid; g.player.recompute(); g.player.refreshLook(); return it; },
+  items() { const g = window.__AG.game; for (const k in ITEMS) g.save.inv[k] = (g.save.inv[k] || 0) + 5; },
+};
+
+boot().catch((e) => { console.error(e); const m = document.getElementById('bootmsg'); if (m) m.textContent = '起動に失敗しました: ' + e.message; });

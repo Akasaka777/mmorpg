@@ -1,0 +1,27 @@
+{
+  "name": "ars-gladii",
+  "productName": "Ars Gladii",
+  "version": "1.0.0",
+  "description": "Ars Gladii - 浮遊塔を昇るオンラインアクションRPG",
+  "main": "electron/main.cjs",
+  "author": "Ars Gladii Project",
+  "license": "UNLICENSED",
+  "private": true,
+  "scripts": {
+    "build": "node tools/build.mjs",
+    "audio": "node tools/gen-audio.mjs",
+    "start": "node tools/build.mjs && electron .",
+    "app": "electron .",
+    "serve": "node tools/serve.mjs",
+    "dist:win": "node tools/package.mjs win32",
+    "dist:linux": "node tools/package.mjs linux"
+  },
+  "devDependencies": {
+    "@electron/packager": "^20.3.1",
+    "@fontsource/cinzel": "^5.3.0",
+    "@fontsource/m-plus-rounded-1c": "^5.3.0",
+    "electron": "^33.4.11",
+    "esbuild": "^0.28.2",
+    "three": "^0.170.0"
+  }
+}

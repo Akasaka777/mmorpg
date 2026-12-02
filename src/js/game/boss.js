@@ -1,0 +1,129 @@
+// Floor guardians: pattern-based bosses with telegraphed moves, special mechanics and an enraged second phase.
+import * as THREE from 'three';
+import { Enemy } from './enemy.js';
+import { ENEMIES, BOSSES } from '../data/enemies.js';
+import { clamp, rand, wrapAngle } from '../core/util.js';
+
+const M = {
+  beast: {
+    bite: { anim: 'q_bite', range: 5.2, windup: 0.55, active: 0.22, recover: 0.55, dmg: 1.0, shape: 'arc', arc: 80, reach: 2.4, lunge: 2.2, w: 3 },
+    claw: { anim: 'q_swipe', range: 5.2, windup: 0.72, active: 0.2, recover: 0.7, dmg: 1.2, shape: 'arc', arc: 130, reach: 3.0, w: 2 },
+    pounce: { anim: 'q_pounce', special: 'leap', range: 18, minRange: 5, windup: 0.85, active: 0.55, recover: 0.75, dmg: 1.5, reach: 3.4, heavy: true, w: 2, cd: 5 },
+    charge: { anim: 'q_charge', range: 22, minRange: 7, windup: 1.0, active: 0.85, recover: 1.0, dmg: 1.4, shape: 'line', charge: 22, heavy: true, w: 2, cd: 6 },
+    howl: { anim: 'q_howl', special: 'summon', summon: 'wolf', count: 2, windup: 0.5, active: 1.3, recover: 0.5 },
+    frenzy: { special: 'combo', seq: ['pounce', 'pounce', 'pounce'], phase: 2, w: 2, cd: 11, range: 20 },
+    enrage: { anim: 'q_howl', windup: 0.4, active: 1.4, recover: 0.4 },
+  },
+  golem: {
+    punch: { anim: 'e_punch', range: 5.8, windup: 0.85, active: 0.2, recover: 0.8, dmg: 1.2, shape: 'arc', arc: 70, reach: 4.0, lunge: 1.0, w: 3 },
+    slam: { anim: 'e_slam', range: 6.5, windup: 1.2, active: 0.25, recover: 1.7, dmg: 1.6, shape: 'circle', reach: 4.0, offset: 2.8, heavy: true, w: 3 },
+    quake: { anim: 'e_slam', special: 'shock', range: 13, windup: 1.3, active: 0.2, recover: 1.2, dmg: 1.3, r1: 13, unblockable: true, w: 2, cd: 7 },
+    rocks: { anim: 'e_throw', special: 'fan', projectile: 'rock', count: 3, range: 26, minRange: 6, windup: 0.9, active: 0.2, recover: 0.8, dmg: 1.0, w: 2, cd: 5 },
+    pillars: { anim: 'e_roar', special: 'pillars', count: 6, range: 40, windup: 0.8, active: 2.8, recover: 0.6, dmg: 1.4, reach: 2.3, phase: 2, w: 3, cd: 9 },
+    enrage: { anim: 'e_roar', windup: 0.4, active: 1.4, recover: 0.4 },
+  },
+  knight: {
+    slash: { anim: 'e_slash', range: 5.2, windup: 0.7, active: 0.15, recover: 0.6, dmg: 1.1, shape: 'arc', arc: 100, reach: 3.2, lunge: 1.2, w: 3 },
+    slashQ: { anim: 'e_slash', range: 6, windup: 0.5, active: 0.15, recover: 0.25, dmg: 1.0, shape: 'arc', arc: 100, reach: 3.2, lunge: 1.4 },
+    sweepQ: { anim: 'e_sweep', range: 6, windup: 0.55, active: 0.2, recover: 0.25, dmg: 1.1, shape: 'circle', reach: 3.6 },
+    stabQ: { anim: 'e_stab', range: 6, windup: 0.5, active: 0.18, recover: 0.7, dmg: 1.2, shape: 'arc', arc: 50, reach: 4.0, lunge: 3.0 },
+    combo3: { special: 'combo', seq: ['slashQ', 'sweepQ', 'stabQ'], range: 5.5, w: 3, cd: 6 },
+    dash: { anim: 'e_stab', range: 18, minRange: 6, windup: 0.8, active: 0.5, recover: 0.8, dmg: 1.3, shape: 'line', charge: 24, heavy: true, w: 2, cd: 5 },
+    wave: { anim: 'e_sweep', special: 'fan', projectile: 'wave', count: 1, range: 22, minRange: 5, windup: 0.8, active: 0.2, recover: 0.7, dmg: 1.1, w: 2, cd: 4 },
+    summon: { anim: 'e_roar', special: 'summon', summon: 'skeleton', count: 2, windup: 0.5, active: 1.2, recover: 0.5 },
+    teleport: { special: 'teleport', range: 40, phase: 2, w: 2, cd: 8, then: 'slashQ' },
+    nova: { anim: 'e_roar', range: 9, windup: 1.6, active: 0.2, recover: 1.2, dmg: 1.7, shape: 'circle', reach: 7.5, unblockable: true, phase: 2, w: 1, cd: 11 },
+    enrage: { anim: 'e_roar', windup: 0.4, active: 1.4, recover: 0.4 },
+  },
+  slime: {
+    tackle: { anim: 'b_tackle', range: 6, windup: 0.7, active: 0.3, recover: 0.7, dmg: 1.1, shape: 'arc', arc: 80, reach: 3.0, lunge: 4, w: 3 },
+    leap: { anim: 'b_slam', special: 'leap', range: 20, minRange: 4, windup: 0.9, active: 0.6, recover: 0.9, dmg: 1.5, reach: 4.2, heavy: true, w: 3, cd: 4 },
+    quake: { anim: 'b_slam', special: 'shock', range: 12, windup: 1.2, active: 0.2, recover: 1.0, dmg: 1.2, r1: 12, unblockable: true, w: 2, cd: 7 },
+    split: { anim: 'b_slam', special: 'summon', summon: 'slime_blue', count: 3, windup: 0.6, active: 0.6, recover: 0.6 },
+    enrage: { anim: 'b_slam', windup: 0.4, active: 1.0, recover: 0.4 },
+  },
+};
+M.final = { ...M.knight, quake: { ...M.golem.quake, anim: 'e_slam' }, pillars: { ...M.golem.pillars, anim: 'e_roar' }, orbs: { anim: 'e_throw', special: 'fan', projectile: 'orb', count: 5, range: 24, minRange: 4, windup: 0.8, active: 0.2, recover: 0.7, dmg: 0.8, w: 2, cd: 5 } };
+
+export class Boss extends Enemy {
+  constructor(game, fb, o = {}) {
+    const base = BOSSES[fb.type] || BOSSES.knight_boss;
+    const kind = { name: fb.name, cast: fb.type, hp: fb.hp, atk: base.atk, def: base.def, speed: base.speed, radius: base.radius, poise: base.poise, aggro: 60, exp: 1, cr: 1, scale: fb.scale, attacks: [] };
+    super(game, kind, fb.lv, { x: o.x, z: o.z, hp: fb.hp, hue: fb.variant ? game.floorDef.variantHue : 0, hueKey: 'boss' + game.floorN });
+    this.isBoss = true; this.fb = fb; this.ai = fb.final ? 'final' : fb.ai; this.moves = M[this.ai] || M.knight;
+    this.radius = base.radius * (fb.scale / 2.5);
+    this.maxHp = this.hp = fb.hp; this.exp = Math.round((8 + 4.5 * Math.pow(fb.lv, 1.25)) * 18); this.cr = Math.round((4 + 2.2 * fb.lv) * 25);
+    this.phase = 1; this.queue = []; this.summoned = { a: false, b: false }; this.arena = o.arena; this.lift = 0; this.vanish = 0;
+    this.state = 'dormant';
+  }
+  wake() { this.state = 'chase'; this.atkCd = 1.2; }
+  chooseAttack(d) {
+    if (this.queue.length) return this.moves[this.queue.shift()];
+    const hpK = this.hp / this.maxHp;
+    // scripted moments
+    if (this.phase === 1 && hpK <= 0.5) { this.phase = 2; this.speedMul = 1.18; this.windMul = 0.85; this.game.onBossPhase(this); return { ...this.moves.enrage, _enrage: true }; }
+    const sm = this.moves.howl || this.moves.summon || this.moves.split;
+    if (sm && ((!this.summoned.a && hpK < 0.7) || (!this.summoned.b && hpK < 0.35))) { if (!this.summoned.a) this.summoned.a = true; else this.summoned.b = true; return sm; }
+    const list = Object.entries(this.moves).filter(([k, m]) => !['enrage', 'howl', 'summon', 'split', 'slashQ', 'sweepQ', 'stabQ'].includes(k) && (m.phase || 1) <= this.phase && (this.cds[k] || 0) <= 0 && d <= (m.range || 6) + this.radius && d >= (m.minRange || 0));
+    if (!list.length) return null;
+    let tot = list.reduce((s, [, m]) => s + (m.w || 1), 0), x = Math.random() * tot;
+    for (const [k, m] of list) { x -= (m.w || 1); if (x <= 0) { if (m.cd) this.cds[k] = m.cd; if (m.special === 'combo') { this.queue = m.seq.slice(1); return this.moves[m.seq[0]]; } return m; } }
+    return null;
+  }
+  startAttack(a) {
+    const g = this.game, p = this.playerRef();
+    if (a.special === 'teleport') { this.cur = { ...a, windup: 0.45, active: 0.25, recover: 0.05 }; this.state = 'windup'; this.wt = 0; this.tp = true; g.audio.play('magic', { rate: 0.6 }); return; }
+    if (a._enrage) { this.invulnT = 1.6; }
+    super.startAttack(a);
+    if (a.special === 'leap' && p) {
+      this.leapFrom = [this.x, this.z];
+      const tx = p.x + p.vx * 0.35, tz = p.z + p.vz * 0.35; const [cx, cz] = g.area.col ? g.area.col.resolve(tx, tz, this.radius) : [tx, tz];
+      this.leapTo = [cx, cz];
+      this.tele = g.fx.telegraph({ kind: 'circle', r: a.reach, x: cx, y: g.area.heightAt(cx, cz), z: cz, dur: a.windup * this.windMul, color: 0xff3b3b });
+    }
+    if (a.special === 'shock') { const self = this; this.tele = g.fx.telegraph({ kind: 'circle', r: 3.5, x: this.x, y: this.y, z: this.z, dur: a.windup * this.windMul, follow: () => ({ x: self.x, y: self.y, z: self.z }), color: 0xff2a6a }); }
+    if (a._enrage) { g.fx.ring(new THREE.Vector3(this.x, this.y, this.z), { color: '#ff5a5a', r0: 1, r1: 12, life: 0.8 }); g.audio.play('roar'); g.shake(0.4); }
+    if (a.special === 'summon') g.audio.play('roar', { rate: 1.15, vol: 0.7 });
+  }
+  beginActive() {
+    const g = this.game, a = this.cur;
+    if (this.tp) { // reappear behind the player
+      const p = this.playerRef(); this.tp = false;
+      if (p) { const bx = p.x - p.dirX() * 3.6, bz = p.z - p.dirZ() * 3.6; const [rx, rz] = g.area.col ? g.area.col.resolve(bx, bz, this.radius) : [bx, bz]; this.x = rx; this.z = rz; this.face = this.angleTo(p); }
+      g.fx.deathMotes(new THREE.Vector3(this.x, this.y + 1, this.z), '#c77dff', 30, 1.5);
+      this.state = 'recover'; this.wt = 0; this.cur = { recover: 0.05 }; this.queue.unshift(a.then); this.atkCd = 0; return;
+    }
+    super.beginActive();
+    if (a.special === 'fan') this.fireProjectiles({ ...a, count: a.projectile === 'wave' && this.phase === 2 ? 3 : a.count, projSpeed: a.projectile === 'wave' ? 11 : undefined });
+    if (a.special === 'shock') g.addHazard({ type: 'ring', x: this.x, z: this.z, r0: this.radius + 1, r1: a.r1, dur: 1.0, width: 1.1, dmg: this.atk * a.dmg, unblockable: true, src: this, color: '#ff8a5a' });
+    if (a.special === 'pillars') { for (let i = 0; i < a.count; i++) g.addHazard({ type: 'burst', delay: i * 0.42, follow: true, r: a.reach, windup: 0.85, dmg: this.atk * a.dmg, unblockable: true, src: this, color: '#ffb36b' }); }
+    if (a.special === 'summon') this.summon(a);
+  }
+  summon(a) {
+    const g = this.game; const kind = ENEMIES[a.summon]; if (!kind) return;
+    for (let i = 0; i < a.count; i++) { const ang = this.face + (i - (a.count - 1) / 2) * 1.2 + Math.PI; const x = this.x + Math.sin(ang) * (this.radius + 2.5), z = this.z + Math.cos(ang) * (this.radius + 2.5); const e = g.spawnEnemy(kind, Math.max(1, this.lv - 3), x, z, { minion: true }); if (e) { e.aggro(); g.fx.deathMotes(new THREE.Vector3(x, e.y + 0.5, z), '#ff9a9a', 14); } }
+  }
+  update(dt) {
+    if (this.state === 'dormant') { this.syncPuppet(dt, { speed: 0 }); return; }
+    if (this.invulnT > 0) this.invulnT -= dt;
+    const a = this.cur;
+    // leap movement
+    if (this.state === 'active' && a && a.special === 'leap') {
+      this.wt += dt; const u = clamp(this.wt / a.active, 0, 1);
+      this.x = this.leapFrom[0] + (this.leapTo[0] - this.leapFrom[0]) * u; this.z = this.leapFrom[1] + (this.leapTo[1] - this.leapFrom[1]) * u;
+      this.lift = Math.sin(u * Math.PI) * 3.5;
+      if (u >= 1) { this.lift = 0; const c = new THREE.Vector3(this.x, this.y, this.z); this.game.fx.ring(c, { color: '#ffb08a', r0: 0.5, r1: a.reach + 0.5, life: 0.4 }); this.game.fx.dust(c, 18); this.game.shake(0.35); this.game.audio.play('slam'); if (this.tele) { this.game.fx.removeTelegraph(this.tele); this.tele = null; } const p = this.playerRef(); if (p && !p.dead && Math.hypot(p.x - this.x, p.z - this.z) < a.reach + p.radius) p.takeHit({ dmg: this.atk * a.dmg, src: this, knock: 2.5, heavy: true }); this.state = 'recover'; this.wt = 0; }
+      this.syncPuppet(dt, { speed: 0 }); return;
+    }
+    // teleport fade
+    if (this.state === 'windup' && this.tp) { this.wt += dt; this.puppet.u.uDissolve.value = clamp(this.wt / 0.35, 0, 1); if (this.wt >= a.windup) { this.beginActive(); } this.syncPuppet(dt, { speed: 0 }); return; }
+    if (!this.tp && this.puppet.u.uDissolve.value > 0 && !this.dead) this.puppet.u.uDissolve.value = Math.max(0, this.puppet.u.uDissolve.value - dt * 4);
+    // combos chain quickly
+    if (this.state === 'recover' && this.queue.length && this.wt > Math.min(0.2, (a && a.recover) || 0.2)) { this.state = 'chase'; this.atkCd = 0; }
+    super.update(dt);
+    if (this.phase === 2 && Math.random() < dt * 14) this.game.fx.add.spawn({ x: this.x + rand(-1, 1) * this.radius, y: this.y + rand(0.2, 1) * this.height, z: this.z + rand(-1, 1) * this.radius, vy: rand(1, 2.5), life: 0.8, size: 0.3, size1: 0.05, color: [1, 0.35, 0.3], frame: 0, drag: 1 });
+  }
+  takeDamage(dmg, info) { if (this.invulnT > 0 || this.state === 'dormant') { this.game.popText(this, 'GUARD', 'guard'); return; } super.takeDamage(dmg, info); }
+  onParried() { if (this.cur && this.cur.special === 'leap') return; super.onParried(); this.queue = []; }
+}
+void wrapAngle;

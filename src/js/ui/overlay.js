@@ -1,0 +1,76 @@
+// 2D canvas overlay for world-attached UI: enemy HP bars, damage numbers, NPC names/markers, speech bubbles.
+// Everything is projected from world coordinates each frame, so it stays correct at any window size.
+import * as THREE from 'three';
+const v = new THREE.Vector3();
+const POP_STYLE = {
+  dmg: { col: '#ffffff', size: 22, stroke: '#2b1d29' }, crit: { col: '#ffd84a', size: 32, stroke: '#5a1a10' }, hurt: { col: '#ff6a5a', size: 24, stroke: '#2b0a10' },
+  heal: { col: '#7fff9a', size: 24, stroke: '#0a2b14' }, guard: { col: '#9fd8ff', size: 20, stroke: '#0a1a2b' }, parry: { col: '#ffe9a0', size: 34, stroke: '#4a2a00' },
+  dodge: { col: '#bfe8ff', size: 22, stroke: '#0a1a2b' }, break: { col: '#ffb347', size: 30, stroke: '#4a1a00' }, ally: { col: '#ffc0b0', size: 18, stroke: '#2b1d29' },
+};
+export class Overlay {
+  constructor(canvas) { this.c = canvas; this.g = canvas.getContext('2d'); this.pops = []; this.dpr = 1; this.resize(); window.addEventListener('resize', () => this.resize()); }
+  resize() { this.dpr = Math.min(2, window.devicePixelRatio || 1); this.c.width = Math.round(innerWidth * this.dpr); this.c.height = Math.round(innerHeight * this.dpr); this.w = innerWidth; this.h = innerHeight; this.k = Math.min(this.w / 1280, this.h / 720); }
+  pop(x, y, z, text, kind = 'dmg') { this.pops.push({ x: x + (Math.random() - 0.5) * 0.5, y, z: z + (Math.random() - 0.5) * 0.5, text, kind, t: 0, life: kind === 'parry' || kind === 'break' ? 1.1 : 0.85 }); if (this.pops.length > 60) this.pops.shift(); }
+  project(cam, x, y, z) { v.set(x, y, z).project(cam); if (v.z > 1) return null; return [(v.x * 0.5 + 0.5) * this.w, (-v.y * 0.5 + 0.5) * this.h, v.z]; }
+  clear() { this.g.setTransform(1, 0, 0, 1, 0, 0); this.g.clearRect(0, 0, this.c.width, this.c.height); }
+  draw(game, dt) {
+    const g = this.g; this.clear(); g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    if (!game || !game.running || !game.area) { this.pops.length = 0; return; }
+    const cam = game.R.camera, k = this.k;
+    g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
+    const p = game.player;
+    // enemy bars
+    if (!game.cutscene) for (const e of game.enemies) {
+      if (e.dead || e.isBoss || e.state === 'dormant') continue;
+      const d = p ? Math.hypot(e.x - p.x, e.z - p.z) : 99; if (d > 32) continue;
+      const show = e.hp < e.maxHp || e.state === 'chase' || e.state === 'windup' || e.elite;
+      if (!show) continue;
+      const s = this.project(cam, e.x, e.y + e.height + 0.35, e.z); if (!s) continue;
+      const w = (e.elite ? 86 : 54) * k, h = (e.elite ? 8 : 6) * k;
+      const x = s[0] - w / 2, y = s[1];
+      g.fillStyle = 'rgba(20,14,26,0.8)'; g.beginPath(); g.roundRect(x - 2 * k, y - 2 * k, w + 4 * k, h + 4 * k, 4 * k); g.fill();
+      g.fillStyle = '#4a1a24'; g.fillRect(x, y, w, h);
+      const r = Math.max(0, e.hp / e.maxHp); e._shown = e._shown === undefined ? r : Math.max(r, e._shown - dt * 0.8);
+      g.fillStyle = '#ffd0a0'; g.fillRect(x, y, w * e._shown, h);
+      g.fillStyle = e.elite ? '#ff8a3a' : '#ff4a5a'; g.fillRect(x, y, w * r, h);
+      g.font = `700 ${Math.round((e.elite ? 13 : 11) * k)}px AGRound, sans-serif`;
+      const label = `Lv${e.lv} ${e.name}`;
+      g.strokeStyle = 'rgba(20,14,26,0.9)'; g.lineWidth = 3.5 * k; g.strokeText(label, s[0], y - 9 * k); g.fillStyle = e.elite ? '#ffcf7a' : '#ffffff'; g.fillText(label, s[0], y - 9 * k);
+      if (e.state === 'windup' && e.cur && e.cur.unblockable) { g.font = `900 ${Math.round(20 * k)}px AGRound`; g.fillStyle = '#ff2a6a'; g.strokeText('！', s[0] + w / 2 + 12 * k, y); g.fillText('！', s[0] + w / 2 + 12 * k, y); }
+      if (e.alertT > 0) { g.font = `900 ${Math.round(26 * k)}px AGRound`; g.fillStyle = '#ffdd44'; g.strokeText('!', s[0], y - 28 * k); g.fillText('!', s[0], y - 28 * k); }
+    }
+    // npcs / allies
+    for (const n of [...game.npcs, ...game.allies, ...Object.values(game.storyActors)]) {
+      if (n.giant) continue;
+      const d = p ? Math.hypot(n.x - p.x, n.z - p.z) : 99; if (d > 24) continue;
+      const s = this.project(cam, n.x, n.y + n.height + 0.25, n.z); if (!s) continue;
+      if (n.name && !game.cutscene) {
+        g.font = `700 ${Math.round(12 * k)}px AGRound, sans-serif`;
+        g.strokeStyle = 'rgba(20,14,26,0.85)'; g.lineWidth = 3.5 * k; g.strokeText(n.name, s[0], s[1]);
+        g.fillStyle = n.isPlayer ? '#9fe0ff' : n.role === 'guard' ? '#d0d6e0' : '#fff2b0'; g.fillText(n.name, s[0], s[1]);
+        const mark = game.ui.npcMarker(n);
+        if (mark) { const bob = Math.sin(game.time * 4) * 3 * k; g.font = `900 ${Math.round(24 * k)}px AGRound`; g.lineWidth = 4 * k; g.strokeText(mark, s[0], s[1] - 22 * k + bob); g.fillStyle = mark === '？' ? '#7fffb0' : '#ffd84a'; g.fillText(mark, s[0], s[1] - 22 * k + bob); }
+      }
+      if (n.bubble) this.bubble(g, s[0], s[1] - 30 * k, n.bubble, k);
+    }
+    // pop numbers
+    for (let i = this.pops.length - 1; i >= 0; i--) {
+      const q = this.pops[i]; q.t += dt; if (q.t > q.life) { this.pops.splice(i, 1); continue; }
+      const u = q.t / q.life;
+      const s = this.project(cam, q.x, q.y + u * 0.9, q.z); if (!s) continue;
+      const st = POP_STYLE[q.kind] || POP_STYLE.dmg;
+      const sc = u < 0.15 ? 0.6 + (u / 0.15) * 0.7 : u < 0.3 ? 1.3 - (u - 0.15) / 0.15 * 0.3 : 1;
+      g.globalAlpha = u > 0.7 ? 1 - (u - 0.7) / 0.3 : 1;
+      g.font = `900 ${Math.round(st.size * sc * k)}px AGRound, sans-serif`;
+      g.strokeStyle = st.stroke; g.lineWidth = 5 * k; g.strokeText(q.text, s[0], s[1]); g.fillStyle = st.col; g.fillText(q.text, s[0], s[1]);
+      g.globalAlpha = 1;
+    }
+  }
+  bubble(g, x, y, text, k) {
+    g.font = `700 ${Math.round(12 * k)}px AGRound, sans-serif`;
+    const w = Math.min(260 * k, g.measureText(text).width + 20 * k), h = 24 * k;
+    g.fillStyle = 'rgba(255,255,255,0.95)'; g.strokeStyle = '#2b1d29'; g.lineWidth = 2.5 * k;
+    g.beginPath(); g.roundRect(x - w / 2, y - h, w, h, 10 * k); g.moveTo(x - 6 * k, y); g.lineTo(x, y + 8 * k); g.lineTo(x + 6 * k, y); g.fill(); g.stroke();
+    g.fillStyle = '#2b1d29'; g.fillText(text, x, y - h / 2, w - 12 * k);
+  }
+}
