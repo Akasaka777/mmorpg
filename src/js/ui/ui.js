@@ -1,0 +1,274 @@
+// DOM user interface: HUD, dialog/narration, toasts, result popup, banners, credits, death screen + menu host.
+import { Overlay } from './overlay.js';
+import { ITEMS, RARITY } from '../data/items.js';
+import { SKILLS, SKILL_BY_ID, artUsable } from '../data/skills.js';
+import { expToNext } from '../game/stats.js';
+import { itemIcon, gearIcon, skillIcon } from '../art/icons.js';
+import { renderPortrait } from '../art/portrait.js';
+import { portraitType, playerPortraitType } from '../data/cast.js';
+import { portalTex } from '../render/textures.js';
+import { fmt, clamp } from '../core/util.js';
+import { Menus } from './menus.js';
+
+const $ = (sel, el = document) => el.querySelector(sel);
+const h = (html) => { const d = document.createElement('div'); d.innerHTML = html.trim(); return d.firstElementChild; };
+export const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+export class UI {
+  constructor(audio) {
+    this.audio = audio; this.root = document.getElementById('ui');
+    this.overlay = new Overlay(document.getElementById('overlay'));
+    this.root.innerHTML = `
+      <div id="hud" class="hide">
+        <div class="pl panel"><div class="row"><span class="lv">Lv<b id="hLv">1</b></span><span class="nm" id="hName"></span></div>
+          <div class="bar" id="hHpBar"><i class="trail" id="hHpT"></i><i class="fill" id="hHp"></i><span id="hHpTx"></span></div>
+          <div class="bar exp"><i class="fill" id="hExp"></i></div><div class="buffs" id="hBuffs"></div></div>
+        <div class="crwn" id="hCr"></div>
+        <div class="mm"><div class="ring"><canvas id="mmc" width="392" height="392"></canvas><div class="n">N</div></div><div class="fl" id="hFloor"></div><div class="ar" id="hArea"></div></div>
+        <div class="qt panel" id="hQuest"></div>
+        <div class="chat" id="hChat"></div>
+        <div class="skills" id="hSkills"></div>
+        <div class="keys" id="hKeys"><div>移動<b>WASD</b> 攻撃<b>左クリック</b> ガード<b>右長押し</b> ソードスキル<b>1〜4</b></div><div>ジャンプ<b>Space</b> 回避<b>Shift</b> 回復<b>Q</b> 調べる<b>F</b> メニュー<b>Esc</b></div></div>
+        <pre class="devinfo" id="hDev"></pre>
+        <div class="bossbar" id="hBoss"><div class="bn" id="hBossN"></div><div class="bar"><i class="trail" id="hBossT"></i><i class="fill" id="hBossF"></i></div></div>
+        <div class="prompt panel" id="hPrompt"></div>
+        <div class="toasts" id="hToasts"></div>
+        <div class="banner" id="hBanner"></div>
+        <div class="areaname" id="hAreaN"></div>
+        <div class="artname" id="hArt"></div>
+        <div class="lvup" id="hLvUp"></div>
+        <div class="saveicon" id="hSave">✦ セーブしました</div>
+        <div class="hint panel" id="hHint"></div>
+      </div>
+      <div id="dialog" class="panel"><div class="pt"><img id="dPt" alt=""></div><div class="nm" id="dNm"></div><div class="tx" id="dTx"></div><div class="nx">▼</div></div>
+      <div id="narr"><p id="nTx"></p><small>クリックで進む</small></div>
+      <div id="modal"></div>
+      <div id="screen"></div>`;
+    document.body.insertAdjacentHTML('beforeend', '<div id="vignette"></div><div id="flash"></div><div class="cine top"></div><div class="cine bot"></div>');
+    this.hud = $('#hud'); this.modal = $('#modal'); this.screen = $('#screen');
+    this.dlg = { el: $('#dialog'), nm: $('#dNm'), tx: $('#dTx'), pt: $('#dPt'), open: false, full: '', shown: 0 };
+    this.narr = { el: $('#narr'), tx: $('#nTx'), lines: [], i: 0, open: false };
+    this.mm = { c: $('#mmc'), g: $('#mmc').getContext('2d'), data: null };
+    this.menus = new Menus(this);
+    this.dlg.el.addEventListener('click', () => this.advanceDialog());
+    this.narr.el.addEventListener('click', () => this.advanceNarr());
+    window.addEventListener('keydown', (e) => {
+      const k = e.code;
+      if (this.dlg.open && (k === 'Space' || k === 'Enter' || k === 'KeyF')) { e.preventDefault(); this.advanceDialog(); }
+      else if (this.narr.open && (k === 'Space' || k === 'Enter')) { e.preventDefault(); this.advanceNarr(); }
+    });
+    this.toasts = $('#hToasts'); this.chat = $('#hChat'); this.skillEls = null; this.hpShown = 1;
+  }
+  setGame(game) { this.game = game; this.menus.game = game; this.skillEls = null; }
+  showHud(on) { this.hud.classList.toggle('hide', !on); }
+  portalTex() { return portalTex(); }
+  // ------------------------------------------------------------- portraits
+  portrait(id) {
+    if (!id || id === 'none') return '';
+    try {
+      if (id === 'player') { const s = this.game.save; return renderPortrait(playerPortraitType(s.app, this.game.player ? this.game.player.constructor.gearOf(s) : {}), 'pp' + JSON.stringify(s.app)); }
+      return renderPortrait(portraitType(id), 'p:' + id);
+    } catch (e) { console.warn(e); return ''; }
+  }
+  // ------------------------------------------------------------- dialog
+  dialog(name, text, portrait) {
+    const d = this.dlg; d.open = true; d.full = text.replace(/\{name\}/g, this.game ? this.game.save.name : ''); d.shown = 0; d.t = 0;
+    d.nm.textContent = name; d.tx.textContent = '';
+    const src = this.portrait(portrait); d.pt.src = src || ''; d.pt.style.visibility = src ? 'visible' : 'hidden';
+    d.el.style.paddingLeft = src ? '' : 'calc(var(--u) * 30)'; d.nm.style.left = src ? '' : 'calc(var(--u) * 24)';
+    d.el.classList.add('on'); this.audio.play('ui_open', { vol: 0.25, rate: 1.4 });
+  }
+  dialogOpen() { return this.dlg.open; }
+  advanceDialog() { const d = this.dlg; if (!d.open) return; if (d.shown < d.full.length) { d.shown = d.full.length; d.tx.textContent = d.full; return; } d.open = false; d.el.classList.remove('on'); this.audio.play('ui_ok', { vol: 0.3 }); }
+  tickDialog(dt) { const d = this.dlg; if (!d.open || d.shown >= d.full.length) return; d.t += dt; const n = Math.min(d.full.length, Math.floor(d.t * 42)); if (n !== d.shown) { d.shown = n; d.tx.textContent = d.full.slice(0, n); if (n % 3 === 0) this.audio.play('blip', { vol: 0.12, rate: 1 + Math.random() * 0.2 }); } }
+  narration(lines) { const n = this.narr; n.lines = lines; n.i = 0; n.open = true; n.el.classList.add('on'); this.showNarrLine(); }
+  showNarrLine() { const n = this.narr; n.tx.classList.remove('on'); setTimeout(() => { n.tx.textContent = n.lines[n.i]; n.tx.classList.add('on'); }, 250); }
+  narrationOpen() { return this.narr.open; }
+  advanceNarr() { const n = this.narr; if (!n.open) return; n.i++; if (n.i >= n.lines.length) { n.open = false; n.el.classList.remove('on'); return; } this.showNarrLine(); this.audio.play('ui_ok', { vol: 0.2 }); }
+  // ------------------------------------------------------------- feedback
+  toast(msg, kind = '') { const t = h(`<div class="toast panel ${kind}">${esc(msg)}</div>`); this.toasts.appendChild(t); while (this.toasts.children.length > 4) this.toasts.firstChild.remove(); setTimeout(() => { t.classList.add('out'); setTimeout(() => t.remove(), 300); }, 3200); }
+  hint(text) { const el = $('#hHint'); el.textContent = text; el.classList.add('on'); clearTimeout(this._hint); this._hint = setTimeout(() => el.classList.remove('on'), 7000); }
+  artName(n) { const el = $('#hArt'); el.textContent = '《' + n + '》'; el.classList.remove('on'); void el.offsetWidth; el.classList.add('on'); }
+  floorBanner(a, b) { const el = $('#hBanner'); el.innerHTML = `<div class="t1">${esc(a)}</div><div class="ln"></div><div class="t2">${esc(b)}</div><div class="ln"></div>`; el.classList.remove('on'); void el.offsetWidth; el.classList.add('on'); }
+  bossIntro(name, title, floor) { const el = $('#hBanner'); el.innerHTML = `<div class="t1">${esc(floor)} BOSS</div><div class="ln"></div><div class="t2">${esc(name)}</div><div class="t1" style="font-family:AGRound;letter-spacing:4px">― ${esc(title)} ―</div>`; el.classList.remove('on'); void el.offsetWidth; el.classList.add('on'); }
+  areaName(n) { const el = $('#hAreaN'); el.textContent = n; el.classList.remove('on'); void el.offsetWidth; el.classList.add('on'); $('#hArea').textContent = n; }
+  saveIcon() { const el = $('#hSave'); el.classList.remove('on'); void el.offsetWidth; el.classList.add('on'); }
+  hurtFlash() { const v = document.getElementById('vignette'); v.classList.add('hurt'); clearTimeout(this._hv); this._hv = setTimeout(() => v.classList.remove('hurt'), 120); }
+  flash(color, t = 0.4) { const f = document.getElementById('flash'); f.style.transition = 'none'; f.style.background = color; f.style.opacity = 0.8; requestAnimationFrame(() => { f.style.transition = `opacity ${t}s`; f.style.opacity = 0; }); }
+  fade(v, cb) { const f = document.getElementById('fade'); f.style.opacity = v; if (cb) setTimeout(cb, 380); }
+  cinematic(on) { document.querySelectorAll('.cine').forEach((c) => c.classList.toggle('on', on)); this.hud.style.opacity = on ? 0 : ''; }
+  prompt(html) { const el = $('#hPrompt'); if (html === this._prompt) return; this._prompt = html; if (html) { el.innerHTML = html; el.classList.add('on'); } else el.classList.remove('on'); }
+  chatLine(text) { const sys = text.startsWith('【システム】'); const d = h(`<div class="${sys ? 'sys' : ''}">${esc(text)}</div>`); this.chat.appendChild(d); while (this.chat.children.length > 6) this.chat.firstChild.remove(); setTimeout(() => { d.style.transition = 'opacity 1s'; d.style.opacity = 0; setTimeout(() => d.remove(), 1000); }, 14000); }
+  result(r) {
+    const old = document.querySelector('.result'); if (old) old.remove();
+    const rows = [`<div class="r"><span>EXP</span><span class="g up">+${fmt(r.exp)}</span></div>`, `<div class="r"><span>クラウン</span><span class="g" style="color:var(--gold)">+${fmt(r.cr)}</span></div>`];
+    for (const id in r.items) rows.push(`<div class="r"><span><img src="${itemIcon(id, ITEMS[id])}">${esc(ITEMS[id].name)}</span><span class="g">×${r.items[id]}</span></div>`);
+    for (const g of r.gear || []) rows.push(`<div class="r"><span><img src="${gearIcon(g)}"><b class="rar${g.rarity}">${esc(g.name)}</b></span><span class="g rar${g.rarity}">${RARITY[g.rarity].name}</span></div>`);
+    const el = h(`<div class="result panel"><h4>${r.boss ? 'BOSS REWARD' : 'BATTLE RESULT'}${r.kills > 1 ? `　${r.kills}体撃破` : ''}</h4>${rows.join('')}</div>`);
+    this.hud.appendChild(el); this.audio.play('result', { vol: 0.5 });
+    setTimeout(() => { el.style.transition = 'opacity 0.4s, transform 0.4s'; el.style.opacity = 0; el.style.transform = 'translateX(30px)'; setTimeout(() => el.remove(), 400); }, r.boss ? 7000 : 3600);
+  }
+  levelUp(lv, pts, n) { const el = $('#hLvUp'); el.innerHTML = `<div class="a">LEVEL UP!</div><div class="b">Lv ${lv}　ステータスポイント +${pts}　スキルポイント +${n}</div><div class="b" style="font-size:calc(var(--u)*13);color:var(--sub)">Escメニューの《ステータス》《スキル》で強化しよう</div>`; el.classList.remove('on'); void el.offsetWidth; el.classList.add('on'); }
+  questComplete(q, r) { this.toast(`クエスト完了：${q.title}　EXP+${fmt(r.exp || 0)}　${fmt(r.cr || 0)}クラウン`, 'quest'); }
+  bossBar(b) { this.boss = b; const el = $('#hBoss'); el.classList.toggle('on', !!b); if (b) { $('#hBossN').innerHTML = `<small>Lv${b.lv}</small>${esc(b.name)}`; this.bossShown = 1; } }
+  npcMarker(n) {
+    const g = this.game; if (!g || !g.save) return null;
+    const qs = g.activeQuests();
+    if (n.role === 'guild' && qs.some((q) => q.state === 'ready' && q.def.giver !== 'garrd' && q.def.giver !== 'elna')) return '？';
+    if (n.role === 'smith' && qs.some((q) => q.state === 'ready' && q.def.giver === 'garrd')) return '？';
+    if (n.role === 'shop' && qs.some((q) => q.state === 'ready' && q.def.giver === 'elna')) return '？';
+    if (n.role === 'guild' && this.menus.availableQuests().length) return '！';
+    return null;
+  }
+  // ------------------------------------------------------------- minimap
+  setMinimap(m) { this.mm.data = m; }
+  // rotating minimap: camera forward is always "up"; the N marker orbits the ring
+  drawMinimap(game) {
+    const { g, c, data } = this.mm; if (!data) return;
+    const p = game.player, A = game.area; const W = c.width, R = data.world > 400 ? 72 : 34; // metres visible radius
+    const yaw = game.cam.yaw;
+    g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, W, W); g.fillStyle = '#1a2238'; g.fillRect(0, 0, W, W);
+    const ox = data.ox || 0, oz = data.oz || 0;
+    const k = W / (R * 2);
+    g.save(); g.translate(W / 2, W / 2); g.rotate(yaw); g.scale(k, k); g.translate(-p.x, -p.z);
+    g.imageSmoothingEnabled = true;
+    g.drawImage(data.canvas, -data.world / 2 + ox, -data.world / 2 + oz, data.world, data.world);
+    if (data.fog) g.drawImage(data.fog.canvas, -data.world / 2 + ox, -data.world / 2 + oz, data.world, data.world);
+    const icon = (x, z, fn) => { g.save(); g.translate(x, z); g.rotate(-yaw); g.scale(1 / k, 1 / k); fn(); g.restore(); };
+    const dot = (x, z, col, r = 1.6) => { g.fillStyle = col; g.beginPath(); g.arc(x, z, r, 0, 7); g.fill(); };
+    const seen = (x, z) => !data.fog || data.fog.explored(x, z);
+    for (const e of game.enemies) if (!e.dead && e.state !== 'dormant' && Math.hypot(e.x - p.x, e.z - p.z) < R * 1.2) dot(e.x, e.z, e.isBoss ? '#ff3030' : e.elite || e.duelist ? '#ff9a3a' : '#ff5a6a', (e.isBoss ? 3.5 : e.elite ? 2.4 : 1.4) * R / 60);
+    for (const n of game.npcs) dot(n.x, n.z, n.isPlayer ? '#8fd8ff' : '#ffe08a', 1.3 * R / 60);
+    for (const m of game.party || []) dot(m.x, m.z, '#8fffc0', 1.6 * R / 60);
+    for (const b of game.beacons) if (!b.lit) icon(b.pos[0], b.pos[1], () => { g.fillStyle = '#ffb040'; g.rotate(Math.PI / 4); g.fillRect(-7, -7, 14, 14); });
+    for (const ch of game.chests) if (!ch.opened && seen(ch.pos[0], ch.pos[1])) dot(ch.pos[0], ch.pos[1], '#ffd36b', 1.8 * R / 60);
+    if (A.kind === 'field' && game.towerFound()) icon(A.tower[0], A.tower[1], () => this.towerGlyph(g, 1));
+    if (A.kind === 'dungeon') {
+      if (A.upPos) icon(A.upPos[0], A.upPos[1], () => this.stairGlyph(g, true));
+      if (A.level > 0) icon(A.downPos[0], A.downPos[1], () => this.stairGlyph(g, false));
+      else if (data.entrance) { const [x, z] = data.entrance; g.strokeStyle = '#9fd8ff'; g.lineWidth = 1.2 * R / 60; g.beginPath(); g.arc(x, z, 4 * R / 60, 0, 7); g.stroke(); }
+    }
+    if (game.stairs) dot(game.stairs.pos[0], game.stairs.pos[1], '#fff2a0', 3 * R / 60);
+    const ob = game.objective(); this._obj = ob;
+    if (ob) {
+      let dx = ob.x - p.x, dz = ob.z - p.z; const d = Math.hypot(dx, dz);
+      if (ob.area) { g.setLineDash([3 * R / 60, 2.5 * R / 60]); g.strokeStyle = 'rgba(255,216,74,0.9)'; g.lineWidth = 1.6 * R / 60; g.beginPath(); g.arc(ob.x, ob.z, ob.area, 0, 7); g.stroke(); g.setLineDash([]); g.fillStyle = 'rgba(255,216,74,0.10)'; g.fill(); }
+      const lim = R * 0.86; if (!(ob.area && d < ob.area)) { if (d > lim) { dx *= lim / d; dz *= lim / d; } icon(p.x + dx, p.z + dz, () => { const pulse = 1 + Math.sin(game.time * 5) * 0.15; g.rotate(Math.PI / 4); g.fillStyle = '#ffd84a'; g.strokeStyle = '#1b1424'; g.lineWidth = 3; const r = 9 * pulse; g.fillRect(-r, -r, r * 2, r * 2); g.strokeRect(-r, -r, r * 2, r * 2); }); }
+    }
+    g.restore();
+    // player arrow (camera-relative)
+    g.save(); g.translate(W / 2, W / 2); g.rotate(Math.PI - p.face + yaw);
+    g.fillStyle = '#ffffff'; g.strokeStyle = '#1b1424'; g.lineWidth = 3; g.beginPath(); g.moveTo(0, -14); g.lineTo(9, 10); g.lineTo(0, 5); g.lineTo(-9, 10); g.closePath(); g.stroke(); g.fill(); g.restore();
+    const n = this.mmN || (this.mmN = document.querySelector('.mm .n'));
+    if (n) { n.style.left = (50 + Math.sin(yaw) * 42) + '%'; n.style.top = (50 - Math.cos(yaw) * 42) + '%'; }
+  }
+  towerGlyph(g, s) { g.scale(s, s); g.fillStyle = '#9fd8ff'; g.strokeStyle = '#1b1424'; g.lineWidth = 3; g.beginPath(); g.moveTo(-6, 10); g.lineTo(-4, -8); g.lineTo(0, -15); g.lineTo(4, -8); g.lineTo(6, 10); g.closePath(); g.stroke(); g.fill(); }
+  stairGlyph(g, up) { g.fillStyle = up ? '#9fd8ff' : '#c8b0ff'; g.strokeStyle = '#1b1424'; g.lineWidth = 3; g.beginPath(); if (up) { g.moveTo(0, -11); g.lineTo(10, 7); g.lineTo(-10, 7); } else { g.moveTo(0, 11); g.lineTo(10, -7); g.lineTo(-10, -7); } g.closePath(); g.stroke(); g.fill(); }
+  // full map (Map popup): north-up, whole floor / tower level, with fog of war
+  drawBigMap(cv, game) {
+    if (!cv) return;
+    const A = game.area, data = A.minimap, g = cv.getContext('2d'), N = cv.width, p = game.player, fog = data.fog;
+    const W = data.world, ox = data.ox || 0, oz = data.oz || 0, s = N / W;
+    const tx = (x) => (x - ox + W / 2) * s, tz = (z) => (z - oz + W / 2) * s;
+    const seen = (x, z) => !fog || fog.explored(x, z);
+    g.fillStyle = '#141a2e'; g.fillRect(0, 0, N, N); g.imageSmoothingEnabled = true;
+    g.drawImage(data.canvas, 0, 0, N, N);
+    if (fog) g.drawImage(fog.canvas, 0, 0, N, N);
+    if (A.kind === 'field') { g.strokeStyle = 'rgba(232,196,106,0.35)'; g.lineWidth = 3; g.setLineDash([6, 8]); g.beginPath(); g.arc(tx(0), tz(0), 398 * s, 0, 7); g.stroke(); g.setLineDash([]); }
+    g.strokeStyle = 'rgba(255,255,255,0.05)'; g.lineWidth = 1; for (let i = 1; i < 10; i++) { g.beginPath(); g.moveTo(i * N / 10, 0); g.lineTo(i * N / 10, N); g.moveTo(0, i * N / 10); g.lineTo(N, i * N / 10); g.stroke(); }
+    const label = (x, z, t, col = '#fff6dc', size = 22) => { g.font = `800 ${size}px AGRound, sans-serif`; g.textAlign = 'center'; g.lineWidth = 6; g.strokeStyle = 'rgba(20,14,26,0.9)'; g.strokeText(t, tx(x), tz(z)); g.fillStyle = col; g.fillText(t, tx(x), tz(z)); };
+    const glyph = (x, z, fn, sc = 1.4) => { g.save(); g.translate(tx(x), tz(z)); g.scale(sc, sc); fn(); g.restore(); };
+    if (A.kind === 'field') {
+      label(A.townCenter[0], A.townCenter[1] + 4, A.floor.town, '#ffe7a6', 26);
+      for (const lm of A.landmarks || []) if (seen(lm.pos[0], lm.pos[1])) label(lm.pos[0], lm.pos[1], lm.name, '#e8f0ff', 19);
+      for (const z of game.zones || []) if (z.tier === 4 && seen(z.c[0], z.c[1])) { g.strokeStyle = 'rgba(255,154,58,0.85)'; g.lineWidth = 3; g.setLineDash([8, 6]); g.beginPath(); g.arc(tx(z.c[0]), tz(z.c[1]), z.r * s, 0, 7); g.stroke(); g.setLineDash([]); }
+      if (game.towerFound()) { glyph(A.tower[0], A.tower[1], () => this.towerGlyph(g, 1.3)); label(A.tower[0], A.tower[1] + 26, '迷宮塔', '#9fd8ff', 22); }
+      for (const b of game.beacons) glyph(b.pos[0], b.pos[1], () => { g.fillStyle = b.lit ? '#ffb040' : '#7a6a5a'; g.rotate(Math.PI / 4); g.fillRect(-6, -6, 12, 12); });
+    } else {
+      if (A.upPos && seen(A.upPos[0], A.upPos[1])) { glyph(A.upPos[0], A.upPos[1], () => this.stairGlyph(g, true)); label(A.upPos[0], A.upPos[1] - 6, '上り階段', '#9fd8ff', 20); }
+      if (A.level > 0) glyph(A.downPos[0], A.downPos[1], () => this.stairGlyph(g, false));
+      if (A.boss && seen(A.boss.x, A.boss.z)) label(A.boss.x, A.boss.z, '守護者の間', '#ff9a8a', 22);
+      if (A.sanct && seen(A.sanct.x, A.sanct.z)) label(A.sanct.x, A.sanct.z, '安息の間', '#8fffc0', 20);
+    }
+    for (const ch of game.chests) if (!ch.opened && seen(ch.pos[0], ch.pos[1])) { g.fillStyle = '#ffd36b'; g.strokeStyle = '#1b1424'; g.lineWidth = 3; g.fillRect(tx(ch.pos[0]) - 6, tz(ch.pos[1]) - 5, 12, 10); g.strokeRect(tx(ch.pos[0]) - 6, tz(ch.pos[1]) - 5, 12, 10); }
+    const ob = game.objective();
+    if (ob) {
+      if (ob.area) { g.setLineDash([10, 7]); g.strokeStyle = '#ffd84a'; g.lineWidth = 3; g.beginPath(); g.arc(tx(ob.x), tz(ob.z), ob.area * s, 0, 7); g.stroke(); g.setLineDash([]); g.fillStyle = 'rgba(255,216,74,0.12)'; g.fill(); }
+      else glyph(ob.x, ob.z, () => { g.rotate(Math.PI / 4); g.fillStyle = '#ffd84a'; g.strokeStyle = '#1b1424'; g.lineWidth = 3; g.fillRect(-7, -7, 14, 14); g.strokeRect(-7, -7, 14, 14); });
+      label(ob.x, ob.z - (ob.area || 6) - 4, ob.label, '#ffd84a', 20);
+    }
+    glyph(p.x, p.z, () => { g.rotate(Math.PI - p.face); g.fillStyle = '#ffffff'; g.strokeStyle = '#1b1424'; g.lineWidth = 3; g.beginPath(); g.moveTo(0, -12); g.lineTo(8, 9); g.lineTo(0, 4); g.lineTo(-8, 9); g.closePath(); g.stroke(); g.fill(); }, 1.5);
+    g.font = '900 30px AGTitle, serif'; g.textAlign = 'center'; g.fillStyle = '#e8c46a'; g.strokeStyle = '#1b1424'; g.lineWidth = 6; g.strokeText('N', N / 2, 40); g.fillText('N', N / 2, 40);
+  }
+  devInfo(t) { const el = this.devEl || (this.devEl = document.getElementById('hDev')); if (!el) return; if (t === this._dev) return; this._dev = t; el.textContent = t || ''; el.style.display = t ? 'block' : 'none'; }
+  // ------------------------------------------------------------- HUD update
+  buildSkills(game) {
+    const el = $('#hSkills'); el.innerHTML = '';
+    const set = game.save.skillSet || [null, null, null, null];
+    this.skillEls = set.map((id, i) => { const sk = id && SKILL_BY_ID[id]; const d = h(`<div class="slot ${sk ? '' : 'empty'}">${sk ? `<img src="${skillIcon(id)}">` : ''}<div class="cd"></div><div class="k">${i + 1}</div><div class="t"></div></div>`); if (sk) d.title = sk.name; el.appendChild(d); return { s: sk, d, cd: d.querySelector('.cd'), t: d.querySelector('.t') }; });
+    const pot = h(`<div class="slot big" style="margin-left:calc(var(--u)*10)"><img src="${itemIcon('potion_s', ITEMS.potion_s)}"><div class="k">Q</div><div class="c" id="hPot">0</div></div>`); el.appendChild(pot);
+    this.potEl = pot.querySelector('#hPot');
+  }
+  updateHud(game) {
+    const p = game.player, s = game.save; if (!p) return;
+    if (!this.skillEls) this.buildSkills(game);
+    $('#hLv').textContent = s.level; $('#hName').textContent = s.name;
+    const r = clamp(p.hp / p.stats.maxHp, 0, 1);
+    $('#hHp').style.width = r * 100 + '%'; this.hpShown = Math.max(r, this.hpShown - 0.004); if (r > this.hpShown) this.hpShown = r; $('#hHpT').style.width = this.hpShown * 100 + '%';
+    $('#hHpTx').textContent = `${Math.ceil(p.hp)} / ${p.stats.maxHp}`; $('#hHpBar').classList.toggle('low', r < 0.3);
+    document.getElementById('vignette').classList.toggle('low', r < 0.25 && !p.dead);
+    $('#hExp').style.width = (s.exp / expToNext(s.level) * 100) + '%';
+    $('#hCr').textContent = `✦ ${fmt(s.cr)} クラウン${s.statPoints || s.skillPoints ? `　<未振りポイントあり>` : ''}`;
+    const bf = Object.entries(p.buffs).filter(([, b]) => b.t > 0).map(([, b]) => `<em>${esc(b.name)} ${Math.ceil(b.t)}s</em>`).join('') + (p.counterT > 0 ? '<em style="color:#ffe08a">反撃チャンス</em>' : '');
+    if (bf !== this._bf) { this._bf = bf; $('#hBuffs').innerHTML = bf; }
+    for (const e of this.skillEls) {
+      if (!e.s) continue;
+      const ok = s.skills[e.s.id] > 0 && artUsable(e.s, p.stats.wtype, p.stats.hasShield); e.d.classList.toggle('lock', !ok);
+      const cd = p.cd[e.s.id] || 0; const cdMax = e.s.cd * (1 - (p.stats.cdr || 0)); e.cd.style.setProperty('--p', (ok ? Math.min(1, cd / cdMax) * 100 : 0) + '%'); e.t.textContent = ok && cd > 0 ? Math.ceil(cd) : '';
+    }
+    this.potEl.textContent = (s.inv.potion_s || 0) + (s.inv.potion_m || 0) + (s.inv.potion_l || 0);
+    $('#hFloor').textContent = `${game.floorDef.name}　${game.area.kind === 'dungeon' ? `迷宮塔 ${game.area.level + 1}F` : game.floorDef.title}`;
+    if (this.boss) { const b = this.boss; const br = clamp(b.hp / b.maxHp, 0, 1); $('#hBossF').style.width = br * 100 + '%'; this.bossShown = Math.max(br, this.bossShown - 0.003); $('#hBossT').style.width = this.bossShown * 100 + '%'; $('#hBoss').classList.toggle('rage', b.phase === 2); if (b.dead) this.bossBar(null); }
+    if (!this._qtT || game.time - this._qtT > 0.5) { this._qtT = game.time; this.refreshQuest(); }
+    this.drawMinimap(game);
+  }
+  refreshQuest() {
+    const g = this.game; if (!g || !g.save) return;
+    const qs = g.activeQuests().sort((a, b) => (b.def.main ? 1 : 0) - (a.def.main ? 1 : 0)).slice(0, 3);
+    const ob = g.objective ? g.objective() : null; const dist = ob ? Math.round(Math.hypot(ob.x - g.player.x, ob.z - g.player.z)) : 0;
+    const html = '<h4>QUEST' + (ob && dist > 8 ? `<span style="float:right;color:#fff">◆ ${esc(ob.label)} ${dist}m</span>` : '') + '</h4>' + (qs.length ? qs.map((q) => { const o = q.def.obj; const prog = o.type === 'kill' || o.type === 'collect' ? ` (${q.n || 0}/${o.n})` : o.type === 'beacon' ? ` (${q.n || 0}/3)` : ''; return `<div class="q ${q.def.main ? 'main' : ''} ${q.state === 'ready' ? 'ready' : ''}"><b>${esc(q.def.title)}${prog}</b><small>${q.state === 'ready' ? '✔ ギルドに報告しよう' : esc(q.def.desc)}</small></div>`; }).join('') : '<div class="q"><small>ギルドで依頼を受けよう</small></div>');
+    if (html !== this._qhtml) { this._qhtml = html; $('#hQuest').innerHTML = html; }
+  }
+  // ------------------------------------------------------------- menus
+  modalOpen() { return this.modal.classList.contains('on') || this.dlg.open || this.narr.open || this.screen.classList.contains('on'); }
+  toggleMenu() { if (this.modal.classList.contains('on')) this.menus.back(); else if (!this.dlg.open && !this.narr.open && !this.screen.classList.contains('on')) this.menus.openRing(); }
+  openDuel() { this.menus.openDuel(); }
+  choice(title, text, opts) { return this.menus.choice(title, text, opts); }
+  openSmith() { this.menus.openSmith(); } openShop() { this.menus.openShop(); } openInn() { this.menus.openInn(); } openGate() { this.menus.openGate(); } openGuild(t) { this.menus.openGuild(t); }
+  // ------------------------------------------------------------- screens
+  deathScreen() {
+    return new Promise((res) => {
+      this.screen.innerHTML = `<div class="death"><h1>HPが尽きた…</h1><p>意識が遠のいていく。けれど、鐘の音が聞こえる――</p><button class="btn" id="dsGo">鐘のもとで目覚める</button></div>`;
+      this.screen.classList.add('on'); this.audio.music(null);
+      $('#dsGo').onclick = () => { this.audio.play('ui_ok'); this.screen.classList.remove('on'); this.screen.innerHTML = ''; res(); };
+    });
+  }
+  credits(lines, trueEnd) {
+    return new Promise((res) => {
+      const g = this.game;
+      const ps = ['player', 'mira', 'rio', 'garrd', 'elna'].map((id) => `<img src="${this.portrait(id)}">`).join('');
+      this.screen.innerHTML = `<div class="credits"><div class="mask"><div class="roll" id="crRoll">${lines.map(([a, b], i) => `<div>${i === 0 ? `<p class="big">${esc(a)}</p>` : `<h3>${esc(a)}</h3><p>${esc(b)}</p>`}</div>`).join('')}</div></div><div class="portraits">${ps}</div>
+        <div class="end" id="crEnd"><h1>${trueEnd ? 'THE END' : '第一章　完'}</h1><p>${trueEnd ? '頂への道は、ここで終わる。――だが剣の研鑽に終わりはない。' : '塔の攻略は続く――第4層から第100層が解放されました。'}</p><button class="btn" id="crGo">冒険を続ける</button></div></div>`;
+      this.screen.classList.add('on'); this.hud.classList.add('hide');
+      const roll = $('#crRoll'); const H = roll.scrollHeight; let y = 0; const t0 = performance.now();
+      const dur = 26000; let skip = false;
+      const step = () => { const u = Math.min(1, (performance.now() - t0) / dur); const mh = roll.parentElement.clientHeight; y = -(mh + H) * u; roll.style.transform = `translateY(${y}px)`; if (u < 1 && !skip) requestAnimationFrame(step); else { $('#crEnd').classList.add('on'); roll.style.display = 'none'; } };
+      requestAnimationFrame(step);
+      this.screen.querySelector('.credits').addEventListener('click', (e) => { if (e.target.id !== 'crGo') skip = true; });
+      $('#crGo').onclick = () => { this.audio.play('ui_ok'); this.screen.classList.remove('on'); this.screen.innerHTML = ''; this.hud.classList.remove('hide'); res(); };
+      void g;
+    });
+  }
+  frame(dt, game) { this.tickDialog(dt); this.overlay.draw(game, dt); }
+}
+export { SKILL_BY_ID };

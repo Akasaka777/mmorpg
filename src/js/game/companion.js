@@ -1,0 +1,65 @@
+// Party companion: follows the player, engages nearby enemies, and chats now and then.
+// Enemies keep targeting the player, so companions never die; their damage scales with the player's attack.
+import * as THREE from 'three';
+import { Actor } from './actor.js';
+import { playerType } from '../data/cast.js';
+import { rand, pick } from '../core/util.js';
+
+const BARKS = ['そっちは任せた！', 'いい調子！', '囲まれないように！', '回復は早めにね！', 'まだいける！', 'ナイス！'];
+
+export class Companion extends Actor {
+  constructor(game, def, slot, x, z) {
+    const gear = { weapon: { uid: 'cw_' + def.id, wtype: def.wtype, rarity: 1 }, shield: def.shield ? { uid: 'cs_' + def.id, slot: 'shield', look: 'round', rarity: 1 } : null };
+    super(game, playerType(def.app, gear), { x, z, radius: 0.45, trailColor: 0xbfe8ff });
+    this.def = def; this.slot = slot; this.name = def.name; this.isCompanion = true;
+    this.atkT = rand(0.5, 1.2); this.combo = 0; this.target = null; this.barkT = rand(12, 25);
+    this.bubble = null; this.bubbleT = 0;
+  }
+  say(text, t = 3) { this.bubble = text; this.bubbleT = t; }
+  pickTarget() {
+    const g = this.game, p = g.player; let best = null, bd = 1e9;
+    for (const e of g.enemies) {
+      if (e.dead || e.state === 'dormant' || e.duelist || e.friendly) continue;
+      const dp = Math.hypot(e.x - p.x, e.z - p.z); if (dp > 16) continue;
+      const d = this.distTo(e); if (d < bd) { bd = d; best = e; }
+    }
+    return best;
+  }
+  update(dt) {
+    const g = this.game, p = g.player; if (!p) return;
+    this.bubbleT -= dt; if (this.bubbleT <= 0) this.bubble = null;
+    let speed = 0;
+    // stay with the player (teleport if left far behind, e.g. after a dash or warp)
+    const dP = this.distTo(p);
+    if (dP > 40) { const a = p.face + Math.PI + (this.slot ? 0.7 : -0.7); this.x = p.x + Math.sin(a) * 2.5; this.z = p.z + Math.cos(a) * 2.5; [this.x, this.z] = g.area.col.resolve(this.x, this.z, this.radius); }
+    if (!this.target || this.target.dead || this.target.state === 'dormant' || Math.hypot(this.target.x - p.x, this.target.z - p.z) > 18) this.target = g.cutscene ? null : this.pickTarget();
+    const t = this.target;
+    if (t && !g.cutscene) {
+      const want = t.radius + 1.6, d = this.distTo(t);
+      if (d > want && !this.anim.acting) { this.turnTo(this.angleTo(t), 9, dt); speed = Math.min(this.def.slow ? 5.5 : 6.5, (d - want) * 4 + 1); this.moveBy(this.dirX() * speed * dt, this.dirZ() * speed * dt); }
+      else if (!this.anim.acting) this.turnTo(this.angleTo(t), 9, dt);
+      this.atkT -= dt;
+      if (this.atkT <= 0 && d < want + 0.8 && !this.anim.acting) {
+        this.atkT = this.def.fast ? rand(0.7, 1.1) : this.def.slow ? rand(1.6, 2.2) : rand(1.1, 1.6);
+        this.face = this.angleTo(t); const anim = ['slash1', 'slash2', 'slash3'][this.combo++ % 3];
+        this.anim.play(anim, { speed: this.def.fast ? 1.35 : this.def.slow ? 0.85 : 1.05, onEvent: (ev) => { if (ev === 'hit') this.strike(t); } });
+      }
+    } else {
+      // follow formation behind the player
+      const a = p.face + Math.PI + (this.slot ? 0.75 : -0.75); const fx = p.x + Math.sin(a) * 2.6, fz = p.z + Math.cos(a) * 2.6;
+      const dx = fx - this.x, dz = fz - this.z, d = Math.hypot(dx, dz);
+      if (d > 1.2 && !this.anim.acting) { this.turnTo(Math.atan2(dx, dz), 8, dt); speed = Math.min(p.stats.moveSpeed * 1.15, d * 2.4); this.moveBy(this.dirX() * speed * dt, this.dirZ() * speed * dt); }
+      else this.turnTo(p.face, 3, dt);
+    }
+    this.barkT -= dt;
+    if (this.barkT <= 0) { this.barkT = rand(18, 34); if (t) this.say(pick(BARKS), 2.5); }
+    this.speed = speed; this.syncPuppet(dt, { speed });
+  }
+  strike(t) {
+    const g = this.game; if (!t || t.dead || t.state === 'dormant' || this.distTo(t) > t.radius + 3) return;
+    const S = g.player.stats; const dmg = Math.max(1, Math.round(S.atk * this.def.mul * rand(0.9, 1.1) * 60 / (60 + t.def)));
+    t.takeDamage(dmg, { dir: [Math.sin(this.face), Math.cos(this.face)], knock: 0.35, poise: this.def.slow ? 2 : 1, ally: true });
+    g.fx.hitSpark(new THREE.Vector3(t.x, t.y + Math.min(1.6, (t.height || 1.4) * 0.6), t.z), '#bfe8ff');
+    g.audio.play('hit', { vol: 0.3, rate: rand(1.1, 1.25) });
+  }
+}

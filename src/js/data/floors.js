@@ -1,0 +1,58 @@
+// Floor definitions. Floors 1-3 are hand-authored (story chapter); 4-100 are generated from templates.
+import { THEME_CYCLE } from './themes.js';
+import { RNG } from '../core/util.js';
+
+const HAND = [
+  { id: 1, title: '風渡る始まりの草原', town: '始まりの街 リュミエール', theme: 'meadow', seed: 1101, mirror: false,
+    zones: [ { name: '風見の丘', enemies: ['slime', 'rabbit'] }, { name: '白詰草の野', enemies: ['rabbit', 'slime', 'wolf'] }, { name: '灰狼の古道', enemies: ['wolf', 'rabbit'] }, { name: '塔前の石畳', enemies: ['wolf', 'boar'] }, { name: '静寂の森', enemies: ['boar', 'wolf'], elite: { type: 'boar', name: '暴れ角のドドン', scale: 1.6 } } ],
+    lv: [1, 6], dungeon: { enemies: ['wolf', 'slime_blue', 'boar'], lv: [6, 7] },
+    boss: { id: 'wolf_king', type: 'wolf_king', name: '牙王ルプス', title: '草原の守護者', lv: 8, ai: 'beast', scale: 2.7, hp: 2600 } },
+  { id: 2, title: '紅岩の大峡谷', town: '鉱山町 カルドラ', theme: 'canyon', seed: 2203, mirror: true,
+    zones: [ { name: '赤土の街道', enemies: ['bat', 'bandit'] }, { name: '風蝕の岩棚', enemies: ['bandit', 'iron_boar'] }, { name: '黒鴉の隠れ谷', enemies: ['bandit', 'bat', 'golem_small'] }, { name: '巨像の足跡', enemies: ['golem_small', 'iron_boar'] }, { name: '落日の採掘場', enemies: ['golem_small', 'bat'], elite: { type: 'bandit_boss', name: '黒鴉団首領ヴォルク', scale: 1.15 } } ],
+    lv: [7, 13], dungeon: { enemies: ['golem_small', 'bat', 'bandit'], lv: [13, 14] },
+    boss: { id: 'golem_boss', type: 'golem_boss', name: '岩窟の巨像ゴルドロス', title: '峡谷の守護者', lv: 15, ai: 'golem', scale: 2.5, hp: 4800 } },
+  { id: 3, title: '霧纏う幽玄の森', town: '霧の村 ノクスヴェイル', theme: 'mistwood', seed: 3307, mirror: false,
+    zones: [ { name: '月影の小径', enemies: ['wisp', 'shadow_wolf'] }, { name: '朽ちた墓所', enemies: ['skeleton', 'wisp'] }, { name: '霧の湖畔', enemies: ['shadow_wolf', 'skeleton'] }, { name: '亡霊の回廊', enemies: ['skeleton', 'wisp_dark'] }, { name: '古城の外郭', enemies: ['skeleton', 'shadow_wolf'], elite: { type: 'knight_boss', name: '彷徨う近衛騎士', scale: 1.05 } } ],
+    lv: [14, 20], dungeon: { enemies: ['skeleton', 'wisp_dark', 'shadow_wolf'], lv: [20, 21] },
+    boss: { id: 'knight_boss', type: 'knight_boss', name: '亡霊騎士王ヴァルガ', title: '霧城の守護者', lv: 22, ai: 'knight', scale: 2.2, hp: 7600 } },
+];
+
+const TOWN_NAMES = ['アルデン', 'ベルフォート', 'シルヴァナ', 'ドラグモア', 'エルメス', 'フィオレ', 'グラナート', 'ハーヴェン', 'イリス', 'ヨルムント', 'カナリア', 'ルクスヴィル', 'モルゲン', 'ネーベル', 'オルティア', 'プリム', 'クォーツ', 'ローゼン', 'ソルティア', 'テラノス'];
+const TITLE_PARTS = { meadow: ['碧風の丘陵', '星屑の草原', '揺り籠の野'], canyon: ['灼熱の断崖', '砂塵の峡谷', '琥珀の岩原'], mistwood: ['宵闇の樹海', '霧雨の湿原', '月光の森'], snow: ['白銀の雪原', '氷晶の高原', '凍て星の峰'], sakura: ['花吹雪の庭園', '薄紅の丘', '春霞の里'], volcano: ['紅蓮の火山帯', '灰燼の荒野', '溶岩の大地'] };
+const ENEMY_SETS = { meadow: ['slime', 'rabbit', 'wolf', 'boar'], canyon: ['bat', 'bandit', 'iron_boar', 'golem_small'], mistwood: ['wisp', 'shadow_wolf', 'skeleton', 'wisp_dark'], snow: ['slime_blue', 'wolf', 'golem_small', 'wisp'], sakura: ['slime', 'rabbit', 'bandit', 'wisp'], volcano: ['fire_bat', 'slime_red', 'golem_small', 'iron_boar'] };
+const BOSS_TEMPLATES = [
+  { type: 'wolf_king', ai: 'beast', names: ['天狼', '嵐牙', '月喰い', '雷吼'], suffix: 'の獣王', scale: 2.7 },
+  { type: 'golem_boss', ai: 'golem', names: ['鉄壁', '紅蓮', '氷河', '黄昏'], suffix: 'の巨像', scale: 2.5 },
+  { type: 'knight_boss', ai: 'knight', names: ['黒曜', '蒼炎', '深淵', '白夜'], suffix: 'の騎士王', scale: 2.2 },
+  { type: 'slime_king', ai: 'slime', names: ['黄金', '虹色', '暴食', '千変'], suffix: 'のスライム王', scale: 3.2 },
+];
+
+const cache = new Map();
+export function getFloor(n) {
+  if (cache.has(n)) return cache.get(n);
+  let f;
+  if (n <= HAND.length) f = { ...HAND[n - 1] };
+  else {
+    const rng = new RNG(n * 7919 + 13);
+    const theme = THEME_CYCLE[(n - 1) % THEME_CYCLE.length];
+    const set = ENEMY_SETS[theme];
+    const lv0 = 14 + n * 6;
+    const zoneNames = ['の外れ', 'の丘', 'の谷', 'の奥地', 'の秘境'];
+    const t = TITLE_PARTS[theme][n % 3];
+    const tmpl = BOSS_TEMPLATES[(n - 4) % BOSS_TEMPLATES.length];
+    f = {
+      id: n, title: t, town: TOWN_NAMES[(n - 4) % TOWN_NAMES.length] + (n > 23 ? ['・ノヴァ', '・アルタ', '・ゼニス', '・ルーメ'][Math.floor((n - 24) / 20) % 4] : ''), theme, seed: 1000 + n * 101, mirror: n % 2 === 0, variantHue: ((n * 0.137) % 1) - 0.5,
+      zones: zoneNames.map((zn, i) => ({ name: t.replace(/の.*$/, '') + zn, enemies: [set[i % 4], set[(i + 1) % 4], set[(i + 2) % 4]].slice(0, 2 + (i % 2)), ...(i === 4 ? { elite: { type: set[3], name: '異形の' + ['番人', '暴君', '徘徊者'][n % 3], scale: 1.7 } } : {}) })),
+      lv: [lv0, lv0 + 5], dungeon: { enemies: set.slice(1), lv: [lv0 + 5, lv0 + 6] },
+      boss: { id: tmpl.type, type: tmpl.type, name: (n === 100 ? '管理者オルド' : tmpl.names[Math.floor(n / 4) % 4] + tmpl.suffix), title: `第${n}層の守護者`, lv: lv0 + 8, ai: n === 100 ? 'knight' : tmpl.ai, scale: tmpl.scale, hp: Math.round(2600 * Math.pow(1.22, n - 1)), variant: n !== 100 },
+      generated: true,
+    };
+    if (n === 100) { f.title = '天頂の聖域'; f.town = '最終拠点 ゼニス'; f.theme = 'sakura'; f.boss.type = 'ordo_boss'; f.boss.id = 'ordo_boss'; f.boss.scale = 2.4; f.boss.title = '塔の管理者'; f.boss.final = true; }
+    void rng;
+  }
+  f.name = `第${n}層`;
+  cache.set(n, f);
+  return f;
+}
+export const LAST_STORY_FLOOR = 3;
+export const MAX_FLOOR = 100;

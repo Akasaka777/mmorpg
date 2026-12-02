@@ -1,0 +1,85 @@
+{
+ "music": {
+  "title": {
+   "loop": true,
+   "len": 45.714285714285715
+  },
+  "town": {
+   "loop": true,
+   "len": 36.92306122448979
+  },
+  "field": {
+   "loop": true,
+   "len": 58.18181405895692
+  },
+  "dungeon": {
+   "loop": true,
+   "len": 45.714285714285715
+  },
+  "boss": {
+   "loop": true,
+   "len": 51.2
+  },
+  "ordo": {
+   "loop": true,
+   "len": 28.235283446712018
+  },
+  "ending": {
+   "loop": true,
+   "len": 75.78945578231293
+  },
+  "victory": {
+   "loop": false,
+   "len": 10
+  },
+  "boss2": {
+   "loop": true,
+   "len": 51.2
+  }
+ },
+ "sfx": [
+  "swing",
+  "swing_heavy",
+  "whiff",
+  "hit",
+  "hit_crit",
+  "guard",
+  "parry",
+  "hurt",
+  "dodge",
+  "dash",
+  "art",
+  "slam",
+  "roar",
+  "boss_intro",
+  "windup",
+  "boss_windup",
+  "enemy_swing",
+  "throw",
+  "magic",
+  "kill",
+  "vanish",
+  "levelup",
+  "quest",
+  "fanfare",
+  "potion",
+  "heal",
+  "coin",
+  "equip",
+  "upgrade",
+  "anvil",
+  "chest",
+  "fire",
+  "ui_ok",
+  "ui_open",
+  "ui_close",
+  "deny",
+  "step",
+  "blip",
+  "bell",
+  "ordo_appear",
+  "down",
+  "result",
+  "warp"
+ ]
+}
