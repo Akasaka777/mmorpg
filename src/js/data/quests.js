@@ -2,19 +2,19 @@
 export const QUESTS = {
   m1_1: { floor: 1, main: true, title: '剣の徒、最初の一歩', desc: '北門を出た先「風見の丘」でグリーンジェルを3体倒そう。', obj: { type: 'kill', targets: ['slime'], n: 3 }, reward: { exp: 45, cr: 100, items: { potion_s: 3 } }, next: 'm1_2', hint: '左クリックで攻撃。連打でコンボになる。' },
   m1_2: { floor: 1, main: true, title: '灰狼の古道', desc: '街道を荒らすグレイウルフを4体討伐する。', obj: { type: 'kill', targets: ['wolf'], n: 4 }, reward: { exp: 140, cr: 220, items: { potion_s: 2, tonic_atk: 1 } }, next: 'm1_3', hint: '右クリック長押しでガード。敵の攻撃が当たる瞬間、ガード中に左クリックでパリィ！' },
-  m1_3: { floor: 1, main: true, title: '草原の守護者', desc: '白亜の塔の北側にある迷宮へ入り、最奥の守護者《牙王ルプス》を討て。', obj: { type: 'boss', floor: 1 }, reward: { exp: 300, cr: 600 }, next: 'm2_1', hint: '塔の入口は北側。安息の結晶でHPを回復できる。' },
+  m1_3: { floor: 1, main: true, title: '草原の守護者', desc: '草原のどこかに隠された迷宮塔を探し出し、階段で最上階へ登って守護者《牙王ルプス》を討て。', obj: { type: 'boss', floor: 1 }, reward: { exp: 300, cr: 600 }, next: 'm2_1', hint: '迷宮塔は霧に覆われた島のどこかにある。ミニマップの点線の円（捜索範囲）を目指そう。塔の中は階段で上の階へ。' },
   s1_1: { floor: 1, title: 'ツノウサギの間引き', giver: 'board', desc: '畑を荒らすツノウサギを5体狩ってほしい。', obj: { type: 'kill', targets: ['rabbit'], n: 5 }, reward: { exp: 70, cr: 160, items: { fang: 2 } } },
   s1_2: { floor: 1, title: '静寂の森の暴れ者', giver: 'board', desc: '東の「静寂の森」に巨大なイノシシ《暴れ角のドドン》が出る。討伐を頼む。', obj: { type: 'elite', floor: 1 }, reward: { exp: 220, cr: 420, items: { gem: 1, potion_m: 1 } } },
   s1_3: { floor: 1, title: '鍛冶屋の頼みごと', giver: 'garrd', desc: '獣の毛皮を3枚、鍛冶屋ガルドに届ける。', obj: { type: 'collect', item: 'fur', n: 3 }, reward: { exp: 90, cr: 150, items: { fang: 2, potion_s: 2 } } },
   m2_1: { floor: 2, main: true, title: '鉱山町の異変', desc: '旅人を襲う「黒鴉団」の盗賊を5人退治する。', obj: { type: 'kill', targets: ['bandit'], n: 5 }, reward: { exp: 420, cr: 600, items: { potion_m: 2 } }, next: 'm2_2' },
-  m2_2: { floor: 2, main: true, title: '黒鴉団の首領', desc: '「落日の採掘場」に潜む首領ヴォルクを打ち倒せ。', obj: { type: 'elite', floor: 2 }, reward: { exp: 700, cr: 900, items: { gem: 1 } }, next: 'm2_3', hint: '採掘場は塔の東側にある。' },
-  m2_3: { floor: 2, main: true, title: '峡谷の守護者', desc: '迷宮の奥に座す《岩窟の巨像ゴルドロス》を討て。', obj: { type: 'boss', floor: 2 }, reward: { exp: 900, cr: 1400 }, next: 'm3_1' },
+  m2_2: { floor: 2, main: true, title: '黒鴉団の首領', desc: '「落日の採掘場」に潜む首領ヴォルクを打ち倒せ。', obj: { type: 'elite', floor: 2 }, reward: { exp: 700, cr: 900, items: { gem: 1 } }, next: 'm2_3', hint: '首領の縄張りはミニマップの◆印の先。Esc → MAP で全体マップも確認できる。' },
+  m2_3: { floor: 2, main: true, title: '峡谷の守護者', desc: '峡谷のどこかにそびえる迷宮塔を見つけ、最上階に座す《岩窟の巨像ゴルドロス》を討て。', obj: { type: 'boss', floor: 2 }, reward: { exp: 900, cr: 1400 }, next: 'm3_1' },
   s2_1: { floor: 2, title: '洞窟蝙蝠の群れ', giver: 'board', desc: 'ケイブバットを6体退治してほしい。', obj: { type: 'kill', targets: ['bat'], n: 6 }, reward: { exp: 300, cr: 450, items: { potion_m: 1 } } },
   s2_2: { floor: 2, title: '良質な鉄を求む', giver: 'garrd', desc: '鉄鉱石を4つガルドに届ける。', obj: { type: 'collect', item: 'iron', n: 4 }, reward: { exp: 260, cr: 400, items: { gem: 1 } } },
   s2_3: { floor: 2, title: '動く岩', giver: 'board', desc: 'ストーンゴーレムを3体破壊せよ。', obj: { type: 'kill', targets: ['golem_small'], n: 3 }, reward: { exp: 360, cr: 520, items: { core: 2 } } },
   m3_1: { floor: 3, main: true, title: '霧の向こうへ', desc: '墓所から溢れたスケルトン兵を6体倒す。', obj: { type: 'kill', targets: ['skeleton'], n: 6 }, reward: { exp: 1100, cr: 1200, items: { potion_m: 2 } }, next: 'm3_2' },
   m3_2: { floor: 3, main: true, title: '灯火を掲げよ', desc: '森に点在する3つの古い篝火に火を灯し、古城への道を照らす。', obj: { type: 'beacon', n: 3 }, reward: { exp: 1200, cr: 1500, items: { gem: 1 } }, next: 'm3_3', hint: '篝火はミニマップの◆印。近づいてFキー。' },
-  m3_3: { floor: 3, main: true, title: '霧城の守護者', desc: '迷宮の最奥、《亡霊騎士王ヴァルガ》を討て。', obj: { type: 'boss', floor: 3 }, reward: { exp: 2000, cr: 3000 }, next: null },
+  m3_3: { floor: 3, main: true, title: '霧城の守護者', desc: '霧の森に隠れた迷宮塔を探し、最上階の《亡霊騎士王ヴァルガ》を討て。', obj: { type: 'boss', floor: 3 }, reward: { exp: 2000, cr: 3000 }, next: null },
   s3_1: { floor: 3, title: '迷い火の浄化', giver: 'board', desc: 'ウィスプを6体鎮めてほしい。', obj: { type: 'kill', targets: ['wisp', 'wisp_dark'], n: 6 }, reward: { exp: 900, cr: 900, items: { ecto: 2 } } },
   s3_2: { floor: 3, title: '彷徨う近衛騎士', giver: 'board', desc: '古城の外郭を彷徨う近衛騎士を眠らせてほしい。', obj: { type: 'elite', floor: 3 }, reward: { exp: 1500, cr: 1600, items: { gem: 2 } } },
   s3_3: { floor: 3, title: '霊光の研究', giver: 'elna', desc: '霊光の欠片を4つエルナに届ける。', obj: { type: 'collect', item: 'ecto', n: 4 }, reward: { exp: 800, cr: 1000, items: { potion_l: 1 } } },
@@ -22,7 +22,7 @@ export const QUESTS = {
 // generated quests for floors 4-100
 export function genQuests(floor, f) {
   const out = {};
-  out['g' + floor + '_boss'] = { floor, main: true, title: `${f.name}の守護者`, desc: `迷宮の奥に待つ《${f.boss.name}》を討て。`, obj: { type: 'boss', floor }, reward: { exp: Math.round(300 * Math.pow(1.18, floor)), cr: Math.round(500 * Math.pow(1.15, floor)) }, next: floor < 100 ? 'g' + (floor + 1) + '_boss' : null };
+  out['g' + floor + '_boss'] = { floor, main: true, title: `${f.name}の守護者`, desc: `島に隠れた迷宮塔を探し出し、最上階に待つ《${f.boss.name}》を討て。`, obj: { type: 'boss', floor }, reward: { exp: Math.round(300 * Math.pow(1.18, floor)), cr: Math.round(500 * Math.pow(1.15, floor)) }, next: floor < 100 ? 'g' + (floor + 1) + '_boss' : null };
   const t = f.zones[1].enemies[0];
   out['g' + floor + '_hunt'] = { floor, title: '討伐依頼：' + f.zones[1].name, giver: 'board', desc: `周辺の魔物を10体討伐する。`, obj: { type: 'kill', targets: f.zones.flatMap((z) => z.enemies), n: 10 }, reward: { exp: Math.round(120 * Math.pow(1.17, floor)), cr: Math.round(200 * Math.pow(1.14, floor)), items: { potion_m: 2 } } };
   out['g' + floor + '_elite'] = { floor, title: '強敵出現：' + (f.zones[4].elite ? f.zones[4].elite.name : ''), giver: 'board', desc: `${f.zones[4].name}に現れた強敵を倒せ。`, obj: { type: 'elite', floor }, reward: { exp: Math.round(250 * Math.pow(1.17, floor)), cr: Math.round(400 * Math.pow(1.14, floor)), items: { gem: 1 } } };

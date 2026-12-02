@@ -1,88 +1,83 @@
-// Player controller: movement, 3/4-hit combo, guard, parry, dodge, Arts (skills), potions.
+// Player controller: movement, jump (Space), dodge (Shift), weapon-specific combos, guard/parry,
+// four selectable sword skills (keys 1-4), potions.
 import * as THREE from 'three';
 import { Actor } from './actor.js';
 import { playerType } from '../data/cast.js';
 import { computeStats, equippedItem } from './stats.js';
-import { SKILL_BY_ID } from '../data/skills.js';
-import { ITEMS } from '../data/items.js';
+import { SKILL_BY_ID, artUsable } from '../data/skills.js';
+import { ITEMS, WEAPON_TYPES, SLOTS } from '../data/items.js';
 import { clamp, wrapAngle, rand, damp } from '../core/util.js';
-import { spawnAfterimage } from '../puppet/puppet.js';
+import { afterimage3D } from '../model/fx3d.js';
+import { Projectile } from './enemy.js';
 
-const COMBO = [
-  { anim: 'slash1', mul: 1.0, lunge: 0.9, knock: 0.5, poise: 1, stop: 0.05 },
-  { anim: 'slash2', mul: 1.1, lunge: 0.8, knock: 0.5, poise: 1, stop: 0.05 },
-  { anim: 'slash3', mul: 1.45, lunge: 1.4, knock: 1.1, poise: 2, stop: 0.08 },
-  { anim: 'slash4', mul: 1.9, lunge: 1.6, knock: 2.0, poise: 3, stop: 0.1, aoe: 1.2 },
-];
+const STEP = { slash1: { mul: 1.0, lunge: 0.9, knock: 0.5, poise: 1, stop: 0.05 }, slash2: { mul: 1.1, lunge: 0.8, knock: 0.5, poise: 1, stop: 0.05 }, slash3: { mul: 1.3, lunge: 1.4, knock: 1.0, poise: 2, stop: 0.07 }, slash4: { mul: 1.8, lunge: 1.6, knock: 2.0, poise: 3, stop: 0.1, aoe: 1.2 } };
 const RARITY_TRAIL = [0xbfe8ff, 0x9ef0a0, 0x8fd0ff, 0xd59bff, 0xffd36b];
+const SKILL_ANIM = { thrust: 'arts_thrust', spin: 'arts_spin', flurry: 'arts_flurry', smash: 'arts_smash', cross: 'arts_cross', twin: 'arts_twin', breaker: 'slash4', iai: 'arts_iai', meteor: 'arts_meteor', shadow: 'slash1', bash: 'arts_bash', fortress: 'guard_hold', warcry: 'victory', wave: 'slash1', nova: 'arts_smash', cyclone: 'arts_spin', ultimate: 'arts_flurry' };
 
 export class Player extends Actor {
   constructor(game, save) {
     super(game, playerType(save.app, Player.gearOf(save)), { radius: 0.45 });
-    this.save = save;
-    this.buffs = {};
-    this.recompute();
-    this.hp = this.stats.maxHp;
+    this.save = save; this.buffs = {}; this.recompute(); this.hp = this.stats.maxHp;
     this.state = 'move'; this.combo = 0; this.comboWindow = 0; this.queued = false;
     this.parryT = 0; this.parryCd = 0; this.dodgeT = 0; this.dodgeCd = 0; this.iframe = 0; this.dodgeDir = [0, 1];
-    this.cd = { sonic: 0, circle: 0, flurry: 0, smash: 0 };
-    this.counterT = 0; this.lastStandCd = 0; this.hurtT = 0; this.dashT = 0; this.hitSet = new Set();
-    this.moveDir = [0, 0]; this.ghostT = 0; this.stepT = 0; this.invuln = 0;
+    this.cd = {}; this.counterT = 0; this.lastStandCd = 0; this.hurtT = 0; this.dashT = 0; this.hitSet = new Set();
+    this.moveDir = [0, 0]; this.ghostT = 0; this.stepT = 0; this.invuln = 0; this.fortressT = 0; this.combatT = 99;
     this.refreshTrail();
   }
-  static gearOf(save) { return { weapon: equippedItem(save, 'weapon'), armor: equippedItem(save, 'armor') }; }
-  buffValues() { const o = {}; for (const k in this.buffs) if (this.buffs[k].t > 0) o[k] = this.buffs[k].amount; return o; }
-  recompute() { const ratio = this.stats ? this.hp / this.stats.maxHp : 1; this.stats = computeStats(this.save, this.buffValues()); if (this.hp !== undefined) this.hp = Math.min(this.stats.maxHp, Math.max(1, Math.round(this.stats.maxHp * ratio))); }
+  static gearOf(save) { const o = {}; for (const s of SLOTS) o[s] = equippedItem(save, s); return o; }
+  buffValues() { const o = {}; for (const k in this.buffs) if (this.buffs[k].t > 0) o[k] = (o[k] || 0) + this.buffs[k].amount; return o; }
+  recompute() { const ratio = this.stats ? this.hp / this.stats.maxHp : 1; this.stats = computeStats(this.save, this.buffValues(), ratio); if (this.game.devFlag && this.game.devFlag('fast')) this.stats.moveSpeed *= 2; if (this.hp !== undefined) this.hp = Math.min(this.stats.maxHp, Math.max(1, Math.round(this.stats.maxHp * ratio))); }
   refreshTrail() { const w = this.stats.weapon; if (this.trail) this.trail.setColor(RARITY_TRAIL[w ? w.rarity : 0]); }
   refreshLook() {
-    const g = this.game; const old = this.puppet;
-    const type = playerType(this.save.app, Player.gearOf(this.save));
+    const g = this.game; const type = playerType(this.save.app, Player.gearOf(this.save));
     if (type === this.type) return;
-    const trailWas = this.trail;
-    g.world.remove(this.root); old.dispose();
+    g.world.remove(this.root); this.model.dispose(); if (this.trail) this.trail.dispose();
     const fresh = new Actor(g, type, { radius: 0.45 });
-    this.type = type; this.puppet = fresh.puppet; this.anim = fresh.anim; this.root = fresh.root; this.trail = fresh.trail; this.trailPts = fresh.trailPts; this.height = fresh.height;
-    if (trailWas) trailWas.mesh.removeFromParent();
+    this.type = type; this.model = this.puppet = fresh.model; this.anim = fresh.anim; this.root = fresh.root; this.trail = fresh.trail; this.weaponLen = fresh.weaponLen; this.height = fresh.height;
     this.refreshTrail();
   }
   get alive() { return !this.dead; }
-  heal(n) { const before = this.hp; this.hp = Math.min(this.stats.maxHp, this.hp + n); return this.hp - before; }
-
-  // ------------------------------------------------------------------ main update
+  get airborne() { return this.lift > 0.02; }
+  heal(n) { const b = this.hp; this.hp = Math.min(this.stats.maxHp, this.hp + n); return this.hp - b; }
+  skillSlot(i) { const id = this.save.skillSet[i]; return id ? SKILL_BY_ID[id] : null; }
+  skillReady(s) { return s && this.save.skills[s.id] > 0 && artUsable(s, this.stats.wtype, this.stats.hasShield) && !(this.cd[s.id] > 0); }
   update(dt, input) {
     const g = this.game, S = this.stats;
     for (const k in this.cd) this.cd[k] = Math.max(0, this.cd[k] - dt);
     for (const k in this.buffs) { const b = this.buffs[k]; if (b.t > 0) { b.t -= dt; if (b.t <= 0) { delete this.buffs[k]; this.recompute(); } } }
     this.parryT = Math.max(0, this.parryT - dt); this.parryCd = Math.max(0, this.parryCd - dt); this.dodgeCd = Math.max(0, this.dodgeCd - dt);
     this.iframe = Math.max(0, this.iframe - dt); this.counterT = Math.max(0, this.counterT - dt); this.lastStandCd = Math.max(0, this.lastStandCd - dt);
-    this.comboWindow = Math.max(0, this.comboWindow - dt); this.invuln = Math.max(0, this.invuln - dt);
+    this.comboWindow = Math.max(0, this.comboWindow - dt); this.invuln = Math.max(0, this.invuln - dt); this.fortressT = Math.max(0, this.fortressT - dt); this.combatT += dt;
+    if (S.valor && ((this.hp / S.maxHp < 0.4) !== this._valorOn)) { this._valorOn = this.hp / S.maxHp < 0.4; this.recompute(); }
+    if (S.regen && this.combatT > 4 && !this.dead && this.hp < S.maxHp) this.heal(S.maxHp * S.regen * dt);
+    // vertical motion (jump / gravity)
+    if (this.lift > 0 || this.vy > 0) { this.vy -= 24 * dt; this.lift += this.vy * dt; if (this.lift <= 0) { this.lift = 0; this.vy = 0; g.fx.dust(new THREE.Vector3(this.x, this.y + 0.05, this.z), 5); g.audio.play('step', { vol: 0.35, rate: 0.8 }); } }
     if (this.dead) { this.syncPuppet(dt, { speed: 0 }); return; }
-    // camera-relative movement input
     const mv = input ? input.moveVector() : [0, 0];
-    const yaw = g.cam.yaw;
-    const rx = Math.cos(yaw), rz = -Math.sin(yaw), fx = -Math.sin(yaw), fz = -Math.cos(yaw);
+    const yaw = g.cam.yaw; const rx = Math.cos(yaw), rz = -Math.sin(yaw), fx = -Math.sin(yaw), fz = -Math.cos(yaw);
     let wx = rx * mv[0] + fx * mv[1], wz = rz * mv[0] + fz * mv[1];
     const has = Math.hypot(wx, wz) > 0.01; if (has) { const l = Math.hypot(wx, wz); wx /= l; wz /= l; }
     this.moveDir = has ? [wx, wz] : [0, 0];
     const I = input && input.enabled ? input : null;
     const atkPressed = I && I.mouse.leftPressed, guardHeld = I && I.mouse.right;
-    let targetSpeed = 0, speedMul = 1, allowTurn = true;
-
+    const dodgePressed = I && I.hit('shiftleft', 'shiftright'), jumpPressed = I && I.hit('space');
+    let targetSpeed = 0, allowTurn = true;
     switch (this.state) {
       case 'move': {
         if (atkPressed) { this.startAttack(this.comboWindow > 0 ? this.combo : 0); break; }
-        if (I && I.hit('space')) { this.startDodge(); break; }
-        if (guardHeld) { this.state = 'guard'; break; }
+        if (dodgePressed) { this.startDodge(); break; }
+        if (jumpPressed && !this.airborne) this.jump();
+        if (guardHeld && !this.airborne) { this.state = 'guard'; break; }
         const sk = I && this.skillKey(I); if (sk) { this.startSkill(sk); break; }
         if (I && I.hit('keyq')) { this.drinkBest(); break; }
-        targetSpeed = has ? S.moveSpeed : 0;
+        targetSpeed = has ? S.moveSpeed * (this.airborne ? 0.9 : 1) : 0;
         break;
       }
       case 'guard': {
         if (!guardHeld && this.parryT <= 0 && !this.anim.acting) { this.state = 'move'; break; }
         if (atkPressed && this.parryCd <= 0) { this.parryT = S.parryWin; this.parryCd = 0.55; this.anim.play('parry', { speed: 1 }); g.audio.play('swing', { vol: 0.5, rate: 1.3 }); }
-        if (I && I.hit('space')) { this.startDodge(); break; }
-        targetSpeed = has ? S.moveSpeed * 0.38 : 0; allowTurn = true;
+        if (dodgePressed) { this.startDodge(); break; }
+        targetSpeed = has ? S.moveSpeed * 0.38 : 0;
         break;
       }
       case 'attack': case 'skill': {
@@ -91,116 +86,111 @@ export class Player extends Actor {
         const u = c.u || 0;
         if (atkPressed && this.state === 'attack') this.queued = true;
         if (this.state === 'attack') {
-          const step = COMBO[this.combo];
+          const step = STEP[this.stepAnim] || STEP.slash1;
           if (u < 0.5) { const sp = step.lunge / (c.dur * 0.5); this.moveBy(this.dirX() * sp * dt, this.dirZ() * sp * dt); }
           if (u < 0.3 && has) this.turnTo(Math.atan2(wx, wz), 6, dt);
           if (u > 0.58 && this.queued && this.combo + 1 < S.combo) { this.startAttack(this.combo + 1); break; }
-          if (u > 0.55 && I && I.hit('space')) { this.startDodge(); break; }
+          if (u > 0.5 && dodgePressed) { this.startDodge(); break; }
           if (u > 0.6 && guardHeld) { this.anim.stop(); this.state = 'guard'; break; }
-          if (u > 0.62) { const sk = I && this.skillKey(I); if (sk) { this.startSkill(sk); break; } }
-        } else {
-          this.updateSkill(dt, u, has, wx, wz);
-        }
+          if (u > 0.6) { const sk = I && this.skillKey(I); if (sk) { this.startSkill(sk); break; } }
+        } else this.updateSkill(dt, u, has, wx, wz);
         allowTurn = false;
         break;
       }
       case 'dodge': {
-        this.dodgeT -= dt;
-        const k = clamp(this.dodgeT / 0.3, 0, 1);
-        const sp = 15 * (0.35 + k * 0.9);
+        this.dodgeT -= dt; const k = clamp(this.dodgeT / 0.3, 0, 1); const sp = 15 * (0.35 + k * 0.9);
         this.moveBy(this.dodgeDir[0] * sp * dt, this.dodgeDir[1] * sp * dt);
-        this.ghostT -= dt; if (this.ghostT <= 0) { this.ghostT = 0.06; g.addGhost(spawnAfterimage(g.world, this.puppet, 0x7fd8ff, 0.3)); }
+        this.ghostT -= dt; if (this.ghostT <= 0) { this.ghostT = 0.06; g.addGhost(afterimage3D(g.world, this.model, 0x7fd8ff, 0.3)); }
         if (this.dodgeT <= 0) { this.state = 'move'; this.anim.stop(); }
-        allowTurn = false;
-        break;
+        allowTurn = false; break;
       }
-      case 'drink': {
-        targetSpeed = has ? S.moveSpeed * 0.45 : 0;
-        if (!this.anim.act.cur) this.state = 'move';
-        break;
-      }
-      case 'hurt': {
-        this.hurtT -= dt; if (this.hurtT <= 0) this.state = guardHeld ? 'guard' : 'move';
-        allowTurn = false;
-        break;
-      }
+      case 'drink': { targetSpeed = has ? S.moveSpeed * 0.45 : 0; if (!this.anim.act.cur) this.state = 'move'; break; }
+      case 'hurt': { this.hurtT -= dt; if (this.hurtT <= 0) this.state = guardHeld ? 'guard' : 'move'; allowTurn = false; break; }
     }
-    // velocity smoothing (snappy but not instant)
-    const tvx = this.moveDir[0] * targetSpeed * speedMul, tvz = this.moveDir[1] * targetSpeed * speedMul;
-    this.vx = damp(this.vx, tvx, 16, dt); this.vz = damp(this.vz, tvz, 16, dt);
-    if (this.state === 'move' || this.state === 'guard' || this.state === 'drink') this.moveBy(this.vx * dt, this.vz * dt);
-    else { this.vx *= 0.8; this.vz *= 0.8; }
-    this.speed = (this.state === 'move' || this.state === 'guard' || this.state === 'drink') ? Math.hypot(this.vx, this.vz) : 0;
+    const tvx = this.moveDir[0] * targetSpeed, tvz = this.moveDir[1] * targetSpeed;
+    this.vx = damp(this.vx, tvx, this.airborne ? 6 : 16, dt); this.vz = damp(this.vz, tvz, this.airborne ? 6 : 16, dt);
+    const free = this.state === 'move' || this.state === 'guard' || this.state === 'drink';
+    if (free || (this.airborne && this.state === 'attack')) this.moveBy(this.vx * dt, this.vz * dt); else { this.vx *= 0.8; this.vz *= 0.8; }
+    this.speed = free && !this.airborne ? Math.hypot(this.vx, this.vz) : 0;
     if (allowTurn && has && (this.state === 'move' || this.state === 'drink')) this.turnTo(Math.atan2(wx, wz), 14, dt);
     if (this.state === 'guard') { const t = g.nearestEnemy(this, 9); if (t) this.turnTo(this.angleTo(t), 10, dt); else if (has) this.turnTo(Math.atan2(wx, wz), 10, dt); }
-    // footstep dust
     if (this.speed > 3) { this.stepT -= dt * this.speed; if (this.stepT <= 0) { this.stepT = 2.2; g.fx.dust(new THREE.Vector3(this.x, this.y + 0.05, this.z), 2, g.area && g.area.theme ? g.area.theme.path : '#d8ccb0'); g.audio.play('step', { vol: 0.18, rate: rand(0.9, 1.15) }); } }
-    this.syncPuppet(dt, { speed: this.speed, guard: this.state === 'guard' && !this.anim.acting });
+    this.syncPuppet(dt, { speed: this.speed, guard: (this.state === 'guard' && !this.anim.acting) || this.fortressT > 0, air: this.airborne });
   }
+  jump() { this.vy = 7.4; this.lift = 0.01; this.game.audio.play('dodge', { vol: 0.5, rate: 1.3 }); this.game.fx.dust(new THREE.Vector3(this.x, this.y + 0.05, this.z), 4); }
   skillKey(I) {
-    const map = { digit1: 1, digit2: 2, digit3: 3, digit4: 4 };
-    for (const k in map) if (I.hit(k)) { const s = Object.values(SKILL_BY_ID).find((q) => q.key === map[k]); if (!s) return null; if (!(this.save.skills[s.id] > 0)) { this.game.ui.toast('スキルツリーで習得すると使用できます', 'warn'); return null; } if (this.cd[s.id] > 0) { this.game.audio.play('deny', { vol: 0.4 }); return null; } return s; }
+    const keys = ['digit1', 'digit2', 'digit3', 'digit4'];
+    for (let i = 0; i < 4; i++) if (I.hit(keys[i])) {
+      const s = this.skillSlot(i);
+      if (!s) { this.game.ui.toast('スキルセットが空です（メニュー → Skills でセット）', 'warn'); return null; }
+      if (!artUsable(s, this.stats.wtype, this.stats.hasShield)) { this.game.ui.toast(`${s.name}は現在の武器では使えません`, 'warn'); this.game.audio.play('deny'); return null; }
+      if (this.cd[s.id] > 0) { this.game.audio.play('deny', { vol: 0.4 }); return null; }
+      return s;
+    }
     return null;
   }
-  // auto-aim toward the best enemy near the intended direction
   autoAim(maxD = 5.5) {
     const g = this.game; const want = Math.hypot(this.moveDir[0], this.moveDir[1]) > 0 ? Math.atan2(this.moveDir[0], this.moveDir[1]) : this.face;
     let best = null, bs = 1e9;
-    for (const e of g.enemies) { if (e.dead) continue; const d = this.distTo(e) - e.radius; if (d > maxD) continue; const da = Math.abs(wrapAngle(this.angleTo(e) - want)); if (da > 1.9) continue; const s = d + da * 2.2; if (s < bs) { bs = s; best = e; } }
-    if (best) this.face = this.angleTo(best); else this.face = want;
-    return best;
+    for (const e of g.enemies) { if (e.dead || e.state === 'dormant' || e.friendly) continue; const d = this.distTo(e) - e.radius; if (d > maxD) continue; const da = Math.abs(wrapAngle(this.angleTo(e) - want)); if (da > 1.9) continue; const s = d + da * 2.2; if (s < bs) { bs = s; best = e; } }
+    this.face = best ? this.angleTo(best) : want; return best;
   }
   startAttack(i) {
-    const S = this.stats; const step = COMBO[i];
-    this.state = 'attack'; this.stateWas = 'attack'; this.combo = i; this.queued = false; this.hitSet.clear();
-    this.autoAim();
-    this.anim.play(step.anim, { speed: S.aspd, onEvent: (ev) => { if (ev === 'hit') this.meleeHit({ mul: step.mul, knock: step.knock, poise: step.poise, stop: step.stop, aoe: step.aoe }); } });
-    this.game.audio.play(i >= 2 ? 'swing_heavy' : 'swing', { rate: rand(0.95, 1.1) * Math.min(1.25, S.aspd) });
+    const S = this.stats; const wt = WEAPON_TYPES[S.wtype] || WEAPON_TYPES.sword;
+    const anim = wt.combo[i] || 'slash1'; const step = STEP[anim];
+    this.state = 'attack'; this.stateWas = 'attack'; this.combo = i; this.queued = false; this.hitSet.clear(); this.stepAnim = anim;
+    this.autoAim(S.range + 2.8);
+    const air = this.airborne;
+    this.anim.play(anim, { speed: S.aspd, onEvent: (ev) => { if (ev === 'hit') this.meleeHit({ mul: step.mul * (air ? 1.2 : 1), knock: step.knock, poise: step.poise, stop: step.stop, aoe: step.aoe }); } });
+    this.game.audio.play(i >= 2 || S.wtype === 'great' ? 'swing_heavy' : 'swing', { rate: rand(0.95, 1.1) * Math.min(1.25, S.aspd) });
   }
   startDodge() {
     if (this.dodgeCd > 0) return;
     const d = Math.hypot(this.moveDir[0], this.moveDir[1]) > 0 ? this.moveDir : [-this.dirX(), -this.dirZ()];
     this.dodgeDir = [d[0], d[1]]; if (Math.hypot(this.moveDir[0], this.moveDir[1]) > 0) this.face = Math.atan2(d[0], d[1]);
     this.state = 'dodge'; this.dodgeT = 0.3; this.iframe = this.stats.iframe; this.dodgeCd = 0.42; this.ghostT = 0;
-    this.anim.play('dodge', { speed: 1 });
-    this.game.audio.play('dodge', { rate: rand(0.95, 1.1) });
+    this.anim.play('dodge', { speed: 1 }); this.game.audio.play('dodge', { rate: rand(0.95, 1.1) });
   }
   startSkill(s) {
-    const g = this.game; this.state = 'skill'; this.stateWas = 'skill'; this.skill = s; this.cd[s.id] = s.cd; this.hitSet.clear(); this.flurryN = 0;
-    this.autoAim(s.id === 'sonic' ? 9 : 6);
-    const S = this.stats; const sp = Math.min(1.5, 0.85 + (S.aspd - 1) * 0.6 + 0.15);
-    const anim = { sonic: 'arts_thrust', circle: 'arts_spin', flurry: 'arts_flurry', smash: 'arts_smash' }[s.id];
+    const g = this.game; this.state = 'skill'; this.stateWas = 'skill'; this.skill = s; this.cd[s.id] = s.cd * (1 - this.stats.cdr); this.hitSet.clear();
+    const S = this.stats;
+    if (s.kind === 'shadow') {
+      const t = this.autoAim(11) || g.nearestEnemy(this, 11);
+      if (t) { const bx = t.x - t.dirX() * (t.radius + 1.0), bz = t.z - t.dirZ() * (t.radius + 1.0); g.addGhost(afterimage3D(g.world, this.model, 0x9a7aff, 0.4)); const [rx, rz] = g.area.col.resolve(bx, bz, this.radius); this.x = rx; this.z = rz; this.face = this.angleTo(t); g.fx.deathMotes(new THREE.Vector3(this.x, this.y + 0.8, this.z), '#c9a0ff', 16); this.counterT = Math.max(this.counterT, 0.6); }
+    } else this.autoAim(s.kind === 'thrust' ? 9 : 6);
+    const sp = Math.min(1.5, 0.85 + (S.aspd - 1) * 0.6 + 0.15);
     g.fx.burst(new THREE.Vector3(this.x, this.y + 1, this.z), { n: 14, color: '#9fd8ff', speed: 4, size: 0.2, frame: 5, gravity: -2, life: 0.5 });
-    g.audio.play('art', { rate: 1 });
-    g.ui.artName(s.name);
-    this.anim.play(anim, { speed: sp, onEvent: (ev, idx) => this.skillEvent(ev, idx) });
+    g.audio.play('art'); g.ui.artName(s.name);
+    if (s.kind === 'warcry') { this.buffs.atk = { amount: 0.3, t: 12, name: '鼓舞' }; this.buffs.aspd = { amount: 0.1, t: 12, name: '鼓舞' }; this.recompute(); g.fx.ring(new THREE.Vector3(this.x, this.y, this.z), { color: '#ff9a5a', r0: 0.5, r1: 6, life: 0.6 }); g.audio.play('roar', { rate: 1.6, vol: 0.5 }); }
+    if (s.kind === 'fortress') { this.fortressT = 1.6; this.invuln = 0; g.fx.ring(new THREE.Vector3(this.x, this.y, this.z), { color: '#7fc8ff', r0: 0.4, r1: 2.2, life: 1.6 }); }
+    this.anim.play(SKILL_ANIM[s.kind] || 'slash1', { speed: s.kind === 'meteor' || s.kind === 'twin' ? sp * 1.1 : sp, onEvent: (ev, idx) => this.skillEvent(ev, idx) });
   }
   skillEvent(ev, idx) {
-    const g = this.game, s = this.skill;
-    if (s.id === 'sonic' && ev === 'dash') { this.dashT = 0.2; this.iframe = Math.max(this.iframe, 0.25); g.audio.play('dash'); }
-    if (s.id === 'circle' && ev === 'hit') { this.hitSet.clear(); this.meleeHit({ mul: s.mul, arc: 360, range: 3.6, knock: 1.2, poise: 3, stop: 0.06 }); g.fx.slashRing(new THREE.Vector3(this.x, this.y, this.z), 3.3, '#bfe8ff'); g.audio.play('swing_heavy', { rate: 1.15 }); }
-    if (s.id === 'flurry' && ev === 'hit') { this.hitSet.clear(); const last = idx === 4; this.meleeHit({ mul: last ? s.mul * 1.8 : s.mul, knock: last ? 1.6 : 0.3, poise: 2, stop: last ? 0.08 : 0.03, range: this.stats.range + 0.3 }); g.audio.play('swing', { rate: 1.2 + idx * 0.05 }); }
-    if (s.id === 'smash' && ev === 'jump') { this.iframe = Math.max(this.iframe, 0.45); g.audio.play('dodge', { rate: 0.8 }); }
-    if (s.id === 'smash' && ev === 'hit') {
-      const p = new THREE.Vector3(this.x + this.dirX() * 1.2, this.y, this.z + this.dirZ() * 1.2);
-      this.hitSet.clear(); this.meleeHit({ mul: s.mul, arc: 360, range: 4.6, knock: 3.0, poise: 6, stop: 0.12, center: p });
-      g.fx.ring(p, { color: '#9fd8ff', r0: 0.5, r1: 5.2, life: 0.5 }); g.fx.ring(p, { color: '#ffffff', r0: 0.3, r1: 3.4, life: 0.35 }); g.fx.dust(p, 16); g.shake(0.35); g.audio.play('slam');
+    const g = this.game, s = this.skill; const P = new THREE.Vector3(this.x, this.y, this.z);
+    switch (s.kind) {
+      case 'thrust': if (ev === 'dash') { this.dashT = 0.2; this.iframe = Math.max(this.iframe, 0.25); g.audio.play('dash'); } break;
+      case 'spin': case 'cyclone': if (ev === 'hit') { this.hitSet.clear(); if (s.kind === 'cyclone' && idx === 0) for (const e of g.enemies) { if (e.dead || e.isBoss || e.friendly) continue; const d = this.distTo(e); if (d < 6 && d > 1.4) { const a = e.angleTo(this); e.moveBy(Math.sin(a) * (d - 1.5), Math.cos(a) * (d - 1.5)); } } this.meleeHit({ mul: s.mul, arc: 360, range: s.kind === 'cyclone' ? 4.4 : 3.6, knock: 1.2, poise: 3, stop: 0.06 }); g.fx.slashRing(P, s.kind === 'cyclone' ? 4.0 : 3.3, s.kind === 'cyclone' ? '#9ff0c8' : '#bfe8ff'); g.audio.play('swing_heavy', { rate: 1.15 }); } break;
+      case 'flurry': case 'ultimate': case 'meteor': case 'twin': case 'cross': if (ev === 'hit') { this.hitSet.clear(); const n = BIP_HITS[s.kind] || 5; const last = idx === n - 1; const crit = s.kind === 'twin'; this.meleeHit({ mul: last && s.kind !== 'meteor' ? s.mul * 1.8 : s.mul, knock: last ? 1.6 : 0.3, poise: 2, stop: last ? 0.08 : 0.03, range: this.stats.range + 0.4, crit }); g.audio.play('swing', { rate: 1.2 + idx * 0.05 }); if (last && s.kind === 'ultimate') this.fireWave(3.0, '#ffe08a', 1.6); if (last && s.kind === 'cross') g.fx.parryFlash(new THREE.Vector3(this.x + this.dirX() * 1.6, this.y + 1.1, this.z + this.dirZ() * 1.6)); } break;
+      case 'smash': case 'nova': if (ev === 'jump') { this.iframe = Math.max(this.iframe, 0.45); g.audio.play('dodge', { rate: 0.8 }); } if (ev === 'hit') { const c = new THREE.Vector3(this.x + this.dirX() * 1.2, this.y, this.z + this.dirZ() * 1.2); this.hitSet.clear(); this.meleeHit({ mul: s.mul, arc: 360, range: s.kind === 'nova' ? 5.2 : 4.6, knock: 3.0, poise: 6, stop: 0.12, center: c, stun: s.kind === 'nova' ? 1.4 : 0 }); g.fx.ring(c, { color: s.kind === 'nova' ? '#ffd36b' : '#9fd8ff', r0: 0.5, r1: 5.4, life: 0.5 }); g.fx.ring(c, { color: '#ffffff', r0: 0.3, r1: 3.4, life: 0.35 }); g.fx.dust(c, 16); g.shake(0.35); g.audio.play('slam'); } break;
+      case 'breaker': if (ev === 'hit') { this.hitSet.clear(); this.meleeHit({ mul: s.mul, knock: 2, poise: 5, stop: 0.1 }); g.shake(0.3); g.audio.play('slam'); this.fireWave(s.mul * 0.8, '#ff9a6a', 1.2, true); } break;
+      case 'iai': if (ev === 'hit') { this.hitSet.clear(); this.meleeHit({ mul: s.mul, arc: 170, range: this.stats.range + 1.8, knock: 1.8, poise: 4, stop: 0.12 }); g.fx.parryFlash(new THREE.Vector3(this.x + this.dirX() * 2, this.y + 1.1, this.z + this.dirZ() * 2)); g.slowmo(0.25, 0.4); } break;
+      case 'shadow': if (ev === 'hit') { this.hitSet.clear(); this.meleeHit({ mul: s.mul, knock: 1.2, poise: 3, stop: 0.08, crit: true }); } break;
+      case 'bash': if (ev === 'hit') { this.hitSet.clear(); this.meleeHit({ mul: s.mul, arc: 120, range: 2.4, knock: 2.4, poise: 8, stop: 0.08, stun: 1.6 }); g.audio.play('guard'); } break;
+      case 'wave': if (ev === 'hit') { this.fireWave(s.mul, '#9fd8ff', 1.0); g.audio.play('swing_heavy', { rate: 1.3 }); } break;
     }
+  }
+  fireWave(mul, color, size = 1, ground = false) {
+    const g = this.game; const S = this.stats;
+    const p = new Projectile(g, { kind: 'pwave', x: this.x + this.dirX() * 0.8, y: this.y + (ground ? 0.3 : 1.1), z: this.z + this.dirZ() * 0.8, ang: this.face, speed: ground ? 14 : 18, dmg: S.atk * mul, owner: this, life: 0.9, color, size });
+    p.hostile = false; p.pierce = true; g.addProjectile(p);
   }
   updateSkill(dt, u, has, wx, wz) {
     const s = this.skill;
-    if (s.id === 'sonic') {
-      if (this.dashT > 0) {
-        this.dashT -= dt; const sp = 36; this.moveBy(this.dirX() * sp * dt, this.dirZ() * sp * dt);
-        this.ghostT -= dt; if (this.ghostT <= 0) { this.ghostT = 0.035; this.game.addGhost(spawnAfterimage(this.game.world, this.puppet, 0x9fd0ff, 0.25)); }
-        for (const e of this.game.enemies) { if (e.dead || this.hitSet.has(e)) continue; if (this.distTo(e) < e.radius + 1.6) { this.hitSet.add(e); this.dealDamage(e, { mul: s.mul, knock: 1.6, poise: 4, stop: 0.07 }); } }
-      }
-    } else if (s.id === 'smash') {
-      if (u > 0.16 && u < 0.56) { const sp = 3.2 / (this.anim.act.cur.dur * 0.4); this.moveBy(this.dirX() * sp * dt, this.dirZ() * sp * dt); }
-    } else if (s.id === 'flurry') {
-      if (has) this.turnTo(Math.atan2(wx, wz), 3, dt);
-      this.moveBy(this.dirX() * 1.2 * dt, this.dirZ() * 1.2 * dt);
-    }
+    if (s.kind === 'thrust') {
+      if (this.dashT > 0) { this.dashT -= dt; const sp = 36; this.moveBy(this.dirX() * sp * dt, this.dirZ() * sp * dt); this.ghostT -= dt; if (this.ghostT <= 0) { this.ghostT = 0.035; this.game.addGhost(afterimage3D(this.game.world, this.model, 0x9fd0ff, 0.25)); }
+        for (const e of this.game.enemies) { if (e.dead || this.hitSet.has(e) || e.friendly) continue; if (this.distTo(e) < e.radius + 1.6) { this.hitSet.add(e); this.dealDamage(e, { mul: s.mul, knock: 1.6, poise: 4, stop: 0.07 }); } } }
+    } else if (s.kind === 'smash' || s.kind === 'nova') { if (u > 0.16 && u < 0.56) { const sp = 3.2 / (this.anim.act.cur.dur * 0.4); this.moveBy(this.dirX() * sp * dt, this.dirZ() * sp * dt); } }
+    else if (s.kind === 'flurry' || s.kind === 'ultimate' || s.kind === 'meteor') { if (has) this.turnTo(Math.atan2(wx, wz), 3, dt); this.moveBy(this.dirX() * 1.2 * dt, this.dirZ() * 1.2 * dt); }
   }
   meleeHit(o) {
     const g = this.game, S = this.stats;
@@ -208,32 +198,28 @@ export class Player extends Actor {
     const cx = o.center ? o.center.x : this.x, cz = o.center ? o.center.z : this.z;
     let n = 0;
     for (const e of g.enemies) {
-      if (e.dead || this.hitSet.has(e)) continue;
-      const d = Math.hypot(e.x - cx, e.z - cz) - e.radius;
-      if (d > range + (o.aoe || 0)) continue;
+      if (e.dead || this.hitSet.has(e) || e.friendly || e.state === 'dormant') continue;
+      const d = Math.hypot(e.x - cx, e.z - cz) - e.radius; if (d > range + (o.aoe || 0)) continue;
       if (arc < Math.PI && d > 0.4) { const da = Math.abs(wrapAngle(Math.atan2(e.x - cx, e.z - cz) - this.face)); if (da > arc) continue; }
       this.hitSet.add(e); this.dealDamage(e, o); n++;
     }
-    // breakables / beacons can also be struck
     if (n === 0) g.audio.play('whiff', { vol: 0.25 });
     return n;
   }
   dealDamage(e, o) {
     const g = this.game, S = this.stats;
-    let crit = Math.random() < S.crit || this.counterT > 0;
-    let dmg = S.atk * (o.mul || 1) * rand(0.93, 1.07);
-    if (crit) dmg *= S.critDmg;
-    if (e.staggerT > 0) dmg *= 1.3;
-    dmg *= 60 / (60 + e.def);
-    dmg = Math.max(1, Math.round(dmg));
+    const crit = o.crit || Math.random() < S.crit || this.counterT > 0;
+    let dmg = S.atk * (o.mul || 1) * rand(0.93, 1.07); if (crit) dmg *= S.critDmg; if (e.staggerT > 0) dmg *= 1.3;
+    dmg *= 60 / (60 + e.def); dmg = Math.max(1, Math.round(dmg));
     const dir = [e.x - this.x, e.z - this.z]; const l = Math.hypot(dir[0], dir[1]) || 1;
-    e.takeDamage(dmg, { crit, knock: o.knock || 0.5, dir: [dir[0] / l, dir[1] / l], poise: o.poise || 1 });
+    e.takeDamage(dmg, { crit, knock: o.knock || 0.5, dir: [dir[0] / l, dir[1] / l], poise: (o.poise || 1) * S.poise, src: this });
+    if (o.stun && !e.isBoss && !e.dead) { e.staggerT = Math.max(e.staggerT, o.stun); e.state = 'stagger'; }
     if (S.leech > 0) this.heal(dmg * S.leech);
-    g.onPlayerHit(e, dmg, crit);
+    g.onPlayerHit(e, dmg, crit); this.combatT = 0;
     g.hitstop(o.stop || 0.05);
     const hp = new THREE.Vector3(e.x - dir[0] / l * e.radius * 0.6, e.y + Math.min(1.4, e.height * 0.5), e.z - dir[1] / l * e.radius * 0.6);
     g.fx.hitSpark(hp, crit ? '#ffd36b' : '#fff2b0', crit);
-    g.audio.play(crit ? 'hit_crit' : 'hit', { rate: rand(0.9, 1.1) });
+    g.audio.play(crit ? 'hit_crit' : 'hit', { rate: rand(0.9, 1.1) * (S.wtype === 'mace' || S.wtype === 'great' ? 0.85 : 1) });
   }
   drinkBest() {
     const inv = this.save.inv; const miss = this.stats.maxHp - this.hp;
@@ -241,7 +227,7 @@ export class Player extends Actor {
     const opts = ['potion_s', 'potion_m', 'potion_l'].filter((id) => inv[id] > 0);
     if (!opts.length) { this.game.ui.toast('回復薬がありません', 'warn'); this.game.audio.play('deny'); return; }
     let pickId = opts[opts.length - 1];
-    for (const id of opts) { const it = ITEMS[id]; if (it.heal * this.stats.maxHp + it.flat >= miss * 0.9) { pickId = id; break; } }
+    for (const id of opts) { const it = ITEMS[id]; if ((it.heal * this.stats.maxHp + it.flat) * this.stats.potion >= miss * 0.9) { pickId = id; break; } }
     this.drink(pickId);
   }
   drink(id) {
@@ -249,48 +235,47 @@ export class Player extends Actor {
     if (this.state !== 'move' && this.state !== 'guard') return false;
     this.state = 'drink';
     this.anim.play('drink', { speed: 1.1, onEvent: (ev) => {
-      if (ev !== 'use' || this.dead) return;
-      if (!(this.save.inv[id] > 0)) return;
+      if (ev !== 'use' || this.dead || !(this.save.inv[id] > 0)) return;
       this.save.inv[id]--; if (this.save.inv[id] <= 0) delete this.save.inv[id];
-      const amt = Math.round(this.heal(it.heal * this.stats.maxHp + it.flat));
-      this.game.fx.heal(new THREE.Vector3(this.x, this.y, this.z)); this.game.audio.play('potion');
-      this.game.popText(this, '+' + amt, 'heal');
+      const amt = Math.round(this.heal((it.heal * this.stats.maxHp + it.flat) * this.stats.potion));
+      this.game.fx.heal(new THREE.Vector3(this.x, this.y, this.z)); this.game.audio.play('potion'); this.game.popText(this, '+' + amt, 'heal');
     } });
     return true;
   }
   useBuff(id) {
     const it = ITEMS[id]; if (!it || !(this.save.inv[id] > 0)) return false;
     this.save.inv[id]--; if (this.save.inv[id] <= 0) delete this.save.inv[id];
-    this.buffs[it.buff] = { amount: it.amount, t: it.dur, name: it.name };
+    this.buffs[it.buff + '_item'] = { amount: it.amount, t: it.dur, name: it.name }; const b = this.buffs[it.buff + '_item']; this.buffs[it.buff + '_item'] = b;
+    this.buffs[it.buff] = this.buffs[it.buff] || { amount: 0, t: 0 }; delete this.buffs[it.buff + '_item']; this.buffs[it.buff] = { amount: it.amount, t: it.dur, name: it.name };
     this.recompute(); this.game.fx.heal(new THREE.Vector3(this.x, this.y, this.z)); this.game.audio.play('potion', { rate: 0.8 });
     return true;
   }
-  // ------------------------------------------------------------------ incoming damage
   takeHit(info) {
     const g = this.game, S = this.stats;
-    if (this.dead || this.invuln > 0) return 'none';
+    if (this.dead || this.invuln > 0 || g.godMode) { if (g.godMode && !this.dead) g.popText(this, '0', 'guard'); return 'none'; }
     const src = info.src;
+    if (info.ground && this.lift > 0.55) return 'dodged';
     const facingSrc = src ? Math.abs(wrapAngle(Math.atan2(src.x - this.x, src.z - this.z) - this.face)) < 1.9 : true;
     if (this.iframe > 0) { g.popText(this, '回避', 'dodge'); if (S.dodgeCrit) this.counterT = 1.2; return 'dodged'; }
-    if (this.parryT > 0 && info.parryable !== false && !info.unblockable && facingSrc) { this.parrySuccess(info); return 'parried'; }
-    let dmg = info.dmg;
-    let guarded = false;
+    if ((this.parryT > 0 || this.fortressT > 0) && info.parryable !== false && !info.unblockable && facingSrc) { this.parrySuccess(info); if (this.fortressT > 0 && src && src.takeDamage && !src.dead) this.dealDamage(src, { mul: this.skill ? this.skill.mul : 1.6, knock: 1.5, poise: 5, stop: 0.08 }); return 'parried'; }
+    let dmg = info.dmg; let guarded = false;
     if (this.state === 'guard' && !info.unblockable && facingSrc && !this.anim.acting) { dmg *= (1 - S.guard); guarded = true; }
     dmg = Math.max(1, Math.round(dmg * 60 / (60 + S.def)));
-    this.hp -= dmg;
+    this.hp -= dmg; this.combatT = 0;
     const kd = info.dir || (src ? [this.x - src.x, this.z - src.z] : [0, 0]); const l = Math.hypot(kd[0], kd[1]) || 1;
     const kb = (info.knock || 0.6) * (guarded ? 0.4 : 1);
     this.moveBy(kd[0] / l * kb, kd[1] / l * kb);
-    const p = new THREE.Vector3(this.x, this.y + 1.1, this.z);
+    const p = new THREE.Vector3(this.x, this.y + 1.1 + this.lift, this.z);
     if (guarded) { g.fx.guardSpark(p); g.audio.play('guard', { rate: rand(0.95, 1.08) }); this.anim.hurt(0.35); g.popText(this, String(dmg), 'guard'); }
     else {
       g.fx.hitSpark(p, '#ff7a6a'); g.audio.play('hurt', { rate: rand(0.95, 1.05) }); this.flash(0.14, '#ff5a5a'); this.anim.hurt(1);
       g.popText(this, String(dmg), 'hurt'); g.shake(info.heavy ? 0.3 : 0.12); g.ui.hurtFlash();
-      const armor = this.state === 'skill' && this.skill && (this.skill.id === 'smash' || this.skill.id === 'flurry');
-      if (!armor && (info.heavy || this.state !== 'skill')) { this.anim.stop(); this.state = 'hurt'; this.hurtT = info.heavy ? 0.45 : 0.26; }
+      const armor = this.state === 'skill' && this.skill && ['smash', 'nova', 'flurry', 'ultimate', 'meteor'].includes(this.skill.kind);
+      if (!armor) { this.anim.stop(); this.state = 'hurt'; this.hurtT = info.heavy ? 0.45 : 0.26; }
     }
     if (this.hp <= 0) {
       if (S.lastStand && this.lastStandCd <= 0) { this.hp = 1; this.lastStandCd = 60; g.popText(this, '不屈!', 'parry'); g.fx.parryFlash(p); this.invuln = 1.0; }
+      else if (g.duel) { this.hp = 1; g.endDuel(false); }
       else { this.hp = 0; this.die(); }
     }
     return guarded ? 'guarded' : 'hit';
@@ -301,12 +286,11 @@ export class Player extends Actor {
     g.fx.parryFlash(p); g.audio.play('parry'); g.slowmo(0.4, 0.22); g.popText(this, 'PARRY!', 'parry'); g.shake(0.2);
     this.counterT = 2.0; this.parryT = 0; this.parryCd = 0.15; this.invuln = 0.3;
     if (S.parryHeal) { const h = this.heal(S.maxHp * S.parryHeal); if (h > 0) g.popText(this, '+' + Math.round(h), 'heal'); }
-    if (info.projectile) { info.projectile.reflect(this); }
+    if (info.projectile) info.projectile.reflect(this);
     else if (src && src.onParried) { src.onParried(); if (S.parryDmg) this.dealDamage(src, { mul: 1.5, knock: 1.5, poise: 4, stop: 0.08 }); }
     g.stats.parries = (g.stats.parries || 0) + 1;
   }
-  die() {
-    this.dead = true; this.state = 'dead'; this.anim.die(); this.game.audio.play('down'); this.game.onPlayerDeath();
-  }
-  revive() { this.dead = false; this.state = 'move'; this.hp = this.stats.maxHp; this.anim = new (this.anim.constructor)(this.puppet); this.cd = { sonic: 0, circle: 0, flurry: 0, smash: 0 }; this.invuln = 2; }
+  die() { this.dead = true; this.state = 'dead'; this.anim.die(); this.game.audio.play('down'); this.game.onPlayerDeath(); }
+  revive() { this.dead = false; this.state = 'move'; this.hp = this.stats.maxHp; this.model.resetPose(); this.anim = new (this.anim.constructor)(this.model); this.cd = {}; this.invuln = 2; this.lift = 0; this.vy = 0; }
 }
+const BIP_HITS = { flurry: 5, ultimate: 5, meteor: 6, twin: 2, cross: 2 };

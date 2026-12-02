@@ -1,7 +1,7 @@
 // DOM user interface: HUD, dialog/narration, toasts, result popup, banners, credits, death screen + menu host.
 import { Overlay } from './overlay.js';
 import { ITEMS, RARITY } from '../data/items.js';
-import { SKILLS, SKILL_BY_ID } from '../data/skills.js';
+import { SKILLS, SKILL_BY_ID, artUsable } from '../data/skills.js';
 import { expToNext } from '../game/stats.js';
 import { itemIcon, gearIcon, skillIcon } from '../art/icons.js';
 import { renderPortrait } from '../art/portrait.js';
@@ -28,7 +28,8 @@ export class UI {
         <div class="qt panel" id="hQuest"></div>
         <div class="chat" id="hChat"></div>
         <div class="skills" id="hSkills"></div>
-        <div class="keys" id="hKeys"><div>移動<b>WASD</b> 攻撃<b>左クリック</b> ガード<b>右長押し</b></div><div>回避<b>Space</b> 回復<b>Q</b> 調べる<b>F</b> メニュー<b>Esc</b></div></div>
+        <div class="keys" id="hKeys"><div>移動<b>WASD</b> 攻撃<b>左クリック</b> ガード<b>右長押し</b> ソードスキル<b>1〜4</b></div><div>ジャンプ<b>Space</b> 回避<b>Shift</b> 回復<b>Q</b> 調べる<b>F</b> メニュー<b>Esc</b></div></div>
+        <pre class="devinfo" id="hDev"></pre>
         <div class="bossbar" id="hBoss"><div class="bn" id="hBossN"></div><div class="bar"><i class="trail" id="hBossT"></i><i class="fill" id="hBossF"></i></div></div>
         <div class="prompt panel" id="hPrompt"></div>
         <div class="toasts" id="hToasts"></div>
@@ -121,35 +122,90 @@ export class UI {
   }
   // ------------------------------------------------------------- minimap
   setMinimap(m) { this.mm.data = m; }
+  // rotating minimap: camera forward is always "up"; the N marker orbits the ring
   drawMinimap(game) {
     const { g, c, data } = this.mm; if (!data) return;
-    const p = game.player; const W = c.width, R = 60; // metres visible radius
+    const p = game.player, A = game.area; const W = c.width, R = data.world > 400 ? 72 : 34; // metres visible radius
+    const yaw = game.cam.yaw;
     g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, W, W); g.fillStyle = '#1a2238'; g.fillRect(0, 0, W, W);
-    const N = data.canvas.width, ox = data.ox || 0, oz = data.oz || 0, scale = N / data.world;
-    g.save(); g.translate(W / 2, W / 2); g.rotate(-(game.cam.yaw - Math.PI) + Math.PI); g.rotate(Math.PI);
+    const ox = data.ox || 0, oz = data.oz || 0;
     const k = W / (R * 2);
-    g.scale(k, k); g.translate(-p.x, -p.z);
+    g.save(); g.translate(W / 2, W / 2); g.rotate(yaw); g.scale(k, k); g.translate(-p.x, -p.z);
+    g.imageSmoothingEnabled = true;
     g.drawImage(data.canvas, -data.world / 2 + ox, -data.world / 2 + oz, data.world, data.world);
-    void scale;
+    if (data.fog) g.drawImage(data.fog.canvas, -data.world / 2 + ox, -data.world / 2 + oz, data.world, data.world);
+    const icon = (x, z, fn) => { g.save(); g.translate(x, z); g.rotate(-yaw); g.scale(1 / k, 1 / k); fn(); g.restore(); };
     const dot = (x, z, col, r = 1.6) => { g.fillStyle = col; g.beginPath(); g.arc(x, z, r, 0, 7); g.fill(); };
-    for (const e of game.enemies) if (!e.dead && e.state !== 'dormant') dot(e.x, e.z, e.isBoss ? '#ff3030' : e.elite ? '#ff9a3a' : '#ff5a6a', e.isBoss ? 3.5 : e.elite ? 2.4 : 1.4);
-    for (const n of game.npcs) dot(n.x, n.z, n.isPlayer ? '#8fd8ff' : '#ffe08a', 1.3);
-    for (const b of game.beacons) if (!b.lit) { g.fillStyle = '#ffb040'; g.save(); g.translate(b.pos[0], b.pos[1]); g.rotate(Math.PI / 4); g.fillRect(-2.2, -2.2, 4.4, 4.4); g.restore(); }
-    for (const ch of game.chests) if (!ch.opened) dot(ch.pos[0], ch.pos[1], '#ffd36b', 1.8);
-    if (data.entrance) { const [x, z] = data.entrance; g.strokeStyle = '#9fd8ff'; g.lineWidth = 1.2; g.beginPath(); g.arc(x, z, 4, 0, 7); g.stroke(); }
-    if (game.stairs) dot(game.stairs.pos[0], game.stairs.pos[1], '#fff2a0', 3);
+    const seen = (x, z) => !data.fog || data.fog.explored(x, z);
+    for (const e of game.enemies) if (!e.dead && e.state !== 'dormant' && Math.hypot(e.x - p.x, e.z - p.z) < R * 1.2) dot(e.x, e.z, e.isBoss ? '#ff3030' : e.elite || e.duelist ? '#ff9a3a' : '#ff5a6a', (e.isBoss ? 3.5 : e.elite ? 2.4 : 1.4) * R / 60);
+    for (const n of game.npcs) dot(n.x, n.z, n.isPlayer ? '#8fd8ff' : '#ffe08a', 1.3 * R / 60);
+    for (const m of game.party || []) dot(m.x, m.z, '#8fffc0', 1.6 * R / 60);
+    for (const b of game.beacons) if (!b.lit) icon(b.pos[0], b.pos[1], () => { g.fillStyle = '#ffb040'; g.rotate(Math.PI / 4); g.fillRect(-7, -7, 14, 14); });
+    for (const ch of game.chests) if (!ch.opened && seen(ch.pos[0], ch.pos[1])) dot(ch.pos[0], ch.pos[1], '#ffd36b', 1.8 * R / 60);
+    if (A.kind === 'field' && game.towerFound()) icon(A.tower[0], A.tower[1], () => this.towerGlyph(g, 1));
+    if (A.kind === 'dungeon') {
+      if (A.upPos) icon(A.upPos[0], A.upPos[1], () => this.stairGlyph(g, true));
+      if (A.level > 0) icon(A.downPos[0], A.downPos[1], () => this.stairGlyph(g, false));
+      else if (data.entrance) { const [x, z] = data.entrance; g.strokeStyle = '#9fd8ff'; g.lineWidth = 1.2 * R / 60; g.beginPath(); g.arc(x, z, 4 * R / 60, 0, 7); g.stroke(); }
+    }
+    if (game.stairs) dot(game.stairs.pos[0], game.stairs.pos[1], '#fff2a0', 3 * R / 60);
     const ob = game.objective(); this._obj = ob;
-    if (ob) { let dx = ob.x - p.x, dz = ob.z - p.z; const d = Math.hypot(dx, dz); const lim = R * 0.88; if (d > lim) { dx *= lim / d; dz *= lim / d; } const pulse = 1 + Math.sin(game.time * 5) * 0.15; g.save(); g.translate(p.x + dx, p.z + dz); g.rotate(Math.PI / 4); g.fillStyle = '#ffd84a'; g.strokeStyle = '#1b1424'; g.lineWidth = 1; const r = 3.2 * pulse; g.fillRect(-r, -r, r * 2, r * 2); g.strokeRect(-r, -r, r * 2, r * 2); g.restore(); }
+    if (ob) {
+      let dx = ob.x - p.x, dz = ob.z - p.z; const d = Math.hypot(dx, dz);
+      if (ob.area) { g.setLineDash([3 * R / 60, 2.5 * R / 60]); g.strokeStyle = 'rgba(255,216,74,0.9)'; g.lineWidth = 1.6 * R / 60; g.beginPath(); g.arc(ob.x, ob.z, ob.area, 0, 7); g.stroke(); g.setLineDash([]); g.fillStyle = 'rgba(255,216,74,0.10)'; g.fill(); }
+      const lim = R * 0.86; if (!(ob.area && d < ob.area)) { if (d > lim) { dx *= lim / d; dz *= lim / d; } icon(p.x + dx, p.z + dz, () => { const pulse = 1 + Math.sin(game.time * 5) * 0.15; g.rotate(Math.PI / 4); g.fillStyle = '#ffd84a'; g.strokeStyle = '#1b1424'; g.lineWidth = 3; const r = 9 * pulse; g.fillRect(-r, -r, r * 2, r * 2); g.strokeRect(-r, -r, r * 2, r * 2); }); }
+    }
     g.restore();
-    // player arrow (always up)
-    g.save(); g.translate(W / 2, W / 2); g.rotate(-(p.face - game.cam.yaw) + Math.PI);
+    // player arrow (camera-relative)
+    g.save(); g.translate(W / 2, W / 2); g.rotate(Math.PI - p.face + yaw);
     g.fillStyle = '#ffffff'; g.strokeStyle = '#1b1424'; g.lineWidth = 3; g.beginPath(); g.moveTo(0, -14); g.lineTo(9, 10); g.lineTo(0, 5); g.lineTo(-9, 10); g.closePath(); g.stroke(); g.fill(); g.restore();
+    const n = this.mmN || (this.mmN = document.querySelector('.mm .n'));
+    if (n) { n.style.left = (50 + Math.sin(yaw) * 42) + '%'; n.style.top = (50 - Math.cos(yaw) * 42) + '%'; }
   }
+  towerGlyph(g, s) { g.scale(s, s); g.fillStyle = '#9fd8ff'; g.strokeStyle = '#1b1424'; g.lineWidth = 3; g.beginPath(); g.moveTo(-6, 10); g.lineTo(-4, -8); g.lineTo(0, -15); g.lineTo(4, -8); g.lineTo(6, 10); g.closePath(); g.stroke(); g.fill(); }
+  stairGlyph(g, up) { g.fillStyle = up ? '#9fd8ff' : '#c8b0ff'; g.strokeStyle = '#1b1424'; g.lineWidth = 3; g.beginPath(); if (up) { g.moveTo(0, -11); g.lineTo(10, 7); g.lineTo(-10, 7); } else { g.moveTo(0, 11); g.lineTo(10, -7); g.lineTo(-10, -7); } g.closePath(); g.stroke(); g.fill(); }
+  // full map (Map popup): north-up, whole floor / tower level, with fog of war
+  drawBigMap(cv, game) {
+    if (!cv) return;
+    const A = game.area, data = A.minimap, g = cv.getContext('2d'), N = cv.width, p = game.player, fog = data.fog;
+    const W = data.world, ox = data.ox || 0, oz = data.oz || 0, s = N / W;
+    const tx = (x) => (x - ox + W / 2) * s, tz = (z) => (z - oz + W / 2) * s;
+    const seen = (x, z) => !fog || fog.explored(x, z);
+    g.fillStyle = '#141a2e'; g.fillRect(0, 0, N, N); g.imageSmoothingEnabled = true;
+    g.drawImage(data.canvas, 0, 0, N, N);
+    if (fog) g.drawImage(fog.canvas, 0, 0, N, N);
+    if (A.kind === 'field') { g.strokeStyle = 'rgba(232,196,106,0.35)'; g.lineWidth = 3; g.setLineDash([6, 8]); g.beginPath(); g.arc(tx(0), tz(0), 398 * s, 0, 7); g.stroke(); g.setLineDash([]); }
+    g.strokeStyle = 'rgba(255,255,255,0.05)'; g.lineWidth = 1; for (let i = 1; i < 10; i++) { g.beginPath(); g.moveTo(i * N / 10, 0); g.lineTo(i * N / 10, N); g.moveTo(0, i * N / 10); g.lineTo(N, i * N / 10); g.stroke(); }
+    const label = (x, z, t, col = '#fff6dc', size = 22) => { g.font = `800 ${size}px AGRound, sans-serif`; g.textAlign = 'center'; g.lineWidth = 6; g.strokeStyle = 'rgba(20,14,26,0.9)'; g.strokeText(t, tx(x), tz(z)); g.fillStyle = col; g.fillText(t, tx(x), tz(z)); };
+    const glyph = (x, z, fn, sc = 1.4) => { g.save(); g.translate(tx(x), tz(z)); g.scale(sc, sc); fn(); g.restore(); };
+    if (A.kind === 'field') {
+      label(A.townCenter[0], A.townCenter[1] + 4, A.floor.town, '#ffe7a6', 26);
+      for (const lm of A.landmarks || []) if (seen(lm.pos[0], lm.pos[1])) label(lm.pos[0], lm.pos[1], lm.name, '#e8f0ff', 19);
+      for (const z of game.zones || []) if (z.tier === 4 && seen(z.c[0], z.c[1])) { g.strokeStyle = 'rgba(255,154,58,0.85)'; g.lineWidth = 3; g.setLineDash([8, 6]); g.beginPath(); g.arc(tx(z.c[0]), tz(z.c[1]), z.r * s, 0, 7); g.stroke(); g.setLineDash([]); }
+      if (game.towerFound()) { glyph(A.tower[0], A.tower[1], () => this.towerGlyph(g, 1.3)); label(A.tower[0], A.tower[1] + 26, '迷宮塔', '#9fd8ff', 22); }
+      for (const b of game.beacons) glyph(b.pos[0], b.pos[1], () => { g.fillStyle = b.lit ? '#ffb040' : '#7a6a5a'; g.rotate(Math.PI / 4); g.fillRect(-6, -6, 12, 12); });
+    } else {
+      if (A.upPos && seen(A.upPos[0], A.upPos[1])) { glyph(A.upPos[0], A.upPos[1], () => this.stairGlyph(g, true)); label(A.upPos[0], A.upPos[1] - 6, '上り階段', '#9fd8ff', 20); }
+      if (A.level > 0) glyph(A.downPos[0], A.downPos[1], () => this.stairGlyph(g, false));
+      if (A.boss && seen(A.boss.x, A.boss.z)) label(A.boss.x, A.boss.z, '守護者の間', '#ff9a8a', 22);
+      if (A.sanct && seen(A.sanct.x, A.sanct.z)) label(A.sanct.x, A.sanct.z, '安息の間', '#8fffc0', 20);
+    }
+    for (const ch of game.chests) if (!ch.opened && seen(ch.pos[0], ch.pos[1])) { g.fillStyle = '#ffd36b'; g.strokeStyle = '#1b1424'; g.lineWidth = 3; g.fillRect(tx(ch.pos[0]) - 6, tz(ch.pos[1]) - 5, 12, 10); g.strokeRect(tx(ch.pos[0]) - 6, tz(ch.pos[1]) - 5, 12, 10); }
+    const ob = game.objective();
+    if (ob) {
+      if (ob.area) { g.setLineDash([10, 7]); g.strokeStyle = '#ffd84a'; g.lineWidth = 3; g.beginPath(); g.arc(tx(ob.x), tz(ob.z), ob.area * s, 0, 7); g.stroke(); g.setLineDash([]); g.fillStyle = 'rgba(255,216,74,0.12)'; g.fill(); }
+      else glyph(ob.x, ob.z, () => { g.rotate(Math.PI / 4); g.fillStyle = '#ffd84a'; g.strokeStyle = '#1b1424'; g.lineWidth = 3; g.fillRect(-7, -7, 14, 14); g.strokeRect(-7, -7, 14, 14); });
+      label(ob.x, ob.z - (ob.area || 6) - 4, ob.label, '#ffd84a', 20);
+    }
+    glyph(p.x, p.z, () => { g.rotate(Math.PI - p.face); g.fillStyle = '#ffffff'; g.strokeStyle = '#1b1424'; g.lineWidth = 3; g.beginPath(); g.moveTo(0, -12); g.lineTo(8, 9); g.lineTo(0, 4); g.lineTo(-8, 9); g.closePath(); g.stroke(); g.fill(); }, 1.5);
+    g.font = '900 30px AGTitle, serif'; g.textAlign = 'center'; g.fillStyle = '#e8c46a'; g.strokeStyle = '#1b1424'; g.lineWidth = 6; g.strokeText('N', N / 2, 40); g.fillText('N', N / 2, 40);
+  }
+  devInfo(t) { const el = this.devEl || (this.devEl = document.getElementById('hDev')); if (!el) return; if (t === this._dev) return; this._dev = t; el.textContent = t || ''; el.style.display = t ? 'block' : 'none'; }
   // ------------------------------------------------------------- HUD update
   buildSkills(game) {
     const el = $('#hSkills'); el.innerHTML = '';
-    const arts = SKILLS.filter((s) => s.type === 'art').sort((a, b) => a.key - b.key);
-    this.skillEls = arts.map((s) => { const d = h(`<div class="slot"><img src="${skillIcon(s.id)}"><div class="cd"></div><div class="k">${s.key}</div><div class="t"></div></div>`); el.appendChild(d); return { s, d, cd: d.querySelector('.cd'), t: d.querySelector('.t') }; });
+    const set = game.save.skillSet || [null, null, null, null];
+    this.skillEls = set.map((id, i) => { const sk = id && SKILL_BY_ID[id]; const d = h(`<div class="slot ${sk ? '' : 'empty'}">${sk ? `<img src="${skillIcon(id)}">` : ''}<div class="cd"></div><div class="k">${i + 1}</div><div class="t"></div></div>`); if (sk) d.title = sk.name; el.appendChild(d); return { s: sk, d, cd: d.querySelector('.cd'), t: d.querySelector('.t') }; });
     const pot = h(`<div class="slot big" style="margin-left:calc(var(--u)*10)"><img src="${itemIcon('potion_s', ITEMS.potion_s)}"><div class="k">Q</div><div class="c" id="hPot">0</div></div>`); el.appendChild(pot);
     this.potEl = pot.querySelector('#hPot');
   }
@@ -166,11 +222,12 @@ export class UI {
     const bf = Object.entries(p.buffs).filter(([, b]) => b.t > 0).map(([, b]) => `<em>${esc(b.name)} ${Math.ceil(b.t)}s</em>`).join('') + (p.counterT > 0 ? '<em style="color:#ffe08a">反撃チャンス</em>' : '');
     if (bf !== this._bf) { this._bf = bf; $('#hBuffs').innerHTML = bf; }
     for (const e of this.skillEls) {
-      const learned = s.skills[e.s.id] > 0; e.d.classList.toggle('lock', !learned);
-      const cd = p.cd[e.s.id] || 0; e.cd.style.setProperty('--p', (learned ? cd / e.s.cd * 100 : 0) + '%'); e.t.textContent = learned && cd > 0 ? Math.ceil(cd) : '';
+      if (!e.s) continue;
+      const ok = s.skills[e.s.id] > 0 && artUsable(e.s, p.stats.wtype, p.stats.hasShield); e.d.classList.toggle('lock', !ok);
+      const cd = p.cd[e.s.id] || 0; const cdMax = e.s.cd * (1 - (p.stats.cdr || 0)); e.cd.style.setProperty('--p', (ok ? Math.min(1, cd / cdMax) * 100 : 0) + '%'); e.t.textContent = ok && cd > 0 ? Math.ceil(cd) : '';
     }
     this.potEl.textContent = (s.inv.potion_s || 0) + (s.inv.potion_m || 0) + (s.inv.potion_l || 0);
-    $('#hFloor').textContent = `${game.floorDef.name}　${game.area.kind === 'dungeon' ? '塔の迷宮' : game.floorDef.title}`;
+    $('#hFloor').textContent = `${game.floorDef.name}　${game.area.kind === 'dungeon' ? `迷宮塔 ${game.area.level + 1}F` : game.floorDef.title}`;
     if (this.boss) { const b = this.boss; const br = clamp(b.hp / b.maxHp, 0, 1); $('#hBossF').style.width = br * 100 + '%'; this.bossShown = Math.max(br, this.bossShown - 0.003); $('#hBossT').style.width = this.bossShown * 100 + '%'; $('#hBoss').classList.toggle('rage', b.phase === 2); if (b.dead) this.bossBar(null); }
     if (!this._qtT || game.time - this._qtT > 0.5) { this._qtT = game.time; this.refreshQuest(); }
     this.drawMinimap(game);
@@ -184,7 +241,9 @@ export class UI {
   }
   // ------------------------------------------------------------- menus
   modalOpen() { return this.modal.classList.contains('on') || this.dlg.open || this.narr.open || this.screen.classList.contains('on'); }
-  toggleMenu() { if (this.modal.classList.contains('on')) this.menus.close(); else if (!this.dlg.open && !this.narr.open) this.menus.open('status'); }
+  toggleMenu() { if (this.modal.classList.contains('on')) this.menus.back(); else if (!this.dlg.open && !this.narr.open && !this.screen.classList.contains('on')) this.menus.openRing(); }
+  openDuel() { this.menus.openDuel(); }
+  choice(title, text, opts) { return this.menus.choice(title, text, opts); }
   openSmith() { this.menus.openSmith(); } openShop() { this.menus.openShop(); } openInn() { this.menus.openInn(); } openGate() { this.menus.openGate(); } openGuild(t) { this.menus.openGuild(t); }
   // ------------------------------------------------------------- screens
   deathScreen() {

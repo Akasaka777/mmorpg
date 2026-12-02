@@ -3,7 +3,8 @@ import * as THREE from 'three';
 import { buildField } from '../world/field.js';
 import { getFloor } from '../data/floors.js';
 import { THEMES } from '../data/themes.js';
-import { HAIR_COLORS, COAT_COLORS, EYE_COLORS, playerPortraitType } from '../data/cast.js';
+import { HAIR_COLORS, COAT_COLORS, EYE_COLORS, playerType } from '../data/cast.js';
+import { WEAPON_TYPES } from '../data/items.js';
 import { renderPortrait } from '../art/portrait.js';
 import { esc } from './ui.js';
 
@@ -35,9 +36,9 @@ export class TitleScene {
     const f = getFloor(1); this.area = buildField(f, 'mid'); this.R.scene.add(this.area.group); this.R.applyTheme(THEMES[f.theme]);
   }
   update(dt) {
-    this.t += dt; const cam = this.R.camera; const a = 2.2 + this.t * 0.03;
-    cam.position.set(Math.cos(a) * 120, 38 + Math.sin(this.t * 0.1) * 4, Math.sin(a) * 120 + 20);
-    cam.lookAt(0, 40, 0);
+    this.t += dt; const cam = this.R.camera; const a = 2.2 + this.t * 0.03; const T = this.area ? this.area.tower : [0, 0];
+    cam.position.set(T[0] + Math.cos(a) * 130, 40 + Math.sin(this.t * 0.1) * 4, T[1] + Math.sin(a) * 130);
+    cam.lookAt(T[0], 46, T[1]);
     this.R.followShadow(new THREE.Vector3(cam.position.x * 0.5, 0, cam.position.z * 0.5));
     if (this.area) for (const an of this.area.anims) { if (an.type === 'ring') an.mesh.rotation.z = this.t * an.speed; if (an.type === 'portal') an.mesh.rotation.z = this.t * 0.3; }
   }
@@ -48,21 +49,24 @@ export function showTitle(ui, { hasSave, onNew, onContinue, onSettings, onQuit }
   const sc = ui.screen;
   sc.innerHTML = `<div class="title"><div class="logo"><canvas id="logoC" width="1280" height="500"></canvas><div class="sub">― 白亜の塔、百層の頂へ ―</div></div>
     <div class="menu">${hasSave ? '<button class="btn" data-a="cont">つづきから</button>' : ''}<button class="btn ${hasSave ? 'sub' : ''}" data-a="new">はじめから</button><button class="btn sub" data-a="set">設定</button>${onQuit ? '<button class="btn sub" data-a="quit">ゲーム終了</button>' : ''}</div>
-    <div class="copy">Ars Gladii　© Ars Gladii Project ／ 本作はオリジナル作品です。</div></div>`;
+    <div class="copy">Ars Gladii v${window.AG_VERSION || '2.0.0'}　© Ars Gladii Project ／ 本作はオリジナル作品です。</div></div>`;
   sc.classList.add('on');
   drawLogo(sc.querySelector('#logoC'));
   sc.querySelectorAll('[data-a]').forEach((b) => b.onclick = () => { ui.audio.unlock(); ui.audio.play('ui_ok'); ({ cont: onContinue, new: onNew, set: onSettings, quit: onQuit })[b.dataset.a](); });
 }
 
+const WDESC = { sword: '攻守のバランスに優れる。盾を装備できる。', dagger: '攻撃は軽いが手数が多く、クリティカルが出やすい。盾可。', great: '一撃が重く範囲も広い両手武器。動作は遅め。盾不可。', katana: '素早い斬撃と高いクリティカル威力。盾不可。', rapier: '長い間合いの鋭い突き。クリティカル率が高い。盾可。', mace: '敵の体勢を崩す力に優れる打撃武器。盾可。', spear: '最長のリーチを持つ両手武器。突きと薙ぎ払い。盾不可。' };
 const STYLES = [['spiky', 'ツンツン'], ['swept', '流し髪'], ['bob', 'ボブ'], ['pony', 'ポニーテール'], ['long', 'ロング']];
 export function showCreation(ui, onDone, onBack) {
-  const app = { female: false, hair: 'spiky', hairColor: HAIR_COLORS[0].c, coat: COAT_COLORS[0].c, eyes: EYE_COLORS[0] };
+  const app = { female: false, hair: 'spiky', hairColor: HAIR_COLORS[0].c, coat: COAT_COLORS[0].c, eyes: EYE_COLORS[0], weapon: 'sword' };
   let name = 'カイ';
   const sc = ui.screen;
   const render = () => {
-    const img = renderPortrait(playerPortraitType(app, {}), 'create' + JSON.stringify(app), 512);
+    const look = { ...app }; delete look.weapon;
+    const img = renderPortrait(playerType(look, { weapon: { uid: 'pv_' + app.weapon, wtype: app.weapon, rarity: 0 } }), 'create' + JSON.stringify(app), 520, { full: true, aspect: 0.7, yaw: 0.5 });
     sc.innerHTML = `<div class="create"><div class="pv"><img src="${img}"></div><div class="opts panel"><h2>剣士の登録</h2>
       <div class="o"><b>名前（8文字まで）</b><input type="text" id="cName" maxlength="8" value="${esc(name)}"></div>
+      <div class="o"><b>武器（あとから装備で変更できます）</b><div class="sw">${Object.entries(WEAPON_TYPES).map(([k, w]) => `<span class="${app.weapon === k ? 'on' : ''}" data-k="weapon" data-v="${k}">${w.label}</span>`).join('')}</div><small class="wdesc">${WDESC[app.weapon]}</small></div>
       <div class="o"><b>体型</b><div class="sw">${[[false, '少年'], [true, '少女']].map(([v, l]) => `<span class="${app.female === v ? 'on' : ''}" data-k="female" data-v="${v}">${l}</span>`).join('')}</div></div>
       <div class="o"><b>髪型</b><div class="sw">${STYLES.map(([v, l]) => `<span class="${app.hair === v ? 'on' : ''}" data-k="hair" data-v="${v}">${l}</span>`).join('')}</div></div>
       <div class="o"><b>髪色</b><div class="sw">${HAIR_COLORS.map((c) => `<span class="${app.hairColor === c.c ? 'on' : ''}" data-k="hairColor" data-v="${c.c}" style="background:${c.c};color:#000;min-width:calc(var(--u)*56)">${c.name}</span>`).join('')}</div></div>
@@ -72,7 +76,7 @@ export function showCreation(ui, onDone, onBack) {
     sc.querySelectorAll('[data-k]').forEach((s) => s.onclick = () => { let v = s.dataset.v; if (v === 'true') v = true; if (v === 'false') v = false; app[s.dataset.k] = v; name = sc.querySelector('#cName').value || name; ui.audio.play('ui_ok', { vol: 0.4 }); render(); });
     sc.querySelector('#cName').oninput = (e) => { name = e.target.value; };
     sc.querySelector('#cBack').onclick = () => { ui.audio.play('ui_close'); onBack(); };
-    sc.querySelector('#cGo').onclick = () => { const n = (sc.querySelector('#cName').value || '').trim() || 'カイ'; ui.audio.play('ui_ok'); onDone(n.slice(0, 8), { ...app }); };
+    sc.querySelector('#cGo').onclick = () => { const n = (sc.querySelector('#cName').value || '').trim() || 'カイ'; ui.audio.play('ui_ok'); const look = { ...app }; onDone(n.slice(0, 8), look); };
   };
   sc.classList.add('on'); render();
 }

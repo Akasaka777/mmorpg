@@ -90,8 +90,11 @@ export class Enemy extends Actor {
     this.syncPuppet(dt, { speed: this.speed, pulse, pulseColor: '#ff3a3a' });
   }
   separate(dt) {
-    for (const o of this.game.enemies) { if (o === this || o.dead) continue; const dx = this.x - o.x, dz = this.z - o.z, d = Math.hypot(dx, dz), m = this.radius + o.radius; if (d < m && d > 1e-4) { const k = (m - d) * 0.5; this.x += dx / d * k; this.z += dz / d * k; } }
-    const p = this.playerRef(); if (p && !p.dead) { const dx = this.x - p.x, dz = this.z - p.z, d = Math.hypot(dx, dz), m = this.radius + p.radius; if (d < m && d > 1e-4) { this.x += dx / d * (m - d); this.z += dz / d * (m - d); } }
+    let px = 0, pz = 0;
+    for (const o of this.game.enemies) { if (o === this || o.dead) continue; const dx = this.x - o.x, dz = this.z - o.z, d = Math.hypot(dx, dz), m = this.radius + o.radius; if (d < m && d > 1e-4) { const k = (m - d) * 0.5; px += dx / d * k; pz += dz / d * k; } }
+    const p = this.playerRef(); if (p && !p.dead) { const dx = this.x - p.x, dz = this.z - p.z, d = Math.hypot(dx, dz), m = this.radius + p.radius; if (d < m && d > 1e-4) { px += dx / d * (m - d); pz += dz / d * (m - d); } }
+    for (const a of this.game.allies) { const dx = this.x - a.x, dz = this.z - a.z, d = Math.hypot(dx, dz), m = this.radius + 0.45; if (d < m && d > 1e-4) { px += dx / d * (m - d) * 0.5; pz += dz / d * (m - d) * 0.5; } }
+    if (px || pz) this.moveBy(px, pz); // collision-resolved, so crowding never pushes anyone into a wall
   }
   aggro() {
     if (this.state === 'chase') return;
@@ -147,7 +150,7 @@ export class Enemy extends Actor {
     else { const reach = (a.reach || 2) + this.radius; if (d <= reach) { const da = Math.abs(wrapAngle(Math.atan2(p.x - cx, p.z - cz) - this.face)); hit = da <= ((a.arc || 90) * Math.PI / 180) / 2 + 0.15 || d < this.radius * 0.6; } }
     if (!hit) return;
     this.hitDone = true;
-    const res = p.takeHit({ dmg: this.atk * (a.dmg || 1), src: this, knock: a.knock || (a.charge ? 2.2 : 0.8), heavy: !!(a.heavy || a.charge || (a.dmg || 1) >= 1.4), unblockable: a.unblockable, parryable: !a.unblockable });
+    const res = p.takeHit({ dmg: this.atk * (a.dmg || 1), src: this, knock: a.knock || (a.charge ? 2.2 : 0.8), heavy: !!(a.heavy || a.charge || (a.dmg || 1) >= 1.4), unblockable: a.unblockable, parryable: !a.unblockable, ground: a.shape === 'circle' && (a.reach || 0) > 2.5 });
     if (res === 'parried' && (a.lunge || a.charge)) { this.state = 'recover'; this.wt = 0; }
   }
   fireProjectiles(a) {
@@ -162,12 +165,13 @@ export class Enemy extends Actor {
   takeDamage(dmg, info) {
     const g = this.game;
     if (this.dead) return;
+    if (g.devFlag && g.devFlag('oneHit') && !this.duelist) dmg = Math.max(dmg, this.hp);
     this.hp -= dmg; this.lastHitT = 0;
     this.flash(0.1, info.crit ? '#fff4c0' : '#ffffff');
     if (this.state === 'idle' || this.state === 'return') this.aggro();
     const kb = (info.knock || 0.5) / Math.max(1, this.scale * (this.isBoss ? 2.5 : this.elite ? 1.6 : 1));
     if (info.dir) this.moveBy(info.dir[0] * kb, info.dir[1] * kb);
-    g.popText(this, String(dmg), info.crit ? 'crit' : 'dmg');
+    g.popText(this, String(dmg), info.ally ? 'ally' : info.crit ? 'crit' : 'dmg');
     this.poiseAcc += info.poise || 1;
     const poise = this.isBoss ? this.kind.poise : (this.kind.poise || 1) * (this.elite ? 2 : 1);
     if (this.poiseAcc >= poise) {
@@ -177,7 +181,7 @@ export class Enemy extends Actor {
         if (this.state === 'windup' || this.state === 'chase' || this.state === 'recover') { if (this.tele) { g.fx.removeTelegraph(this.tele); this.tele = null; } if (this.state === 'windup') { this.anim.stop(); this.state = 'chase'; this.atkCd = 0.5; } this.hurtT = this.isBoss ? 0.15 : 0.28; }
       }
     } else this.anim.hurt(0.4);
-    if (this.hp <= 0) { this.hp = 0; this.die(); }
+    if (this.hp <= 0) { if (this.duelist) { this.hp = 1; g.endDuel(true); return; } this.hp = 0; this.die(); }
   }
   onParried() {
     if (this.dead) return;
@@ -209,12 +213,12 @@ export class Projectile {
     this.game = game; Object.assign(this, o);
     this.vx = Math.sin(o.ang) * o.speed; this.vz = Math.cos(o.ang) * o.speed; this.vy = o.vy || 0;
     this.life = o.life || 3.2; this.radius = o.radius || 0.45; this.hostile = true; this.done = false;
-    const colors = { knife: '#e8eef6', orb: '#9fe0ff', fire: '#ff9a4a', rock: '#c8a080', wave: '#c77dff', dark: '#c77dff' };
+    const colors = { knife: '#e8eef6', orb: '#9fe0ff', fire: '#ff9a4a', rock: '#c8a080', wave: '#c77dff', dark: '#c77dff', pwave: o.color || '#9fd8ff' };
     this.color = colors[o.kind] || '#ffffff';
     this.group = new THREE.Group();
     if (o.kind === 'knife') { const m = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.04, 0.5), new THREE.MeshBasicMaterial({ color: 0xe8eef6 })); this.group.add(m); this.spin = m; }
     else if (o.kind === 'rock') { const m = new THREE.Mesh(new THREE.IcosahedronGeometry(0.45, 0), new THREE.MeshToonMaterial({ color: 0x9a8070 })); this.group.add(m); this.spin = m; this.radius = 0.7; }
-    else if (o.kind === 'wave') { const s = new THREE.Mesh(new THREE.TorusGeometry(1.6, 0.18, 4, 24, Math.PI * 0.9), new THREE.MeshBasicMaterial({ color: 0xc77dff, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false })); s.rotation.x = -Math.PI / 2; s.rotation.z = Math.PI * 0.05; this.group.add(s); this.waveMesh = s; this.radius = 1.4; }
+    else if (o.kind === 'wave' || o.kind === 'pwave') { const sz = o.size || 1; const s = new THREE.Mesh(new THREE.TorusGeometry(1.4 * sz, 0.16 * sz, 4, 24, Math.PI * 0.9), new THREE.MeshBasicMaterial({ color: this.color, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false })); s.rotation.x = o.kind === 'pwave' ? 0 : -Math.PI / 2; s.rotation.z = o.kind === 'pwave' ? Math.PI * 0.05 : Math.PI * 0.05; if (o.kind === 'pwave') s.rotation.y = 0; this.group.add(s); this.waveMesh = s; this.radius = 1.3 * sz; this.hitSet = new Set(); }
     const glow = new THREE.Sprite(projMaterial(this.color)); glow.scale.setScalar(o.kind === 'knife' ? 0.6 : o.kind === 'wave' ? 2.2 : 1.1); this.group.add(glow);
     if (o.kind === 'orb' || o.kind === 'fire') { const core = new THREE.Sprite(projMaterial('#ffffff')); core.scale.setScalar(0.45); this.group.add(core); }
     this.group.position.set(o.x, o.y, o.z); this.group.rotation.y = o.ang;
@@ -232,19 +236,20 @@ export class Projectile {
     if (this.homing && this.hostile && g.player && !g.player.dead) { const want = Math.atan2(g.player.x - this.x, g.player.z - this.z); const cur = Math.atan2(this.vx, this.vz); const na = cur + wrapAngle(want - cur) * Math.min(1, this.homing * dt); const sp = Math.hypot(this.vx, this.vz); this.vx = Math.sin(na) * sp; this.vz = Math.cos(na) * sp; }
     this.x += this.vx * dt; this.z += this.vz * dt; this.y += this.vy * dt;
     if (this.kind === 'wave') this.y = g.area.heightAt(this.x, this.z) + 0.3;
+    if (this.kind === 'pwave' && this.waveMesh) { this.waveMesh.material.opacity = Math.min(0.9, this.life * 2); }
     this.group.position.set(this.x, this.y, this.z); this.group.rotation.y = Math.atan2(this.vx, this.vz);
     if (this.spin) this.spin.rotation.x += dt * 18;
     if ((this.kind === 'orb' || this.kind === 'fire') && Math.random() < 0.6) g.fx.add.spawn({ x: this.x, y: this.y, z: this.z, vx: 0, vy: 0.3, vz: 0, life: 0.35, size: 0.35, size1: 0.05, color: [1, 1, 1].map((v, i) => new THREE.Color(this.color).toArray()[i]), frame: 0 });
     if (this.hostile) {
       const p = g.player;
       if (p && !p.dead && Math.hypot(p.x - this.x, p.z - this.z) < this.radius + p.radius) {
-        const res = p.takeHit({ dmg: this.dmg, src: this.owner, knock: 0.7, projectile: this, unblockable: this.unblockable, parryable: !this.unblockable });
+        const res = p.takeHit({ dmg: this.dmg, src: this.owner, knock: 0.7, projectile: this, unblockable: this.unblockable, parryable: !this.unblockable, ground: this.kind === 'wave' });
         if (res !== 'parried' && res !== 'dodged') this.done = true;
       }
     } else {
-      for (const e of g.enemies) { if (e.dead) continue; if (Math.hypot(e.x - this.x, e.z - this.z) < this.radius + e.radius) { e.takeDamage(Math.round(this.dmg * 60 / (60 + e.def)), { crit: true, knock: 1, dir: [this.vx, this.vz].map((v) => v / Math.hypot(this.vx, this.vz)), poise: 4 }); g.fx.hitSpark(new THREE.Vector3(this.x, this.y, this.z), '#ffe08a', true); g.audio.play('hit_crit'); this.done = true; break; } }
+      for (const e of g.enemies) { if (e.dead || e.friendly || e.state === 'dormant' || (this.hitSet && this.hitSet.has(e))) continue; if (Math.hypot(e.x - this.x, e.z - this.z) < this.radius + e.radius) { const dmg = Math.max(1, Math.round(this.dmg * 60 / (60 + e.def))); e.takeDamage(dmg, { crit: !this.pierce, knock: 1, dir: [this.vx, this.vz].map((v) => v / Math.hypot(this.vx, this.vz)), poise: 4 }); g.onPlayerHit(e, dmg); g.fx.hitSpark(new THREE.Vector3(e.x, e.y + 1, e.z), '#ffe08a', true); g.audio.play('hit_crit'); if (this.pierce) this.hitSet.add(e); else { this.done = true; break; } } }
     }
-    const col = g.area.col; if (col && this.kind !== 'wave') { const [rx, rz] = col.resolve(this.x, this.z, 0.1); if (Math.abs(rx - this.x) + Math.abs(rz - this.z) > 0.01) this.done = true; }
+    const col = g.area.col; if (col && this.kind !== 'wave' && this.kind !== 'pwave') { const [rx, rz] = col.resolve(this.x, this.z, 0.1); if (Math.abs(rx - this.x) + Math.abs(rz - this.z) > 0.01) this.done = true; }
     if (this.life <= 0) this.done = true;
     if (this.done) { g.fx.burst(new THREE.Vector3(this.x, this.y, this.z), { n: 8, color: this.color, speed: 4, size: 0.15, life: 0.3 }); g.world.remove(this.group); }
     return !this.done;

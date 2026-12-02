@@ -1,7 +1,12 @@
 // Character & creature catalogue (all original designs). Builds PuppetTypes lazily and caches them.
-import { BODY, bipedDef } from '../art/biped.js';
-import { quadDef, blobDef, flyerDef } from '../art/creatures.js';
-import { PuppetType } from '../puppet/puppet.js';
+import { BODY } from '../art/biped.js';
+import { buildHumanoid } from '../model/humanoid.js';
+import { buildQuad, buildBlob, buildFlyer } from '../model/creatures3d.js';
+const bipedDef = (name, sp) => buildHumanoid(name, sp);
+const quadDef = (name, sp) => buildQuad(name, sp);
+const blobDef = (name, sp) => buildBlob(name, sp);
+const flyerDef = (name, sp) => buildFlyer(name, sp);
+const PuppetType = function (t) { return t; };
 import { hueShift, shadeOf, lightOf } from '../core/util.js';
 
 export const HAIR_COLORS = [
@@ -16,28 +21,41 @@ export const EYE_COLORS = ['#3a6fc4', '#3d9a6a', '#b0603a', '#8a4fc0', '#c23a52'
 export const RARITY_GLOW = ['', '#9ef0a0', '#8fd0ff', '#d59bff', '#ffd36b'];
 export const RARITY_METAL = ['#cfd8e3', '#d8e6dc', '#cfe3f5', '#e2d6f2', '#f5e7c4'];
 
-// weapon look derived from an equipment item
+// weapon look derived from an equipment item (7 player weapon types)
 export function weaponLook(item) {
-  if (!item) return { type: 'sword', len: 0.72, metal: '#c4ccd6', hilt: '#9a7a4a' };
-  const r = item.rarity || 0;
-  const base = { type: item.wtype === 'rapier' ? 'rapier' : item.wtype === 'great' ? 'great' : item.wtype === 'katana' ? 'katana' : 'sword', metal: item.metal || RARITY_METAL[r], glow: RARITY_GLOW[r] || undefined, hilt: item.hilt || ['#9a7a4a', '#b99a4a', '#5f8fd0', '#9a5fd0', '#e0b040'][r], grip: '#4b3428', gem: r >= 2 ? RARITY_GLOW[r] : undefined, guard: r >= 3 ? 'wing' : undefined };
-  base.len = { sword: 0.74, rapier: 0.82, great: 1.0, katana: 0.84 }[base.type] + Math.min(0.06, r * 0.015);
-  if (base.type === 'great') base.width = 0.08;
+  const wt = (item && item.wtype) || 'sword';
+  const r = item ? item.rarity || 0 : 0;
+  const base = { type: wt, metal: RARITY_METAL[r], glow: RARITY_GLOW[r] || undefined, hilt: ['#9a7a4a', '#b99a4a', '#5f8fd0', '#9a5fd0', '#e0b040'][r], grip: '#4b3428', gem: r >= 2 ? RARITY_GLOW[r] : undefined, guard: r >= 3 ? 'wing' : undefined };
+  base.len = { sword: 0.74, dagger: 0.36, great: 1.0, katana: 0.84, rapier: 0.84, mace: 0.56, spear: 1.05 }[wt] + Math.min(0.05, r * 0.012);
+  if (wt === 'great') base.width = 0.08;
+  if (wt === 'spear') { base.shaft = ['#8a5a36', '#7a6a4a', '#4a5a7a', '#5a3a6a', '#8a6a2a'][r]; base.tassel = ['#c0453a', '#3a9a5a', '#3a6ac0', '#8a3ac0', '#e0b040'][r]; }
+  if (wt === 'mace') base.shaft = '#6a4a32';
   return base;
 }
-
-// --- armour look tiers (visual feedback for equipment)
+const RCOL = ['#9aa3ad', '#8fb59a', '#7fa6d8', '#a98ad8', '#e8c462'];
+// equipment visuals for head / body / arms / hands / legs / shield
+export function equipLook(gear) {
+  const e = {};
+  const col = (it, i) => it.color || RCOL[it.rarity || 0];
+  if (gear.head) e.head = { kind: gear.head.look || ['cap', 'cap', 'circlet', 'helm', 'helm'][gear.head.rarity || 0], color: col(gear.head), trim: gear.head.rarity >= 3 ? '#e8c462' : undefined, gem: RARITY_GLOW[gear.head.rarity] || '#8fd0ff' };
+  if (gear.body && (gear.body.rarity || 0) >= 1) e.body = { plate: col(gear.body) };
+  if (gear.arms) e.arms = { pauldron: col(gear.arms), bracer: shadeOf(col(gear.arms), 0.15) };
+  if (gear.hands) e.hands = { color: shadeOf(col(gear.hands), 0.1), cuff: col(gear.hands) };
+  if (gear.legs) e.legs = { greave: col(gear.legs) };
+  if (gear.shield) e.shield = { type: gear.shield.look || ['round', 'round', 'kite', 'kite', 'tower'][gear.shield.rarity || 0], color: ['#6a4a32', '#4a6a4a', '#2f4a8a', '#5a3a7a', '#f0e6d0'][gear.shield.rarity || 0], metal: RCOL[gear.shield.rarity || 0], gem: gear.shield.rarity >= 3 ? RARITY_GLOW[gear.shield.rarity] : undefined };
+  return e;
+}
 export function playerSpec(app, gear = {}) {
   const coat = app.coat || COAT_COLORS[0].c;
-  const arm = gear.armor; const tier = arm ? Math.min(4, arm.rarity || 0) : -1;
+  const body = gear.body; const tier = body ? Math.min(4, body.rarity || 0) : -1;
   const outfit = { type: 'coat', main: coat, sub: '#f1ece2', trim: tier >= 3 ? '#f2cf6a' : '#d6b25a', belt: '#5a3b2a', coatTail: true, tailLen: 0.44, glove: '#4e3a30', bracer: '#6b4a38' };
-  if (tier >= 1) outfit.pauldron = tier >= 4 ? '#f0d27a' : tier >= 3 ? '#b9a3e6' : tier >= 2 ? '#a9c4e6' : '#b8bec8';
-  if (tier >= 2) outfit.armorPlate = tier >= 4 ? '#f5df9a' : '#c9d2de';
+  const twoHanded = ['great', 'spear', 'katana'].includes(gear.weapon && gear.weapon.wtype);
+  const eq = equipLook({ ...gear, shield: twoHanded ? null : gear.shield });
   return {
     body: BODY[app.female ? 'female' : 'hero'], female: !!app.female, skin: '#f6d6bf',
     hair: { style: app.hair || 'spiky', color: app.hairColor || HAIR_COLORS[0].c }, eyes: app.eyes || EYE_COLORS[0], hairTie: '#e04a5a',
-    outfit, legs: { pants: '#3b3346', boots: '#5a3f33', greave: tier >= 2 ? '#aeb8c6' : undefined },
-    weapon: weaponLook(gear.weapon), cape: tier >= 3 ? { color: shadeOf(coat, 0.1), lining: '#f2cf6a', len: 0.72, w: 0.14 } : null,
+    outfit, legs: { pants: '#3b3346', boots: '#5a3f33' }, equip: eq,
+    weapon: weaponLook(gear.weapon), cape: tier >= 4 ? { color: shadeOf(coat, 0.1), lining: '#f2cf6a', len: 0.72, w: 0.14 } : null,
   };
 }
 
@@ -112,8 +130,9 @@ export function variantType(id, hue, key, scale = 1) {
   cache.set(k, t);
   return t;
 }
+export function gearKey(gear) { return Object.keys(gear).sort().map((k) => (gear[k] ? k + gear[k].uid + (gear[k].rarity || 0) : '')).join('|'); }
 export function playerType(app, gear) {
-  const key = 'player:' + JSON.stringify(app) + ':' + (gear.weapon ? gear.weapon.uid + gear.weapon.wtype + gear.weapon.rarity : '-') + ':' + (gear.armor ? gear.armor.rarity : '-');
+  const key = 'player:' + JSON.stringify(app) + ':' + gearKey(gear);
   if (cache.has(key)) return cache.get(key);
   const t = new PuppetType(bipedDef('player', playerSpec(app, gear)));
   cache.set(key, t);
@@ -127,13 +146,14 @@ export function townsfolkType(seed) {
   const fem = r(2) === 1;
   const styles = fem ? ['pony', 'bob', 'long'] : ['spiky', 'swept', 'bob'];
   const coats = ['#2f4a8a', '#a83a3a', '#2f7a52', '#6a4a8a', '#8a6a3a', '#3a6a7a', '#7a3a5a'];
-  const wtypes = ['sword', 'spear', 'staff', 'rapier', 'katana', 'axe'];
+  const wtypes = ['sword', 'spear', 'staff', 'rapier', 'katana', 'mace', 'dagger', 'great'];
   const wt = wtypes[r(wtypes.length)];
   const sp = {
     body: BODY[fem ? 'female' : 'hero'], female: fem, hair: { style: styles[r(3)], color: HAIR_COLORS[r(6)].c }, eyes: EYE_COLORS[r(5)],
     outfit: r(3) === 0 ? { type: 'leather', main: coats[r(7)], trim: '#d6b25a', scarf: r(2) ? '#e8e2d0' : undefined } : { type: 'coat', main: coats[r(7)], sub: '#efe9dc', trim: '#d6b25a', coatTail: r(2) === 1, tailLen: 0.38 },
     legs: { pants: ['#3b3346', '#4a3a2a', '#2a3a4a'][r(3)], boots: ['#5a3f33', '#3a2a22'][r(2)] },
-    weapon: wt === 'staff' ? { type: 'staff', len: 0.9, gem: '#7fd6ff', glow: 'rgba(127,214,255,0.6)' } : wt === 'spear' ? { type: 'spear', len: 0.85 } : wt === 'axe' ? { type: 'axe', len: 0.6 } : { type: wt, len: wt === 'rapier' ? 0.8 : 0.72 },
+    weapon: wt === 'staff' ? { type: 'staff', len: 0.9, gem: '#7fd6ff' } : { type: wt },
+    shield: r(3) === 0 && ['sword', 'mace', 'dagger'].includes(wt) ? { type: r(2) ? 'round' : 'kite', color: coats[r(7)], metal: '#a9b0bb' } : undefined,
     mouth: r(3) === 0 ? 'grin' : undefined,
   };
   if (fem && sp.outfit.type === 'coat' && r(2)) { sp.outfit.skirt = shadeOf(sp.outfit.main, 0.1); sp.outfit.skirtLen = 0.22; }
@@ -143,14 +163,6 @@ export function townsfolkType(seed) {
 }
 export const CAST_IDS = [...Object.keys(SPECS), ...Object.keys(QUADS), ...Object.keys(BLOBS), ...Object.keys(FLYERS)];
 void lightOf;
-// portrait variants: same designs baked at double density (lines keep their relative weight)
-export function portraitType(id) {
-  const k = 'portrait:' + id; if (cache.has(k)) return cache.get(k);
-  let def;
-  if (SPECS[id]) def = bipedDef(k, SPECS[id]()); else if (QUADS[id]) def = quadDef(k, QUADS[id]()); else if (BLOBS[id]) def = blobDef(k, BLOBS[id]()); else if (FLYERS[id]) def = flyerDef(k, FLYERS[id]()); else def = bipedDef(k, SPECS.mira());
-  def.ppu = 420; const t = new PuppetType(def); cache.set(k, t); return t;
-}
-export function playerPortraitType(app, gear = {}) {
-  const k = 'pportrait:' + JSON.stringify(app) + (gear.armor ? gear.armor.rarity : '-') + (gear.weapon ? gear.weapon.uid : '-'); if (cache.has(k)) return cache.get(k);
-  const def = bipedDef(k, playerSpec(app, gear)); def.ppu = 420; const t = new PuppetType(def); cache.set(k, t); return t;
-}
+// portraits use the same 3D models (rendered by the portrait renderer)
+export function portraitType(id) { return getType(SPECS[id] || QUADS[id] || BLOBS[id] || FLYERS[id] ? id : 'mira'); }
+export function playerPortraitType(app, gear = {}) { return playerType(app, gear); }

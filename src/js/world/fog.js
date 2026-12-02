@@ -1,0 +1,26 @@
+// Fog of war: a coarse grid of explored cells (saved per floor) + a soft mask canvas for the minimap / map.
+export class Fog {
+  constructor(world, N = 96, data = null, ox = 0, oz = 0) {
+    this.world = world; this.N = N; this.ox = ox; this.oz = oz; this.cells = new Uint8Array(N * N);
+    if (data) { try { const bin = atob(data); for (let i = 0; i < this.cells.length && i < bin.length * 8; i++) this.cells[i] = (bin.charCodeAt(i >> 3) >> (i & 7)) & 1; } catch (e) { /* ignore corrupt data */ } }
+    this.canvas = document.createElement('canvas'); this.canvas.width = this.canvas.height = N; this.g = this.canvas.getContext('2d');
+    this.redraw(); this.dirty = false;
+  }
+  idx(x, z) { const N = this.N; const i = Math.floor(((x - this.ox) / this.world + 0.5) * N), j = Math.floor(((z - this.oz) / this.world + 0.5) * N); if (i < 0 || j < 0 || i >= N || j >= N) return -1; return j * N + i; }
+  explored(x, z) { const k = this.idx(x, z); return k >= 0 && this.cells[k] === 1; }
+  reveal(x, z, r) {
+    const N = this.N, cs = this.world / N; let changed = false;
+    const i0 = Math.floor(((x - r - this.ox) / this.world + 0.5) * N), i1 = Math.floor(((x + r - this.ox) / this.world + 0.5) * N);
+    const j0 = Math.floor(((z - r - this.oz) / this.world + 0.5) * N), j1 = Math.floor(((z + r - this.oz) / this.world + 0.5) * N);
+    for (let j = Math.max(0, j0); j <= Math.min(N - 1, j1); j++) for (let i = Math.max(0, i0); i <= Math.min(N - 1, i1); i++) {
+      const cx = (i + 0.5) / N * this.world - this.world / 2 + this.ox, cz = (j + 0.5) / N * this.world - this.world / 2 + this.oz;
+      if ((cx - x) ** 2 + (cz - z) ** 2 > r * r) continue;
+      const k = j * N + i; if (!this.cells[k]) { this.cells[k] = 1; changed = true; this.g.clearRect(i, j, 1, 1); }
+    }
+    void cs; if (changed) this.dirty = true; return changed;
+  }
+  redraw() { const N = this.N, g = this.g; g.clearRect(0, 0, N, N); g.fillStyle = '#1b2036'; for (let k = 0; k < N * N; k++) if (!this.cells[k]) g.fillRect(k % N, Math.floor(k / N), 1, 1); }
+  revealAll() { this.cells.fill(1); this.redraw(); this.dirty = true; }
+  ratio() { let n = 0; for (const c of this.cells) n += c; return n / this.cells.length; }
+  serialize() { const bytes = new Uint8Array(Math.ceil(this.cells.length / 8)); for (let i = 0; i < this.cells.length; i++) if (this.cells[i]) bytes[i >> 3] |= 1 << (i & 7); let s = ''; for (const b of bytes) s += String.fromCharCode(b); return btoa(s); }
+}

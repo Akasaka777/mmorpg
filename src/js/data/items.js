@@ -32,11 +32,18 @@ export const MAT_BY_TIER = { 1: ['jelly', 'fur', 'fang'], 2: ['iron', 'wing', 'c
 export function tierOfFloor(f) { return f <= 1 ? 1 : f <= 2 ? 2 : f <= 3 ? 3 : f <= 30 ? 4 : f <= 65 ? 5 : 6; }
 
 export const WEAPON_TYPES = {
-  sword: { label: '片手剣', speed: 1.0, range: 2.7, mul: 1.0, arc: 75 },
-  rapier: { label: '細剣', speed: 1.22, range: 2.9, mul: 0.82, arc: 55, crit: 0.06 },
-  great: { label: '大剣', speed: 0.8, range: 3.2, mul: 1.38, arc: 95 },
-  katana: { label: '刀', speed: 1.1, range: 2.85, mul: 0.95, arc: 70, critDmg: 0.25 },
+  sword: { label: '片手直剣', speed: 1.0, range: 2.7, mul: 1.0, arc: 75, shield: true, combo: ['slash1', 'slash2', 'slash3', 'slash4'] },
+  dagger: { label: '短剣', speed: 1.4, range: 2.2, mul: 0.7, arc: 70, crit: 0.1, shield: true, combo: ['slash2', 'slash1', 'slash2', 'slash3'] },
+  great: { label: '両手剣', speed: 0.78, range: 3.3, mul: 1.45, arc: 100, poise: 1.5, combo: ['slash1', 'slash2', 'slash4', 'slash4'] },
+  katana: { label: '刀剣', speed: 1.12, range: 2.9, mul: 0.95, arc: 85, critDmg: 0.3, combo: ['slash2', 'slash1', 'slash2', 'slash3'] },
+  rapier: { label: '細剣', speed: 1.25, range: 3.0, mul: 0.82, arc: 45, crit: 0.06, shield: true, combo: ['slash3', 'slash1', 'slash3', 'slash3'] },
+  mace: { label: '片手棍', speed: 0.92, range: 2.5, mul: 1.15, arc: 80, poise: 2, shield: true, combo: ['slash1', 'slash2', 'slash4', 'slash4'] },
+  spear: { label: '槍', speed: 0.95, range: 3.7, mul: 1.05, arc: 40, combo: ['slash3', 'slash3', 'slash2', 'slash4'] },
 };
+export const WTYPE_IDS = Object.keys(WEAPON_TYPES);
+export const SLOTS = ['weapon', 'shield', 'head', 'body', 'arms', 'hands', 'legs'];
+export const SLOT_LABEL = { weapon: '武器', shield: '盾', head: '頭', body: '胴体', arms: '腕', hands: '手', legs: '脚' };
+const SLOT_W = { head: 0.16, body: 0.36, arms: 0.12, hands: 0.1, legs: 0.18, shield: 0.12 };
 export const AFFIXES = [
   { id: 'atkP', label: '攻撃力', fmt: (v) => `+${Math.round(v * 100)}%`, roll: [0.04, 0.12] },
   { id: 'aspd', label: '攻撃速度', fmt: (v) => `+${Math.round(v * 100)}%`, roll: [0.03, 0.09] },
@@ -45,52 +52,56 @@ export const AFFIXES = [
   { id: 'crit', label: 'クリティカル率', fmt: (v) => `+${Math.round(v * 100)}%`, roll: [0.03, 0.08] },
   { id: 'critDmg', label: 'クリティカル威力', fmt: (v) => `+${Math.round(v * 100)}%`, roll: [0.1, 0.3] },
   { id: 'leech', label: 'HP吸収', fmt: (v) => `${(v * 100).toFixed(1)}%`, roll: [0.01, 0.03] },
+  { id: 'cdr', label: 'スキル再使用短縮', fmt: (v) => `-${Math.round(v * 100)}%`, roll: [0.03, 0.08] },
 ];
 const NAME_PREFIX = { 1: ['灰狼の', '牙王の', '草原の'], 2: ['岩窟の', '紅岩の', '巨像の'], 3: ['霧影の', '亡霊王の', '月下の'], 4: ['天空の', '星屑の', '蒼穹の'], 5: ['竜鱗の', '覇者の', '紅蓮の'], 6: ['神域の', '天頂の', '終焉の'] };
-const NAME_BASE = { sword: ['ブレード', 'ソード', 'エッジ'], rapier: ['レイピア', 'スティング', 'フルーレ'], great: ['クレイモア', 'グレートソード', 'バスター'], katana: ['太刀', '打刀', '刃'], armor: ['外套', '軽鎧', 'コート', 'ガード'], acc: ['首飾り', '指輪', '護符', '腕輪'] };
-
+const NAME_BASE = {
+  sword: ['ブレード', 'ソード', 'エッジ'], dagger: ['ダガー', 'スティレット', 'ファング'], great: ['クレイモア', 'グレートソード', 'バスター'], katana: ['太刀', '打刀', '月影'], rapier: ['レイピア', 'エストック', 'フルーレ'], mace: ['メイス', 'モーニングスター', 'ウォーハンマー'], spear: ['スピア', 'ランス', 'パイク'],
+  head: ['帽子', 'サークレット', '兜'], body: ['外套', '軽鎧', '胸当て'], arms: ['肩当て', '腕甲', 'ガントレット'], hands: ['手袋', '籠手', 'グローブ'], legs: ['脚絆', 'グリーヴ', 'ブーツ'], shield: ['バックラー', 'カイトシールド', 'タワーシールド'],
+};
 let uidSeq = Date.now() % 100000;
 export function newUid() { return 'g' + (uidSeq++).toString(36) + Math.floor(Math.random() * 1e4).toString(36); }
-
 export function rollRarity(floor, rng, bonus = 0) {
-  // higher floors and boss level shift the weights toward rarer gear
   const f = floor + bonus * 4;
   const w = [Math.max(5, 50 - f * 3), 30 + f * 0.5, 14 + f * 1.4, 4 + f * 0.9, 0.6 + f * 0.35];
   const sum = w.reduce((a, b) => a + b, 0); let x = rng.next() * sum;
   for (let i = 0; i < w.length; i++) { x -= w[i]; if (x <= 0) return i; }
   return 0;
 }
-export function genEquipment(floor, slot, rarity, rng = new RNG(Math.random() * 1e9)) {
+export function genEquipment(floor, slot, rarity, rng = new RNG(Math.random() * 1e9), wtype) {
   const tier = tierOfFloor(floor);
   const pre = rng.pick(NAME_PREFIX[tier]);
   const scale = 1 + (floor - 1) * 0.55;
   const rMul = [1, 1.12, 1.26, 1.42, 1.62][rarity];
   const item = { uid: newUid(), slot, rarity, floor, tier, plus: 0, affixes: [] };
   if (slot === 'weapon') {
-    const wtype = rng.pick(['sword', 'sword', 'rapier', 'great', 'katana']);
-    item.wtype = wtype; item.name = pre + rng.pick(NAME_BASE[wtype]);
-    item.atk = Math.round((8 + 7 * scale) * rMul * WEAPON_TYPES[wtype].mul);
-  } else if (slot === 'armor') {
-    item.name = pre + rng.pick(NAME_BASE.armor);
-    item.def = Math.round((4 + 4.2 * scale) * rMul); item.hp = Math.round((20 + 22 * scale) * rMul);
+    const wt = wtype || rng.pick(WTYPE_IDS);
+    item.wtype = wt; item.name = pre + rng.pick(NAME_BASE[wt]);
+    item.atk = Math.round((8 + 7 * scale) * rMul * WEAPON_TYPES[wt].mul);
   } else {
-    item.name = pre + rng.pick(NAME_BASE.acc);
+    const k = SLOT_W[slot] || 0.15; const i = rng.int(0, 2);
+    item.name = pre + NAME_BASE[slot][Math.min(2, Math.max(i, rarity >= 3 ? 1 : 0))];
+    item.def = Math.max(1, Math.round((4 + 4.2 * scale) * rMul * k * 2.4)); item.hp = Math.round((20 + 22 * scale) * rMul * k * 2.2);
+    if (slot === 'head') item.look = rarity >= 3 ? 'helm' : ['cap', 'circlet', 'helm'][i];
+    if (slot === 'shield') { item.look = ['round', 'kite', 'tower'][Math.min(2, i + (rarity >= 3 ? 1 : 0))]; item.guard = Math.round((0.05 + rarity * 0.025) * 100) / 100; }
   }
-  const nAff = slot === 'acc' ? Math.max(1, rarity + 1) : [0, 1, 2, 3, 3][rarity];
+  const nAff = [0, 1, 2, 3, 3][rarity];
   const pool = [...AFFIXES];
   for (let i = 0; i < nAff && pool.length; i++) {
     const a = pool.splice(Math.floor(rng.next() * pool.length), 1)[0];
-    const v = (a.roll[0] + (a.roll[1] - a.roll[0]) * rng.next()) * (1 + rarity * 0.15) * (1 + Math.min(1, floor / 40));
+    const v = (a.roll[0] + (a.roll[1] - a.roll[0]) * rng.next()) * (1 + rarity * 0.15) * (1 + Math.min(1, floor / 40)) * (slot === 'weapon' || slot === 'body' ? 1 : 0.7);
     item.affixes.push({ id: a.id, v: Math.round(v * 1000) / 1000 });
   }
   if (rarity >= 4) item.name = '【伝説】' + item.name;
-  item.value = Math.round((40 + floor * 30) * rMul * (1 + nAff * 0.3));
+  item.value = Math.round((40 + floor * 30) * rMul * (1 + nAff * 0.3) * (slot === 'weapon' ? 1 : 0.6));
   return item;
 }
-export function starterGear() {
+export function starterGear(wtype = 'sword') {
+  const names = { sword: '旅立ちの片手剣', dagger: '旅立ちの短剣', great: '旅立ちの両手剣', katana: '旅立ちの刀', rapier: '旅立ちの細剣', mace: '旅立ちの片手棍', spear: '旅立ちの槍' };
   return [
-    { uid: newUid(), slot: 'weapon', wtype: 'sword', name: '旅立ちの片手剣', rarity: 0, floor: 1, tier: 1, plus: 0, atk: 7, affixes: [], value: 20 },
-    { uid: newUid(), slot: 'armor', name: '旅人の外套', rarity: 0, floor: 1, tier: 1, plus: 0, def: 3, hp: 10, affixes: [], value: 15 },
+    { uid: newUid(), slot: 'weapon', wtype, name: names[wtype] || names.sword, rarity: 0, floor: 1, tier: 1, plus: 0, atk: Math.round(7 * WEAPON_TYPES[wtype].mul / (wtype === 'dagger' ? 0.85 : 1)), affixes: [], value: 20 },
+    { uid: newUid(), slot: 'body', name: '旅人の外套', rarity: 0, floor: 1, tier: 1, plus: 0, def: 3, hp: 10, affixes: [], value: 15 },
+    { uid: newUid(), slot: 'legs', name: '革のブーツ', rarity: 0, floor: 1, tier: 1, plus: 0, def: 1, hp: 4, affixes: [], value: 10 },
   ];
 }
 export function gearMain(item) {

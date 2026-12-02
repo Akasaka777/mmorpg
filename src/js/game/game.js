@@ -8,21 +8,26 @@ import { Boss } from './boss.js';
 import { NPC } from './npc.js';
 import { Actor } from './actor.js';
 import { buildField } from '../world/field.js';
-import { buildDungeon, flameTex } from '../world/dungeon.js';
+import { buildDungeon, flameTex, towerLevels } from '../world/dungeon.js';
+import { Fog } from '../world/fog.js';
 import { getFloor, LAST_STORY_FLOOR, MAX_FLOOR } from '../data/floors.js';
 import { THEMES } from '../data/themes.js';
 import { ENEMIES, eliteOf } from '../data/enemies.js';
-import { ITEMS, genEquipment, rollRarity, MAT_BY_TIER, tierOfFloor } from '../data/items.js';
+import { ITEMS, genEquipment, rollRarity, MAT_BY_TIER, tierOfFloor, SLOTS, WEAPON_TYPES } from '../data/items.js';
 import { QUESTS, genQuests } from '../data/quests.js';
 import { SCENES, CREDITS } from './story.js';
-import { addExp, computeStats } from './stats.js';
+import { addExp, computeStats, migrateSave, equippedItem } from './stats.js';
 import { getType } from '../data/cast.js';
 import { RNG, rand, pick, clamp, lerp, damp, wrapAngle } from '../core/util.js';
 import { bus } from '../core/events.js';
+import { Companion } from './companion.js';
+import { COMPANION_BY_ID } from '../data/party.js';
 
 const SAVE_KEY = 'ars-gladii-save-v1';
 const FIRST_MAIN = { 2: 'm2_1', 3: 'm3_1' };
-export function loadSave() { try { const s = localStorage.getItem(SAVE_KEY); return s ? JSON.parse(s) : null; } catch (e) { return null; } }
+export function loadSave() { try { const s = localStorage.getItem(SAVE_KEY); return s ? migrateSave(JSON.parse(s)) : null; } catch (e) { return null; } }
+const DIRS = ['北', '北東', '東', '南東', '南', '南西', '西', '北西'];
+export const dirName = (dx, dz) => DIRS[((Math.round(Math.atan2(dx, -dz) / (Math.PI / 4)) % 8) + 8) % 8];
 export function hasSave() { return !!loadSave(); }
 export function deleteSave() { localStorage.removeItem(SAVE_KEY); }
 
@@ -31,13 +36,14 @@ export class Game {
     this.R = R; this.input = input; this.ui = ui; this.audio = audio; this.settings = settings;
     this.scene = R.scene; this.world = new THREE.Group(); this.world.name = 'actors'; this.scene.add(this.world);
     this.cam = new CameraRig(R.camera); this.fx = new FX(this.scene);
-    this.enemies = []; this.npcs = []; this.projectiles = []; this.hazards = []; this.ghosts = []; this.chests = []; this.beacons = []; this.storyActors = {}; this.allies = [];
+    this.enemies = []; this.npcs = []; this.projectiles = []; this.hazards = []; this.ghosts = []; this.chests = []; this.beacons = []; this.storyActors = {}; this.allies = []; this.party = []; this.dev = {};
     this.hitstopT = 0; this.slowT = 0; this.slowScale = 1; this.time = 0;
     this.pending = null; this.lastPlayerHit = 0; this.stats = {};
     this.area = null; this.running = false; this.cutscene = false; this.sceneGen = null; this.waiter = null;
     this.spawnT = 0; this.autosaveT = 0; this.bossFight = null; this.stairs = null; this.interactTarget = null;
     this.applySettings(settings);
   }
+  get godMode() { return this.devFlag('god'); }
   applySettings(s) { this.settings = s; this.cam.sens = s.sens; this.cam.invertY = s.invertY; this.cam.shakeScale = s.shake === 'off' ? 0 : s.shake === 'low' ? 0.5 : 1; }
   // ======================================================================= lifecycle
   async start(save, isNew) {
@@ -52,11 +58,39 @@ export class Game {
   stop() { this.running = false; this.clearArea(); if (this.player) { this.player.dispose(); this.player = null; } this.audio.music(null); }
   saveGame() {
     if (!this.save) return;
+    this.storeFog();
     try { localStorage.setItem(SAVE_KEY, JSON.stringify(this.save)); this.ui.saveIcon(); } catch (e) { console.warn('save failed', e); }
   }
+  storeFog() { if (this.fog && this.area && this.fog.dirty) { this.save.explored[this.area.fogKey] = this.fog.serialize(); this.fog.dirty = false; } }
+  setupFog() {
+    const A = this.area; const field = A.kind === 'field';
+    this.fog = new Fog(A.fogWorld, field ? 128 : 72, this.save.explored[A.fogKey] || null, ...(A.fogOrigin || [0, 0]));
+    if (field) this.fog.reveal(A.townCenter[0], A.townCenter[1], A.townR + 30);
+    if (field && this.towerFound()) this.fog.reveal(A.tower[0], A.tower[1], 40);
+    if (this.devFlag('reveal')) this.fog.revealAll();
+    A.minimap.fog = this.fog; this.fogT = 0;
+  }
+  devFlag(k) { return !!(this.settings.dev && this.dev && this.dev[k]); }
+  dungeonLevels() { return towerLevels(this.floorDef); }
+  towerFound(n = this.floorN) { const t = this.save.towers[n]; return !!(t && t.found) || this.save.cleared.includes(n); }
+  towerInfo(n = this.floorN) { if (!this.save.towers[n]) this.save.towers[n] = { found: this.save.cleared.includes(n), max: 0 }; return this.save.towers[n]; }
+  discoverTower() {
+    const t = this.towerInfo(); if (t.found) return; t.found = true;
+    this.fog.reveal(this.area.tower[0], this.area.tower[1], 40);
+    this.ui.toast('迷宮塔を発見した！ マップに記録されました', 'good'); this.audio.play('quest');
+    this.msg('system', `${this.floorDef.name}の迷宮塔を発見した。`);
+    this.saveGame();
+  }
+  // party companions (Party menu)
+  spawnParty() {
+    for (const c of this.party) c.dispose(); this.party = [];
+    const p = this.player; (this.save.party || []).forEach((id, i) => { const def = COMPANION_BY_ID[id]; if (!def) return; const a = p.face + Math.PI + (i ? 0.75 : -0.75); const [x, z] = this.area.col.resolve(p.x + Math.sin(a) * 2.6, p.z + Math.cos(a) * 2.6, 0.45); const c = new Companion(this, def, i, x, z); c.face = p.face; this.party.push(c); });
+  }
+  // message log (Message menu)
+  msg(from, text) { const m = this.save.messages; m.push({ t: Date.now(), from, text, floor: this.floorN }); if (m.length > 120) m.splice(0, m.length - 120); this.ui.unread = (this.ui.unread || 0) + 1; }
   // ======================================================================= areas
   clearArea() {
-    for (const a of [...this.enemies, ...this.npcs, ...this.allies]) a.dispose();
+    for (const a of [...this.enemies, ...this.npcs, ...this.allies, ...this.party]) a.dispose(); this.party = [];
     for (const k in this.storyActors) this.storyActors[k].dispose();
     for (const p of this.projectiles) p.dispose();
     for (const c of this.chests) this.world.remove(c.mesh);
@@ -64,6 +98,8 @@ export class Game {
     this.enemies = []; this.npcs = []; this.projectiles = []; this.hazards = []; this.chests = []; this.beacons = []; this.storyActors = {}; this.allies = [];
     for (const g of this.ghosts) g.update(99); this.ghosts = [];
     if (this.stairs) { this.world.remove(this.stairs.mesh); this.stairs = null; }
+    if (this.duel) this.endDuel(null, true);
+    this.storeFog(); this.fog = null; this.zones = [];
     if (this.area) { this.scene.remove(this.area.group); disposeTree(this.area.group); }
     this.area = null; this.bossFight = null; this.fx.clearAll();
     this.ui.bossBar(null);
@@ -81,42 +117,61 @@ export class Game {
     this.spawnTown(); this.initZones(); this.spawnChests(); this.spawnBeacons();
     const p = this.player;
     if (!this.world.children.includes(p.root)) this.world.add(p.root);
-    const at = where === 'entrance' ? [this.area.entrance[0], this.area.entrance[1] + 6] : this.area.spawn;
-    p.x = at[0]; p.z = at[1]; p.face = where === 'entrance' ? 0 : this.area.spawnFace; p.vx = p.vz = 0;
-    this.cam.yaw = 0; this.cam.pitch = 0.36; this.cam.inited = false; this.cam.focus = null;
+    const A = this.area;
+    let at = A.spawn, face = A.spawnFace;
+    if (where === 'entrance') { const dx = A.entrance[0] - A.tower[0], dz = A.entrance[1] - A.tower[1], l = Math.hypot(dx, dz); at = [A.entrance[0] + dx / l * 5, A.entrance[1] + dz / l * 5]; face = Math.atan2(dx, dz); }
+    p.x = at[0]; p.z = at[1]; p.face = face; p.vx = p.vz = 0; p.lift = 0; p.vy = 0;
+    this.cam.yaw = where === 'entrance' ? face + Math.PI : 0; this.cam.pitch = 0.36; this.cam.inited = false; this.cam.focus = null;
+    this.setupFog(); this.spawnParty();
     this.ui.setMinimap(this.area.minimap);
     this.ui.floorBanner(f.name, where === 'town' ? f.town : f.title);
+    if (this.save.cleared.includes(n)) this.towerInfo().found = true;
     this.audio.music(where === 'town' ? 'town' : 'field');
     this.lastArea = null; this.inTown = where === 'town';
     console.log(`floor ${n} built in ${Math.round(performance.now() - t0)}ms`);
     this.ui.chatLine(`【システム】${f.name}《${f.title}》に到着しました。`);
+    if (this.lastMsgFloor !== n) { this.lastMsgFloor = n; this.msg('system', `${f.name}《${f.title}》／${f.town}に到着した。`); }
   }
-  enterDungeon() {
+  // tower dungeon: several levels joined by staircases; the guardian waits on the top level
+  enterDungeon(level = 0, arrive = 'bottom') {
     this.ui.fade(1, () => {
       this.clearArea(); this.allyReady = false;
       const f = this.floorDef;
-      this.area = buildDungeon(f, this.settings.quality);
+      this.area = buildDungeon(f, this.settings.quality, level);
       this.scene.add(this.area.group);
-      const D = this.area.D;
+      const A = this.area, D = A.D;
       this.R.applyTheme({ ...this.theme, skyTop: D.fog, skyHorizon: D.fog, skyBottom: D.fog, fog: D.fog, fogNear: 14, fogFar: 70, hemiSky: D.ambient, hemiGround: '#20202a', hemiInt: 1.5, sunLight: D.light, sunInt: 0.55 });
       this.fx.setAmbient(null);
       if (!this.world.children.includes(this.player.root)) this.world.add(this.player.root);
-      const p = this.player; p.x = this.area.spawn[0]; p.z = this.area.spawn[1]; p.face = Math.PI; this.cam.yaw = 0; this.cam.inited = false;
-      // dungeon enemies
-      const lv = f.dungeon.lv;
-      for (const s of this.area.spawns) { const id = pick(f.dungeon.enemies); this.spawnEnemy(ENEMIES[id], rand(lv[0], lv[1]) | 0, s.x, s.z, { id }); }
-      // boss (dormant until the player steps into the arena)
-      const cleared = this.save.cleared.includes(this.floorN);
-      const fb = { ...f.boss }; if (cleared) { fb.name += '（残響）'; fb.echo = true; }
-      const b = this.area.boss;
-      this.boss = new Boss(this, fb, { x: b.x, z: b.z - 6, arena: b });
-      this.boss.face = 0; this.enemies.push(this.boss);
-      this.spawnChests();
-      this.ui.setMinimap(this.area.minimap);
-      this.ui.floorBanner('塔の迷宮', f.name);
-      this.audio.music('dungeon'); this.inTown = false;
+      const p = this.player; const at = arrive === 'top' && A.upPos ? A.upPos : A.spawn;
+      p.x = at[0]; p.z = at[1]; p.face = Math.PI; p.lift = 0; p.vy = 0; this.cam.yaw = 0; this.cam.inited = false; this.cam.focus = null;
+      const ti = this.towerInfo(); ti.found = true; ti.max = Math.max(ti.max || 0, level);
+      // enemies get a little tougher on each level
+      const dl = f.dungeon.lv; const lo = Math.min(dl[1], dl[0] - 1 + level), hi = Math.min(dl[1] + 1, lo + 1);
+      for (const sp of A.spawns) { const id = pick(f.dungeon.enemies); this.spawnEnemy(ENEMIES[id], rand(lo, hi + 0.99) | 0, sp.x, sp.z, { id }); }
+      this.boss = null;
+      if (A.top) {
+        const cleared = this.save.cleared.includes(this.floorN);
+        const fb = { ...f.boss }; if (cleared) { fb.name += '（残響）'; fb.echo = true; }
+        const b = A.boss;
+        this.boss = new Boss(this, fb, { x: b.x, z: b.z - 6, arena: b });
+        this.boss.face = 0; this.enemies.push(this.boss);
+      }
+      this.spawnChests(); this.setupFog(); this.spawnParty();
+      this.ui.setMinimap(A.minimap);
+      this.ui.floorBanner(`迷宮塔 ${level + 1}階`, A.top ? `${f.name}　守護者の階` : `${f.name}　全${A.levels}階`);
+      this.audio.music('dungeon'); this.inTown = false; this.lastArea = null;
+      this.saveGame();
       this.ui.fade(0);
     });
+  }
+  async towerGate() {
+    const t = this.towerInfo(); const L = towerLevels(this.floorDef);
+    if (!t.max) return this.enterDungeon(0);
+    const opts = ['1階から登る']; for (let i = 1; i <= Math.min(t.max, L - 1); i++) opts.push(`${i + 1}階へ転移する${i === L - 1 ? '（守護者の階）' : ''}`);
+    opts.push('やめる');
+    const k = await this.ui.choice('迷宮塔', '転移結晶が到達した階を記憶している。', opts);
+    if (k >= 0 && k < opts.length - 1) this.enterDungeon(k);
   }
   exitDungeon() { this.ui.fade(1, () => { this.loadFloor(this.floorN, 'entrance'); this.ui.fade(0); }); }
   goTown(n = this.floorN) { this.ui.fade(1, () => { this.loadFloor(n, 'town'); this.player.hp = this.player.stats.maxHp; this.saveGame(); this.ui.fade(0); }); }
@@ -125,24 +180,29 @@ export class Game {
     const A = this.area, S = A.npcSpots;
     const mk = (o) => { const n = new NPC(this, o); this.npcs.push(n); return n; };
     mk({ id: 'mira', cast: 'mira', name: 'ミラ', role: 'guild', pos: S.mira.pos, face: S.mira.face });
-    mk({ id: 'garrd', cast: 'garrd', name: 'ガルド', role: 'smith', pos: S.garrd.pos, face: [S.garrd.pos[0] + (this.floorDef.mirror ? 1 : -1) * -3, S.garrd.pos[1] + 2], work: 'hammer' });
+    mk({ id: 'garrd', cast: 'garrd', name: 'ガルド', role: 'smith', pos: S.garrd.pos, face: S.garrd.face, work: 'hammer', talkR: 3.4 });
     mk({ id: 'elna', cast: 'elna', name: 'エルナ', role: 'shop', pos: S.elna.pos, face: S.elna.face });
     mk({ id: 'inn', cast: 'folk', seed: 777, name: '宿屋のマーサ', role: 'inn', pos: S.inn.pos, face: S.inn.face });
-    mk({ id: 'guardL', cast: 'guard', name: '門番', role: 'guard', pos: S.guardL.pos, face: S.guardL.face });
-    mk({ id: 'guardR', cast: 'guard', name: '門番', role: 'guard', pos: S.guardR.pos, face: S.guardR.face });
-    const nFolk = this.settings.quality === 'low' ? 6 : 11;
+    mk({ id: 'priest', cast: 'folk', seed: 4242, name: '修道士セオ', role: 'priest', pos: S.priest.pos, face: S.priest.face });
+    mk({ id: 'trainer', cast: 'guard', name: '教官ブラム', role: 'trainer', pos: S.trainer.pos, face: S.trainer.face });
+    for (const k of ['guardN', 'guardN2', 'guardE', 'guardW']) mk({ id: k, cast: 'guard', name: '門番', role: 'guard', pos: S[k].pos, face: S[k].face });
+    const nFolk = this.settings.quality === 'low' ? 7 : 13;
     for (let i = 0; i < nFolk; i++) mk({ id: 'folk' + i, cast: 'folk', seed: this.floorN * 100 + i * 17 + 3, role: 'folk', pos: pick(A.wander), wander: A.wander });
   }
   initZones() {
     const f = this.floorDef; this.zones = [];
-    f.zones.forEach((z, i) => {
-      const geo = this.area.zones[i]; if (!geo) return;
-      const lv0 = Math.round(lerp(f.lv[0], f.lv[1], Math.min(1, i / 3.2)));
-      const zone = { def: z, c: geo.c, r: geo.r, lv: [lv0, Math.min(f.lv[1], lv0 + 1)], target: i === 4 ? 4 : (i === 0 ? 6 : 7), alive: [], t: 0, elite: z.elite, eliteT: 0, eliteAlive: null };
+    this.area.zones.forEach((geo, i) => {
+      const def = f.zones[Math.min(geo.def, f.zones.length - 1)];
+      const lv0 = Math.round(lerp(f.lv[0], f.lv[1], Math.min(1, geo.def / 3.2)));
+      const zone = { i, def, tier: geo.def, c: geo.c, r: geo.r, lv: [lv0, Math.min(f.lv[1], lv0 + 1)], target: geo.def === 4 ? 4 : geo.def === 0 ? 5 : 6, alive: [], t: 0, elite: geo.def === 4 ? def.elite : null, eliteT: 0, eliteAlive: null, active: false };
       this.zones.push(zone);
-      for (let k = 0; k < zone.target; k++) this.spawnInZone(zone);
-      if (zone.elite) this.spawnElite(zone);
     });
+  }
+  // zones populate when the player approaches and are cleared again when far away (keeps the big island light)
+  activateZone(z, on) {
+    if (on === z.active) return; z.active = on;
+    if (on) { for (let k = z.alive.length; k < z.target; k++) this.spawnInZone(z); if (z.elite && (!z.eliteAlive || z.eliteAlive.dead)) this.spawnElite(z); }
+    else { for (const e of [...z.alive, z.eliteAlive]) if (e && !e.dead && e.state !== 'chase' && e.state !== 'windup' && e.state !== 'active') { e.dead = true; e.remove = true; } z.alive = z.alive.filter((e) => !e.dead); if (z.eliteAlive && z.eliteAlive.dead) z.eliteAlive = null; }
   }
   spawnInZone(zone) {
     const id = pick(zone.def.enemies); const kind = ENEMIES[id]; if (!kind) return;
@@ -173,9 +233,12 @@ export class Game {
   updateSpawner(dt) {
     if (!this.zones || this.area.kind !== 'field') return;
     for (const z of this.zones) {
+      const dist = Math.hypot(this.player.x - z.c[0], this.player.z - z.c[1]);
+      if (!z.active) { if (dist < z.r + 110) this.activateZone(z, true); continue; }
+      if (dist > z.r + 170) { this.activateZone(z, false); continue; }
       z.alive = z.alive.filter((e) => !e.dead);
       z.t += dt;
-      const far = Math.hypot(this.player.x - z.c[0], this.player.z - z.c[1]) > z.r + 18;
+      const far = dist > z.r + 18;
       if (z.alive.length < z.target && z.t > (far ? 6 : 14)) { z.t = 0; this.spawnInZone(z); }
       if (z.elite && (!z.eliteAlive || z.eliteAlive.dead)) { z.eliteT += dt; if (z.eliteT > 150 && far) { z.eliteT = 0; this.spawnElite(z); } }
     }
@@ -198,9 +261,9 @@ export class Game {
   }
   spawnBeacons() {
     if (!(this.floorN === 3)) return;
-    const zones = this.area.zones;
+    const spots = this.area.beaconSpots;
     [0, 1, 2].forEach((i) => {
-      const zc = zones[i].c; const [x, z] = this.area.col.resolve(zc[0] + 4, zc[1] + 4, 1.5); const key = '3:' + i;
+      const zc = spots[i]; const [x, z] = this.area.col.resolve(zc[0] + 6, zc[1] - 6, 1.5); const key = '3:' + i;
       const g = new THREE.Group(); const stone = new THREE.MeshToonMaterial({ color: 0x8a8a9a });
       const b = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 0.9, 1.2, 8), stone); b.position.y = 0.6; g.add(b);
       const bowl = new THREE.Mesh(new THREE.CylinderGeometry(1.0, 0.6, 0.4, 10), new THREE.MeshToonMaterial({ color: 0x5a4a4a })); bowl.position.y = 1.4; g.add(bowl);
@@ -225,7 +288,7 @@ export class Game {
   onEnemyKilled(e) {
     const s = this.save;
     const lvGap = this.player.stats.level - e.lv; const expMul = lvGap > 6 ? 0.25 : lvGap > 3 ? 0.6 : 1;
-    const exp = Math.max(1, Math.round(e.exp * expMul)), cr = e.cr;
+    const gb = s.guild ? 1.05 : 1; const exp = Math.max(1, Math.round(e.exp * expMul * gb)), cr = Math.round(e.cr * gb);
     s.cr += cr; s.kills[e.kindId] = (s.kills[e.kindId] || 0) + 1;
     const lvBefore = s.level; const up = addExp(s, exp);
     const drops = {};
@@ -250,7 +313,7 @@ export class Game {
   onLevelUp(from, to) {
     const p = this.player; p.recompute(); p.hp = p.stats.maxHp;
     this.fx.levelUp(new THREE.Vector3(p.x, p.y, p.z)); this.audio.play('levelup');
-    this.ui.levelUp(to, (to - from) * 3, to - from);
+    this.ui.levelUp(to, (to - from) * 3, to - from); this.msg('system', `レベル${to}に上がった。ステータスポイント+${(to - from) * 3}、スキルポイント+${to - from}`);
   }
   // ======================================================================= quests
   ensureQuests() {
@@ -262,7 +325,7 @@ export class Game {
     }
   }
   questDef(id) { if (!QUESTS[id] && /^g(\d+)_/.test(id)) { const n = Number(id.match(/^g(\d+)_/)[1]); Object.assign(QUESTS, genQuests(n, getFloor(n))); } return QUESTS[id]; }
-  startQuest(id) { const q = this.questDef(id); if (!q || this.save.quests[id]) return; this.save.quests[id] = { state: 'active', n: 0 }; this.ui.toast(`クエスト受注：${q.title}`, 'quest'); this.audio.play('quest'); if (q.hint) setTimeout(() => this.ui.hint(q.hint), 1200); this.ui.refreshQuest(); this.questCheckCollect(); }
+  startQuest(id) { const q = this.questDef(id); if (!q || this.save.quests[id]) return; this.save.quests[id] = { state: 'active', n: 0 }; this.ui.toast(`クエスト受注：${q.title}`, 'quest'); this.msg('quest', `クエスト「${q.title}」を受注した。`); this.audio.play('quest'); if (q.hint) setTimeout(() => this.ui.hint(q.hint), 1200); this.ui.refreshQuest(); this.questCheckCollect(); }
   activeQuests() { return Object.entries(this.save.quests).filter(([, v]) => v.state === 'active' || v.state === 'ready').map(([id, v]) => ({ id, ...v, def: this.questDef(id) })).filter((q) => q.def); }
   questKill(e) {
     for (const q of this.activeQuests()) {
@@ -281,7 +344,7 @@ export class Game {
     const r = q.reward; const s = this.save; const lvBefore = s.level;
     s.cr += r.cr || 0; const up = addExp(s, r.exp || 0);
     for (const k in r.items || {}) s.inv[k] = (s.inv[k] || 0) + r.items[k];
-    this.ui.questComplete(q, r); this.audio.play('fanfare');
+    this.ui.questComplete(q, r); this.audio.play('fanfare'); this.msg('quest', `クエスト「${q.title}」を達成した。（EXP+${r.exp || 0} / ${r.cr || 0}クラウン）`);
     if (up) this.onLevelUp(lvBefore, s.level);
     if (q.next) this.startQuest(q.next);
     this.ui.refreshQuest(); this.saveGame();
@@ -314,9 +377,13 @@ export class Game {
     // equipment drops (bosses only)
     const rng = new RNG(Math.floor(Math.random() * 1e9));
     const gear = [];
-    const slots = ['weapon', 'armor', 'acc'];
-    const count = first ? 2 : (Math.random() < 0.35 ? 2 : 1);
-    for (let i = 0; i < count; i++) { let r = rollRarity(n, rng, b.fb.echo ? 0 : 1); if (first && i === 0) r = Math.max(r, n >= 3 ? 3 : 2); const it = genEquipment(n, i === 0 && first ? 'weapon' : pick(slots), r, rng); gear.push(it); s.gear.push(it); }
+    const count = first ? 3 : (Math.random() < 0.4 ? 2 : 1); const wtNow = this.player.stats.wtype;
+    for (let i = 0; i < count; i++) {
+      let r = rollRarity(n, rng, b.fb.echo ? 0 : 1); if (first && i === 0) r = Math.max(r, n >= 3 ? 3 : 2);
+      const slot = first && i === 0 ? 'weapon' : first && i === 1 ? pick(['body', 'head', 'shield']) : pick(SLOTS);
+      const it = genEquipment(n, slot, r, rng, slot === 'weapon' && Math.random() < 0.6 ? wtNow : undefined); gear.push(it); s.gear.push(it);
+    }
+    this.msg('system', `${b.fb.name}を討伐。装備 ${gear.map((g) => g.name).join('、')} を入手。`);
     s.inv.gem = (s.inv.gem || 0) + (first ? 2 : 1);
     if (first && n <= LAST_STORY_FLOOR) s.inv.memory = (s.inv.memory || 0) + 1;
     const mats = MAT_BY_TIER[tierOfFloor(n)]; const m = pick(mats); s.inv[m] = (s.inv[m] || 0) + 3;
@@ -361,6 +428,7 @@ export class Game {
   }
   // ======================================================================= death
   onPlayerDeath() {
+    if (this.duel) this.endDuel(null, true);
     this.slowmo(1.2, 0.35);
     setTimeout(async () => {
       await this.ui.deathScreen();
@@ -375,9 +443,11 @@ export class Game {
   findInteract() {
     const p = this.player; if (!p || p.dead || this.cutscene) return null;
     let best = null, bd = 1e9;
-    const cand = (obj, pos, r, label, prompt) => { const d = Math.hypot(pos[0] - p.x, pos[1] - p.z); if (d < r && d < bd) { bd = d; best = { obj, label, prompt }; } };
-    for (const n of this.npcs) if (n.interactable) cand(n, [n.x, n.z], n.talkR, n.name, '話す');
-    for (const it of this.area.interact || []) cand(it, it.pos, it.r, it.label, it.type === 'dungeon' ? '入る' : it.type === 'exit' ? '出る' : it.type === 'crystal' ? '触れる' : '調べる');
+    const cand = (obj, pos, r, label, prompt, bias = 0) => { const d = Math.hypot(pos[0] - p.x, pos[1] - p.z); if (d < r && d + bias < bd) { bd = d + bias; best = { obj, label, prompt }; } };
+    // service NPCs (guild, smith, shop...) win over wandering adventurers standing nearby
+    for (const n of this.npcs) if (n.interactable) cand(n, [n.x, n.z], n.talkR, n.name, '話す', n.role === 'folk' ? 2 : 0);
+    const verb = { dungeon: '入る', exit: '出る', crystal: '触れる', up: '上る', down: '下りる', arena: '決闘する' };
+    for (const it of this.area.interact || []) { if (it.type === 'arena' && this.duel) continue; cand(it, it.pos, it.r, it.label, verb[it.type] || '調べる'); }
     for (const c of this.chests) if (!c.opened) cand(c, c.pos, 2.2, '宝箱', '開ける');
     for (const b of this.beacons) if (!b.lit) cand(b, b.pos, 2.8, '古い篝火', '火を灯す');
     if (this.stairs) cand({ type: 'stairs' }, this.stairs.pos, 3, this.floorN < MAX_FLOOR ? `第${this.floorN + 1}層への階段` : '頂の扉', '進む');
@@ -393,20 +463,72 @@ export class Game {
         case 'smith': if (!s.flags.garrdIntro) { s.flags.garrdIntro = true; return this.runScene('garrdIntro').then(() => this.ui.openSmith()); } return this.ui.openSmith();
         case 'shop': if (!s.flags.elnaIntro) { s.flags.elnaIntro = true; return this.runScene('elnaIntro').then(() => this.ui.openShop()); } return this.ui.openShop();
         case 'inn': return this.ui.openInn();
-        case 'guard': return o.say(pick(['ここは安全だ。ゆっくり休むといい。', '外の魔物は奥へ行くほど強くなる。気をつけろ。', '塔の入口は北側だ。', '夜でも街の灯りは消えないぞ。']), 3.5);
+        case 'guard': { const A = this.area; const dir = dirName(A.tower[0] - A.townCenter[0], A.tower[1] - A.townCenter[1]); return o.say(this.towerFound() ? pick(['ここは安全だ。ゆっくり休むといい。', '街から離れるほど魔物は強くなる。気をつけろ。', '迷宮塔は階段で上へ登っていく造りだそうだ。']) : `迷宮塔は街の${dir}の方角にあるという噂だ。`, 3.8); }
+        case 'priest': return this.bless(o);
+        case 'trainer': return this.ui.openDuel();
         default: return o.say(pick(['こんにちは！', 'がんばろうね！', 'あなたも攻略組？', 'パリィのコツ、教えてほしいな', '塔の上、早く見てみたい！']), 3);
       }
     }
     switch (o.type) {
       case 'gate': return this.ui.openGate();
       case 'board': return this.ui.openGuild('board');
-      case 'dungeon': return this.enterDungeon();
+      case 'dungeon': return this.towerGate();
       case 'exit': return this.exitDungeon();
+      case 'up': return this.enterDungeon(this.area.level + 1, 'bottom');
+      case 'down': return this.enterDungeon(this.area.level - 1, 'top');
+      case 'arena': return this.ui.openDuel();
       case 'crystal': { const p = this.player; p.hp = p.stats.maxHp; this.fx.heal(new THREE.Vector3(p.x, p.y, p.z)); this.audio.play('heal'); this.saveGame(); this.ui.toast('安息の結晶に触れた。HPが全回復し、記録された。', 'good'); return; }
       case 'stairs': return this.nextFloor();
     }
     if (o.lid) return this.openChest(o);
     if (o.fire) return this.lightBeacon(o);
+  }
+  bless(o) {
+    const p = this.player; p.hp = p.stats.maxHp;
+    const cur = p.buffs.atk; if (!cur || cur.amount <= 0.1) p.buffs.atk = { amount: 0.1, t: 300, name: '祝福' };
+    p.recompute(); this.fx.heal(new THREE.Vector3(p.x, p.y, p.z)); this.audio.play('heal');
+    o.say('剣の道に光あれ。（HP全回復・攻撃+10% 5分）', 3.5);
+  }
+  // ---------------------------------------------------------------- duel (town arena)
+  arenaPos() { const a = this.area && this.area.interact && this.area.interact.find((i) => i.type === 'arena'); return a ? a.pos : null; }
+  startDuel(o) {
+    const c = this.arenaPos(); if (!c || this.duel || this.area.kind !== 'field') { this.ui.toast('決闘は街の訓練場で行えます'); return; }
+    const p = this.player, S = p.stats;
+    p.x = c[0]; p.z = c[1] + 4.5; p.face = Math.PI; p.hp = S.maxHp; p.vx = p.vz = 0;
+    const kind = { name: o.name, cast: o.cast, hp: 100, atk: 10, def: 5, speed: o.speed || 4.6, radius: 0.5, aggro: 30, poise: 4, exp: 0, cr: 0, drops: [], attacks: o.attacks || DUEL_ATTACKS, scale: o.scale || 1 };
+    const e = this.spawnEnemy(kind, Math.max(1, this.save.level + (o.lvOff || 0)), c[0], c[1] - 4.5, { id: 'duel' });
+    e.duelist = true; e.face = 0; e.home = [c[0], c[1]];
+    e.maxHp = e.hp = Math.round(S.maxHp * (o.hpMul || 2.0) + S.atk * 6); e.def = Math.round(S.atk * 0.12);
+    e.atk = Math.max(4, S.maxHp * (o.atkMul || 0.085) * (60 + S.def) / 60);
+    this.duel = { opp: e, def: o, t: 0, c };
+    // the trainer steps out of sight while a duel is on (he may be the opponent himself)
+    const tr = this.npcs.find((n) => n.role === 'trainer'); if (tr) { tr.hidden = true; tr.interactable = false; this.duel.trainer = tr; }
+    this.cam.yaw = 0; this.cam.inited = false;
+    this.audio.music('boss'); this.ui.bossBar(e);
+    this.runScene(null, function* (d) {
+      d.focus(new THREE.Vector3(c[0], 0, c[1]), { dist: 13, pitch: 0.3, height: 1.6, yaw: 0 });
+      d.game.ui.bossIntro(o.name, o.title || '決闘', 'DUEL');
+      e.anim.play('e_roar', { windup: 0.3, active: 0.8, recover: 0.3 });
+      yield d.wait(1.8); d.release(); e.aggro(); d.sfx('fanfare');
+    });
+  }
+  endDuel(win, silent) {
+    const D = this.duel; if (!D) return; this.duel = null;
+    if (D.trainer) { D.trainer.hidden = false; D.trainer.interactable = true; }
+    const e = D.opp; if (!e.dead) { e.dead = true; e.remove = !silent ? false : true; }
+    if (!silent) {
+      setTimeout(() => { e.remove = true; }, 1800);
+      e.anim.stop(); if (win) e.anim.hurt(1); else e.anim.play('victory');
+      this.ui.bossBar(null);
+      const p = this.player;
+      if (win) {
+        const s = this.save; s.duelWins++; s.duelRecord = s.duelRecord || {}; s.duelRecord[D.def.id] = (s.duelRecord[D.def.id] || 0) + 1; const cr = 40 + s.level * 12; s.cr += cr; const lvBefore = s.level; const up = addExp(s, 10 + s.level * 3);
+        this.ui.toast(`決闘に勝利！ ${cr} クラウン獲得（通算${s.duelWins}勝）`, 'good'); this.audio.play('victory'); if (up) this.onLevelUp(lvBefore, s.level);
+        this.msg('duel', `${D.def.name}との決闘に勝利した。`); p.anim.play('victory');
+      } else { this.ui.toast('決闘に敗北…　もう一度挑もう', 'warn'); this.msg('duel', `${D.def.name}との決闘に敗れた。`); this.slowmo(0.8, 0.4); }
+      p.hp = p.stats.maxHp; p.invuln = 1.2;
+      this.audio.music('town'); this.saveGame();
+    } else { e.remove = true; this.ui.bossBar(null); }
   }
   talkMira() {
     const ready = this.activeQuests().filter((q) => q.state === 'ready' && (q.def.main || q.def.giver !== 'board'));
@@ -485,6 +607,7 @@ export class Game {
       for (let i = this.enemies.length - 1; i >= 0; i--) if (this.enemies[i].remove) { this.enemies[i].dispose(); this.enemies.splice(i, 1); }
       for (const n of this.npcs) n.update(adt);
       for (const a of this.allies) a.update(adt);
+      for (const c of this.party) c.update(adt);
       for (const k in this.storyActors) this.storyActors[k].update(adt);
       this.projectiles = this.projectiles.filter((p) => p.update(adt));
       this.updateHazards(adt);
@@ -507,44 +630,64 @@ export class Game {
     for (const e of this.enemies) if (!e.dead || e.deathT < 0.8) this.fx.shadow(e.x, e.y, e.z, e.shadowR() * (e.kind.fly ? 0.7 : 1));
     for (const n of this.npcs) this.fx.shadow(n.x, n.y, n.z, 0.5);
     for (const a of this.allies) this.fx.shadow(a.x, a.y, a.z, 0.5);
+    for (const c of this.party) this.fx.shadow(c.x, c.y, c.z, 0.5);
     for (const k in this.storyActors) { const a = this.storyActors[k]; if (!a.giant) this.fx.shadow(a.x, a.y, a.z, 0.5); }
     this.fx.endShadows();
     const follow = new THREE.Vector3(p.x, p.y, p.z);
     this.cam.update(dt, follow, this.area.col, this.area.kind === 'field' ? this.area.heightAt : null);
     const cp = this.R.camera.position;
-    for (const a of [...this.npcs, ...this.enemies, ...this.allies, ...Object.values(this.storyActors)]) { if (a.giant) continue; const d = Math.hypot(a.x - cp.x, a.z - cp.z); a.puppet.u.uFade.value = d < 3.2 ? Math.min(0.85, (3.2 - d) / 2.2) : 0; }
+    for (const a of [...this.npcs, ...this.enemies, ...this.allies, ...this.party, ...Object.values(this.storyActors)]) {
+      if (a.giant) continue; const d = Math.hypot(a.x - cp.x, a.z - cp.z); a.puppet.u.uFade.value = d < 3.2 ? Math.min(0.85, (3.2 - d) / 2.2) : 0;
+      // distance LOD: drop the outline hull far away, hide actors beyond the readable range
+      const big = a.isBoss || a.scale > 1.6; a.model.outline.visible = d < (big ? 90 : 42); a.root.visible = !a.hidden && d < (big ? 400 : 130);
+    }
     this.R.followShadow(follow);
     this.animateArea(dt);
     // autosave in town
     this.autosaveT += dt; if (this.autosaveT > 45 && this.inTownNow()) { this.autosaveT = 0; this.saveGame(); }
     if (I.hitAny('escape') && !this.cutscene) this.ui.toggleMenu();
     this.ui.updateHud(this);
+    if (this.devFlag('info')) { this._fpsN = (this._fpsN || 0) + 1; this._fpsT = (this._fpsT || 0) + dt; if (this._fpsT > 0.5) { this._fps = Math.round(this._fpsN / this._fpsT); this._fpsN = 0; this._fpsT = 0; } const ri = this.R.renderer.info.render; this.ui.devInfo(`FPS ${this._fps || '-'}　draw ${ri.calls}　tri ${Math.round(ri.triangles / 1000)}k\nx ${p.x.toFixed(1)}　z ${p.z.toFixed(1)}　${this.area.kind}${this.area.level !== undefined ? ' L' + (this.area.level + 1) : ''}\n敵 ${this.enemies.filter((e) => !e.dead).length}　ゾーン稼働 ${(this.zones || []).filter((z) => z.active).length}/${(this.zones || []).length}`); } else this.ui.devInfo(null);
   }
-  // current objective position for minimap guidance
+  // current objective position for minimap guidance ({ area } = a search circle instead of a precise point)
   objective() {
     const qs = this.activeQuests(); if (!qs.length || !this.area) return null;
     const q = qs.find((x) => x.def.main && (x.def.floor === this.floorN || this.floorN > 3)) || qs.find((x) => x.def.floor === this.floorN) || null; if (!q) return null;
-    const A = this.area, o = q.def.obj;
-    if (q.state === 'ready') { if (A.kind !== 'field') return { x: A.exitPos[0], z: A.exitPos[1], label: '出口' }; const m = this.npcs.find((n) => n.role === (q.def.giver === 'garrd' ? 'smith' : q.def.giver === 'elna' ? 'shop' : 'guild')); return m ? { x: m.x, z: m.z, label: '報告' } : null; }
-    if (o.type === 'boss') { if (A.kind === 'field') return { x: A.entrance[0], z: A.entrance[1], label: '塔の迷宮' }; return { x: A.boss.x, z: A.boss.z, label: 'ボス' }; }
-    if (A.kind !== 'field') return { x: A.exitPos[0], z: A.exitPos[1], label: '出口' };
-    if (o.type === 'beacon') { const b = this.beacons.filter((b) => !b.lit).sort((a, c) => Math.hypot(a.pos[0] - this.player.x, a.pos[1] - this.player.z) - Math.hypot(c.pos[0] - this.player.x, c.pos[1] - this.player.z))[0]; return b ? { x: b.pos[0], z: b.pos[1], label: '篝火' } : null; }
-    if (o.type === 'elite') { const z = this.zones && this.zones[4]; return z ? { x: z.c[0], z: z.c[1], label: '強敵' } : null; }
-    if (o.type === 'kill') { const zs = (this.zones || []).filter((z) => z.def.enemies.some((e) => o.targets.includes(e))); const z = zs.sort((a, c) => Math.hypot(a.c[0] - this.player.x, a.c[1] - this.player.z) - Math.hypot(c.c[0] - this.player.x, c.c[1] - this.player.z))[0]; return z ? { x: z.c[0], z: z.c[1], label: '討伐' } : null; }
+    const A = this.area, o = q.def.obj, D = A.kind === 'dungeon', p = this.player;
+    const leave = () => (A.level > 0 ? { x: A.downPos[0], z: A.downPos[1], label: '下り階段' } : { x: A.exitPos[0], z: A.exitPos[1], label: '出口' });
+    if (q.state === 'ready') { if (D) return leave(); const m = this.npcs.find((n) => n.role === (q.def.giver === 'garrd' ? 'smith' : q.def.giver === 'elna' ? 'shop' : 'guild')); return m ? { x: m.x, z: m.z, label: '報告' } : null; }
+    if (o.type === 'boss') {
+      if (!D) { if (this.towerFound()) return { x: A.entrance[0], z: A.entrance[1], label: '迷宮塔' }; const c = this.towerSearch(); return { x: c[0], z: c[1], label: `迷宮塔を探す（${dirName(A.tower[0] - A.townCenter[0], A.tower[1] - A.townCenter[1])}）`, area: 80 }; }
+      if (!A.top) return { x: A.upPos[0], z: A.upPos[1], label: `上り階段（${A.level + 2}階へ）` };
+      return { x: A.boss.x, z: A.boss.z, label: 'ボス' };
+    }
+    if (D) return leave();
+    if (o.type === 'beacon') { const b = this.beacons.filter((b) => !b.lit).sort((a, c) => Math.hypot(a.pos[0] - p.x, a.pos[1] - p.z) - Math.hypot(c.pos[0] - p.x, c.pos[1] - p.z))[0]; return b ? { x: b.pos[0], z: b.pos[1], label: '篝火' } : null; }
+    if (o.type === 'elite') { const z = (this.zones || []).find((z) => z.tier === 4); return z ? { x: z.c[0], z: z.c[1], label: '強敵' } : null; }
+    if (o.type === 'kill') { const zs = (this.zones || []).filter((z) => z.def.enemies.some((e) => o.targets.includes(e))); const z = zs.sort((a, c) => Math.hypot(a.c[0] - p.x, a.c[1] - p.z) - Math.hypot(c.c[0] - p.x, c.c[1] - p.z))[0]; return z ? { x: z.c[0], z: z.c[1], label: '討伐' } : null; }
+    if (o.type === 'collect') { const z = (this.zones || []).sort((a, c) => Math.hypot(a.c[0] - p.x, a.c[1] - p.z) - Math.hypot(c.c[0] - p.x, c.c[1] - p.z)).find((z) => z.tier <= 2); return z ? { x: z.c[0], z: z.c[1], label: '採集' } : null; }
     return null;
+  }
+  towerSearch() {
+    if (!this._ts || this._ts.n !== this.floorN) { const r = new RNG(this.floorDef.seed + 31); const a = r.range(0, Math.PI * 2), d = r.range(25, 55); const T = this.area.tower; this._ts = { n: this.floorN, c: [T[0] + Math.cos(a) * d, T[1] + Math.sin(a) * d] }; }
+    return this._ts.c;
   }
   inTownNow() { return this.area.kind === 'field' && this.area.isTown(this.player.x, this.player.z); }
   updateTriggers(dt) {
     const A = this.area, p = this.player;
+    this.fogT = (this.fogT || 0) - dt;
+    if (this.fog && this.fogT <= 0) { this.fogT = 0.25; this.fog.reveal(p.x, p.z, A.kind === 'field' ? 46 : 13); }
     if (A.kind === 'field') {
       const town = A.isTown(p.x, p.z);
-      if (town !== this.inTown) { this.inTown = town; this.audio.music(town ? 'town' : 'field'); if (town) { this.saveGame(); this.player.hp = Math.min(this.player.stats.maxHp, this.player.hp + this.player.stats.maxHp * 0.3); } }
-      if (town && p.hp < p.stats.maxHp) p.heal(p.stats.maxHp * 0.04 * dt);
+      if (town !== this.inTown) { this.inTown = town; if (!this.duel) this.audio.music(town ? 'town' : 'field'); if (town) { this.saveGame(); this.player.hp = Math.min(this.player.stats.maxHp, this.player.hp + this.player.stats.maxHp * 0.3); } }
+      if (town && p.hp < p.stats.maxHp && !this.duel) p.heal(p.stats.maxHp * 0.04 * dt);
+      if (!this.towerFound() && Math.hypot(p.x - A.tower[0], p.z - A.tower[1]) < 125) this.discoverTower();
+      if (this.duel) { const D = this.duel; D.t += dt; if (Math.hypot(p.x - D.c[0], p.z - D.c[1]) > 15 && !this.cutscene) { this.ui.toast('訓練場の外に出たため、決闘は棄権となった', 'warn'); this.endDuel(false); } }
       const nm = A.areaName(p.x, p.z); if (nm !== this.lastArea) { this.lastArea = nm; this.ui.areaName(nm); }
     } else {
       const nm = A.areaName(p.x, p.z); if (nm !== this.lastArea) { this.lastArea = nm; this.ui.areaName(nm); }
       // pre-boss story at the sanctuary
-      const sc = A.sanct; const inSanct = Math.abs(p.x - sc.x) < sc.w / 2 && Math.abs(p.z - sc.z) < sc.d / 2;
+      const sc = A.sanct; const inSanct = !!sc && Math.abs(p.x - sc.x) < sc.w / 2 && Math.abs(p.z - sc.z) < sc.d / 2;
       const key = 'door' + this.floorN;
       const sceneName = { 1: 'bossDoor1', 2: 'bossDoor2', 3: 'bossDoor3' }[this.floorN];
       if (inSanct && sceneName && !this.save.cleared.includes(this.floorN) && !this.allyReady) {
@@ -564,7 +707,7 @@ export class Game {
         const u = h.t / h.dur; const r = h.r0 + (h.r1 - h.r0) * u;
         if (!h.mesh) { h.mesh = new THREE.Mesh(new THREE.RingGeometry(0.92, 1, 64), new THREE.MeshBasicMaterial({ color: h.color, transparent: true, opacity: 0.85, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide })); h.mesh.rotation.x = -Math.PI / 2; this.scene.add(h.mesh); }
         h.mesh.position.set(h.x, this.area.heightAt(h.x, h.z) + 0.3, h.z); h.mesh.scale.setScalar(r); h.mesh.material.opacity = 0.85 * (1 - u * 0.6);
-        if (!h.hit && p && !p.dead) { const d = Math.hypot(p.x - h.x, p.z - h.z); if (Math.abs(d - r) < h.width) { h.hit = true; p.takeHit({ dmg: h.dmg, src: h.src, unblockable: true, knock: 1.8, heavy: true, dir: [p.x - h.x, p.z - h.z] }); } }
+        if (!h.hit && p && !p.dead) { const d = Math.hypot(p.x - h.x, p.z - h.z); if (Math.abs(d - r) < h.width) { h.hit = true; p.takeHit({ dmg: h.dmg, src: h.src, unblockable: true, knock: 1.8, heavy: true, ground: true, dir: [p.x - h.x, p.z - h.z] }); } }
         if (Math.random() < 0.6) this.fx.dust(new THREE.Vector3(h.x + Math.cos(h.t * 40) * r, 0, h.z + Math.sin(h.t * 40) * r), 2);
         if (u >= 1) { this.scene.remove(h.mesh); h.mesh.geometry.dispose(); this.hazards.splice(i, 1); }
       } else if (h.type === 'burst') {
@@ -595,6 +738,12 @@ export class Game {
   areaAnims() { const a = this.area.anims || []; this.area.group.userData.anims = a; return a; }
 }
 
+const DUEL_ATTACKS = [
+  { anim: 'e_slash', range: 2.7, windup: 0.6, active: 0.15, recover: 0.55, dmg: 1.0, lunge: 1.3, shape: 'arc', arc: 100, reach: 2.6 },
+  { anim: 'e_stab', range: 3.2, windup: 0.55, active: 0.15, recover: 0.6, dmg: 1.1, lunge: 2.2, shape: 'arc', arc: 50, reach: 3.0 },
+  { anim: 'e_sweep', range: 3.0, windup: 0.85, active: 0.2, recover: 0.75, dmg: 1.3, shape: 'circle', reach: 3.0, cd: 4.5, unblockable: true },
+  { anim: 'e_stab', range: 9, minRange: 4.5, windup: 0.75, active: 0.45, recover: 0.7, dmg: 1.1, shape: 'line', charge: 15, cd: 5 },
+];
 const KNIGHT_ELITE = [
   { anim: 'e_slash', range: 2.8, windup: 0.75, active: 0.15, recover: 0.7, dmg: 1.2, lunge: 1.2, shape: 'arc', arc: 100, reach: 2.6 },
   { anim: 'e_sweep', range: 3.0, windup: 0.9, active: 0.2, recover: 0.8, dmg: 1.3, shape: 'circle', reach: 3.0, cd: 4 },
@@ -615,7 +764,7 @@ class Director {
   focus(pos, o = {}) { this.game.cam.focus = { pos: pos.isVector3 ? pos : new THREE.Vector3(pos[0], this.game.area.heightAt(pos[0], pos[1]), pos[1]), ...o }; }
   release() { this.game.cam.focus = null; }
   townPos(dx, dz) { const tc = this.game.area.townCenter; return new THREE.Vector3(tc[0] + dx, 0, tc[1] + dz); }
-  spirePos() { return new THREE.Vector3(0, 0, 18); }
+  spirePos() { const tc = this.game.area.townCenter || [0, 0]; return new THREE.Vector3(tc[0], 0, tc[1] - 60); }
   playerPos() { const p = this.game.player; return new THREE.Vector3(p.x, p.y, p.z); }
   playerFront(d, side = 0) { const p = this.game.player; const fx = p.dirX(), fz = p.dirZ(); return [p.x + fx * d + fz * side, p.z + fz * d - fx * side]; }
   chat(...lines) { lines.forEach((l, i) => setTimeout(() => this.game.ui.chatLine(l), i * 700)); }
@@ -629,7 +778,7 @@ class Director {
   ordo(on) {
     const g = this.game;
     if (on) {
-      const a = new Actor(g, getType('ordo', null, 2.4), { x: 0, z: 34, scale: 15, trail: false });
+      const tc = g.area.townCenter || [0, 0]; const a = new Actor(g, getType('ordo', null, 2.4), { x: tc[0], z: tc[1] - 78, scale: 15, trail: false });
       a.giant = true; a.face = Math.PI; a.lift = 26; a.puppet.mat.transparent = true; a.puppet.mat.opacity = 0.82; a.puppet.mat.depthWrite = false; a.puppet.mesh.renderOrder = 9;
       a.update = function (dt) { this.syncPuppet(dt, { speed: 0, noBack: true }); this.lift = 26 + Math.sin(g.time * 0.8) * 0.8; if (Math.random() < 0.5) g.fx.add.spawn({ x: this.x + rand(-8, 8), y: this.lift + rand(0, 26), z: this.z + rand(-2, 2), vy: rand(1, 3), life: 2, size: 0.8, size1: 0.1, color: [1, 0.9, 0.6], frame: 0, drag: 0.3 }); };
       g.storyActors.ordo = a; g.audio.play('ordo_appear');

@@ -23,7 +23,11 @@ export class Input {
     window.addEventListener('mousemove', (e) => {
       this.mouse.x = e.clientX; this.mouse.y = e.clientY;
       // movementX is available even without pointer lock: used as a fallback for camera control
-      if (this.locked || this.freeLook) { this.mouse.dx += e.movementX || 0; this.mouse.dy += e.movementY || 0; }
+      // ignore the movement spike some browsers report right after pointer lock is (re)acquired
+      const mx = e.movementX || 0, my = e.movementY || 0;
+      if (this.lockSkip > 0) { this.lockSkip--; return; }
+      if (Math.abs(mx) > 260 || Math.abs(my) > 260) return;
+      if (this.locked || this.freeLook) { this.mouse.dx += mx; this.mouse.dy += my; }
     });
     canvas.addEventListener('mousedown', (e) => {
       if (this.enabled && this.wantLock && !this.locked && !this.freeLook) { this.requestLock(); return; }
@@ -36,7 +40,7 @@ export class Input {
     });
     window.addEventListener('contextmenu', (e) => e.preventDefault());
     canvas.addEventListener('wheel', (e) => { this.mouse.wheel += Math.sign(e.deltaY); e.preventDefault(); }, { passive: false });
-    document.addEventListener('pointerlockchange', () => {
+    document.addEventListener('pointerlockchange', () => { this.lockSkip = 2;
       const was = this.locked; this.locked = document.pointerLockElement === canvas;
       if (was && !this.locked && !this._selfUnlock) window.dispatchEvent(new CustomEvent('ag-locklost'));
       this._selfUnlock = false;

@@ -8,8 +8,8 @@ import { Game, loadSave, hasSave } from './game/game.js';
 import { newSave } from './game/stats.js';
 import { TitleScene, showTitle, showCreation } from './ui/title.js';
 import { getType, CAST_IDS, playerType } from './data/cast.js';
-import { Puppet } from './puppet/puppet.js';
-import { makeAnimator } from './puppet/anim.js';
+import { Model3D } from './model/builder.js';
+import { makeAnimator3D } from './model/anim3d.js';
 import { buildField } from './world/field.js';
 import { getFloor } from './data/floors.js';
 import { THEMES } from './data/themes.js';
@@ -65,7 +65,7 @@ function hideBoot() { const b = document.getElementById('boot'); if (b) { b.clas
 function toTitle(app, first) {
   const { ui, R, audio } = app;
   if (app.game) { app.game.stop(); app.game = null; }
-  ui.showHud(false); ui.menus.el.classList.remove('on'); ui.setGame(null);
+  ui.showHud(false); ui.menus.el.classList.remove('on', 'ring'); ui.setGame(null);
   app.input.wantLock = false; app.input.exitLock();
   if (!app.title) { app.title = new TitleScene(R); app.title.build(); }
   app.mode = 'title';
@@ -123,23 +123,24 @@ function titleSettings(app) {
 function gallery(R) {
   const scene = R.scene;
   R.applyTheme(THEMES.meadow);
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(80, 80), new THREE.MeshLambertMaterial({ color: 0x9fbf86 }));
-  ground.rotation.x = -Math.PI / 2; scene.add(ground);
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(80, 80), new THREE.MeshToonMaterial({ color: 0x9fbf86 }));
+  ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
   const ids = (params.get('gallery') || CAST_IDS.join(',')).split(',').filter(Boolean);
   const list = []; const anim = params.get('anim') || 'idle';
+  const cols = Math.min(ids.length, 8);
   ids.forEach((id, i) => {
     const sc = Number(params.get('scale') || 1);
-    const type = id === 'player' ? playerType({ hair: params.get('hair') || 'spiky' }, {}) : getType(id, null, sc);
-    const pp = new Puppet(type, { scale: sc }); const an = makeAnimator(pp);
-    const cols = Math.min(ids.length, 8);
-    pp.root.position.set((i % cols - (cols - 1) / 2) * 2.0 * sc, 0, -Math.floor(i / cols) * 2.6);
-    if (params.has('back')) pp.setView('back');
-    scene.add(pp.root); list.push({ pp, an, id });
+    const type = id === 'player' ? playerType({ hair: params.get('hair') || 'spiky', female: params.has('female') }, {}) : getType(id);
+    const m = new Model3D(type, { scale: sc }); const an = makeAnimator3D(m);
+    m.root.position.set((i % cols - (cols - 1) / 2) * 1.6 * sc, 0, -Math.floor(i / cols) * 2.4);
+    m.root.rotation.y = Number(params.get('yaw') || 0.6);
+    scene.add(m.root); list.push({ m, an, id });
   });
-  const cam = R.camera; const rows = Math.ceil(ids.length / 8); const zoom = Number(params.get('zoom') || 1);
-  cam.position.set(0, (1.4 + rows * 0.5) / zoom + 0.6, (7 + rows * 1.5) / zoom); cam.lookAt(0, 0.9, -(rows - 1) * 1.3);
+  const cam = R.camera; const rows = Math.ceil(ids.length / cols); const zoom = Number(params.get('zoom') || 1);
+  const ly = Number(params.get('ly') || 0.85); cam.position.set(0, (1.4 + rows * 0.5) / zoom + ly - 0.35, (6 + rows * 1.5 + cols * 0.4) / zoom); cam.lookAt(0, ly, -(rows - 1) * 1.2);
+  R.followShadow(new THREE.Vector3(0, 0, 0));
   const speed = Number(params.get('speed') || 0);
-  const step = (dt) => { for (const o of list) { if (anim !== 'idle' && !o.an.acting) o.an.play(anim, { windup: 0.6, active: 0.2, recover: 0.6 }); o.an.update(dt, { speed, guard: params.has('guard') }); } };
+  const step = (dt) => { for (const o of list) { if (anim !== 'idle' && !o.an.acting) o.an.play(anim, { windup: 0.6, active: 0.2, recover: 0.6 }); o.an.update(dt, { speed, guard: params.has('guard'), air: params.has('air') }); if (o.an.yaw) o.m.root.rotation.y = 0.6 + o.an.yaw; } };
   window.__step = (secs) => { const n = Math.round(secs * 60); for (let i = 0; i < n; i++) step(1 / 60); R.render(); };
   window.__step(Number(params.get('t') || 1)); window.__ready = true;
 }
@@ -154,12 +155,14 @@ function fieldTest(R) {
   else if (view === 'gate') { cam.position.set(tc[0], 8, tc[1] - 60); cam.lookAt(tc[0], 3, tc[1] - 20); }
   R.followShadow(new THREE.Vector3(cam.position.x, 0, cam.position.z - 20)); R.render(); window.__ready = true;
 }
+window.AG_VERSION = '2.0.0';
 // debug helpers exposed for automated testing
 window.__dbg = {
   steps: 1,
   info() { const r = window.__R.renderer.info; return { calls: r.render.calls, tris: r.render.triangles, geos: r.memory.geometries, tex: r.memory.textures }; },
   give(lv = 10) { const g = window.__AG.game; const s = g.save; while (s.level < lv) { s.exp = 0; s.level++; s.statPoints += 3; s.skillPoints += 1; } g.player.recompute(); g.player.hp = g.player.stats.maxHp; },
-  gear(floor = 3, rarity = 4) { const g = window.__AG.game; const it = genEquipment(floor, 'weapon', rarity); g.save.gear.push(it); g.save.equipped.weapon = it.uid; g.player.recompute(); g.player.refreshLook(); return it; },
+  gear(floor = 3, rarity = 4, wtype) { const g = window.__AG.game; const it = genEquipment(floor, 'weapon', rarity, undefined, wtype); g.save.gear.push(it); g.save.equipped.weapon = it.uid; g.player.recompute(); g.player.refreshLook(); return it; },
+  gearSlot(slot, rarity = 3, floor = 3) { const g = window.__AG.game; const it = genEquipment(floor, slot, rarity); g.save.gear.push(it); g.save.equipped[slot] = it.uid; g.player.recompute(); g.player.refreshLook(); return it; },
   items() { const g = window.__AG.game; for (const k in ITEMS) g.save.inv[k] = (g.save.inv[k] || 0) + 5; },
 };
 

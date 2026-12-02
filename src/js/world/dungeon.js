@@ -9,34 +9,40 @@ import * as T from '../render/textures.js';
 
 const CELL = 2; // tile size (m)
 
-export function buildDungeon(floor, quality) {
-  const theme = THEMES[floor.theme]; const D = theme.dungeon; const rng = new RNG(floor.seed + 555);
-  // room layout on a coarse grid (34m pitch). Path heads "north" (-z) toward the boss.
+export function towerLevels(floor) { return floor.id <= 3 ? 3 : Math.min(6, 3 + Math.floor(floor.id / 25)); }
+// level: 0-based tower level; the top level holds the sanctuary and the guardian's arena
+export function buildDungeon(floor, quality, level = 0) {
+  const theme = THEMES[floor.theme]; const D = theme.dungeon; const rng = new RNG(floor.seed + 555 + level * 131);
+  const levels = towerLevels(floor); const top = level === levels - 1;
   const P = 34;
   const rooms = [];
   let gx = 0, gz = 0;
   rooms.push({ gx, gz, w: 18, d: 18, kind: 'entry' });
-  const nNormal = 4;
+  const early = floor.id <= 3;
+  const nNormal = top ? 2 : (early ? 3 : 5) + Math.min(early ? 1 : 3, level);
+  const used = new Set(['0,0']);
   for (let i = 0; i < nNormal; i++) {
-    const turn = rng.next(); if (turn < 0.3 && gx > -1) gx--; else if (turn < 0.6 && gx < 1) gx++; else gz--;
-    if (rooms.some((r) => r.gx === gx && r.gz === gz)) gz--;
-    rooms.push({ gx, gz, w: rng.int(18, 24), d: rng.int(18, 24), kind: 'battle' });
+    const opts = [[gx - 1, gz], [gx + 1, gz], [gx, gz - 1], [gx, gz - 1]].filter(([a, b]) => !used.has(a + ',' + b) && Math.abs(a) <= 2);
+    const [na, nb] = opts.length ? rng.pick(opts) : [gx, gz - 1]; gx = na; gz = nb; used.add(gx + ',' + gz);
+    rooms.push({ gx, gz, w: rng.int(18, 26), d: rng.int(18, 26), kind: 'battle' });
   }
-  gz--; rooms.push({ gx, gz, w: 16, d: 14, kind: 'sanctuary' });
-  gz--; rooms.push({ gx, gz: gz - 0.35, w: 36, d: 36, kind: 'boss' });
-  // optional treasure side room
-  const side = rooms[2]; const tx = side.gx + (side.gx >= 0 ? -1 : 1);
-  if (!rooms.some((r) => r.gx === tx && r.gz === side.gz)) rooms.push({ gx: tx, gz: side.gz, w: 14, d: 14, kind: 'treasure', link: 2 });
+  if (top) { gz--; rooms.push({ gx, gz, w: 16, d: 14, kind: 'sanctuary' }); gz--; rooms.push({ gx, gz: gz - 0.35, w: 36, d: 36, kind: 'boss' }); }
+  else { gz--; rooms.push({ gx, gz, w: 16, d: 16, kind: 'stairs' }); }
+  // side rooms: treasure + extra loops
+  const sideCount = top ? 1 : 2;
+  for (let k = 0; k < sideCount; k++) {
+    const base = rooms[1 + rng.int(0, Math.max(0, nNormal - 1))]; const dirs = [[1, 0], [-1, 0], [0, 1]];
+    for (const [dx, dz] of dirs) { const tx = base.gx + dx, tz = base.gz + dz; if (used.has(tx + ',' + tz) || Math.abs(tx) > 3) continue; used.add(tx + ',' + tz); rooms.push({ gx: tx, gz: tz, w: 14, d: 14, kind: k === 0 ? 'treasure' : 'battle', link: rooms.indexOf(base) }); break; }
+  }
   for (const r of rooms) { r.x = r.gx * P; r.z = r.gz * P; }
-  // rasterise floor cells
   const cells = new Set(); const key = (i, j) => i + ',' + j;
   const fillRect = (x0, z0, x1, z1) => { for (let i = Math.floor(x0 / CELL); i < Math.ceil(x1 / CELL); i++) for (let j = Math.floor(z0 / CELL); j < Math.ceil(z1 / CELL); j++) cells.add(key(i, j)); };
   for (const r of rooms) fillRect(r.x - r.w / 2, r.z - r.d / 2, r.x + r.w / 2, r.z + r.d / 2);
   const corridor = (a, b) => { const W = 7; if (Math.abs(a.x - b.x) > 1) { const z = a.z; fillRect(Math.min(a.x, b.x), z - W / 2, Math.max(a.x, b.x), z + W / 2); } else { const x = a.x; fillRect(x - W / 2, Math.min(a.z, b.z), x + W / 2, Math.max(a.z, b.z)); } };
-  const main = rooms.filter((r) => r.kind !== 'treasure');
+  const main = rooms.filter((r) => r.link === undefined);
   for (let i = 0; i < main.length - 1; i++) { const a = main[i], b = main[i + 1]; if (a.gx !== b.gx && a.gz !== b.gz) { const mid = { x: b.x, z: a.z }; corridor(a, mid); corridor(mid, b); } else corridor(a, b); }
-  const tr = rooms.find((r) => r.kind === 'treasure'); if (tr) corridor(rooms[tr.link], tr);
-
+  for (const r of rooms) if (r.link !== undefined) corridor(rooms[r.link], r);
+  const tr = rooms.find((r) => r.kind === 'treasure');
   const group = new THREE.Group(); group.name = 'dungeon';
   const col = new CollisionWorld();
   const B = new Builder(theme, rng);
@@ -73,34 +79,52 @@ export function buildDungeon(floor, quality) {
   // crystals (glow) along corridors
   const crystalM = new THREE.MeshBasicMaterial({ color: D.crystal });
   for (let i = 0; i < 26; i++) { const r = rng.pick(rooms); const x = r.x + rng.range(-r.w / 2 + 1.2, r.w / 2 - 1.2), z = r.z + (rng.chance(0.5) ? -1 : 1) * (r.d / 2 - 1.0); const c = new THREE.Mesh(new THREE.OctahedronGeometry(rng.range(0.3, 0.6), 0), crystalM); c.position.set(x, rng.range(0.3, 0.8), z); c.rotation.set(rng.range(0, 1), rng.range(0, 3), 0); group.add(c); }
-  // boss doorway (closes behind player) & sanctuary crystal
-  const boss = rooms.find((r) => r.kind === 'boss'), sanct = rooms.find((r) => r.kind === 'sanctuary');
-  const doorZ = boss.z + boss.d / 2;
-  const doorMesh = new THREE.Mesh(new THREE.PlaneGeometry(7.4, H), new THREE.MeshBasicMaterial({ map: barrierTex(), color: 0xff8a7a, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
-  doorMesh.position.set(boss.x, H / 2, doorZ + 2.0); group.add(doorMesh);
+  // stairs: down (entry) and up (stairs room); boss doorway on the top level
+  const boss = rooms.find((r) => r.kind === 'boss'), sanct = rooms.find((r) => r.kind === 'sanctuary'), stairsRoom = rooms.find((r) => r.kind === 'stairs');
+  const entry = rooms[0];
+  // up: a flight of steps climbing to an arched landing (toward -z); down: an arched stairwell sinking into darkness
+  const stoneM = toonMat({ map: T.stoneBlocks(D.wall, 'stairs') });
+  const arch = (g, z0, h) => { for (const sx of [-1, 1]) B.piece(g, box(1.0, h, 1.0, 2), stoneM, sx * 3.0, h / 2, z0); B.piece(g, box(7.2, 1.0, 1.3, 2), stoneM, 0, h + 0.4, z0); };
+  const stairsUp = (x, z) => { const g = new THREE.Group(); for (let i = 0; i < 6; i++) B.piece(g, box(5, 0.45 * (i + 1), 1.0, 2), stoneM, 0, 0.225 * (i + 1), -1.0 - i * 1.0); B.piece(g, box(5, 2.7, 2.4, 2), stoneM, 0, 1.35, -7.7); arch(g, -8.4, 6.6); B.place(g, x, 0, z); };
+  const stairsDown = (x, z) => { const g = new THREE.Group(); B.piece(g, box(6.2, 0.5, 6.6, 2), stoneM, 0, 0.25, -3.0); arch(g, 0.2, 5.2); B.piece(g, box(7.2, 5.6, 1.0, 2), stoneM, 0, 2.8, -6.6); B.place(g, x, 0, z, Math.PI);
+    const well = new THREE.Mesh(new THREE.PlaneGeometry(5, 6.2), new THREE.MeshBasicMaterial({ color: 0x05060c })); well.rotation.x = -Math.PI / 2; well.position.set(x, 0.52, z + 3.2); group.add(well);
+    for (let i = 0; i < 4; i++) { const st = new THREE.Mesh(new THREE.BoxGeometry(5, 0.12, 0.9), toonMat({ color: 0x3a3848 })); st.position.set(x, 0.53 + 0.001 * i, z + 0.8 + i * 1.0); st.scale.y = 1; group.add(st); st.material.color.multiplyScalar(1 - i * 0.22); } };
+  const SU = stairsRoom ? stairsRoom.z + 1.5 : 0; // up-stairs base line
+  if (stairsRoom) { stairsUp(stairsRoom.x, SU); col.addBox(stairsRoom.x, SU - 4.9, 3.0, 4.0, 0, { h: 3, y0: 0, camera: false }); }
+  const SD = entry.z + 3; // down-stairwell front line (south side of the entry room: corridors never leave that way)
+  if (level > 0) { stairsDown(entry.x, SD); for (const sx of [-1, 1]) col.addBox(entry.x + sx * 3.0, SD + 3.3, 0.55, 3.4, 0, { h: 5, y0: 0 }); col.addBox(entry.x, SD + 3.4, 2.5, 2.9, 0, { h: 2, y0: 0, camera: false }); }
+  const portalUp = stairsRoom ? (() => { const m = new THREE.Mesh(new THREE.PlaneGeometry(4.6, 4.2), new THREE.MeshBasicMaterial({ map: T.portalTex(), color: 0x9fd8ff, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide })); m.position.set(stairsRoom.x, 4.9, SU - 8.3); group.add(m); return m; })() : null;
+  let doorZ = 0, doorMesh = null;
+  if (boss) {
+    doorZ = boss.z + boss.d / 2;
+    doorMesh = new THREE.Mesh(new THREE.PlaneGeometry(7.4, H), new THREE.MeshBasicMaterial({ map: barrierTex(), color: 0xff8a7a, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
+    doorMesh.position.set(boss.x, H / 2, doorZ + 2.0); group.add(doorMesh);
+  }
   const statics = B.batch(); group.add(statics);
-  // torch flames (sprites) — cheap glow without dynamic lights
   const flameM = new THREE.SpriteMaterial({ map: flameTex(), color: D.light, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
   const flames = [];
-  for (const [x, y, z] of torches) { const s = new THREE.Sprite(flameM); s.position.set(x, y, z); s.scale.setScalar(1.2); group.add(s); flames.push(s); const holder = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.08, 0.6, 6), toonMat({ color: 0x3a3030 })); holder.position.set(x, y - 0.5, z); group.add(holder); }
+  for (const [x, y, z] of torches) { const sp = new THREE.Sprite(flameM); sp.position.set(x, y, z); sp.scale.setScalar(1.2); group.add(sp); flames.push(sp); const holder = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.08, 0.6, 6), toonMat({ color: 0x3a3030 })); holder.position.set(x, y - 0.5, z); group.add(holder); }
   const light = new THREE.PointLight(D.light, 7, 24, 1.4); light.position.set(0, 4, 0); group.add(light);
-  const entry = rooms[0];
   const spawns = [];
-  rooms.forEach((r, i) => { if (r.kind === 'battle') { const n = 3 + Math.min(2, Math.floor(i / 2)); for (let k = 0; k < n; k++) spawns.push({ x: r.x + rng.range(-r.w / 2 + 3, r.w / 2 - 3), z: r.z + rng.range(-r.d / 2 + 3, r.d / 2 - 3), room: i }); } });
+  rooms.forEach((r, i) => { if (r.kind === 'battle') { const n = early ? 2 + Math.min(2, Math.floor((i + level) / 3)) : 3 + Math.min(3, Math.floor((i + level) / 2)); for (let k = 0; k < n; k++) spawns.push({ x: r.x + rng.range(-r.w / 2 + 3, r.w / 2 - 3), z: r.z + rng.range(-r.d / 2 + 3, r.d / 2 - 3), room: i }); } });
   // minimap
-  const minimap = (() => { const N = 512; const c = document.createElement('canvas'); c.width = c.height = N; const g = c.getContext('2d'); const W = 260; const ox = rooms.reduce((s, r) => s + r.x, 0) / rooms.length, oz = rooms.reduce((s, r) => s + r.z, 0) / rooms.length;
+  const minimap = (() => { const N = 512; const c = document.createElement('canvas'); c.width = c.height = N; const g = c.getContext('2d'); const W = 300; const ox = rooms.reduce((s, r) => s + r.x, 0) / rooms.length, oz = rooms.reduce((s, r) => s + r.z, 0) / rooms.length;
     g.fillStyle = D.floor; for (const k of cells) { const [i, j] = k.split(',').map(Number); g.fillRect((i * CELL - ox + W / 2) / W * N, (j * CELL - oz + W / 2) / W * N, CELL / W * N + 0.6, CELL / W * N + 0.6); }
     return { canvas: c, world: W, ox, oz, entrance: [entry.x, entry.z + entry.d / 2 - 2] }; })();
+  const interact = [];
+  if (level === 0) interact.push({ id: 'exit', type: 'exit', pos: [entry.x, entry.z + entry.d / 2 - 1.2], r: 3, label: '外へ出る' });
+  else interact.push({ id: 'down', type: 'down', pos: [entry.x, SD - 0.8], r: 2.6, label: `${level}階へ下りる` });
+  if (stairsRoom) interact.push({ id: 'up', type: 'up', pos: [stairsRoom.x, SU + 0.2], r: 2.8, label: `${level + 2}階へ上る` });
+  const crystalAt = sanct ? [sanct.x, sanct.z] : [entry.x + 6, entry.z - 3];
+  interact.push({ id: 'crystal', type: 'crystal', pos: crystalAt, r: 2.6, label: '安息の結晶' });
+  const cm = new THREE.Mesh(new THREE.OctahedronGeometry(0.7, 0), new THREE.MeshBasicMaterial({ color: D.crystal })); cm.position.set(crystalAt[0], 1.4, crystalAt[1]); cm.userData.spin = true; group.add(cm);
   return {
-    kind: 'dungeon', floor, theme, D, group, col, heightAt: () => 0, rooms, spawns, boss, sanct, doorZ, doorMesh, light, flames,
-    spawn: [entry.x, entry.z + entry.d / 2 - 3], spawnFace: Math.PI, exitPos: [entry.x, entry.z + entry.d / 2 - 1], minimap,
-    interact: [
-      { id: 'exit', type: 'exit', pos: [entry.x, entry.z + entry.d / 2 - 1.2], r: 3, label: '外へ出る' },
-      { id: 'crystal', type: 'crystal', pos: [sanct.x, sanct.z], r: 3, label: '安息の結晶' },
-    ],
+    kind: 'dungeon', floor, theme, D, group, col, heightAt: () => 0, rooms, spawns, boss, sanct, doorZ, doorMesh, light, flames, level, levels, top, portalUp, crystal: cm,
+    spawn: level > 0 ? [entry.x, entry.z - 1.5] : [entry.x, entry.z + entry.d / 2 - 3], spawnFace: Math.PI, exitPos: [entry.x, entry.z + entry.d / 2 - 1], upPos: stairsRoom ? [stairsRoom.x, SU + 4.5] : null, downPos: [entry.x, SD - 0.8], minimap,
+    interact, fogKey: 'd' + floor.id + '_' + level, fogWorld: minimap.world, fogOrigin: [minimap.ox, minimap.oz],
     chestSpots: tr ? [[tr.x, tr.z]] : [],
-    areaName(x, z) { if (Math.hypot(x - boss.x, z - boss.z) < boss.w / 2) return floor.boss.name + 'の間'; if (Math.abs(x - sanct.x) < sanct.w / 2 && Math.abs(z - sanct.z) < sanct.d / 2) return '安息の間'; return '塔の迷宮'; },
-    inBossRoom(x, z) { return Math.abs(x - boss.x) < boss.w / 2 - 1 && Math.abs(z - boss.z) < boss.d / 2 - 1.5; },
+    areaName(x, z) { if (boss && Math.hypot(x - boss.x, z - boss.z) < boss.w / 2) return floor.boss.name + 'の間'; if (sanct && Math.abs(x - sanct.x) < sanct.w / 2 && Math.abs(z - sanct.z) < sanct.d / 2) return '安息の間'; return `迷宮塔 ${level + 1}階`; },
+    inBossRoom(x, z) { return !!boss && Math.abs(x - boss.x) < boss.w / 2 - 1 && Math.abs(z - boss.z) < boss.d / 2 - 1.5; },
   };
 }
 

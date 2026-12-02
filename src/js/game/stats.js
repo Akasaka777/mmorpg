@@ -1,10 +1,10 @@
 // Player progression: save-data shape, level curve, derived stats from level + allocated points + skills + gear + buffs.
-import { SKILL_BY_ID } from '../data/skills.js';
-import { gearMain, starterGear, WEAPON_TYPES } from '../data/items.js';
+import { SKILL_BY_ID, reqMet } from '../data/skills.js';
+import { gearMain, starterGear, WEAPON_TYPES, SLOTS } from '../data/items.js';
 
 export const STAT_DEFS = [
   { id: 'atk', label: '攻撃', desc: '攻撃力 +2.5', icon: 'sword' },
-  { id: 'aspd', label: '攻撃速度', desc: '攻撃・アーツの速度 +3%', icon: 'bolt', cap: 20 },
+  { id: 'aspd', label: '攻撃速度', desc: '攻撃・ソードスキルの速度 +3%', icon: 'bolt', cap: 20 },
   { id: 'mspd', label: '移動速度', desc: '移動速度 +2.5%', icon: 'boot', cap: 16 },
   { id: 'hp', label: '最大体力', desc: '最大HP +16', icon: 'heart' },
 ];
@@ -12,40 +12,66 @@ export const expToNext = (lv) => Math.floor(20 + 14 * Math.pow(lv, 1.5));
 export const MAX_LEVEL = 200;
 
 export function newSave(name, app) {
-  const gear = starterGear();
+  const gear = starterGear(app.weapon || 'sword');
   return {
-    v: 1, name: name || 'カイ', app, level: 1, exp: 0, cr: 120,
-    statPoints: 0, stats: { atk: 0, aspd: 0, mspd: 0, hp: 0 }, skillPoints: 0, skills: {},
-    inv: { potion_s: 5, feather: 1 }, gear, equipped: { weapon: gear[0].uid, armor: gear[1].uid, acc: null },
-    floor: 1, unlocked: 1, cleared: [], quests: {}, flags: {}, kills: {}, playTime: 0, chests: {}, beacons: {},
+    v: 2, name: name || 'カイ', app, level: 1, exp: 0, cr: 120,
+    statPoints: 0, stats: { atk: 0, aspd: 0, mspd: 0, hp: 0 }, skillPoints: 1, skills: { core: 1 }, skillSet: [null, null, null, null],
+    inv: { potion_s: 5, feather: 1 }, gear, equipped: { weapon: gear[0].uid, body: gear[1].uid, legs: gear[2].uid, shield: null, head: null, arms: null, hands: null },
+    floor: 1, unlocked: 1, cleared: [], quests: {}, flags: {}, kills: {}, playTime: 0, chests: {}, beacons: {}, explored: {}, towers: {}, party: [], duelWins: 0, messages: [],
     settings: null, created: Date.now(),
   };
+}
+// v1 -> v2 save migration (equipment slots and skill tree changed)
+export function migrateSave(s) {
+  if (!s) return s;
+  s.chests = s.chests || {}; s.beacons = s.beacons || {}; s.flags = s.flags || {}; s.kills = s.kills || {};
+  if ((s.v || 1) < 2) {
+    for (const g of s.gear) { if (g.slot === 'armor') g.slot = 'body'; }
+    s.gear = s.gear.filter((g) => g.slot !== 'acc');
+    const eq = s.equipped || {}; s.equipped = { weapon: eq.weapon || null, body: eq.armor || null, legs: null, shield: null, head: null, arms: null, hands: null };
+    const spent = Object.entries(s.skills || {}).reduce((a, [id, r]) => a + r, 0);
+    s.skillPoints = (s.skillPoints || 0) + spent + 1; s.skills = { core: 1 }; s.skillSet = [null, null, null, null];
+    s.app = { ...s.app, weapon: 'sword' }; s.v = 2;
+  }
+  s.explored = s.explored || {}; s.towers = s.towers || {}; s.party = s.party || []; s.messages = s.messages || []; s.skillSet = s.skillSet || [null, null, null, null]; s.duelWins = s.duelWins || 0;
+  if (!s.skills.core) s.skills.core = 1;
+  return s;
 }
 
 export function equippedItem(save, slot) { const uid = save.equipped[slot]; return uid ? save.gear.find((g) => g.uid === uid) || null : null; }
 
-export function computeStats(save, buffs = {}) {
+export function computeStats(save, buffs = {}, hpRatio = 1) {
   const lv = save.level, P = save.stats;
-  const pas = { atkP: 0, hpP: 0, crit: 0, critDmg: 0, aspd: 0, mspd: 0, parryWin: 0, guard: 0, parryHeal: 0, parryDmg: 0, lastStand: 0, combo4: 0, dodgeCrit: 0, iframe: 0, leech: 0 };
+  const pas = { atkP: 0, hpP: 0, crit: 0, critDmg: 0, aspd: 0, mspd: 0, parryWin: 0, guard: 0, parryHeal: 0, parryDmg: 0, lastStand: 0, combo4: 0, dodgeCrit: 0, iframe: 0, leech: 0, poiseP: 0, potion: 0, regen: 0, valor: 0, wmul: 0 };
   for (const id in save.skills) { const s = SKILL_BY_ID[id]; const r = save.skills[id]; if (!s || !r || !s.per) continue; for (const k in s.per) pas[k] = (pas[k] || 0) + s.per[k] * r; }
   let atk = 10 + (lv - 1) * 2.2 + P.atk * 2.5;
   let hp = 100 + (lv - 1) * 12 + P.hp * 16;
   let def = 4 + (lv - 1) * 1.2;
-  const w = equippedItem(save, 'weapon'), a = equippedItem(save, 'armor'), c = equippedItem(save, 'acc');
-  const wt = WEAPON_TYPES[(w && w.wtype) || 'sword'];
-  const aff = { atkP: 0, aspd: 0, mspd: 0, hpP: 0, crit: 0, critDmg: 0, leech: 0 };
-  for (const it of [w, a, c]) { if (!it) continue; const m = gearMain(it); atk += m.atk; def += m.def; hp += m.hp; for (const af of it.affixes) aff[af.id] = (aff[af.id] || 0) + af.v; }
-  const atkMul = 1 + pas.atkP + aff.atkP + (buffs.atk || 0);
+  const w = equippedItem(save, 'weapon');
+  const wtype = (w && w.wtype) || 'sword'; const wt = WEAPON_TYPES[wtype] || WEAPON_TYPES.sword;
+  const shieldItem = wt.shield ? equippedItem(save, 'shield') : null;
+  const aff = { atkP: 0, aspd: 0, mspd: 0, hpP: 0, crit: 0, critDmg: 0, leech: 0, cdr: 0 };
+  let shieldGuard = 0;
+  for (const slot of SLOTS) {
+    const it = slot === 'shield' ? shieldItem : equippedItem(save, slot); if (!it) continue;
+    const m = gearMain(it); atk += m.atk * (slot === 'weapon' ? 1 + pas.wmul : 1); def += m.def; hp += m.hp;
+    for (const af of it.affixes) aff[af.id] = (aff[af.id] || 0) + af.v;
+    if (slot === 'shield') shieldGuard += it.guard || 0.06;
+  }
+  const valor = pas.valor && hpRatio < 0.4 ? 0.2 : 0;
+  const atkMul = 1 + pas.atkP + aff.atkP + (buffs.atk || 0) + valor;
   const hpMul = 1 + pas.hpP + aff.hpP;
-  const aspd = Math.min(2.2, (1 + P.aspd * 0.03 + pas.aspd + aff.aspd + (buffs.aspd || 0)) * wt.speed);
+  const aspd = Math.min(2.4, (1 + P.aspd * 0.03 + pas.aspd + aff.aspd + (buffs.aspd || 0)) * wt.speed);
   const mspd = Math.min(1.6, 1 + P.mspd * 0.025 + pas.mspd + aff.mspd);
   return {
     level: lv, atk: Math.round(atk * atkMul), maxHp: Math.round(hp * hpMul), def: Math.round(def),
     aspd, mspd, moveSpeed: 6.0 * mspd,
-    crit: Math.min(0.75, 0.05 + pas.crit + aff.crit + (wt.crit || 0)), critDmg: 1.6 + aff.critDmg + (wt.critDmg || 0),
-    leech: aff.leech, weapon: w, wtype: (w && w.wtype) || 'sword', range: wt.range, arc: wt.arc, wmul: 1,
-    parryWin: 0.22 * (1 + pas.parryWin), guard: Math.min(0.92, 0.7 + pas.guard), parryHeal: pas.parryHeal, parryDmg: pas.parryDmg,
+    crit: Math.min(0.75, 0.05 + pas.crit + aff.crit + (wt.crit || 0)), critDmg: 1.6 + pas.critDmg + aff.critDmg + (wt.critDmg || 0),
+    leech: aff.leech + pas.leech, weapon: w, wtype, range: wt.range, arc: wt.arc, wmul: wt.mul, poise: (wt.poise || 1) * (1 + pas.poiseP),
+    hasShield: !!shieldItem, shield: shieldItem, cdr: Math.min(0.4, aff.cdr),
+    parryWin: 0.22 * (1 + pas.parryWin), guard: Math.min(0.94, 0.7 + pas.guard + shieldGuard), parryHeal: pas.parryHeal, parryDmg: pas.parryDmg,
     lastStand: pas.lastStand > 0, combo: pas.combo4 > 0 ? 4 : 3, dodgeCrit: pas.dodgeCrit > 0, iframe: 0.24 + pas.iframe,
+    potion: 1 + pas.potion, regen: pas.regen, valor: pas.valor > 0,
   };
 }
 
@@ -58,6 +84,5 @@ export function addExp(save, n) {
 export function skillUnlocked(save, id) { return (save.skills[id] || 0) > 0; }
 export function canLearn(save, s) {
   const r = save.skills[s.id] || 0; if (r >= s.max) return false; if (save.skillPoints < s.cost) return false;
-  if (s.req) for (const q of s.req) if (!(save.skills[q] > 0)) return false;
-  return true;
+  return reqMet(save, s);
 }

@@ -157,17 +157,30 @@ export const BIPED_ACTIONS = {
     upperArmF: [[0, 0.2], [1, 0.6], [1.3, 2.0, 1], [2.5, 1.9], [3, 0.2]], upperArmB: [[0, -0.08], [1, 0.4], [1.3, 1.8, 1], [2.5, 1.7], [3, -0.08]],
     foreArmF: [[0, 0.75], [1.3, 0.6], [3, 0.75]], foreArmB: [[0, 0.3], [1.3, 0.6], [3, 0.3]], rootY: [[0, 0], [1, -0.08], [1.3, 0.02], [3, 0]] } },
 };
-// gale flurry: five chained fast slashes built from slash1/slash2 keys
-(function buildFlurry() {
-  const seq = ['slash1', 'slash2', 'slash1', 'slash2', 'slash3'];
+// chained skills built from the basic slashes (flurry 5 hits, cross / twin 2 hits, meteor 6 thrusts)
+function chain(seq, dur) {
   const tracks = {}; const hits = [];
   seq.forEach((nm, i) => {
     const src = BIPED_ACTIONS[nm].tracks; const t0 = i / seq.length, span = 1 / seq.length;
     hits.push(t0 + span * (nm === 'slash3' ? 0.42 : 0.45));
     for (const ch in src) { tracks[ch] = tracks[ch] || []; for (const k of src[ch]) { if (i > 0 && k[0] === 0) continue; tracks[ch].push([t0 + k[0] * span, k[1], k[2]]); } }
   });
-  BIPED_ACTIONS.arts_flurry = { dur: 1.2, events: { hit: hits }, trail: [0.04, 0.98], tracks };
-})();
+  return { dur, events: { hit: hits }, trail: [0.04, 0.98], tracks };
+}
+BIPED_ACTIONS.arts_flurry = chain(['slash1', 'slash2', 'slash1', 'slash2', 'slash3'], 1.2);
+BIPED_ACTIONS.arts_cross = chain(['slash1', 'slash2'], 0.62);
+BIPED_ACTIONS.arts_twin = chain(['slash2', 'slash1'], 0.52);
+BIPED_ACTIONS.arts_meteor = chain(['slash3', 'slash3', 'slash3', 'slash3', 'slash3', 'slash3'], 1.15);
+BIPED_ACTIONS.arts_iai = { dur: 0.95, events: { hit: 0.62 }, trail: [0.56, 0.78], tracks: {
+  torso: [[0, -0.03], [0.5, 0.2], [0.62, -0.4, 4], [0.85, -0.35], [1, -0.03]], head: [[0, 0.03], [0.5, -0.05], [1, 0.03]],
+  upperArmF: [[0, 0.2], [0.5, -0.9], [0.62, 1.9, 4], [0.85, 1.8], [1, 0.2]], foreArmF: [[0, 0.75], [0.5, 0.6], [0.62, 0.1, 4], [1, 0.75]],
+  weapon: [[0, 0], [0.5, -1.4], [0.62, -1.0, 4], [1, 0]], upperArmB: [[0, -0.08], [0.5, 0.9], [0.62, -0.8], [1, -0.08]],
+  rootY: [[0, 0], [0.45, -0.16], [0.62, -0.08], [1, 0]], rootX: [[0, 0], [0.5, -0.05], [0.64, 0.3, 4], [1, 0]],
+  footF: [[0, 0.08], [0.5, 0.22], [0.64, 0.45, 4], [1, 0.08]], footB: [[0, -0.08], [0.5, -0.25], [1, -0.08]] } };
+BIPED_ACTIONS.arts_bash = { dur: 0.5, events: { hit: 0.4 }, tracks: {
+  torso: [[0, -0.03], [0.3, 0.15], [0.42, -0.3, 4], [1, -0.03]], upperArmB: [[0, -0.08], [0.3, 0.4], [0.42, 1.5, 4], [0.7, 1.4], [1, -0.08]], foreArmB: [[0, 0.3], [0.3, 1.2], [0.42, 0.2, 4], [1, 0.3]],
+  rootX: [[0, 0], [0.42, 0.25, 4], [1, 0]], footF: [[0, 0.08], [0.42, 0.35, 4], [1, 0.08]] } };
+BIPED_ACTIONS.guard_hold = { dur: 1.6, tracks: { torso: [[0, -0.06], [1, -0.06]], upperArmF: [[0, 1.2], [1, 1.2]], foreArmF: [[0, 1.45], [1, 1.45]], weapon: [[0, -2.2], [1, -2.2]], upperArmB: [[0, 0.9], [1, 0.9]], foreArmB: [[0, 1.2], [1, 1.2]], rootY: [[0, -0.06], [1, -0.06]] } };
 
 export class BipedAnimator {
   constructor(puppet) {

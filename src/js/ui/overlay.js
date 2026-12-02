@@ -40,14 +40,15 @@ export class Overlay {
       if (e.alertT > 0) { g.font = `900 ${Math.round(26 * k)}px AGRound`; g.fillStyle = '#ffdd44'; g.strokeText('!', s[0], y - 28 * k); g.fillText('!', s[0], y - 28 * k); }
     }
     // npcs / allies
-    for (const n of [...game.npcs, ...game.allies, ...Object.values(game.storyActors)]) {
-      if (n.giant) continue;
+    for (const n of [...game.npcs, ...game.allies, ...(game.party || []), ...Object.values(game.storyActors)]) {
+      if (n.giant || n.hidden) continue;
       const d = p ? Math.hypot(n.x - p.x, n.z - p.z) : 99; if (d > 24) continue;
       const s = this.project(cam, n.x, n.y + n.height + 0.25, n.z); if (!s) continue;
+      if (this.hudBlocked(s[0], s[1])) continue;
       if (n.name && !game.cutscene) {
         g.font = `700 ${Math.round(12 * k)}px AGRound, sans-serif`;
         g.strokeStyle = 'rgba(20,14,26,0.85)'; g.lineWidth = 3.5 * k; g.strokeText(n.name, s[0], s[1]);
-        g.fillStyle = n.isPlayer ? '#9fe0ff' : n.role === 'guard' ? '#d0d6e0' : '#fff2b0'; g.fillText(n.name, s[0], s[1]);
+        g.fillStyle = n.isCompanion ? '#8fffc0' : n.isPlayer ? '#9fe0ff' : n.role === 'guard' ? '#d0d6e0' : '#fff2b0'; g.fillText(n.name, s[0], s[1]);
         const mark = game.ui.npcMarker(n);
         if (mark) { const bob = Math.sin(game.time * 4) * 3 * k; g.font = `900 ${Math.round(24 * k)}px AGRound`; g.lineWidth = 4 * k; g.strokeText(mark, s[0], s[1] - 22 * k + bob); g.fillStyle = mark === '？' ? '#7fffb0' : '#ffd84a'; g.fillText(mark, s[0], s[1] - 22 * k + bob); }
       }
@@ -66,6 +67,8 @@ export class Overlay {
       g.globalAlpha = 1;
     }
   }
+  // keep world labels out of the fixed HUD panels (minimap + quest column, player panel)
+  hudBlocked(x, y) { const k = this.k; return (x > this.w - 290 * k && y < 380 * k) || (x < 370 * k && y < 150 * k); }
   bubble(g, x, y, text, k) {
     g.font = `700 ${Math.round(12 * k)}px AGRound, sans-serif`;
     const w = Math.min(260 * k, g.measureText(text).width + 20 * k), h = 24 * k;
