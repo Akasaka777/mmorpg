@@ -14,6 +14,7 @@ import { renderPortrait } from '../art/portrait.js';
 import { playerType, gearKey, getType } from '../data/cast.js';
 import { RNG, fmt } from '../core/util.js';
 import { esc } from './ui.js';
+import { exportSaveText, importSaveText, deleteSave } from '../game/game.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const pct = (v) => Math.round(v * 100) + '%';
@@ -31,7 +32,7 @@ const GROUPS = [
   { id: 'map', label: 'MAP', items: [['map', 'Map', 'マップ']] },
   { id: 'config', label: 'SETTINGS', items: [['system', 'System', 'システム'], ['logout', 'Logout', 'ログアウト']] },
 ];
-const RING_TOP = 96, RING_GAP = 104; // icon column layout (UI units)
+const RING_TOP = 112, RING_GAP = 104; // icon column layout (UI units)
 // original emblem glyphs (64x64, stroke style)
 const S = (d) => `<svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
 const EMBLEM = {
@@ -72,7 +73,7 @@ export class Menus {
   openRing() {
     this.mode = 'ring'; this.pop = null; this.group = null; this.sel = null;
     const unread = this.ui.unread || 0;
-    this.el.innerHTML = `<div class="ringmenu"><div class="rcol">${GROUPS.map((g, i) => `<div class="ric" data-g="${g.id}" style="--i:${i};top:${U(RING_TOP + i * RING_GAP)}"><div class="disc">${EMBLEM[g.id]}${g.id === 'message' && unread ? `<em class="badge">${Math.min(99, unread)}</em>` : ''}</div><span>${g.label}</span></div>`).join('')}</div>
+    this.el.innerHTML = `<div class="ringmenu"><div class="rcol">${GROUPS.map((g, i) => `<div class="ric" data-g="${g.id}" aria-label="${g.label}" style="--i:${i};top:${U(RING_TOP + i * RING_GAP)}"><div class="disc">${EMBLEM[g.id]}${g.id === 'message' && unread ? `<em class="badge">${Math.min(99, unread)}</em>` : ''}</div></div>`).join('')}</div>
       <div class="rctx" id="rCtx"></div><div class="rpop" id="rPop"></div>
       <div class="rfoot"><b>${esc(this.s.name)}</b>　Lv${this.s.level}　${esc(this.game.floorDef.name)}　<span>クリック：選択　Esc：戻る</span></div></div>`;
     this.el.classList.add('on', 'ring');
@@ -82,14 +83,16 @@ export class Menus {
   }
   showCtx(gid) {
     this.group = gid; const g = GROUPS.find((x) => x.id === gid); const idx = GROUPS.indexOf(g);
+    // icons wait in the centre; choosing one slides the column to the left to make room for the list and popups
+    const rm = $('.ringmenu', this.el); const moved = !rm.classList.contains('side'); rm.classList.add('side');
     this.el.querySelectorAll('.ric').forEach((b) => b.classList.toggle('on', b.dataset.g === gid));
     const ctx = $('#rCtx', this.el); ctx.style.top = U(RING_TOP + idx * RING_GAP - (g.items.length > 3 ? 40 : 0));
     ctx.innerHTML = `<div class="ch">${g.label}</div>` + g.items.map(([id, en, jp], i) => `<div class="ci ${this.pop === id ? 'on' : ''}" data-p="${id}" style="--k:${i}"><i>${CTX_ICON[id]}</i><b>${en}</b><small>${jp}</small>${id === 'message' && this.ui.unread ? `<em>${this.ui.unread}</em>` : ''}</div>`).join('');
-    ctx.classList.remove('show'); void ctx.offsetWidth; ctx.classList.add('show');
+    ctx.classList.toggle('late', moved); ctx.classList.remove('show'); void ctx.offsetWidth; ctx.classList.add('show');
     ctx.querySelectorAll('.ci').forEach((c) => c.onclick = (e) => { e.stopPropagation(); this.openPopup(c.dataset.p); });
     this.ui.audio.play('ui_ok', { vol: 0.3 });
   }
-  hideCtx() { this.group = null; const ctx = $('#rCtx', this.el); if (ctx) { ctx.classList.remove('show'); ctx.innerHTML = ''; } this.el.querySelectorAll('.ric').forEach((b) => b.classList.remove('on')); }
+  hideCtx() { this.group = null; const ctx = $('#rCtx', this.el); if (ctx) { ctx.classList.remove('show'); ctx.innerHTML = ''; } this.el.querySelectorAll('.ric').forEach((b) => b.classList.remove('on')); const rm = $('.ringmenu', this.el); if (rm) rm.classList.remove('side'); }
   // popup: standalone=true opens it without the ring (e.g. from an NPC)
   openPopup(id, standalone = false) {
     if (standalone || this.mode !== 'ring') {
@@ -280,13 +283,27 @@ export class Menus {
     const s = this.s, g = this.game; const inTown = g.area.kind === 'field' && g.inTownNow();
     const rec = s.duelRecord || {};
     const rows = DUELISTS.map((d) => { const ok = !d.need || d.need(s); return `<div class="pm ${ok ? '' : 'lock'}"><img src="${renderPortrait(this.duelType(d), 'du' + d.id, 160)}"><div class="d"><b>${esc(d.name)}　<small>${esc(d.title)}</small></b><small>推奨：Lv${Math.max(1, s.level + (d.lvOff || 0))}相当　勝利 ${rec[d.id] || 0}回</small><p>${esc(d.desc)}</p></div><button class="btn small" data-duel="${d.id}" ${ok && inTown && !g.duel ? '' : 'disabled'}>${ok ? '挑む' : esc(d.needText || '未解放')}</button></div>`; }).join('');
+    let live = '';
+    if (g.duel) {
+      const D = g.duel, e = D.opp, P = this.p; const v = D.votes || {};
+      const bar = (cur, max, col) => `<div class="bar"><i class="fill" style="width:${Math.max(0, Math.min(1, cur / max)) * 100}%;background:${col}"></i><span>${Math.ceil(Math.max(0, cur))} / ${max}</span></div>`;
+      live = `<div class="card duelnow"><h3>決闘中：${esc(s.name)} vs ${esc(D.def.name)}</h3>
+        <div class="dvs"><div><b>${esc(s.name)}</b>${bar(P.hp, P.stats.maxHp, 'linear-gradient(90deg,#3fd06a,#9ff08a)')}</div><div><b>${esc(D.def.name)}</b>${bar(e.hp, e.maxHp, 'linear-gradient(90deg,#e8505a,#ff9a8a)')}</div></div>
+        <div class="acts"><button class="btn red" data-surrender>降参する</button><button class="btn sub" data-abort ${v.player && D.remote ? 'disabled' : ''}>${v.player && D.remote ? '相手の承認待ち…' : '決闘を中断する'}</button></div>
+        <small class="note">降参：その場で敗北になります。<br>中断：決闘の両者が承認すると、勝敗なしで終了します（シングルプレイでは、あなたの操作だけですぐに中断されます）。${D.remote ? `<br>中断の投票：あなた ${v.player ? '✔' : '―'}　／　相手 ${v.opponent ? '✔' : '―'}` : ''}</small></div>`;
+    }
     return {
       title: 'Duel　決闘',
-      body: `<div class="card"><h3>訓練場の決闘</h3><p style="color:var(--sub)">相手のHPを0にすれば勝利。あなたのHPが尽きても倒れることはなく、敗北になるだけ。勝利するとクラウンと経験値を得られる。<br>通算 <b style="color:var(--gold)">${s.duelWins || 0}勝</b></p>${inTown ? '' : '<div class="warn">決闘は街の訓練場（街の東側）でのみ行えます。</div>'}</div><div class="card">${rows}</div>`,
+      body: `${live}<div class="card"><h3>訓練場の決闘</h3><p style="color:var(--sub)">相手のHPを0にすれば勝利。あなたのHPが尽きても倒れることはなく、敗北になるだけ。勝利するとクラウンと経験値を得られる。<br>通算 <b style="color:var(--gold)">${s.duelWins || 0}勝</b></p>${inTown ? '' : '<div class="warn">決闘は街の訓練場（街の東側）でのみ行えます。</div>'}</div><div class="card">${rows}</div>`,
     };
   }
   duelType(d) { return getType(d.cast); }
-  bind_duel() { this.bind('[data-duel]', (d) => { const def = DUELISTS.find((x) => x.id === d.duel); this.close(); this.game.startDuel(def); }); }
+  bind_duel() {
+    const g = this.game;
+    this.bind('[data-duel]', (d) => { const def = DUELISTS.find((x) => x.id === d.duel); this.close(); g.startDuel(def); });
+    this.bind('[data-surrender]', async () => { const k = await this.choice('降参', '降参して決闘を終えますか？（敗北になります）', ['降参する', 'やめる']); this.close(); if (k === 0) g.surrenderDuel(); });
+    this.bind('[data-abort]', () => { if (!g.duel) return; const remote = !!g.duel.remote; g.requestDuelAbort('player'); if (!remote || !g.duel) this.close(); else this.render(); });
+  }
   // ================================================================ MESSAGE
   pop_message() {
     const s = this.s; const f = this.msgFilter;
@@ -318,7 +335,10 @@ export class Menus {
     if (t === 'settings') body = this.tab_settings();
     else if (t === 'controls') body = `<div class="card"><h3>操作</h3><div class="ctl">${[['移動', 'W A S D / 方向キー（斜めでも速度一定）'], ['視点', 'マウス（画面クリックで視点ロック）　ホイール：ズーム　上下で見上げる・見下ろす'], ['攻撃', '左クリック（連打でコンボ。武器種ごとにモーションが変化）'], ['ガード', '右クリック長押し'], ['パリィ', 'ガード中、敵の攻撃が当たる瞬間に左クリック'], ['ジャンプ', 'Space（地面を走る衝撃波はジャンプでかわせる）'], ['回避', 'Shift（無敵時間あり）'], ['ソードスキル', '1〜4（Skillsでセットしたもの）'], ['回復薬', 'Q（最適なものを自動選択）'], ['話す・調べる', 'F'], ['メニュー', 'Esc（もう一度押すと一段階戻る）']].map(([a, b]) => `<div class="kv"><span>${a}</span><b>${b}</b></div>`).join('')}</div></div><div class="card"><h3>ヒント</h3><p style="color:var(--sub);line-height:1.8">敵の攻撃範囲は地面に赤く表示され、満ちる瞬間がパリィのタイミング。ピンク色はガード不能。<br>迷宮塔は島のどこかに隠れている。霧の晴れていない場所を探そう。</p></div>`;
     else if (t === 'dev') body = this.tab_dev();
-    else body = `<div class="card"><h3>セーブ</h3><p style="color:var(--sub)">街に入る・クエスト報告・ボス撃破・宿屋・安息の結晶・階の移動で自動セーブされます。</p><button class="btn" data-save>今すぐセーブ</button></div><div class="card"><h3>バージョン</h3><p>Ars Gladii v${window.AG_VERSION || '2.0.0'}</p></div>`;
+    else body = `<div class="card"><h3>セーブ</h3><p style="color:var(--sub)">街に入る・クエスト報告・ボス撃破・宿屋・安息の結晶・階の移動で自動セーブされます。</p><button class="btn" data-save>今すぐセーブ</button></div>
+      <div class="card"><h3>書き出し・読み込み</h3><p style="color:var(--sub)">新しいバージョンを別のフォルダに展開したときなど、進行状況を引き継ぐためにセーブデータをファイルに書き出せます。</p><div class="acts"><button class="btn sub" data-export>ファイルに書き出す</button> <button class="btn sub" data-import>ファイルから読み込む</button></div><input type="file" id="svFile" accept=".json,application/json" style="display:none"></div>
+      <div class="card"><h3>セーブデータの削除</h3><p style="color:var(--sub)">セーブデータを削除してタイトルに戻ります。元に戻せません。</p><button class="btn red" data-delsave>セーブデータを削除する</button></div>
+      <div class="card"><h3>保存場所</h3><p style="color:var(--sub)">${window.agNative ? 'デスクトップ版では、ゲームを展開したフォルダ内の <b>userdata</b> フォルダに保存されます。フォルダごと削除するとセーブデータも消えます。' : 'ブラウザ版では、このブラウザのサイトデータ（localStorage）に保存されます。'}</p><p>Ars Gladii v${window.AG_VERSION || '2.1.0'}</p></div>`;
     void st;
     return { title: 'System　システム', tabs: [['settings', '設定'], ['controls', '操作'], ['dev', '開発者モード'], ['data', 'データ']], cur: t, onTab: (k) => { this.sysTab = k; }, body };
   }
@@ -327,6 +347,30 @@ export class Menus {
     if (t === 'settings') this.bind_settings();
     if (t === 'dev') this.bind_dev();
     this.bind('[data-save]', () => { this.game.saveGame(); this.ui.toast('セーブしました', 'good'); });
+    if (t === 'data') this.bind_data();
+  }
+  bind_data() {
+    const g = this.game;
+    this.bind('[data-export]', () => {
+      g.saveGame(); const d = new Date(); const stamp = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
+      const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([exportSaveText(g.save)], { type: 'application/json' })); a.download = `ArsGladii-save-${stamp}.json`;
+      document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000); this.ui.toast('セーブデータを書き出しました', 'good');
+    });
+    const file = $('#svFile', this.el);
+    this.bind('[data-import]', () => file && file.click());
+    if (file) file.onchange = async () => {
+      const f = file.files && file.files[0]; if (!f) return;
+      let text = ''; try { text = await f.text(); JSON.parse(text); } catch (e) { return this.ui.toast('ファイルを読み込めませんでした', 'warn'); }
+      const k = await this.choice('セーブデータの読み込み', '現在のセーブデータを、選んだファイルの内容で置き換えますか？（タイトルに戻ります）', ['読み込む', 'やめる']);
+      if (k !== 0) return;
+      try { importSaveText(text); } catch (e) { return this.ui.toast(e.message || '読み込みに失敗しました', 'warn'); }
+      this.ui.toast('セーブデータを読み込みました。「つづきから」で再開できます', 'good'); this.close(); window.dispatchEvent(new CustomEvent('ag-title'));
+    };
+    this.bind('[data-delsave]', async () => {
+      const k = await this.choice('セーブデータの削除', 'セーブデータを削除して、タイトルに戻りますか？　この操作は元に戻せません。', ['削除する', 'やめる']);
+      if (k !== 0) return;
+      this.close(); deleteSave(); window.dispatchEvent(new CustomEvent('ag-title')); deleteSave();
+    });
   }
   tab_dev() {
     const st = this.game.settings, dv = this.game.dev;

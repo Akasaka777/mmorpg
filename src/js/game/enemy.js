@@ -30,7 +30,8 @@ export class Enemy extends Actor {
     if (this.staggerT > 0) { this.staggerT -= dt; this.syncPuppet(dt, { speed: 0, pulse: 0.25 + Math.sin(this.t * 20) * 0.1, pulseColor: '#ffe08a' }); if (this.staggerT <= 0) this.state = 'chase'; return; }
     if (this.hurtT > 0) { this.hurtT -= dt; this.syncPuppet(dt, { speed: 0 }); return; }
     const dP = p ? this.distTo(p) : 1e9;
-    const pAlive = p && !p.dead && !(g.area.isTown && g.area.isTown(p.x, p.z)) && !g.cutscene;
+    // monsters never fight inside town; a duel opponent is the exception (the arena is in town)
+    const pAlive = p && !p.dead && (this.duelist || !(g.area.isTown && g.area.isTown(p.x, p.z))) && !g.cutscene;
     let moveSpeed = 0, pulse = 0;
     switch (this.state) {
       case 'idle': {
@@ -85,7 +86,7 @@ export class Enemy extends Actor {
     }
     if (moveSpeed !== 0) this.moveBy(this.dirX() * moveSpeed * dt, this.dirZ() * moveSpeed * dt);
     this.separate(dt);
-    if (g.area.isTown) { const tc = g.area.townCenter; const d = Math.hypot(this.x - tc[0], this.z - tc[1]); const lim = g.area.townR + 3; if (d < lim) { this.x = tc[0] + (this.x - tc[0]) / d * lim; this.z = tc[1] + (this.z - tc[1]) / d * lim; } }
+    if (g.area.isTown && !this.duelist) { const tc = g.area.townCenter; const d = Math.hypot(this.x - tc[0], this.z - tc[1]); const lim = g.area.townR + 3; if (d < lim) { this.x = tc[0] + (this.x - tc[0]) / d * lim; this.z = tc[1] + (this.z - tc[1]) / d * lim; } }
     this.speed = Math.abs(moveSpeed);
     this.syncPuppet(dt, { speed: this.speed, pulse, pulseColor: '#ff3a3a' });
   }

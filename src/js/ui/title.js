@@ -49,7 +49,7 @@ export function showTitle(ui, { hasSave, onNew, onContinue, onSettings, onQuit }
   const sc = ui.screen;
   sc.innerHTML = `<div class="title"><div class="logo"><canvas id="logoC" width="1280" height="500"></canvas><div class="sub">― 白亜の塔、百層の頂へ ―</div></div>
     <div class="menu">${hasSave ? '<button class="btn" data-a="cont">つづきから</button>' : ''}<button class="btn ${hasSave ? 'sub' : ''}" data-a="new">はじめから</button><button class="btn sub" data-a="set">設定</button>${onQuit ? '<button class="btn sub" data-a="quit">ゲーム終了</button>' : ''}</div>
-    <div class="copy">Ars Gladii v${window.AG_VERSION || '2.0.0'}　© Ars Gladii Project ／ 本作はオリジナル作品です。</div></div>`;
+    <div class="copy">Ars Gladii v${window.AG_VERSION || '2.1.0'}　© Ars Gladii Project ／ 本作はオリジナル作品です。</div></div>`;
   sc.classList.add('on');
   drawLogo(sc.querySelector('#logoC'));
   sc.querySelectorAll('[data-a]').forEach((b) => b.onclick = () => { ui.audio.unlock(); ui.audio.play('ui_ok'); ({ cont: onContinue, new: onNew, set: onSettings, quit: onQuit })[b.dataset.a](); });

@@ -44,14 +44,17 @@ async function boot() {
   window.__AG = app;
   // main loop
   let last = performance.now();
+  // a failing frame is reported once and skipped: one bad frame must never freeze the game for good
+  const seen = new Set();
+  const guard = (fn) => { try { fn(); } catch (e) { const k = String(e && e.message); if (!seen.has(k)) { seen.add(k); console.error('frame error', e); } } };
   const loop = (now) => {
-    const dt = Math.min(0.05, Math.max(0, (now - last) / 1000)); last = now;
-    if (app.mode === 'title' && app.title) app.title.update(dt);
-    else if (app.game) { const n = (window.__dbg && window.__dbg.steps) || 1; for (let i = 0; i < n; i++) { app.game.update(n > 1 ? 0.05 : dt); if (i < n - 1) input.endFrame(); } }
-    ui.frame(dt, app.mode === 'game' ? app.game : null);
-    R.render();
-    input.endFrame();
     requestAnimationFrame(loop);
+    const dt = Math.min(0.05, Math.max(0, (now - last) / 1000)); last = now;
+    if (app.mode === 'title' && app.title) guard(() => app.title.update(dt));
+    else if (app.game) { const n = (window.__dbg && window.__dbg.steps) || 1; for (let i = 0; i < n; i++) { guard(() => app.game.update(n > 1 ? 0.05 : dt)); if (i < n - 1) input.endFrame(); } }
+    guard(() => ui.frame(dt, app.mode === 'game' ? app.game : null));
+    guard(() => R.render());
+    input.endFrame();
   };
   requestAnimationFrame(loop);
   hideBoot();
@@ -155,7 +158,7 @@ function fieldTest(R) {
   else if (view === 'gate') { cam.position.set(tc[0], 8, tc[1] - 60); cam.lookAt(tc[0], 3, tc[1] - 20); }
   R.followShadow(new THREE.Vector3(cam.position.x, 0, cam.position.z - 20)); R.render(); window.__ready = true;
 }
-window.AG_VERSION = '2.0.0';
+window.AG_VERSION = '2.1.0';
 // debug helpers exposed for automated testing
 window.__dbg = {
   steps: 1,

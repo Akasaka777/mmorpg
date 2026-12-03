@@ -30,6 +30,13 @@ const DIRS = ['北', '北東', '東', '南東', '南', '南西', '西', '北西'
 export const dirName = (dx, dz) => DIRS[((Math.round(Math.atan2(dx, -dz) / (Math.PI / 4)) % 8) + 8) % 8];
 export function hasSave() { return !!loadSave(); }
 export function deleteSave() { localStorage.removeItem(SAVE_KEY); }
+// save export / import (System -> データ): carry progress between separately extracted versions
+export function exportSaveText(save) { return JSON.stringify(save); }
+export function importSaveText(text) {
+  const s = JSON.parse(text);
+  if (!s || typeof s !== 'object' || typeof s.name !== 'string' || typeof s.level !== 'number' || !Array.isArray(s.gear) || !s.stats) throw new Error('Ars Gladii のセーブデータではありません');
+  const m = migrateSave(s); localStorage.setItem(SAVE_KEY, JSON.stringify(m)); return m;
+}
 
 export class Game {
   constructor(R, input, ui, audio, settings) {
@@ -510,25 +517,53 @@ export class Game {
       d.game.ui.bossIntro(o.name, o.title || '決闘', 'DUEL');
       e.anim.play('e_roar', { windup: 0.3, active: 0.8, recover: 0.3 });
       yield d.wait(1.8); d.release(); e.aggro(); d.sfx('fanfare');
+      d.game.ui.toast('決闘開始！（降参・中断は Esc → SOCIAL → Duel）');
     });
   }
-  endDuel(win, silent) {
+  // result: 'win' | 'lose' | 'surrender' | 'abort' (true / false accepted for win / lose). silent: tear down without any feedback
+  endDuel(result, silent) {
     const D = this.duel; if (!D) return; this.duel = null;
+    const r = result === true ? 'win' : result === false ? 'lose' : result;
     if (D.trainer) { D.trainer.hidden = false; D.trainer.interactable = true; }
-    const e = D.opp; if (!e.dead) { e.dead = true; e.remove = !silent ? false : true; }
-    if (!silent) {
-      setTimeout(() => { e.remove = true; }, 1800);
-      e.anim.stop(); if (win) e.anim.hurt(1); else e.anim.play('victory');
-      this.ui.bossBar(null);
-      const p = this.player;
-      if (win) {
-        const s = this.save; s.duelWins++; s.duelRecord = s.duelRecord || {}; s.duelRecord[D.def.id] = (s.duelRecord[D.def.id] || 0) + 1; const cr = 40 + s.level * 12; s.cr += cr; const lvBefore = s.level; const up = addExp(s, 10 + s.level * 3);
-        this.ui.toast(`決闘に勝利！ ${cr} クラウン獲得（通算${s.duelWins}勝）`, 'good'); this.audio.play('victory'); if (up) this.onLevelUp(lvBefore, s.level);
-        this.msg('duel', `${D.def.name}との決闘に勝利した。`); p.anim.play('victory');
-      } else { this.ui.toast('決闘に敗北…　もう一度挑もう', 'warn'); this.msg('duel', `${D.def.name}との決闘に敗れた。`); this.slowmo(0.8, 0.4); }
-      p.hp = p.stats.maxHp; p.invuln = 1.2;
-      this.audio.music('town'); this.saveGame();
-    } else { e.remove = true; this.ui.bossBar(null); }
+    const e = D.opp; if (!e.dead) { e.dead = true; e.remove = !!silent; }
+    if (silent) { e.remove = true; this.ui.bossBar(null); return; }
+    setTimeout(() => { e.remove = true; }, 1800);
+    if (e.tele) { this.fx.removeTelegraph(e.tele); e.tele = null; }
+    e.anim.stop(); if (r === 'win') e.anim.hurt(1); else if (r !== 'abort') e.anim.play('victory');
+    this.ui.bossBar(null);
+    const p = this.player, s = this.save;
+    if (r === 'win') {
+      s.duelWins++; s.duelRecord = s.duelRecord || {}; s.duelRecord[D.def.id] = (s.duelRecord[D.def.id] || 0) + 1; const cr = 40 + s.level * 12; s.cr += cr; const lvBefore = s.level; const up = addExp(s, 10 + s.level * 3);
+      this.ui.toast(`決闘に勝利！ ${cr} クラウン獲得（通算${s.duelWins}勝）`, 'good'); this.audio.play('victory'); if (up) this.onLevelUp(lvBefore, s.level);
+      this.msg('duel', `${D.def.name}との決闘に勝利した。`); p.anim.play('victory');
+    } else if (r === 'surrender') { this.ui.toast(`${D.def.name}に降参した`, 'warn'); this.msg('duel', `${D.def.name}との決闘で降参した。`); }
+    else if (r === 'abort') { this.ui.toast('双方の合意により、決闘は中断された'); this.msg('duel', `${D.def.name}との決闘を中断した（勝敗なし）。`); }
+    else { this.ui.toast('決闘に敗北…　もう一度挑もう', 'warn'); this.msg('duel', `${D.def.name}との決闘に敗れた。`); this.slowmo(0.8, 0.4); }
+    p.hp = p.stats.maxHp; p.invuln = 1.2;
+    this.audio.music('town'); this.saveGame();
+  }
+  surrenderDuel() { if (this.duel) this.endDuel('surrender'); }
+  // Abort is a vote: it ends the duel only when both duelists have agreed.
+  // Single player (NPC opponent): the player alone decides and the duel stops at once.
+  // Multiplayer (remote opponent): the request is sent to the other side, which is asked "中断しますか？".
+  requestDuelAbort(by = 'player') {
+    const D = this.duel; if (!D) return;
+    D.votes = D.votes || { player: false, opponent: false };
+    D.votes[by] = true;
+    if (!D.remote) D.votes.opponent = true;
+    else if (by === 'player' && !D.votes.opponent) { if (D.remote.send) D.remote.send('abort-request'); this.ui.toast('相手に決闘の中断を申請しました。承認を待っています…'); }
+    if (D.votes.player && D.votes.opponent) this.endDuel('abort');
+  }
+  // multiplayer hook: the remote duelist asked to abort -> confirm on this side
+  onDuelAbortRequested() {
+    const D = this.duel; if (!D) return;
+    D.votes = D.votes || { player: false, opponent: false }; D.votes.opponent = true;
+    if (D.votes.player) return this.endDuel('abort');
+    this.ui.choice('決闘中断', `${D.def.name}が決闘の中断を求めています。中断しますか？`, ['中断する', '続ける']).then((k) => {
+      if (!this.duel || this.duel !== D) return;
+      if (k === 0) { if (D.remote && D.remote.send) D.remote.send('abort-accept'); this.requestDuelAbort('player'); }
+      else { D.votes.opponent = false; if (D.remote && D.remote.send) D.remote.send('abort-decline'); this.ui.toast('決闘を続行します'); }
+    });
   }
   talkMira() {
     const ready = this.activeQuests().filter((q) => q.state === 'ready' && (q.def.main || q.def.giver !== 'board'));
@@ -639,7 +674,7 @@ export class Game {
     for (const a of [...this.npcs, ...this.enemies, ...this.allies, ...this.party, ...Object.values(this.storyActors)]) {
       if (a.giant) continue; const d = Math.hypot(a.x - cp.x, a.z - cp.z); a.puppet.u.uFade.value = d < 3.2 ? Math.min(0.85, (3.2 - d) / 2.2) : 0;
       // distance LOD: drop the outline hull far away, hide actors beyond the readable range
-      const big = a.isBoss || a.scale > 1.6; a.model.outline.visible = d < (big ? 90 : 42); a.root.visible = !a.hidden && d < (big ? 400 : 130);
+      const big = a.isBoss || a.scale > 1.6; if (a.model.outline) a.model.outline.visible = d < (big ? 90 : 42); a.root.visible = !a.hidden && d < (big ? 400 : 130);
     }
     this.R.followShadow(follow);
     this.animateArea(dt);

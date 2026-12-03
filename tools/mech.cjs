@@ -18,15 +18,22 @@ const out = process.argv[2] || '.';
   for (let i = 0; i < 100; i++) { const d = await ev(() => { const g = window.__AG.game, ui = window.__AG.ui; if (ui.narr.open) ui.advanceNarr(); if (ui.dlg.open) { ui.advanceDialog(); ui.advanceDialog(); } return g && !g.cutscene && !ui.narr.open; }); if (d && i > 3) break; await p.waitForTimeout(300); }
   await ev(() => { window.__dbg.steps = 1; });
   // --- ring menu: Esc drops 5 icons, context list, popup, Esc steps back
-  await p.keyboard.press('Escape'); await p.waitForTimeout(400);
+  const colX = () => ev(() => { const r = document.querySelector('.rcol').getBoundingClientRect(); return Math.round(r.left + r.width / 2); });
+  await p.keyboard.press('Escape'); await p.waitForTimeout(1000);
   const ring = await ev(() => document.querySelectorAll('.ric').length);
-  await p.click('.ric[data-g="status"]'); await p.waitForTimeout(250);
+  const iconText = await ev(() => [...document.querySelectorAll('.ric')].map((r) => r.innerText.replace(/\d+/g, '').trim()).join(''));
+  const xc = await colX();
+  await p.click('.ric[data-g="status"]'); await p.waitForTimeout(900);
+  const xs = await colX();
   const ctx = await ev(() => [...document.querySelectorAll('.ci b')].map((b) => b.textContent));
   await p.click('.ci[data-p="player"]'); await p.waitForTimeout(400);
   const pop = await ev(() => !!document.querySelector('.win.pop'));
   await p.screenshot({ path: out + '/m_ring.png' });
-  for (let i = 0; i < 3; i++) { await p.keyboard.press('Escape'); await p.waitForTimeout(250); }
+  await p.keyboard.press('Escape'); await p.waitForTimeout(250); await p.keyboard.press('Escape'); await p.waitForTimeout(900);
+  const xb = await colX();
+  await p.keyboard.press('Escape'); await p.waitForTimeout(250);
   const closed = await ev(() => !window.__AG.ui.modalOpen());
+  ok('ring menu: icons drop to the centre, slide left when chosen, return; no labels under icons', Math.abs(xc - 640) < 8 && xs < 300 && Math.abs(xb - 640) < 8 && iconText === '', JSON.stringify({ xc, xs, xb, iconText }));
   ok('ring menu: 5 icons, context list, popup, Esc back', ring === 5 && ctx.join(',') === 'Player,Skills,Items,Equipment,Quests' && pop && closed, `${ring} ${ctx.join(',')} pop=${pop} closed=${closed}`);
   // --- defence logic
   const r = await ev(() => {
@@ -130,6 +137,25 @@ const out = process.argv[2] || '.';
   // --- party companion
   const pt = await ev(() => { const g = window.__AG.game; const P = g.player; P.x = g.area.townCenter[0]; P.z = g.area.townCenter[1] - 6; window.__AG.ui.menus.openPopup('party', true); const b = document.querySelector('[data-invite="yukito"]'); const dis = b.disabled; b.click(); const r = { dis, party: g.save.party.slice(), actors: g.party.length }; window.__AG.ui.menus.close(); return r; });
   ok('party: invite a companion in town', !pt.dis && pt.party[0] === 'yukito' && pt.actors === 1, JSON.stringify(pt));
+  // --- duel in the town arena: the opponent must actually fight (it used to retreat out of town)
+  await ev(() => { const g = window.__AG.game; g.save.party = []; g.spawnParty(); const P = g.player; P.x = g.area.townCenter[0]; P.z = g.area.townCenter[1] - 6; window.__AG.ui.menus.openPopup('duel', true); document.querySelector('[data-duel="bram"]').click(); });
+  const hp0 = await ev(() => { const g = window.__AG.game; g.player.invuln = 0; return g.player.hp; });
+  const states = new Set(); let minD = 99;
+  for (let i = 0; i < 10; i++) { await fast(500, 4); const s1 = await ev(() => { const g = window.__AG.game, D = g.duel; if (!D) return null; const e = D.opp; return [e.state, Math.hypot(e.x - g.player.x, e.z - g.player.z)]; }); if (!s1) break; states.add(s1[0]); minD = Math.min(minD, s1[1]); }
+  const engaged = await ev(() => ({ duel: !!window.__AG.game.duel, hp: window.__AG.game.player.hp }));
+  ok('duel: the opponent appears in the arena and fights', engaged.duel && minD < 4 && (states.has('windup') || states.has('active') || engaged.hp < hp0) && !states.has('return'), JSON.stringify({ states: [...states], minD: +minD.toFixed(1), hp: [hp0, engaged.hp] }));
+  const ab = await ev(() => { const g = window.__AG.game, m = window.__AG.ui.menus; m.openPopup('duel', true); const has = !!document.querySelector('[data-surrender]') && !!document.querySelector('[data-abort]'); const w = g.save.duelWins; document.querySelector('[data-abort]').click(); return { has, duel: !!g.duel, wins: [w, g.save.duelWins] }; });
+  ok('duel: abort button (single player) ends it at once without a result', ab.has && !ab.duel && ab.wins[0] === ab.wins[1], JSON.stringify(ab));
+  await fast(2500, 8);
+  await ev(() => { const g = window.__AG.game; g.startDuel({ id: 'bram', name: '教官ブラム', cast: 'guard' }); }); await fast(2000, 8);
+  await ev(() => { window.__AG.ui.menus.openPopup('duel', true); document.querySelector('[data-surrender]').click(); }); await p.waitForTimeout(300);
+  await p.click('[data-ch="0"]'); await p.waitForTimeout(300);
+  const su = await ev(() => { const g = window.__AG.game; return { duel: !!g.duel, msg: g.save.messages.slice(-1)[0].text }; });
+  ok('duel: surrender (with confirmation) ends the duel as a loss', !su.duel && /降参/.test(su.msg), JSON.stringify(su));
+  await fast(2500, 8);
+  const mv = await ev(() => { const g = window.__AG.game; g.startDuel({ id: 'bram', name: '教官ブラム', cast: 'guard' }); const sent = []; g.duel.remote = { send: (m) => sent.push(m) }; g.requestDuelAbort('player'); const waiting = !!g.duel; g.requestDuelAbort('opponent'); return { waiting, ended: !g.duel, sent }; });
+  ok('duel: multiplayer abort needs both votes', mv.waiting && mv.ended && mv.sent[0] === 'abort-request', JSON.stringify(mv));
+  await fast(2500, 8);
   // --- duel in the town arena (win and lose paths)
   await ev(() => { const g = window.__AG.game; window.__AG.ui.menus.openPopup('duel', true); document.querySelector('[data-duel="bram"]').click(); });
   await fast(2500, 8);
@@ -141,6 +167,11 @@ const out = process.argv[2] || '.';
   const dl2 = await ev(() => { const g = window.__AG.game; const P = g.player; P.invuln = 0; P.iframe = 0; P.state = 'move'; P.hp = 5; P.takeHit({ dmg: 999, src: g.duel.opp }); return { dead: P.dead, duel: !!g.duel, hp: P.hp }; });
   ok('duel: losing does not kill the player', dl && !dl2.dead && !dl2.duel && dl2.hp > 0, JSON.stringify(dl2));
   await fast(2000, 8);
+  // --- dialog box stays above the cinematic letterbox
+  await ev(() => { window.__AG.game.runScene(null, function* (d) { yield* d.say('ミラ', '黒帯の確認です。', 'mira'); }); }); await p.waitForTimeout(1500);
+  const lb = await ev(() => { const d = document.getElementById('dialog').getBoundingClientRect(), bar = document.querySelector('.cine.bot').getBoundingClientRect(); return { dialogBottom: Math.round(d.bottom), barTop: Math.round(bar.top), barOn: bar.height > 10 }; });
+  ok('dialog box is not hidden by the letterbox bars', lb.barOn && lb.dialogBottom <= lb.barTop, JSON.stringify(lb));
+  await ev(() => { window.__dbg.steps = 10; }); for (let i = 0; i < 30; i++) { const d = await ev(() => { const g = window.__AG.game, ui = window.__AG.ui; if (ui.dlg.open) { ui.advanceDialog(); ui.advanceDialog(); } return !g.cutscene; }); if (d) break; await p.waitForTimeout(250); } await ev(() => { window.__dbg.steps = 1; });
   // --- developer mode
   const dv = await ev(() => { const g = window.__AG.game; g.settings.dev = true; g.dev.god = true; const P = g.player; P.invuln = 0; P.iframe = 0; const h = P.hp; P.takeHit({ dmg: 500, src: null }); const god = P.hp === h; g.dev.god = false; g.dev.oneHit = true; const e = g.enemies.find((e) => !e.dead && !e.isBoss && !e.duelist) || g.spawnEnemy({ name: 'x', cast: 'slime', hp: 50, atk: 1, def: 1, speed: 1, radius: 0.5, aggro: 5, attacks: [] }, 5, P.x + 5, P.z); e.takeDamage(1, { dir: [0, 1] }); const one = e.dead; g.dev.oneHit = false; g.settings.dev = false; return { god, one }; });
   ok('developer mode: god mode and one-hit kill', dv.god && dv.one, JSON.stringify(dv));
@@ -158,6 +189,17 @@ const out = process.argv[2] || '.';
   const ld = await ev(() => { const g = window.__AG.game; return { lv: g.save.level, cr: g.save.cr, floor: g.floorN, party: g.party.length, fog: +(g.fog.ratio() * 100).toFixed(1) }; });
   ok('save / continue restores progress, party and explored map', ld.lv === sv.lv && ld.cr === sv.cr && ld.party === sv.party && ld.fog > 1, JSON.stringify({ sv, ld }));
   await p.screenshot({ path: out + '/m_continue.png' });
+  // --- developer mode "次の層へ" up to floor 3+ must keep the game running (it used to freeze for good)
+  const tick = [];
+  for (let n = 0; n < 3; n++) {
+    await ev(() => { const g = window.__AG.game, m = window.__AG.ui.menus; g.settings.dev = true; m.sysTab = 'dev'; m.openPopup('system', true); document.querySelector('[data-dact="next"]').click(); });
+    await p.waitForTimeout(1500); await ev(() => { window.__dbg.steps = 10; });
+    for (let i = 0; i < 60; i++) { const d = await ev(() => { const g = window.__AG.game, ui = window.__AG.ui; if (ui.narr.open) ui.advanceNarr(); if (ui.dlg.open) { ui.advanceDialog(); ui.advanceDialog(); } return !g.cutscene && !ui.narr.open && !ui.dlg.open; }); if (d && i > 2) break; await p.waitForTimeout(300); }
+    await ev(() => { window.__dbg.steps = 1; });
+    const t0 = await ev(() => window.__AG.game.time); await p.waitForTimeout(1500); const t1 = await ev(() => window.__AG.game.time);
+    tick.push([await ev(() => window.__AG.game.floorN), +(t1 - t0).toFixed(2)]);
+  }
+  ok('developer mode: skipping to floor 3 and beyond keeps the game running', tick.every(([, dt]) => dt > 0.1) && tick[tick.length - 1][0] >= 4, JSON.stringify(tick));
   console.log(errs.join('\n') || 'no errors');
   console.log(fails ? `${fails} FAILED` : 'ALL PASSED');
   await b.close();
