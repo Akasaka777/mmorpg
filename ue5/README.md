@@ -31,8 +31,8 @@ UE5 と C++ の学び直しを兼ねて、コードには日本語の【学習�
 
 ## 必要なもの
 
-- **Unreal Engine 5.4 以降**（Epic Games Launcher からインストール）
-- **Visual Studio 2022**（インストール時に「**C++ によるゲーム開発**」ワークロードと、その中の「Unreal Engine インストーラー」を選ぶ）
+- **Unreal Engine 5.8**（開発の基準バージョン。Epic Games Launcher からインストール）
+- **Visual Studio 2026**（推奨）または **Visual Studio 2022 v17.14 以降**（UE 5.8 の最低要件）。インストール時に「**C++ によるゲーム開発**」ワークロードと、その中の「Unreal Engine インストーラー」を選ぶ
 - Windows 10 / 11
 
 ## ビルドと起動
@@ -42,7 +42,7 @@ UE5 と C++ の学び直しを兼ねて、コードには日本語の【学習�
    ```bash
    git clone -b ue5-port https://github.com/Akasaka777/mmorpg
    ```
-2. `ue5/ArsGladii/ArsGladii.uproject` を右クリック →「**Switch Unreal Engine version...**」で、インストールしてある UE のバージョンを選びます（初期設定は 5.4）。
+2. `ue5/ArsGladii/ArsGladii.uproject` は UE 5.8 用に設定してあります（別のバージョンで開く場合は、右クリック →「**Switch Unreal Engine version...**」で選び直します）。
 3. もう一度右クリック →「**Generate Visual Studio project files**」。
 4. できた `ArsGladii.sln` を Visual Studio で開き、上部の構成を「**Development Editor**」「**Win64**」にして、ソリューションをビルド（Ctrl+Shift+B）。
 5. F5（デバッグ開始）でエディタが起動します。上部の ▶（再生）ボタンか **Alt+P** でプレイ開始。
