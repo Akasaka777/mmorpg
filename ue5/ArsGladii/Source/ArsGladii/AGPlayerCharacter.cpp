@@ -2,6 +2,7 @@
 #include "AGEnemy.h"
 #include "AGPartRig.h"
 #include "AGHUD.h"
+#include "AGBurst.h"
 #include "Camera/CameraComponent.h"
 #include "GameFramework/SpringArmComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -260,6 +261,15 @@ void AAGPlayerCharacter::Tick(float DeltaSeconds)
 	DodgeCooldown = FMath::Max(0.f, DodgeCooldown - DeltaSeconds);
 
 	GetCharacterMovement()->MaxWalkSpeed = (Action == EAGAction::Guard) ? 230.f : 600.f;
+
+	// 画面の揺れ：SpringArm の先端（SocketOffset）を毎フレームランダムにずらし、だんだん弱める。
+	// 強さを 2 乗して使うと、揺れ始めは強く、終わりは自然に収まる
+	if (Shake > 0.f)
+	{
+		Shake = FMath::Max(0.f, Shake - DeltaSeconds * 2.5f);
+		const float Amp = Shake * Shake * 14.f;
+		CameraBoom->SocketOffset = FVector(0.f, FMath::FRandRange(-Amp, Amp), FMath::FRandRange(-Amp, Amp));
+	}
 	const FVector Dir = MoveDirection();
 
 	switch (Action)
@@ -346,10 +356,12 @@ void AAGPlayerCharacter::DoAttackHit()
 {
 	TArray<AAGCombatant*> Targets;
 	FindTargetsInArc(ComboRange[ComboIndex], ComboArc[ComboIndex], AAGEnemy::StaticClass(), Targets);
+	bool bAnyCritical = false;
 	for (AAGCombatant* Target : Targets)
 	{
 		FAGHit Hit;
 		Hit.bCritical = FMath::FRand() < 0.1f;
+		bAnyCritical |= Hit.bCritical;
 		Hit.Damage = AttackPower * ComboDamage[ComboIndex] * FMath::FRandRange(0.9f, 1.1f) * (Hit.bCritical ? 1.6f : 1.f);
 		Hit.Knockback = ComboIndex == 2 ? 600.f : 300.f;
 		Hit.Source = this;
@@ -358,6 +370,7 @@ void AAGPlayerCharacter::DoAttackHit()
 	if (Targets.Num() > 0)
 	{
 		SetTimeDilation(0.08f, 0.004f);	// ヒットストップ：当たった瞬間だけ時間を止めて手応えを出す
+		AddShake(bAnyCritical ? 0.35f : 0.2f);
 	}
 }
 
@@ -395,6 +408,8 @@ EAGHitResult AAGPlayerCharacter::ReceiveHit(const FAGHit& Hit)
 				Enemy->OnParried();
 			}
 			if (HUD) { HUD->AddPopup(PopAt, TEXT("PARRY!"), FLinearColor(1.f, 0.9f, 0.5f), 1.6f); }
+			AAGBurst::Spawn(GetWorld(), Rig->GetWeaponTip(), FLinearColor(1.f, 0.85f, 0.35f), 20, 900.f, 6.f);
+			AddShake(0.5f);
 			SetTimeDilation(0.25f, 0.1f);
 			return EAGHitResult::Parried;
 		}
@@ -402,11 +417,14 @@ EAGHitResult AAGPlayerCharacter::ReceiveHit(const FAGHit& Hit)
 		Guarded.Damage *= 0.3f;	// ガードで 70% 軽減
 		Guarded.Knockback *= 0.4f;
 		Super::ReceiveHit(Guarded);
+		AAGBurst::Spawn(GetWorld(), Rig->GetWeaponTip(), FLinearColor(0.75f, 0.88f, 1.f), 8, 700.f, 4.f);	// 剣で受けた火花
+		AddShake(0.25f);
 		if (!IsDead()) { SetAction(EAGAction::Guard); }
 		return EAGHitResult::Guarded;
 	}
 
 	const EAGHitResult Result = Super::ReceiveHit(Hit);
+	AddShake(0.45f);
 	if (!IsDead())
 	{
 		SetAction(EAGAction::Hurt, 0.35f);	// 小さな怯み

@@ -36,6 +36,9 @@ public:
 	int32 GetExpToNext() const { return ExpToNext; }
 	bool IsParryReady() const { return ParryTime > 0.f; }
 
+	/** 画面を揺らす（0〜1。すでに揺れているときは強い方を残す） */
+	void AddShake(float Amount) { Shake = FMath::Max(Shake, Amount); }
+
 protected:
 	virtual void BeginPlay() override;
 	virtual void Die() override;
@@ -79,6 +82,7 @@ private:
 	float ParryTime = 0.f;		// > 0 の間に攻撃を受けるとパリィ成功
 	float IFrameTime = 0.f;		// > 0 の間は無敵（回避）
 	float DodgeCooldown = 0.f;
+	float Shake = 0.f;			// 画面の揺れの強さ（時間とともに 0 へ戻る）
 
 	int32 Level = 1;
 	int32 Exp = 0;

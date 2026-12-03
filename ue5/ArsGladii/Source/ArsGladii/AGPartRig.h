@@ -2,9 +2,9 @@
 // 頭・胴・左右の上腕/前腕/手・左右の太腿/すね/足・武器を、それぞれ関節（ピボット）の下に置いた
 // 独立した部品として組み立て、関節を回転させて待機・移動・攻撃・被弾を表現する。
 // 【学習メモ】JS 版（src/js/model/humanoid.js ＋ anim3d.js）と同じ考え方を、UE の
-// USceneComponent の親子関係で作り直したもの。関節 = USceneComponent、部品 = UStaticMeshComponent。
-// Milestone 1 ではエンジン付属の基本形状（立方体・球・円柱）で組み立てる。後のマイルストーンで
-// JS 版のモデルを書き出して置き換える予定。
+// USceneComponent の親子関係で作り直したもの。関節 = USceneComponent、部品 = UProceduralMeshComponent。
+// 部品の形（カプセル状の手足・楕円体の頭・角の丸い胴・剣の刃など）は AGMeshBuilder で C++ から生成し、
+// UProceduralMeshComponent で表示する（Milestone 2）。攻撃の振りに合わせて斬撃の軌跡も描く。
 #pragma once
 
 #include "CoreMinimal.h"
@@ -12,10 +12,18 @@
 #include "AGTypes.h"
 #include "AGPartRig.generated.h"
 
-class UStaticMesh;
-class UStaticMeshComponent;
+class UProceduralMeshComponent;
 class UMaterialInterface;
 class UMaterialInstanceDynamic;
+struct FAGMeshData;
+
+/** 斬撃の軌跡の 1 点（刃の中ほどと切っ先のワールド座標）。リフレクション不要なので普通の struct */
+struct FAGTrailPoint
+{
+	FVector Base = FVector::ZeroVector;
+	FVector Tip = FVector::ZeroVector;
+	float Age = 0.f;
+};
 
 UCLASS(ClassGroup = (ArsGladii), meta = (BlueprintSpawnableComponent))
 class ARSGLADII_API UAGPartRig : public USceneComponent
@@ -46,16 +54,22 @@ private:
 	void BuildHumanoid();
 	void BuildSlime();
 	USceneComponent* MakeJoint(USceneComponent* Parent, const TCHAR* Name, const FVector& Location);
-	UStaticMeshComponent* MakePart(USceneComponent* Parent, UStaticMesh* Mesh, const FVector& Location, const FVector& SizeCm, const FLinearColor& Color, const FRotator& Rotation = FRotator::ZeroRotator);
+	/** 生成した形状を 1 つの部品として関節の下に置く */
+	UProceduralMeshComponent* MakeShape(USceneComponent* Parent, FAGMeshData Mesh, const FVector& Location, const FLinearColor& Color, const FRotator& Rotation = FRotator::ZeroRotator);
+	UMaterialInstanceDynamic* MakeMaterial(const FLinearColor& Color);
+	void CreateTrail();
+	void UpdateTrail(float DeltaTime);
 
 	void AnimateHumanoid(float DeltaTime);
 	void AnimateSlime(float DeltaTime);
 
-	// エンジン付属の基本形状（コンストラクタで読み込む）
-	UPROPERTY() TObjectPtr<UStaticMesh> CubeMesh;
-	UPROPERTY() TObjectPtr<UStaticMesh> SphereMesh;
-	UPROPERTY() TObjectPtr<UStaticMesh> CylinderMesh;
+	// 色を変えられる基本マテリアル（コンストラクタで読み込む）
 	UPROPERTY() TObjectPtr<UMaterialInterface> BaseMaterial;
+
+	// 斬撃の軌跡（ワールド座標で毎フレーム作り直す帯）
+	UPROPERTY() TObjectPtr<UProceduralMeshComponent> Trail;
+	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> TrailMaterial;
+	TArray<FAGTrailPoint> TrailPoints;
 
 	// 部品ごとの色付きマテリアル（フラッシュ用に元の色も覚えておく）
 	UPROPERTY() TArray<TObjectPtr<UMaterialInstanceDynamic>> Materials;

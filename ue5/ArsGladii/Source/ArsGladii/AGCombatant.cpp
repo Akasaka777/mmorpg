@@ -1,6 +1,7 @@
 ﻿#include "AGCombatant.h"
 #include "AGPartRig.h"
 #include "AGHUD.h"
+#include "AGBurst.h"
 #include "Components/CapsuleComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "EngineUtils.h"
@@ -68,6 +69,14 @@ EAGHitResult AAGCombatant::ReceiveHit(const FAGHit& Hit)
 		LaunchCharacter(Away.GetSafeNormal() * Hit.Knockback + FVector(0.f, 0.f, 80.f), true, false);
 	}
 
+	// 火花：攻撃してきた相手の側の、体の表面あたりに出す（会心は金色で多め）
+	FVector SparkAt = GetActorLocation() + FVector(0.f, 0.f, 25.f);
+	if (Hit.Source)
+	{
+		SparkAt += (Hit.Source->GetActorLocation() - GetActorLocation()).GetSafeNormal2D() * GetCapsuleComponent()->GetScaledCapsuleRadius();
+	}
+	AAGBurst::Spawn(GetWorld(), SparkAt, Hit.bCritical ? FLinearColor(1.f, 0.8f, 0.25f) : FLinearColor(1.f, 0.95f, 0.8f), Hit.bCritical ? 16 : 9, Hit.bCritical ? 750.f : 550.f);
+
 	if (AAGHUD* HUD = AAGHUD::Get(this))
 	{
 		const FLinearColor Color = Hit.bCritical ? FLinearColor(1.f, 0.85f, 0.3f) : FLinearColor::White;
@@ -84,6 +93,7 @@ EAGHitResult AAGCombatant::ReceiveHit(const FAGHit& Hit)
 void AAGCombatant::Die()
 {
 	SetAction(EAGAction::Dead);
+	AAGBurst::Spawn(GetWorld(), GetActorLocation(), FLinearColor(0.7f, 0.85f, 1.f), 22, 450.f, 9.f);	// 砕け散る破片
 	GetCharacterMovement()->DisableMovement();
 	GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 }

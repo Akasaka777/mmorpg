@@ -62,6 +62,8 @@ struct FAGLook
 	UPROPERTY(EditAnywhere) FLinearColor Pants = FLinearColor(0.16f, 0.13f, 0.20f);
 	UPROPERTY(EditAnywhere) FLinearColor Boots = FLinearColor(0.30f, 0.20f, 0.15f);
 	UPROPERTY(EditAnywhere) FLinearColor Metal = FLinearColor(0.85f, 0.88f, 0.94f);
+	UPROPERTY(EditAnywhere) FLinearColor Eye = FLinearColor(0.23f, 0.42f, 0.78f);	// 瞳の色
+	UPROPERTY(EditAnywhere) FLinearColor Trail = FLinearColor(0.72f, 0.90f, 1.f);		// 斬撃の軌跡の色
 	UPROPERTY(EditAnywhere) float WeaponLength = 85.f;	// 0 なら武器なし
 };
 
