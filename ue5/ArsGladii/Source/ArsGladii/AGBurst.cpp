@@ -1,4 +1,5 @@
 ﻿#include "AGBurst.h"
+#include "AGMaterials.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
@@ -40,8 +41,13 @@ void AAGBurst::Spawn(UWorld* World, const FVector& Location, const FLinearColor&
 void AAGBurst::Init(const FLinearColor& Color, int32 Count, float Speed, float Size)
 {
 	SparkSize = Size;
-	// 1 回の火花の粒はすべて同じ色なので、マテリアルは 1 つを使い回す
-	UMaterialInstanceDynamic* Material = BaseMaterial ? UMaterialInstanceDynamic::Create(BaseMaterial, this) : nullptr;
+	// 1 回の火花の粒はすべて同じ色なので、マテリアルは 1 つを使い回す。光るマテリアル（M3）があればそれを使う
+	UMaterialInterface* Parent = AGMaterials::Glow();
+	if (!Parent)
+	{
+		Parent = BaseMaterial;
+	}
+	UMaterialInstanceDynamic* Material = Parent ? UMaterialInstanceDynamic::Create(Parent, this) : nullptr;
 	if (Material)
 	{
 		Material->SetVectorParameterValue(TEXT("Color"), Color);

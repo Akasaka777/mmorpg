@@ -3,6 +3,8 @@
 #include "AGEnemy.h"
 #include "AGHUD.h"
 #include "ArsGladii.h"
+#include "AGMaterials.h"
+#include "Engine/Engine.h"
 #include "Engine/StaticMeshActor.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/DirectionalLight.h"
@@ -45,7 +47,13 @@ void AAGGameMode::StartPlay()
 	{
 		Pawn->SetActorLocation(FVector(0.f, 0.f, 120.f), false, nullptr, ETeleportType::TeleportPhysics);
 	}
-	UE_LOG(LogArsGladii, Log, TEXT("Ars Gladii UE5 Milestone 1: test field ready"));
+	UE_LOG(LogArsGladii, Log, TEXT("Ars Gladii UE5: test field ready"));
+
+	// Milestone 3 のマテリアルがまだ無い（Python プラグインが無効、など）ときは画面で知らせる。ゲームは M2 の見た目で動く
+	if (!AGMaterials::Toon() && GEngine)
+	{
+		GEngine->AddOnScreenDebugMessage(-1, 15.f, FColor::Yellow, TEXT("Toon materials not found in Content/ArsGladii/Materials - see ue5/README.md (running with the Milestone 2 look)"));
+	}
 }
 
 // ============================================================ 敵の種類

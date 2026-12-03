@@ -5,6 +5,7 @@
 // USceneComponent の親子関係で作り直したもの。関節 = USceneComponent、部品 = UProceduralMeshComponent。
 // 部品の形（カプセル状の手足・楕円体の頭・角の丸い胴・剣の刃など）は AGMeshBuilder で C++ から生成し、
 // UProceduralMeshComponent で表示する（Milestone 2）。攻撃の振りに合わせて斬撃の軌跡も描く。
+// Milestone 3：部品の色はトゥーン調のマテリアルで塗り、部品ごとに「反転ハル法」の輪郭線を重ねる。
 #pragma once
 
 #include "CoreMinimal.h"
@@ -55,7 +56,9 @@ private:
 	void BuildSlime();
 	USceneComponent* MakeJoint(USceneComponent* Parent, const TCHAR* Name, const FVector& Location);
 	/** 生成した形状を 1 つの部品として関節の下に置く */
-	UProceduralMeshComponent* MakeShape(USceneComponent* Parent, FAGMeshData Mesh, const FVector& Location, const FLinearColor& Color, const FRotator& Rotation = FRotator::ZeroRotator);
+	UProceduralMeshComponent* MakeShape(USceneComponent* Parent, FAGMeshData Mesh, const FVector& Location, const FLinearColor& Color, const FRotator& Rotation = FRotator::ZeroRotator, bool bOutline = true);
+	/** 部品の輪郭線（三角形の向きを裏返した殻）を、部品と同じ位置に重ねる */
+	void MakeOutline(USceneComponent* Parent, const FAGMeshData& Mesh, const FVector& Location, const FRotator& Rotation, const FLinearColor& PartColor);
 	UMaterialInstanceDynamic* MakeMaterial(const FLinearColor& Color);
 	void CreateTrail();
 	void UpdateTrail(float DeltaTime);
@@ -63,13 +66,18 @@ private:
 	void AnimateHumanoid(float DeltaTime);
 	void AnimateSlime(float DeltaTime);
 
-	// 色を変えられる基本マテリアル（コンストラクタで読み込む）
+	// 色を変えられる基本マテリアル（コンストラクタで読み込む。M3 のマテリアルが無いときの代わり）
 	UPROPERTY() TObjectPtr<UMaterialInterface> BaseMaterial;
+	// Milestone 3 のマテリアル（BeginPlay で読み込む。無ければ nullptr）
+	UPROPERTY() TObjectPtr<UMaterialInterface> ToonMaterial;
+	UPROPERTY() TObjectPtr<UMaterialInterface> OutlineMaterial;
+	UPROPERTY() TObjectPtr<UMaterialInterface> GlowTrailMaterial;
 
 	// 斬撃の軌跡（ワールド座標で毎フレーム作り直す帯）
 	UPROPERTY() TObjectPtr<UProceduralMeshComponent> Trail;
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> TrailMaterial;
 	TArray<FAGTrailPoint> TrailPoints;
+	bool bGlowTrail = false;	// 光る軌跡のマテリアル（両面・加算合成）を使っているか
 
 	// 部品ごとの色付きマテリアル（フラッシュ用に元の色も覚えておく）
 	UPROPERTY() TArray<TObjectPtr<UMaterialInstanceDynamic>> Materials;

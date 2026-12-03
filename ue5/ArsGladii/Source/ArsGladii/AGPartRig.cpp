@@ -1,6 +1,7 @@
 ﻿#include "AGPartRig.h"
 #include "AGCombatant.h"
 #include "AGMeshBuilder.h"
+#include "AGMaterials.h"
 #include "ProceduralMeshComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -64,6 +65,9 @@ UAGPartRig::UAGPartRig()
 void UAGPartRig::BeginPlay()
 {
 	Super::BeginPlay();
+	ToonMaterial = AGMaterials::Toon();
+	OutlineMaterial = AGMaterials::Outline();
+	GlowTrailMaterial = AGMaterials::Trail();
 	if (Look.bHumanoid)
 	{
 		BuildHumanoid();
@@ -87,18 +91,20 @@ USceneComponent* UAGPartRig::MakeJoint(USceneComponent* Parent, const TCHAR* Nam
 
 UMaterialInstanceDynamic* UAGPartRig::MakeMaterial(const FLinearColor& Color)
 {
-	if (!BaseMaterial)
+	// トゥーンのマテリアルがあればそれを、無ければエンジン付属の基本マテリアルを元にする（どちらも色のパラメータ名は "Color"）
+	UMaterialInterface* Parent = ToonMaterial ? ToonMaterial.Get() : BaseMaterial.Get();
+	if (!Parent)
 	{
 		return nullptr;
 	}
-	UMaterialInstanceDynamic* Material = UMaterialInstanceDynamic::Create(BaseMaterial, this);
+	UMaterialInstanceDynamic* Material = UMaterialInstanceDynamic::Create(Parent, this);
 	Material->SetVectorParameterValue(TEXT("Color"), Color);
 	Materials.Add(Material);	// 被弾フラッシュで色を変えるために覚えておく
 	BaseColors.Add(Color);
 	return Material;
 }
 
-UProceduralMeshComponent* UAGPartRig::MakeShape(USceneComponent* Parent, FAGMeshData Mesh, const FVector& Location, const FLinearColor& Color, const FRotator& Rotation)
+UProceduralMeshComponent* UAGPartRig::MakeShape(USceneComponent* Parent, FAGMeshData Mesh, const FVector& Location, const FLinearColor& Color, const FRotator& Rotation, bool bOutline)
 {
 	AGMesh::ComputeNormals(Mesh);
 	UProceduralMeshComponent* Part = NewObject<UProceduralMeshComponent>(GetOwner());
@@ -117,7 +123,37 @@ UProceduralMeshComponent* UAGPartRig::MakeShape(USceneComponent* Parent, FAGMesh
 		Part->SetMaterial(0, Material);
 	}
 	Part->RegisterComponent();
+	if (bOutline && OutlineMaterial)
+	{
+		MakeOutline(Parent, Mesh, Location, Rotation, Color);
+	}
 	return Part;
+}
+
+void UAGPartRig::MakeOutline(USceneComponent* Parent, const FAGMeshData& Mesh, const FVector& Location, const FRotator& Rotation, const FLinearColor& PartColor)
+{
+	// 【学習メモ】反転ハル法（インバーテッド・ハル）：同じ形の三角形の向きを裏返して重ね、マテリアルで法線の方向へ少し膨らませる。
+	// 裏返した殻は「カメラから見て奥側の内面」だけが描かれるので、本体からはみ出したふちの部分だけが線として見える。
+	// 法線は ComputeNormals で継ぎ目の頂点どうしをそろえてあるので、膨らませても殻に隙間ができない
+	TArray<int32> Flipped = Mesh.Triangles;
+	for (int32 i = 0; i + 2 < Flipped.Num(); i += 3)
+	{
+		Swap(Flipped[i + 1], Flipped[i + 2]);
+	}
+	UProceduralMeshComponent* Hull = NewObject<UProceduralMeshComponent>(GetOwner());
+	Hull->SetupAttachment(Parent);
+	Hull->SetRelativeLocation(Location);
+	Hull->SetRelativeRotation(Rotation);
+	Hull->CreateMeshSection_LinearColor(0, Mesh.Vertices, Flipped, Mesh.Normals, Mesh.UVs, TArray<FLinearColor>(), TArray<FProcMeshTangent>(), false);
+	Hull->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Hull->SetGenerateOverlapEvents(false);
+	Hull->SetCanEverAffectNavigation(false);
+	Hull->SetCastShadow(false);	// 影は本体だけが落とす
+	// 線の色は部品の色をうんと暗くしたもの（肌は焦げ茶、青い服は紺）。被弾フラッシュでは変えないので Materials には入れない
+	UMaterialInstanceDynamic* LineMaterial = UMaterialInstanceDynamic::Create(OutlineMaterial, this);
+	LineMaterial->SetVectorParameterValue(TEXT("Color"), PartColor * 0.08f + FLinearColor(0.015f, 0.01f, 0.018f));
+	Hull->SetMaterial(0, LineMaterial);
+	Hull->RegisterComponent();
 }
 
 void UAGPartRig::BuildHumanoid()
@@ -147,7 +183,7 @@ void UAGPartRig::BuildHumanoid()
 	VNeck.Append(AGMesh::Cone(5.5f, 15.f, 10), FTransform(FRotator(180.f, 0.f, 0.f), FVector::ZeroVector, FVector(0.25f, 1.f, 1.f)));
 	MakeShape(Torso, MoveTemp(VNeck), FVector(11.f, 0.f, 41.f), Shirt);
 	MakeShape(Torso, AGMesh::RoundedBox(FVector(10.8f, 15.2f, 2.4f), 0.3f), FVector(0.f, 0.f, 1.5f), Look.Boots);	// ベルト
-	MakeShape(Torso, AGMesh::RoundedBox(FVector(0.8f, 2.6f, 2.f), 0.4f), FVector(11.2f, 0.f, 1.5f), Gold);			// バックル
+	MakeShape(Torso, AGMesh::RoundedBox(FVector(0.8f, 2.6f, 2.f), 0.4f), FVector(11.2f, 0.f, 1.5f), Gold, FRotator::ZeroRotator, false);	// バックル
 	MakeShape(Torso, AGMesh::RoundedBox(FVector(9.f, 13.f, 3.f), 0.5f), FVector(0.f, 0.f, 43.f), Look.Coat * 0.85f);	// 襟
 
 	// ---- 頭（胴から少し遅れて揺れる）
@@ -196,11 +232,12 @@ void UAGPartRig::BuildHumanoid()
 		Brows.Append(AGMesh::RoundedBox(FVector(0.8f, 2.6f, 0.5f), 0.5f, 10, 6), FTransform(FRotator(0.f, 12.f * Side, -8.f * Side), FVector(10.4f, 4.8f * Side, 23.2f)));
 	}
 	MakeShape(Head, MoveTemp(Sclera), FVector::ZeroVector, FLinearColor(0.95f, 0.95f, 0.97f));
-	MakeShape(Head, MoveTemp(Iris), FVector::ZeroVector, Look.Eye);
-	MakeShape(Head, MoveTemp(Pupil), FVector::ZeroVector, Dark);
-	MakeShape(Head, MoveTemp(Highlight), FVector::ZeroVector, FLinearColor::White);
-	MakeShape(Head, MoveTemp(Brows), FVector::ZeroVector, Look.Hair * 0.8f);
-	MakeShape(Head, AGMesh::Ellipsoid(FVector(0.45f, 1.5f, 0.45f), 10, 6), FVector(10.75f, 0.f, 11.5f), FLinearColor(0.45f, 0.18f, 0.18f));	// 口
+	// 瞳・瞳孔・ハイライト・眉・口は小さいので輪郭線を付けない（線だらけになって顔がつぶれるため）。白目には付けて目の輪郭にする
+	MakeShape(Head, MoveTemp(Iris), FVector::ZeroVector, Look.Eye, FRotator::ZeroRotator, false);
+	MakeShape(Head, MoveTemp(Pupil), FVector::ZeroVector, Dark, FRotator::ZeroRotator, false);
+	MakeShape(Head, MoveTemp(Highlight), FVector::ZeroVector, FLinearColor::White, FRotator::ZeroRotator, false);
+	MakeShape(Head, MoveTemp(Brows), FVector::ZeroVector, Look.Hair * 0.8f, FRotator::ZeroRotator, false);
+	MakeShape(Head, AGMesh::Ellipsoid(FVector(0.45f, 1.5f, 0.45f), 10, 6), FVector(10.75f, 0.f, 11.5f), FLinearColor(0.45f, 0.18f, 0.18f), FRotator::ZeroRotator, false);	// 口
 
 	// ---- 腕：肩 → 肘 → 手。手足は両端の丸いカプセル（Limb）なので、関節をどう曲げても継ぎ目が開かない
 	ShoulderL = MakeJoint(Torso, TEXT("J_ShoulderL"), FVector(0.f, -21.f, 38.f));
@@ -253,7 +290,7 @@ void UAGPartRig::BuildSlime()
 	Body = MakeJoint(this, TEXT("J_Body"), FVector::ZeroVector);
 	Body->SetRelativeScale3D(FVector(Look.Scale));
 	MakeShape(Body, AGMesh::Ellipsoid(FVector(35.f, 35.f, 27.f), 28, 18), FVector(0.f, 0.f, 27.f), Look.Coat);
-	MakeShape(Body, AGMesh::Ellipsoid(FVector(9.f, 12.f, 5.f), 14, 8), FVector(12.f, -12.f, 48.f), FMath::Lerp(Look.Coat, FLinearColor::White, 0.65f));	// つや
+	MakeShape(Body, AGMesh::Ellipsoid(FVector(9.f, 12.f, 5.f), 14, 8), FVector(12.f, -12.f, 48.f), FMath::Lerp(Look.Coat, FLinearColor::White, 0.65f), FRotator::ZeroRotator, false);	// つや
 
 	FAGMeshData Sclera, Iris, Highlight;
 	for (int32 Side = -1; Side <= 1; Side += 2)
@@ -264,9 +301,9 @@ void UAGPartRig::BuildSlime()
 		Highlight.Append(AGMesh::Ellipsoid(FVector(0.8f, 1.f, 1.f), 8, 6), FTransform(FVector(2.9f, -1.4f * Side, 1.6f)) * EyeT);
 	}
 	MakeShape(Body, MoveTemp(Sclera), FVector::ZeroVector, FLinearColor(0.95f, 0.95f, 0.97f));
-	MakeShape(Body, MoveTemp(Iris), FVector::ZeroVector, Dark);
-	MakeShape(Body, MoveTemp(Highlight), FVector::ZeroVector, FLinearColor::White);
-	MakeShape(Body, AGMesh::Ellipsoid(FVector(0.8f, 3.f, 0.8f), 10, 6), FVector(34.f, 0.f, 22.f), Dark);	// 口
+	MakeShape(Body, MoveTemp(Iris), FVector::ZeroVector, Dark, FRotator::ZeroRotator, false);
+	MakeShape(Body, MoveTemp(Highlight), FVector::ZeroVector, FLinearColor::White, FRotator::ZeroRotator, false);
+	MakeShape(Body, AGMesh::Ellipsoid(FVector(0.8f, 3.f, 0.8f), 10, 6), FVector(34.f, 0.f, 22.f), Dark, FRotator::ZeroRotator, false);	// 口
 
 	// 頭の葉と茎
 	MakeShape(Body, AGMesh::Limb(1.2f, 5.f, 1.f, 8), FVector(0.f, 0.f, 58.f), Look.Hair * 0.7f);
@@ -285,10 +322,13 @@ void UAGPartRig::CreateTrail()
 	Trail->SetGenerateOverlapEvents(false);
 	Trail->SetCanEverAffectNavigation(false);
 	Trail->SetCastShadow(false);
-	if (BaseMaterial)
+	// 光る軌跡のマテリアルがあればそれを使う（無ければ M2 と同じ不透明な帯）
+	bGlowTrail = GlowTrailMaterial != nullptr;
+	UMaterialInterface* Parent = bGlowTrail ? GlowTrailMaterial.Get() : BaseMaterial.Get();
+	if (Parent)
 	{
 		// フラッシュで色が変わらないよう、Materials には入れずに別に持つ
-		TrailMaterial = UMaterialInstanceDynamic::Create(BaseMaterial, this);
+		TrailMaterial = UMaterialInstanceDynamic::Create(Parent, this);
 		TrailMaterial->SetVectorParameterValue(TEXT("Color"), Look.Trail);
 		Trail->SetMaterial(0, TrailMaterial);
 	}
@@ -358,14 +398,17 @@ void UAGPartRig::UpdateTrail(float DeltaTime)
 	}
 	Samples.Add(TrailPoints.Last());
 
-	// 帯を作る：古い点ほど切っ先側へ細くなって消えていく
+	// 帯を作る：古い点ほど切っ先側へ細くなって消えていく（光る軌跡では頂点カラーの A で薄くもする）
 	FAGMeshData Mesh;
+	TArray<FLinearColor> Colors;
 	for (int32 i = 0; i < Samples.Num(); ++i)
 	{
 		const FAGTrailPoint& Sample = Samples[i];
 		const float Life = 1.f - Sample.Age / RigTrailLife;	// 1（新しい）→ 0（消える）
 		Mesh.Vertices.Add(FMath::Lerp(Sample.Tip, Sample.Base, Life));
 		Mesh.Vertices.Add(Sample.Tip);
+		Colors.Add(FLinearColor(1.f, 1.f, 1.f, Life));
+		Colors.Add(FLinearColor(1.f, 1.f, 1.f, Life));
 		Mesh.UVs.Add(FVector2D(static_cast<float>(i) / (Samples.Num() - 1), 0.f));
 		Mesh.UVs.Add(FVector2D(static_cast<float>(i) / (Samples.Num() - 1), 1.f));
 		if (i > 0)
@@ -374,9 +417,12 @@ void UAGPartRig::UpdateTrail(float DeltaTime)
 			Mesh.Triangles.Append({ A, C, B, B, C, D });
 		}
 	}
-	AGMesh::MakeDoubleSided(Mesh);	// 厚みのない帯なので、裏からも見えるようにする
+	if (!bGlowTrail)
+	{
+		AGMesh::MakeDoubleSided(Mesh);	// 厚みのない帯なので裏からも見えるようにする（光る軌跡のマテリアルは自分で両面を描くので不要）
+	}
 	Mesh.Normals.Init(FVector::UpVector, Mesh.Vertices.Num());
-	Trail->CreateMeshSection_LinearColor(0, Mesh.Vertices, Mesh.Triangles, Mesh.Normals, Mesh.UVs, TArray<FLinearColor>(), TArray<FProcMeshTangent>(), false);
+	Trail->CreateMeshSection_LinearColor(0, Mesh.Vertices, Mesh.Triangles, Mesh.Normals, Mesh.UVs, Colors, TArray<FProcMeshTangent>(), false);
 }
 
 void UAGPartRig::SetFlash(float Amount)
