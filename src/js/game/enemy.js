@@ -86,7 +86,7 @@ export class Enemy extends Actor {
     }
     if (moveSpeed !== 0) this.moveBy(this.dirX() * moveSpeed * dt, this.dirZ() * moveSpeed * dt);
     this.separate(dt);
-    if (g.area.isTown && !this.duelist) { const tc = g.area.townCenter; const d = Math.hypot(this.x - tc[0], this.z - tc[1]); const lim = g.area.townR + 3; if (d < lim) { this.x = tc[0] + (this.x - tc[0]) / d * lim; this.z = tc[1] + (this.z - tc[1]) / d * lim; } }
+    if (g.area.townClamp && !this.duelist) { const c = g.area.townClamp(this.x, this.z); if (c) { this.x = c[0]; this.z = c[1]; } }
     this.speed = Math.abs(moveSpeed);
     this.syncPuppet(dt, { speed: this.speed, pulse, pulseColor: '#ff3a3a' });
   }

@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { Actor } from './actor.js';
 import { playerType } from '../data/cast.js';
 import { computeStats, equippedItem } from './stats.js';
-import { SKILL_BY_ID, artUsable } from '../data/skills.js';
+import { SKILL_BY_ID, artUsable, artBlockReason } from '../data/skills.js';
 import { ITEMS, WEAPON_TYPES, SLOTS } from '../data/items.js';
 import { clamp, wrapAngle, rand, damp } from '../core/util.js';
 import { afterimage3D } from '../model/fx3d.js';
@@ -64,6 +64,8 @@ export class Player extends Actor {
     let targetSpeed = 0, allowTurn = true;
     switch (this.state) {
       case 'move': {
+        // a victory pose (after a duel or a boss) ends as soon as the player moves
+        if (has && this.anim.act.cur && this.anim.act.cur.name === 'victory') this.anim.stop();
         if (atkPressed) { this.startAttack(this.comboWindow > 0 ? this.combo : 0); break; }
         if (dodgePressed) { this.startDodge(); break; }
         if (jumpPressed && !this.airborne) this.jump();
@@ -123,7 +125,7 @@ export class Player extends Actor {
     for (let i = 0; i < 4; i++) if (I.hit(keys[i])) {
       const s = this.skillSlot(i);
       if (!s) { this.game.ui.toast('スキルセットが空です（メニュー → Skills でセット）', 'warn'); return null; }
-      if (!artUsable(s, this.stats.wtype, this.stats.hasShield)) { this.game.ui.toast(`${s.name}は現在の武器では使えません`, 'warn'); this.game.audio.play('deny'); return null; }
+      if (!artUsable(s, this.stats.wtype, this.stats.hasShield)) { this.game.ui.toast(`《${s.name.replace(/《.*》/, '')}》は発動できません：${artBlockReason(s, this.stats.wtype, this.stats.hasShield)}`, 'warn'); this.game.audio.play('deny'); return null; }
       if (this.cd[s.id] > 0) { this.game.audio.play('deny', { vol: 0.4 }); return null; }
       return s;
     }
@@ -163,14 +165,14 @@ export class Player extends Actor {
     g.audio.play('art'); g.ui.artName(s.name);
     if (s.kind === 'warcry') { this.buffs.atk = { amount: 0.3, t: 12, name: '鼓舞' }; this.buffs.aspd = { amount: 0.1, t: 12, name: '鼓舞' }; this.recompute(); g.fx.ring(new THREE.Vector3(this.x, this.y, this.z), { color: '#ff9a5a', r0: 0.5, r1: 6, life: 0.6 }); g.audio.play('roar', { rate: 1.6, vol: 0.5 }); }
     if (s.kind === 'fortress') { this.fortressT = 1.6; this.invuln = 0; g.fx.ring(new THREE.Vector3(this.x, this.y, this.z), { color: '#7fc8ff', r0: 0.4, r1: 2.2, life: 1.6 }); }
-    this.anim.play(SKILL_ANIM[s.kind] || 'slash1', { speed: s.kind === 'meteor' || s.kind === 'twin' ? sp * 1.1 : sp, onEvent: (ev, idx) => this.skillEvent(ev, idx) });
+    this.anim.play(SKILL_ANIM[s.kind] || 'slash1', { speed: s.kind === 'meteor' || s.kind === 'twin' ? sp * 1.1 : sp, holdFor: s.kind === 'warcry' ? 0.35 : undefined, onEvent: (ev, idx) => this.skillEvent(ev, idx) });
   }
   skillEvent(ev, idx) {
     const g = this.game, s = this.skill; const P = new THREE.Vector3(this.x, this.y, this.z);
     switch (s.kind) {
       case 'thrust': if (ev === 'dash') { this.dashT = 0.2; this.iframe = Math.max(this.iframe, 0.25); g.audio.play('dash'); } break;
       case 'spin': case 'cyclone': if (ev === 'hit') { this.hitSet.clear(); if (s.kind === 'cyclone' && idx === 0) for (const e of g.enemies) { if (e.dead || e.isBoss || e.friendly) continue; const d = this.distTo(e); if (d < 6 && d > 1.4) { const a = e.angleTo(this); e.moveBy(Math.sin(a) * (d - 1.5), Math.cos(a) * (d - 1.5)); } } this.meleeHit({ mul: s.mul, arc: 360, range: s.kind === 'cyclone' ? 4.4 : 3.6, knock: 1.2, poise: 3, stop: 0.06 }); g.fx.slashRing(P, s.kind === 'cyclone' ? 4.0 : 3.3, s.kind === 'cyclone' ? '#9ff0c8' : '#bfe8ff'); g.audio.play('swing_heavy', { rate: 1.15 }); } break;
-      case 'flurry': case 'ultimate': case 'meteor': case 'twin': case 'cross': if (ev === 'hit') { this.hitSet.clear(); const n = BIP_HITS[s.kind] || 5; const last = idx === n - 1; const crit = s.kind === 'twin'; this.meleeHit({ mul: last && s.kind !== 'meteor' ? s.mul * 1.8 : s.mul, knock: last ? 1.6 : 0.3, poise: 2, stop: last ? 0.08 : 0.03, range: this.stats.range + 0.4, crit }); g.audio.play('swing', { rate: 1.2 + idx * 0.05 }); if (last && s.kind === 'ultimate') this.fireWave(3.0, '#ffe08a', 1.6); if (last && s.kind === 'cross') g.fx.parryFlash(new THREE.Vector3(this.x + this.dirX() * 1.6, this.y + 1.1, this.z + this.dirZ() * 1.6)); } break;
+      case 'flurry': case 'ultimate': case 'meteor': case 'twin': case 'cross': if (ev === 'hit') { this.hitSet.clear(); const n = BIP_HITS[s.kind] || 5; const last = idx === n - 1; const crit = s.kind === 'twin'; this.meleeHit({ mul: last && s.kind !== 'meteor' ? s.mul * 1.8 : s.mul, knock: last ? 1.6 : 0.3, poise: 2, stop: last ? 0.08 : 0.03, range: this.stats.range + 0.4, crit }); g.audio.play('swing', { rate: 1.2 + idx * 0.05 }); if (last && s.kind === 'ultimate') this.fireWave(3.0, s.color || '#ffe08a', 1.6); if (last && s.kind === 'cross') g.fx.parryFlash(new THREE.Vector3(this.x + this.dirX() * 1.6, this.y + 1.1, this.z + this.dirZ() * 1.6)); } break;
       case 'smash': case 'nova': if (ev === 'jump') { this.iframe = Math.max(this.iframe, 0.45); g.audio.play('dodge', { rate: 0.8 }); } if (ev === 'hit') { const c = new THREE.Vector3(this.x + this.dirX() * 1.2, this.y, this.z + this.dirZ() * 1.2); this.hitSet.clear(); this.meleeHit({ mul: s.mul, arc: 360, range: s.kind === 'nova' ? 5.2 : 4.6, knock: 3.0, poise: 6, stop: 0.12, center: c, stun: s.kind === 'nova' ? 1.4 : 0 }); g.fx.ring(c, { color: s.kind === 'nova' ? '#ffd36b' : '#9fd8ff', r0: 0.5, r1: 5.4, life: 0.5 }); g.fx.ring(c, { color: '#ffffff', r0: 0.3, r1: 3.4, life: 0.35 }); g.fx.dust(c, 16); g.shake(0.35); g.audio.play('slam'); } break;
       case 'breaker': if (ev === 'hit') { this.hitSet.clear(); this.meleeHit({ mul: s.mul, knock: 2, poise: 5, stop: 0.1 }); g.shake(0.3); g.audio.play('slam'); this.fireWave(s.mul * 0.8, '#ff9a6a', 1.2, true); } break;
       case 'iai': if (ev === 'hit') { this.hitSet.clear(); this.meleeHit({ mul: s.mul, arc: 170, range: this.stats.range + 1.8, knock: 1.8, poise: 4, stop: 0.12 }); g.fx.parryFlash(new THREE.Vector3(this.x + this.dirX() * 2, this.y + 1.1, this.z + this.dirZ() * 2)); g.slowmo(0.25, 0.4); } break;

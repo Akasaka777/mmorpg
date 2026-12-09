@@ -6,6 +6,7 @@ import { playerType } from '../data/cast.js';
 import { rand, pick } from '../core/util.js';
 
 const BARKS = ['そっちは任せた！', 'いい調子！', '囲まれないように！', '回復は早めにね！', 'まだいける！', 'ナイス！'];
+const CHEERS = ['がんばれー！', 'そこだ！', '負けるな！', 'いい動き！', '落ち着いていこう！', '見てるよ！'];
 
 export class Companion extends Actor {
   constructor(game, def, slot, x, z) {
@@ -28,6 +29,8 @@ export class Companion extends Actor {
   update(dt) {
     const g = this.game, p = g.player; if (!p) return;
     this.bubbleT -= dt; if (this.bubbleT <= 0) this.bubble = null;
+    // duels are one-on-one: party members are not participants and watch from outside the arena
+    if (g.duel && g.duel.c) return this.spectate(dt, g.duel);
     let speed = 0;
     // stay with the player (teleport if left far behind, e.g. after a dash or warp)
     const dP = this.distTo(p);
@@ -53,6 +56,19 @@ export class Companion extends Actor {
     }
     this.barkT -= dt;
     if (this.barkT <= 0) { this.barkT = rand(18, 34); if (t) this.say(pick(BARKS), 2.5); }
+    this.speed = speed; this.syncPuppet(dt, { speed });
+  }
+  // spectator spot just outside the arena's entrance (south side)
+  static watchSpot(c, slot) { return [c[0] + (slot ? 3.4 : -3.4), c[1] + 9.6]; }
+  spectate(dt, D) {
+    const g = this.game; const [tx, tz] = Companion.watchSpot(D.c, this.slot); let speed = 0;
+    this.target = null;
+    const dx = tx - this.x, dz = tz - this.z, d = Math.hypot(dx, dz);
+    if (d > 30) { [this.x, this.z] = g.area.col.resolve(tx, tz, this.radius); }
+    else if (d > 0.8 && !this.anim.acting) { this.turnTo(Math.atan2(dx, dz), 8, dt); speed = Math.min(5.5, d * 2.4); this.moveBy(this.dirX() * speed * dt, this.dirZ() * speed * dt); }
+    else this.turnTo(Math.atan2(D.c[0] - this.x, D.c[1] - this.z), 5, dt);
+    this.barkT -= dt;
+    if (this.barkT <= 0 && !g.cutscene) { this.barkT = rand(7, 12); this.say(pick(CHEERS), 2.2); }
     this.speed = speed; this.syncPuppet(dt, { speed });
   }
   strike(t) {

@@ -1,5 +1,6 @@
 // Vector UI icons (items, equipment, skills, stats) rendered to data URLs, same ink/flat style as the characters.
 import { shadeOf, lightOf } from '../core/util.js';
+import { SKILL_BY_ID } from '../data/skills.js';
 const INK = '#2b1d29';
 const cache = new Map();
 function mk(key, fn, size = 96) {
@@ -70,7 +71,8 @@ export function gearIcon(it) {
     }
   });
 }
-export function skillIcon(id) {
+export function skillIcon(skillId) {
+  const def = SKILL_BY_ID[skillId]; const id = (def && def.icon) || skillId;
   return mk('skill:' + id, (g) => {
     const bg = g.createLinearGradient(0, 0, 96, 96); bg.addColorStop(0, '#2a3a6a'); bg.addColorStop(1, '#151c3a'); g.fillStyle = bg; g.fillRect(0, 0, 96, 96);
     g.strokeStyle = '#ffffff'; g.fillStyle = '#9fd8ff'; g.lineWidth = 6;

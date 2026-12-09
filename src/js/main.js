@@ -12,6 +12,8 @@ import { Model3D } from './model/builder.js';
 import { makeAnimator3D } from './model/anim3d.js';
 import { buildField } from './world/field.js';
 import { getFloor } from './data/floors.js';
+import { SKILL_BY_ID } from './data/skills.js';
+import { QUESTS } from './data/quests.js';
 import { THEMES } from './data/themes.js';
 import { ITEMS, genEquipment } from './data/items.js';
 import { addExp } from './game/stats.js';
@@ -40,7 +42,7 @@ async function boot() {
   bootBar(0.7, '浮遊島を生成中…'); await frameWait();
   const title = new TitleScene(R); title.build();
   bootBar(1, '準備完了'); await frameWait();
-  const app = { R, input, ui, audio, settings, title, game: null, mode: 'title' };
+  const app = { R, input, ui, audio, settings, title, game: null, mode: 'title', SKILL_BY_ID, QUESTS };
   window.__AG = app;
   // main loop
   let last = performance.now();
@@ -152,13 +154,17 @@ function fieldTest(R) {
   const area = buildField(f, 'high'); R.applyTheme(THEMES[f.theme]); R.scene.add(area.group);
   const cam = R.camera; const view = params.get('view') || 'town'; const tc = area.townCenter;
   if (view === 'town') { cam.position.set(tc[0] + 18, 14, tc[1] + 30); cam.lookAt(tc[0], 2, tc[1]); }
-  else if (view === 'spire') { cam.position.set(-40, 20, 90); cam.lookAt(0, 30, 0); }
+  else if (view === 'spire') { const T = area.tower; cam.position.set(T[0] + 40, 20, T[1] + 90); cam.lookAt(T[0], 30, T[1]); }
+  else if (view === 'city') { cam.position.set(150, 70, -40); cam.lookAt(0, 0, 90); }
+  else if (view === 'castle') { cam.position.set(50, 28, 225); cam.lookAt(0, 18, 322); }
+  else if (view === 'wall') { cam.position.set(35, 16, area.wallZ - 55); cam.lookAt(0, 5, area.wallZ); }
+  else if (view === 'street') { cam.position.set(58, 2.2, 10); cam.lookAt(58, 3, 100); }
   else if (view === 'top') { cam.position.set(0, 380, 60); cam.lookAt(0, 0, 0); }
   else if (view === 'field') { const p = area.path[2]; cam.position.set(p[0] + 20, area.heightAt(p[0], p[1]) + 9, p[1] + 25); cam.lookAt(p[0], area.heightAt(p[0], p[1]) + 1, p[1]); }
   else if (view === 'gate') { cam.position.set(tc[0], 8, tc[1] - 60); cam.lookAt(tc[0], 3, tc[1] - 20); }
   R.followShadow(new THREE.Vector3(cam.position.x, 0, cam.position.z - 20)); R.render(); window.__ready = true;
 }
-window.AG_VERSION = '2.1.0';
+window.AG_VERSION = '2.2.0';
 // debug helpers exposed for automated testing
 window.__dbg = {
   steps: 1,

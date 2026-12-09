@@ -19,8 +19,16 @@ const out = process.argv[2] || '.';
   const findTower = async () => {
     await until(() => { const g = window.__AG.game; if (g.towerFound()) return true; const o = g.objective(); const T = o && o.area ? [o.x, o.z] : g.area.tower; const p = g.player; const dx = T[0] - p.x, dz = T[1] - p.z, d = Math.hypot(dx, dz); const st = Math.min(d, 40); p.x += dx / d * st; p.z += dz / d * st; [p.x, p.z] = g.area.col.resolve(p.x, p.z, 0.5); g.cam.inited = false; return false; }, 40, 400);
   };
+  // v2.2: the tower is sealed until the floor's main quests lead to the guardian quest -> finish them first
+  const unseal = async () => {
+    const r = await ev(() => { const g = window.__AG.game, s = g.save, n = g.floorN; const before = g.towerLocked(); g.questDef(g.bossQuestId()); const ids = Object.keys(window.__AG.QUESTS).filter((id) => window.__AG.QUESTS[id].main && window.__AG.QUESTS[id].floor === n);
+      for (const [id, q] of Object.entries(window.__AG.QUESTS || {})) if (q.main && q.floor === n && id !== g.bossQuestId()) s.quests[id] = { state: 'done', n: q.obj.n || 1 };
+      g.startQuest(g.bossQuestId()); return { before, after: g.towerLocked(), ids: ids.length }; });
+    console.log('  seal', JSON.stringify(r));
+  };
   // climb: enter the tower and use each level's up-stairs (real interaction) until the top level
   const climb = async (tag) => {
+    await skipScenes();
     await ev(() => { const g = window.__AG.game; const E = g.area.entrance; g.player.x = E[0]; g.player.z = E[1]; }); await p.waitForTimeout(600);
     await ev(() => { const g = window.__AG.game; const t = g.findInteract(); if (t && t.obj.type === 'dungeon') g.interact(t); else g.enterDungeon(0); }); await p.waitForTimeout(2500);
     for (let i = 0; i < 8; i++) {
@@ -28,7 +36,7 @@ const out = process.argv[2] || '.';
       if (i === 0) await shot(tag + '_dungeon');
       await ev(() => { const g = window.__AG.game; const it = g.area.interact.find((x) => x.type === 'up'); g.player.x = it.pos[0]; g.player.z = it.pos[1] + 1.2; g.player.face = Math.PI; });
       await p.waitForTimeout(500);
-      const lbl = await ev(() => { const g = window.__AG.game; const t = g.findInteract(); if (t && t.obj.type === 'up') { g.interact(t); return t.label; } return null; });
+      const lbl = await ev(() => { const g = window.__AG.game; const t = g.findInteract(); if (t && t.obj.type === 'up') { g.interact(t); return t.label; } const P = g.player, it = g.area.interact.find((x) => x.type === 'up'); return 'null ' + JSON.stringify({ t: t && t.label, dead: P.dead, hp: Math.round(P.hp), cut: !!g.cutscene, p: [P.x.toFixed(1), P.z.toFixed(1)], up: it && it.pos, steps: window.__dbg.steps }); });
       console.log('  stairs:', lbl); await p.waitForTimeout(2500);
     }
     console.log('  climbed', JSON.stringify(await state()));
@@ -64,22 +72,22 @@ const out = process.argv[2] || '.';
   await p.keyboard.down('Space'); await p.waitForTimeout(150); await p.keyboard.up('Space'); await p.waitForTimeout(200); await shot('05_jump');
   // ---- report + ring menu popups
   await ev(() => { const g = window.__AG.game; if (g.save.quests.m1_1 && g.save.quests.m1_1.state === 'ready') g.completeQuest('m1_1'); });
-  await skipScenes();
+  await p.waitForTimeout(900); await skipScenes();
   await ev(() => { window.__dbg.give(6); const m = window.__AG.ui.menus; m.openRing(); m.showCtx('status'); m.openPopup('player'); });
   await p.waitForTimeout(600); await shot('06_player');
-  await ev(() => { const m = window.__AG.ui.menus; m.s.skills.circle = 1; m.s.skills.aspd_up = 1; m.s.skills.flash = 1; m.s.skillSet = ['flash', 'circle', null, null]; window.__AG.ui.skillEls = null; m.openPopup('skills'); }); await p.waitForTimeout(500); await shot('07_skills');
+  await ev(() => { const m = window.__AG.ui.menus; m.s.skills.katana_iai = 1; m.s.skills.katana_swallow = 1; m.s.skillSet = ['katana_iai', 'katana_swallow', null, null]; window.__AG.ui.skillEls = null; m.openPopup('skills'); }); await p.waitForTimeout(500); await shot('07_skills');
   await ev(() => window.__AG.ui.menus.openPopup('equip')); await p.waitForTimeout(500); await shot('08_equip');
   await ev(() => window.__AG.ui.menus.close());
   // ---- explore: find the hidden tower, climb it, beat the guardian
   await findTower(); console.log('tower found', JSON.stringify(await state()));
-  await climb('09'); await killBoss(1);
+  await unseal(); await climb('09'); await killBoss(1);
   await shot('13_victory'); await skipScenes();
   console.log('after boss', JSON.stringify(await ev(() => { const g = window.__AG.game; return { cleared: g.save.cleared, unlocked: g.save.unlocked, gear: g.save.gear.map((x) => x.slot + (x.wtype ? ':' + x.wtype : '')), stairs: !!g.stairs }; })));
   for (const n of [2, 3]) {
     await ev(() => window.__AG.game.nextFloor()); await p.waitForTimeout(2500); await skipScenes(); await p.waitForTimeout(1500);
     await shot('14_floor' + n);
     await ev(() => { const g = window.__AG.game; const z = g.zones[1]; g.player.x = z.c[0]; g.player.z = z.c[1]; g.cam.inited = false; }); await p.waitForTimeout(2500); await shot('15_floor' + n + '_field');
-    await findTower(); await climb('16_f' + n); await killBoss(n);
+    await findTower(); await unseal(); await climb('16_f' + n); await killBoss(n);
     if (n === 3) {
       await steps(10); await until(() => { const ui = window.__AG.ui; if (ui.dlg.open) { ui.advanceDialog(); ui.advanceDialog(); } return !!document.querySelector('.credits'); }, 150, 300); await steps(1);
       await p.waitForTimeout(2500); await shot('17_credits');
@@ -90,6 +98,7 @@ const out = process.argv[2] || '.';
   }
   console.log('final', JSON.stringify(await ev(() => { const g = window.__AG.game; return { floor: g.floorN, cleared: g.save.cleared, unlocked: g.save.unlocked, flags: g.save.flags, lv: g.save.level, msgs: g.save.messages.length }; })));
   await ev(() => window.__AG.game.nextFloor()); await p.waitForTimeout(3000); await skipScenes(); await shot('19_floor4');
+  console.log('floor4 quests', JSON.stringify(await ev(() => { const g = window.__AG.game; return { scout: g.save.quests.g4_scout, boss: g.save.quests.g4_boss, locked: g.towerLocked(), country: g.area.countryName }; })));
   console.log(errs.slice(0, 25).join('\n') || 'no errors');
   await b.close();
 })();

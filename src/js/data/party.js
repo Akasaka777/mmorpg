@@ -52,3 +52,38 @@ export function guildRank(s) {
 export const GUILD_FOUND_COST = 2000;
 export const GUILD_FOUND_RANK = 'D';
 export const EMBLEM_COLORS = ['#e8c46a', '#e8505a', '#5aa0e8', '#7ad06a', '#c58bff', '#f0f0f0'];
+
+// ---- guilds (v2.2) ---------------------------------------------------------------------------------------------
+// Other adventurers' guilds you can apply to (Social → Guild → 加入申請). mode: 'open' = join at once, 'approval' = reviewed.
+// cond: lv (player level), rank (adventurer rank), duelWins, cleared (floors cleared)
+export const NPC_GUILDS = [
+  { id: 'bluewall', name: '蒼き盾', color: '#5aa0e8', master: 'セシリア', members: 28, mode: 'open', cond: {}, desc: '新人の育成に力を入れる、守りの堅いギルド。誰でも歓迎。' },
+  { id: 'windwalk', name: '翠風旅団', color: '#7ad06a', master: 'ハヤテ', members: 17, mode: 'open', cond: { lv: 5 }, desc: '島々の探索と地図作りが生きがいの旅団。' },
+  { id: 'stargaze', name: '星詠みの会', color: '#c58bff', master: 'ルミエ', members: 9, mode: 'approval', cond: { lv: 10, duelWins: 3 }, desc: '少数精鋭。決闘の腕前を何より重んじる。' },
+  { id: 'dawnblade', name: '暁の剣', color: '#e8b94e', master: 'アルベルト', members: 42, mode: 'approval', cond: { lv: 15, rank: 'C', cleared: 1 }, desc: '最前線の攻略を目指す大型ギルド。実績が問われる。' },
+];
+export const NPC_GUILD_BY_ID = Object.fromEntries(NPC_GUILDS.map((g) => [g.id, g]));
+export const GUILD_RECRUIT = [['open', '募集中（自由加入）'], ['approval', '募集中（承認制）'], ['closed', '募集停止']];
+export const GUILD_MIN_LV = [1, 5, 10, 20, 30, 50];
+export const GUILD_MAX_MEMBERS = 12;
+export function defaultGuildSettings() { return { recruit: 'approval', minLv: 1, weapon: 'any', note: '' }; }
+// adventurers who may apply to the player's own guild (original names)
+export const APPLICANT_NAMES = ['リュカ', 'セラ', 'ハルト', 'ミオ', 'ジーク', 'カノン', 'ユウリ', 'ティナ', 'バルド', 'エマ', 'ソウ', 'レン', 'アイシャ', 'ゴウ', 'フィオ', 'トーマ', 'ルカ', 'シオン', 'マリベル', 'クロウ'];
+export const APPLICANT_LINES = ['よろしくお願いします！', '一緒に塔の上を目指したいです。', '前衛なら任せてください。', '腕には自信があります。', 'ギルドの雰囲気に惹かれて来ました。', '仲間と冒険してみたくて。'];
+const RANK_ORDER = GUILD_RANKS.map((x) => x.r);
+// list of [label, ok] for an NPC guild's conditions
+export function guildCondList(g, s) {
+  const c = g.cond || {}; const out = [];
+  if (c.lv) out.push([`Lv${c.lv}以上`, s.level >= c.lv]);
+  if (c.rank) out.push([`冒険者ランク${c.rank}以上`, RANK_ORDER.indexOf(guildRank(s).rank) >= RANK_ORDER.indexOf(c.rank)]);
+  if (c.duelWins) out.push([`決闘${c.duelWins}勝以上`, (s.duelWins || 0) >= c.duelWins]);
+  if (c.cleared) out.push([`第${c.cleared}層の攻略`, s.cleared.length >= c.cleared]);
+  if (!out.length) out.push(['条件なし', true]);
+  return out;
+}
+// EXP / crown bonus from the guild: own guild +5% (+1% per member, up to +10%), another guild +3%
+export function guildBonus(s) {
+  const g = s.guild; if (!g) return 0;
+  if (g.kind === 'member') return 0.03;
+  return Math.min(0.1, 0.05 + 0.01 * ((g.members || []).length));
+}

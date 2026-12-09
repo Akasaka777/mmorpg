@@ -1,5 +1,5 @@
 // Player progression: save-data shape, level curve, derived stats from level + allocated points + skills + gear + buffs.
-import { SKILL_BY_ID, reqMet } from '../data/skills.js';
+import { SKILL_BY_ID, reqMet, rankOf, baseSkills, OLD_SKILL_COST } from '../data/skills.js';
 import { gearMain, starterGear, WEAPON_TYPES, SLOTS } from '../data/items.js';
 
 export const STAT_DEFS = [
@@ -14,8 +14,8 @@ export const MAX_LEVEL = 200;
 export function newSave(name, app) {
   const gear = starterGear(app.weapon || 'sword');
   return {
-    v: 2, name: name || 'カイ', app, level: 1, exp: 0, cr: 120,
-    statPoints: 0, stats: { atk: 0, aspd: 0, mspd: 0, hp: 0 }, skillPoints: 1, skills: { core: 1 }, skillSet: [null, null, null, null],
+    v: 3, name: name || 'カイ', app, level: 1, exp: 0, cr: 120,
+    statPoints: 0, stats: { atk: 0, aspd: 0, mspd: 0, hp: 0 }, skillPoints: 1, skills: baseSkills(), skillSet: [null, null, null, null],
     inv: { potion_s: 5, feather: 1 }, gear, equipped: { weapon: gear[0].uid, body: gear[1].uid, legs: gear[2].uid, shield: null, head: null, arms: null, hands: null },
     floor: 1, unlocked: 1, cleared: [], quests: {}, flags: {}, kills: {}, playTime: 0, chests: {}, beacons: {}, explored: {}, towers: {}, party: [], duelWins: 0, messages: [],
     settings: null, created: Date.now(),
@@ -33,6 +33,15 @@ export function migrateSave(s) {
     s.skillPoints = (s.skillPoints || 0) + spent + 1; s.skills = { core: 1 }; s.skillSet = [null, null, null, null];
     s.app = { ...s.app, weapon: 'sword' }; s.v = 2;
   }
+  // v2 -> v3 (v2.2): the skill tree was split into a common tree and one tree per weapon type -> refund every point once
+  if ((s.v || 1) < 3) {
+    const spent = Object.entries(s.skills || {}).reduce((a, [id, r]) => a + (r || 0) * (OLD_SKILL_COST[id] ?? 1), 0);
+    s.skillPoints = (s.skillPoints || 0) + spent; s.skills = baseSkills(); s.skillSet = [null, null, null, null];
+    if (spent > 0) s.flags.skillRefund = spent;
+    s.v = 3;
+  }
+  // v2.2 guilds: older saves only had an own guild (its members were the party) -> own guild with no members yet
+  if (s.guild && !s.guild.kind) s.guild = { ...s.guild, kind: 'own', members: [], applicants: [], settings: { recruit: 'approval', minLv: 1, weapon: 'any', note: '' } };
   s.explored = s.explored || {}; s.towers = s.towers || {}; s.party = s.party || []; s.messages = s.messages || []; s.skillSet = s.skillSet || [null, null, null, null]; s.duelWins = s.duelWins || 0;
   if (!s.skills.core) s.skills.core = 1;
   return s;
@@ -42,13 +51,14 @@ export function equippedItem(save, slot) { const uid = save.equipped[slot]; retu
 
 export function computeStats(save, buffs = {}, hpRatio = 1) {
   const lv = save.level, P = save.stats;
-  const pas = { atkP: 0, hpP: 0, crit: 0, critDmg: 0, aspd: 0, mspd: 0, parryWin: 0, guard: 0, parryHeal: 0, parryDmg: 0, lastStand: 0, combo4: 0, dodgeCrit: 0, iframe: 0, leech: 0, poiseP: 0, potion: 0, regen: 0, valor: 0, wmul: 0 };
-  for (const id in save.skills) { const s = SKILL_BY_ID[id]; const r = save.skills[id]; if (!s || !r || !s.per) continue; for (const k in s.per) pas[k] = (pas[k] || 0) + s.per[k] * r; }
+  const w = equippedItem(save, 'weapon');
+  const wtype = (w && w.wtype) || 'sword'; const wt = WEAPON_TYPES[wtype] || WEAPON_TYPES.sword;
+  const pas = { atkP: 0, hpP: 0, crit: 0, critDmg: 0, aspd: 0, mspd: 0, parryWin: 0, guard: 0, parryHeal: 0, parryDmg: 0, lastStand: 0, combo4: 0, dodgeCrit: 0, iframe: 0, leech: 0, poiseP: 0, potion: 0, regen: 0, valor: 0, wmul: 0, cdr: 0 };
+  // weapon-tree passives (s.wt) only count while that weapon type is equipped
+  for (const id in save.skills) { const s = SKILL_BY_ID[id]; const r = save.skills[id]; if (!s || !r || !s.per) continue; if (s.wt && s.wt !== wtype) continue; for (const k in s.per) pas[k] = (pas[k] || 0) + s.per[k] * r; }
   let atk = 10 + (lv - 1) * 2.2 + P.atk * 2.5;
   let hp = 100 + (lv - 1) * 12 + P.hp * 16;
   let def = 4 + (lv - 1) * 1.2;
-  const w = equippedItem(save, 'weapon');
-  const wtype = (w && w.wtype) || 'sword'; const wt = WEAPON_TYPES[wtype] || WEAPON_TYPES.sword;
   const shieldItem = wt.shield ? equippedItem(save, 'shield') : null;
   const aff = { atkP: 0, aspd: 0, mspd: 0, hpP: 0, crit: 0, critDmg: 0, leech: 0, cdr: 0 };
   let shieldGuard = 0;
@@ -68,7 +78,7 @@ export function computeStats(save, buffs = {}, hpRatio = 1) {
     aspd, mspd, moveSpeed: 6.0 * mspd,
     crit: Math.min(0.75, 0.05 + pas.crit + aff.crit + (wt.crit || 0)), critDmg: 1.6 + pas.critDmg + aff.critDmg + (wt.critDmg || 0),
     leech: aff.leech + pas.leech, weapon: w, wtype, range: wt.range, arc: wt.arc, wmul: wt.mul, poise: (wt.poise || 1) * (1 + pas.poiseP),
-    hasShield: !!shieldItem, shield: shieldItem, cdr: Math.min(0.4, aff.cdr),
+    hasShield: !!shieldItem, shield: shieldItem, cdr: Math.min(0.5, aff.cdr + pas.cdr),
     parryWin: 0.22 * (1 + pas.parryWin), guard: Math.min(0.94, 0.7 + pas.guard + shieldGuard), parryHeal: pas.parryHeal, parryDmg: pas.parryDmg,
     lastStand: pas.lastStand > 0, combo: pas.combo4 > 0 ? 4 : 3, dodgeCrit: pas.dodgeCrit > 0, iframe: 0.24 + pas.iframe,
     potion: 1 + pas.potion, regen: pas.regen, valor: pas.valor > 0,
@@ -81,8 +91,9 @@ export function addExp(save, n) {
   while (save.level < MAX_LEVEL && save.exp >= expToNext(save.level)) { save.exp -= expToNext(save.level); save.level++; save.statPoints += 3; save.skillPoints += 1; gained++; }
   return gained;
 }
-export function skillUnlocked(save, id) { return (save.skills[id] || 0) > 0; }
+export function skillUnlocked(save, id) { return rankOf(save, id) > 0; }
 export function canLearn(save, s) {
-  const r = save.skills[s.id] || 0; if (r >= s.max) return false; if (save.skillPoints < s.cost) return false;
+  const r = rankOf(save, s.id); if (r >= s.max) return false; if (save.skillPoints < s.cost) return false;
+  if (s.lv && save.level < s.lv) return false;
   return reqMet(save, s);
 }

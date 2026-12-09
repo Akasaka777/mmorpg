@@ -24,6 +24,7 @@ export class Terrain {
   rawHeight(x, z) {
     const o = this.o;
     let h = this.noise.fbm(x * 0.012, z * 0.012, 4) * o.amp + this.noise2.noise(x * 0.004, z * 0.004) * o.amp * 1.4;
+    if (o.flatK) { const k = o.flatK(x, z); if (k > 0) h = lerp(h, 0, k); } // the walled country is level ground
     for (const f of o.flatten) { const d = Math.hypot(x - f.x, z - f.z); const k = 1 - smoothstep(f.r, f.r + (f.soft || 12), d); h = lerp(h, f.h ?? 0, k); }
     if (o.paths) for (const p of o.paths) { const d = distToPath(p, x, z); const k = 1 - smoothstep(4, 14, d); h = lerp(h, h * 0.3, k); }
     const r = Math.hypot(x, z);
@@ -54,6 +55,7 @@ export class Terrain {
       const k1 = clamp(nz.fbm(x * 0.02 + 5, z * 0.02, 3) * 2 + 0.5, 0, 1), k2 = clamp(nz.noise(x * 0.05, z * 0.05 + 7) * 2 + 0.3, 0, 1);
       tmp.copy(g0).lerp(g1, k1).lerp(g2, k2 * 0.6);
       if (o.paths) { let d = 1e9; for (const p of o.paths) d = Math.min(d, distToPath(p, x, z)); const wob = nz.noise(x * 0.15, z * 0.15) * 1.6; const k = 1 - smoothstep(o.pathW - 1 + wob, o.pathW + 1.2 + wob, d); tmp.lerp(pc, k * 0.92); }
+      if (o.cityK) { const k = o.cityK(x, z); if (k > 0) tmp.lerp(o.cityCol, k * (0.55 + k1 * 0.15)); }
       for (const pz of o.paint || []) { const d = Math.hypot(x - pz.x, z - pz.z); const k = 1 - smoothstep(pz.r, pz.r + 3, d); if (k > 0) tmp.lerp(new THREE.Color(pz.color), k); }
       const r = Math.hypot(x, z);
       if (r > this.R - 1) { const k = smoothstep(this.R - 1, this.R + 3, r); tmp.lerp(cl, k); if (y < -6) tmp.lerp(cd, smoothstep(-6, -30, y)); }

@@ -26,14 +26,19 @@ const out = process.argv[2] || '.';
   await p.click('.ric[data-g="status"]'); await p.waitForTimeout(900);
   const xs = await colX();
   const ctx = await ev(() => [...document.querySelectorAll('.ci b')].map((b) => b.textContent));
+  await p.click('.ci[data-p="player"]'); await p.waitForTimeout(900);
+  const pop = await ev(() => !!document.querySelector('.win.pop')); const xp = await colX();
+  const rlPlayer = await ev(() => +getComputedStyle(document.querySelector('.ringmenu')).getPropertyValue('--rl'));
+  await p.click('.ci[data-p="skills"]'); await p.waitForTimeout(500);
+  const rlSkills = await ev(() => +getComputedStyle(document.querySelector('.ringmenu')).getPropertyValue('--rl'));
   await p.click('.ci[data-p="player"]'); await p.waitForTimeout(400);
-  const pop = await ev(() => !!document.querySelector('.win.pop'));
   await p.screenshot({ path: out + '/m_ring.png' });
   await p.keyboard.press('Escape'); await p.waitForTimeout(250); await p.keyboard.press('Escape'); await p.waitForTimeout(900);
   const xb = await colX();
   await p.keyboard.press('Escape'); await p.waitForTimeout(250);
   const closed = await ev(() => !window.__AG.ui.modalOpen());
-  ok('ring menu: icons drop to the centre, slide left when chosen, return; no labels under icons', Math.abs(xc - 640) < 8 && xs < 300 && Math.abs(xb - 640) < 8 && iconText === '', JSON.stringify({ xc, xs, xb, iconText }));
+  ok('ring menu: icons drop to the centre, slide left when chosen, return; no labels under icons', Math.abs(xc - 640) < 8 && xs < xc - 40 && xp < xs - 200 && Math.abs(xb - 640) < 8 && iconText === '', JSON.stringify({ xc, xs, xp, xb, iconText }));
+  ok('ring menu: shift depends on the opened menu (v2.2)', rlSkills !== rlPlayer && rlSkills > 0, JSON.stringify({ rlPlayer, rlSkills }));
   ok('ring menu: 5 icons, context list, popup, Esc back', ring === 5 && ctx.join(',') === 'Player,Skills,Items,Equipment,Quests' && pop && closed, `${ring} ${ctx.join(',')} pop=${pop} closed=${closed}`);
   // --- defence logic
   const r = await ev(() => {
@@ -89,20 +94,43 @@ const out = process.argv[2] || '.';
   const st = await ev(() => { const g = window.__AG.game, m = window.__AG.ui.menus; g.save.statPoints = 6; const a0 = g.player.stats.atk, s0 = g.player.stats.moveSpeed, as0 = g.player.stats.aspd; m.openPopup('player', true); for (const id of ['atk', 'atk', 'mspd', 'mspd', 'aspd', 'hp']) document.querySelector(`[data-alloc="${id}"]`).click(); const S = g.player.stats; return { atk: [a0, S.atk], spd: [s0, S.moveSpeed], aspd: [as0, S.aspd], pts: g.save.statPoints }; });
   ok('status allocation changes real stats', st.atk[1] > st.atk[0] && st.spd[1] > st.spd[0] && st.aspd[1] > st.aspd[0] && st.pts === 0, JSON.stringify(st));
   await p.screenshot({ path: out + '/m_status.png' });
-  // --- radial skill tree: learn outward from the centre, set the sword skill, use with key 1
+  // --- weapon skill tree (v2.2): opens on the equipped weapon's tree, learn outward, set, use with key 1
   const sk = await ev(() => {
-    const g = window.__AG.game, m = window.__AG.ui.menus; g.save.skillPoints = 4; m.openPopup('skills', true);
+    const g = window.__AG.game, m = window.__AG.ui.menus; g.save.skillPoints = 4; g.save.level = Math.max(g.save.level, 5); m.skillTree = null; m.openPopup('skills', true);
+    const tree = document.querySelector('.skillpop .head .tab.on') ? document.querySelector('.skillpop .head .tab.on').dataset.ptab : null;
     const pick = (id) => document.querySelector(`[data-skill="${id}"]`).click();
     const learn = () => { const b = document.querySelector('[data-learn]'); if (b && !b.disabled) b.click(); };
-    pick('flash'); const lockedFirst = !!document.querySelector('[data-learn]') && document.querySelector('[data-learn]').disabled;
-    pick('aspd_up'); learn(); pick('flash'); learn();
-    return { lockedFirst, aspd: g.save.skills.aspd_up, flash: g.save.skills.flash, set: g.save.skillSet.slice() };
+    pick('sword_flash'); const lockedFirst = !!document.querySelector('[data-learn]') && document.querySelector('[data-learn]').disabled;
+    pick('sword_cross'); learn(); pick('sword_flash'); learn();
+    // wheel zoom + right-drag pan on the tree view
+    const st = document.querySelector('.stree'); const t0 = st.style.transform; const sv = document.querySelector('.sview'); const r = sv.getBoundingClientRect();
+    sv.dispatchEvent(new WheelEvent('wheel', { deltaY: -240, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, bubbles: true, cancelable: true }));
+    const t1 = document.querySelector('.stree').style.transform;
+    sv.dispatchEvent(new MouseEvent('mousedown', { button: 2, clientX: r.left + 100, clientY: r.top + 100, bubbles: true }));
+    window.dispatchEvent(new MouseEvent('mousemove', { button: 2, buttons: 2, clientX: r.left + 160, clientY: r.top + 140, bubbles: true }));
+    window.dispatchEvent(new MouseEvent('mouseup', { button: 2, clientX: r.left + 160, clientY: r.top + 140, bubbles: true }));
+    const t2 = document.querySelector('.stree').style.transform;
+    return { tree, lockedFirst, cross: g.save.skills.sword_cross, flash: g.save.skills.sword_flash, set: g.save.skillSet.slice(), zoom: t0 !== t1, pan: t1 !== t2, t: [t0, t1, t2] };
   });
   await ev(() => window.__AG.ui.menus.close());
   await p.keyboard.press('Digit1'); await p.waitForTimeout(200);
-  const used = await ev(() => { const g = window.__AG.game; return { state: g.player.state, cd: g.player.cd.flash }; });
-  ok('radial tree: outer node needs its inner node', sk.lockedFirst && sk.aspd === 1 && sk.flash === 1, JSON.stringify(sk));
-  ok('learned sword skill auto-set to slot 1 and usable', sk.set[0] === 'flash' && (used.state === 'skill' || used.cd > 0), JSON.stringify(used));
+  const used = await ev(() => { const g = window.__AG.game; return { state: g.player.state, cd: g.player.cd.sword_cross }; });
+  ok('skill tree opens on the equipped weapon tree; outer node needs its inner node', sk.tree === 'sword' && sk.lockedFirst && sk.cross === 1 && sk.flash === 1, JSON.stringify(sk));
+  ok('skill tree: wheel zoom and right-drag pan', sk.zoom && sk.pan, JSON.stringify(sk.t));
+  ok('learned sword skill auto-set to slot 1 and usable', sk.set[0] === 'sword_cross' && (used.state === 'skill' || used.cd > 0), JSON.stringify(used));
+  await fast(1500);
+  // a sword skill of another weapon type can be set but does not fire
+  const wrong = await ev(() => {
+    const g = window.__AG.game, s = g.save, P = g.player; s.skills.dagger_root = 1; s.skills.dagger_a1 = 0;
+    const art = Object.keys(window.__AG.SKILL_BY_ID || {}).find((k) => window.__AG.SKILL_BY_ID[k].wt === 'dagger' && window.__AG.SKILL_BY_ID[k].type === 'art');
+    if (!art) return { art: null };
+    s.skills[art] = 1; s.skillSet[1] = art; P.recompute(); P.state = 'move'; P.anim.stop(); P.cd = {}; window.__AG.ui.skillEls = null;
+    return { art };
+  });
+  if (wrong.art) { await p.keyboard.press('Digit2'); await p.waitForTimeout(200); }
+  const wrong2 = await ev((a) => { const g = window.__AG.game; return { state: g.player.state, cd: a ? g.player.cd[a] || 0 : -1 }; }, wrong.art);
+  ok('a sword skill of another weapon type does not fire', !!wrong.art && wrong2.state !== 'skill' && !wrong2.cd, JSON.stringify({ wrong, wrong2 }));
+  await ev(() => { const s = window.__AG.game.save; s.skillSet[1] = null; });
   await fast(1500);
   await p.screenshot({ path: out + '/m_skill.png' });
   // --- weapon types change real behaviour (speed / reach / combo animation)
@@ -182,6 +210,71 @@ const out = process.argv[2] || '.';
   await ev(() => { window.__AG.ui.menus.close(); }); await ev(() => { window.__dbg.steps = 10; });
   for (let i = 0; i < 40; i++) { const d = await ev(() => { const g = window.__AG.game, ui = window.__AG.ui; if (ui.dlg.open) { ui.advanceDialog(); ui.advanceDialog(); } return !g.cutscene; }); if (d) break; await p.waitForTimeout(250); }
   await ev(() => { window.__dbg.steps = 1; });
+  // --- v2.2 guild: Social → Guild expands into 情報 / 加入申請 / 設立; founding never adds party members; master settings
+  const gd = await ev(() => {
+    const g = window.__AG.game, m = window.__AG.ui.menus, s = g.save; s.guild = null; s.guildApp = null;
+    s.party = ['yukito']; g.spawnParty(); s.cr = 999999; s._dw = s.duelWins; s.duelWins = 200; s.level = Math.max(s.level, 20); g.player.recompute();
+    m.openRing(); m.showCtx('social'); document.querySelector('.ci[data-p="guild"]').click();
+    const subs = [...document.querySelectorAll('.ci.sub')].map((c) => c.dataset.p);
+    document.querySelector('.ci[data-p="guild_found"]').click();
+    const inp = document.getElementById('gName'); inp.value = 'テスト団'; inp.dispatchEvent(new Event('input'));
+    document.querySelector('[data-grec="open"]').click();
+    const sel = document.getElementById('gMinLv'); sel.value = '5'; sel.dispatchEvent(new Event('change'));
+    const btn = document.querySelector('[data-gfound]'); const dis = btn.disabled; btn.click();
+    const G = s.guild; return { subs, dis, kind: G && G.kind, members: G && G.members.length, recruit: G && G.settings.recruit, minLv: G && G.settings.minLv, pop: m.pop };
+  });
+  ok('guild: Social → Guild opens 情報 / 加入申請 / 設立 sub-menus', gd.subs.join() === 'guild_info,guild_join,guild_found', JSON.stringify(gd.subs));
+  ok('guild: founding with a party does not add the party as members; master settings saved', gd.kind === 'own' && gd.members === 0 && gd.recruit === 'open' && gd.minLv === 5 && !gd.dis, JSON.stringify(gd));
+  const ga = await ev(() => {
+    const g = window.__AG.game, s = g.save, G = s.guild; for (let i = 0; i < 40 && G.members.length < 2; i++) { G.lastApp = s.playTime - 999; g.guildTick(); }
+    const m = window.__AG.ui.menus; G.settings.recruit = 'approval'; for (let i = 0; i < 40 && G.applicants.length < 1; i++) { G.lastApp = s.playTime - 999; g.guildTick(); }
+    m.openPopup('guild_join', true); const n0 = G.members.length; const b = document.querySelector('[data-gok]'); if (b) b.click();
+    return { joined: n0, after: G.members.length, apps: G.applicants.length, lvOk: G.members.every((a) => a.lv >= 5) };
+  });
+  ok('guild: applicants meet the conditions; open = join, approval = accept in 加入申請', ga.joined >= 2 && ga.after === ga.joined + 1 && ga.lvOk, JSON.stringify(ga));
+  const gj = await ev(() => {
+    const g = window.__AG.game, m = window.__AG.ui.menus, s = g.save; s.guild = null;
+    m.openPopup('guild_join', true); document.querySelector('[data-gjoin="bluewall"]').click(); const open = s.guild && s.guild.kind === 'member' && s.guild.id === 'bluewall';
+    s.guild = null; m.render(); document.querySelector('[data-gjoin="stargaze"]').click(); const pending = !!s.guildApp && !s.guild;
+    s.playTime += 60; g.guildTick(); const accepted = s.guild && s.guild.id === 'stargaze';
+    s.guild = null; s.party = []; g.spawnParty(); s.duelWins = s._dw; delete s._dw; m.close();
+    return { open, pending, accepted };
+  });
+  ok('guild: join an open guild at once, an approval guild after review', gj.open && gj.pending && gj.accepted, JSON.stringify(gj));
+  // --- v2.2 tower: sealed until the floor's main quests reach the guardian quest, hidden until near
+  const tw = await ev(async () => {
+    const g = window.__AG.game, s = g.save, A = g.area, P = g.player; const had = s.quests.m1_3; delete s.quests.m1_3; g.updateTowerSeal();
+    P.x = A.townCenter[0]; P.z = A.townCenter[1]; g.updateTriggers(0.016); const locked0 = g.towerLocked(), vis0 = A.towerGroup.visible;
+    P.x = A.entrance[0]; P.z = A.entrance[1]; g.updateTriggers(0.016); const vis1 = A.towerGroup.visible, seal = !!(A.seal && A.seal.visible);
+    g.towerGate(); await new Promise((r) => setTimeout(r, 400)); const dialog = !!document.querySelector('.win.choice'); window.__AG.ui.menus.close(); await new Promise((r) => setTimeout(r, 100));
+    const kind = g.area.kind; s.quests.m1_3 = had || { state: 'active', n: 0 }; g.updateTowerSeal();
+    const res = { locked0, vis0, vis1, seal, dialog, kind, locked1: g.towerLocked(), seal1: !!(A.seal && A.seal.visible), label: A.interact.find((i) => i.id === 'entrance').label };
+    if (!had) delete s.quests.m1_3; g.updateTowerSeal(); P.x = A.townCenter[0]; P.z = A.townCenter[1] - 6; return res;
+  });
+  ok('tower: sealed until the guardian quest is given (gate refuses, seal shown)', tw.locked0 && tw.seal && tw.dialog && tw.kind === 'field' && !tw.locked1 && !tw.seal1, JSON.stringify(tw));
+  ok('tower: hidden from afar, shown up close', !tw.vis0 && tw.vis1, JSON.stringify(tw));
+  // --- v2.2 country: 3/4 of the island, revealed on the map, monsters kept out
+  const ct = await ev(() => {
+    const g = window.__AG.game, A = g.area; let n = 0, t = 0; for (let x = -400; x <= 400; x += 5) for (let z = -400; z <= 400; z += 5) if (x * x + z * z < 160000) { n++; if (A.isTown(x, z)) t++; }
+    const cl = A.townClamp(0, 0); return { share: +(t / n).toFixed(3), clamp: cl, fog: g.fog.explored(150, 200) && g.fog.explored(-200, 60), name: A.countryName, area: A.areaName(200, 100), tower: A.tower[1] < A.wallZ, zones: A.zones.every((z) => z.c[1] < A.wallZ) };
+  });
+  ok('country covers 3/4 of the island, revealed, monsters kept out; tower and zones in the wild', ct.share > 0.72 && ct.share < 0.78 && ct.clamp && ct.clamp[1] < -160 && ct.fog && ct.tower && ct.zones, JSON.stringify(ct));
+  // --- v2.2 duel: party members only watch from outside the arena; victory pose ends; the arena can be left
+  const dw = await ev(() => { const g = window.__AG.game, s = g.save; s.party = ['yukito']; g.spawnParty(); g.startDuel({ id: 'bram', name: 'テスト', cast: 'guard' }); return !!g.duel; });
+  await fast(2500, 4);
+  const dw2 = await ev(() => {
+    const g = window.__AG.game, D = g.duel; const c = g.party[0]; const ar = g.area.interact.find((i) => i.id === 'arena').pos;
+    const out = { duel: !!D, dist: c ? +Math.hypot(c.x - ar[0], c.z - ar[1]).toFixed(1) : -1, target: c ? (c.target === (D && D.opp)) : null };
+    if (D) g.endDuel(null, true); g.save.party = []; g.spawnParty();
+    // walk out of the arena through its gate
+    let x = ar[0], z = ar[1]; for (let i = 0; i < 80; i++) [x, z] = g.area.col.resolve(x, z + 0.3, 0.5); out.exitZ = +(z - ar[1]).toFixed(1);
+    const P = g.player; P.state = 'move'; P.anim.play('victory'); out.pose = P.anim.act.cur && P.anim.act.cur.name; out.t0 = g.time; return out;
+  });
+  for (let i = 0; i < 30; i++) { await fast(800, 6); if (await ev((t0) => window.__AG.game.time - t0 > 4, dw2.t0)) break; }
+  const pose = await ev(() => { const a = window.__AG.game.player.anim.act.cur; return a ? a.name : null; });
+  ok('duel: party members watch from outside the arena and do not fight', dw && dw2.duel && dw2.dist > 8 && !dw2.target, JSON.stringify(dw2));
+  ok('duel: the arena can be left through its gate', dw2.exitZ > 8, JSON.stringify(dw2));
+  ok('victory pose ends by itself', dw2.pose === 'victory' && pose !== 'victory', JSON.stringify({ pose }));
   // --- save & continue
   const sv = await ev(() => { const g = window.__AG.game; g.saveGame(); return { lv: g.save.level, plus: g.player.stats.weapon.plus, cr: g.save.cr, party: g.save.party.length, explored: Object.keys(g.save.explored).length }; });
   await p.reload(); await p.waitForFunction(() => window.__ready, null, { timeout: 90000 });

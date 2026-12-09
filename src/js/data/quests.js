@@ -22,7 +22,9 @@ export const QUESTS = {
 // generated quests for floors 4-100
 export function genQuests(floor, f) {
   const out = {};
-  out['g' + floor + '_boss'] = { floor, main: true, title: `${f.name}の守護者`, desc: `島に隠れた迷宮塔を探し出し、最上階に待つ《${f.boss.name}》を討て。`, obj: { type: 'boss', floor }, reward: { exp: Math.round(300 * Math.pow(1.18, floor)), cr: Math.round(500 * Math.pow(1.15, floor)) }, next: floor < 100 ? 'g' + (floor + 1) + '_boss' : null };
+  out['g' + floor + '_boss'] = { floor, main: true, title: `${f.name}の守護者`, desc: `島に隠れた迷宮塔を探し出し、最上階に待つ《${f.boss.name}》を討て。`, obj: { type: 'boss', floor }, reward: { exp: Math.round(300 * Math.pow(1.18, floor)), cr: Math.round(500 * Math.pow(1.15, floor)) }, next: floor < 100 ? 'g' + (floor + 1) + '_scout' : null };
+  // scouting the wild quarter comes first: reporting it to the guild unseals the tower (v2.2)
+  out['g' + floor + '_scout'] = { floor, main: true, title: `${f.name}の調査`, desc: `北門の外に広がる島の魔物を12体討伐し、ギルドに報告して迷宮塔の封印を解く許可を得よう。`, obj: { type: 'kill', targets: f.zones.flatMap((z) => z.enemies), n: 12 }, reward: { exp: Math.round(160 * Math.pow(1.17, floor)), cr: Math.round(260 * Math.pow(1.14, floor)), items: { potion_m: 1 } }, next: 'g' + floor + '_boss' };
   const t = f.zones[1].enemies[0];
   out['g' + floor + '_hunt'] = { floor, title: '討伐依頼：' + f.zones[1].name, giver: 'board', desc: `周辺の魔物を10体討伐する。`, obj: { type: 'kill', targets: f.zones.flatMap((z) => z.enemies), n: 10 }, reward: { exp: Math.round(120 * Math.pow(1.17, floor)), cr: Math.round(200 * Math.pow(1.14, floor)), items: { potion_m: 2 } } };
   out['g' + floor + '_elite'] = { floor, title: '強敵出現：' + (f.zones[4].elite ? f.zones[4].elite.name : ''), giver: 'board', desc: `${f.zones[4].name}に現れた強敵を倒せ。`, obj: { type: 'elite', floor }, reward: { exp: Math.round(250 * Math.pow(1.17, floor)), cr: Math.round(400 * Math.pow(1.14, floor)), items: { gem: 1 } } };

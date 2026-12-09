@@ -160,12 +160,16 @@ export class Builder {
     const posts = []; for (let i = 0; i <= 8; i++) { const t = i / 8; posts.push([-w / 2 + w * t, -d / 2], [-w / 2 + w * t, d / 2]); }
     for (let i = 1; i < 6; i++) { const t = i / 6; posts.push([-w / 2, -d / 2 + d * t], [w / 2, -d / 2 + d * t]); }
     for (const [px, pz] of posts) { if (Math.abs(pz) > d / 2 - 0.1 && Math.abs(px) < 1.6 && pz > 0) continue; this.piece(g, box(0.2, 1.1, 0.2, 1), woodM, px, 0.55, pz, 0, { ot: 0.02 }); }
-    for (const sz of [-1, 1]) { this.piece(g, box(w, 0.12, 0.1, 2), woodM, 0, 0.85, sz * d / 2, 0, { ot: 0.02 }); }
+    // rails: the south side (+z) leaves a 3.2 m opening as the entrance
+    const gateHalf = 1.6, segLen = w / 2 - gateHalf;
+    this.piece(g, box(w, 0.12, 0.1, 2), woodM, 0, 0.85, -d / 2, 0, { ot: 0.02 });
+    for (const sx of [-1, 1]) this.piece(g, box(segLen, 0.12, 0.1, 2), woodM, sx * (gateHalf + segLen / 2), 0.85, d / 2, 0, { ot: 0.02 });
     for (const sx of [-1, 1]) this.piece(g, box(0.1, 0.12, d, 2), woodM, sx * w / 2, 0.85, 0, 0, { ot: 0.02 });
     const ban = toonMat({ map: T.bannerTex('#a83a3a', '#f2d27a'), side: THREE.DoubleSide, noCache: true });
     for (const sx of [-1, 1]) { this.piece(g, box(0.18, 4, 0.18, 1), woodM, sx * (w / 2), 2, -d / 2); this.piece(g, new THREE.PlaneGeometry(1, 2.4), ban, sx * (w / 2), 2.6, -d / 2 + 0.12, 0, { outline: false }); }
     this.place(g, x, y, z, 0);
-    for (const sz of [-1, 1]) this.collideBox(x, z + sz * d / 2, w / 2, 0.15, 0, { h: 1.2, camera: false });
+    this.collideBox(x, z - d / 2, w / 2, 0.15, 0, { h: 1.2, camera: false });
+    for (const sx of [-1, 1]) this.collideBox(x + sx * (gateHalf + segLen / 2), z + d / 2, segLen / 2, 0.15, 0, { h: 1.2, camera: false });
     for (const sx of [-1, 1]) this.collideBox(x + sx * w / 2, z, 0.15, d / 2, 0, { h: 1.2, camera: false });
   }
   well(x, y, z) { const g = new THREE.Group(); const st = toonMat({ map: T.stoneBlocks(this.theme.stone, 'well') }); const wd = toonMat({ map: T.woodPlanks('#8a5a3a') }); this.piece(g, cyl(1.1, 1.1, 1.0, 14, 2), st, 0, 0.5, 0); for (const s of [-1, 1]) this.piece(g, box(0.15, 2.2, 0.15, 1), wd, s * 0.95, 1.6, 0); const r = gableRoof(2.4, 1.8, 0.6, 0.2); this.piece(g, r.roof, toonMat({ map: T.roofTiles('#8a4a3a') }), 0, 2.6, 0, Math.PI / 2); this.place(g, x, y, z); this.collideCircle(x, z, 1.2); }
@@ -298,9 +302,103 @@ export class Builder {
     }
     this.place(g, x, y, z, 0);
     this.collideCircle(x, z, baseR + 3.5, shaftH + 40);
-    return { group: g, entrance: [x + ex * (baseR + 4), z + ez * (baseR + 4)] };
+    return { group: g, door, entrance: [x + ex * (baseR + 4), z + ez * (baseR + 4)] };
   }
 
+  // ---------------- the country (v2.2): row houses, the outer wall and the royal castle
+  // simplified town house for the city blocks (no collider of its own: each block gets one box); front = local +z
+  rowHouse(x, y, z, ry, o = {}) {
+    const th = this.theme; const g = new THREE.Group();
+    const w = o.w || 10, d = o.d || 8, h = 4, floors = o.floors || 2, H = h * floors;
+    const wallM = toonMat({ map: T.plasterTimber(o.wall || th.wall, th.beam) });
+    const stoneM = toonMat({ map: T.stoneBlocks(th.stone) });
+    const roofM = toonMat({ map: T.roofTiles(o.roof || th.roofs[this.rng.int(0, th.roofs.length - 1)]) });
+    const winM = toonMat({ map: T.windowTex(), emissive: 0x2a1a00 }); const doorM = toonMat({ map: T.doorTex() });
+    this.piece(g, box(w + 0.2, 0.8, d + 0.2, 3), stoneM, 0, 0.4, 0, 0, { ot: 0.03 });
+    this.piece(g, box(w, H, d, 4.2), wallM, 0, 0.8 + H / 2, 0);
+    const rh = o.roofH || d * 0.42; const { roof, gable } = gableRoof(d, w, rh, 0.5);
+    this.piece(g, roof, roofM, 0, 0.8 + H, 0, Math.PI / 2, { ot: 0.06 });
+    this.piece(g, gable, wallM, 0, 0.8 + H, 0, Math.PI / 2, { outline: false });
+    const n = Math.max(2, Math.round(w / 3.4)); const doorAt = this.rng.int(0, n - 1);
+    for (let f = 0; f < floors; f++) for (let i = 0; i < n; i++) {
+      const wx = -w / 2 + (i + 0.5) * (w / n);
+      if (f === 0 && i === doorAt) this.piece(g, new THREE.PlaneGeometry(1.4, 2.3), doorM, wx, 0.8 + 1.15, d / 2 + 0.03, 0, { outline: false, shadow: false });
+      else this.piece(g, new THREE.PlaneGeometry(1.1, 1.3), winM, wx, 0.8 + f * h + 2.2, d / 2 + 0.03, 0, { outline: false, shadow: false });
+    }
+    if (o.chimney) this.piece(g, box(0.9, rh + 1.2, 0.9, 2), stoneM, w * 0.3, 0.8 + H + rh * 0.5, -d * 0.15);
+    this.place(g, x, y, z, ry);
+    return 0.8 + H + rh;
+  }
+  // straight curtain wall along x (at fixed z) with towers; gaps = [[centreX, halfWidth]] get a gatehouse
+  wallLine(x0, x1, z, gaps, heightAt) {
+    const stoneM = toonMat({ map: T.stoneBlocks(this.theme.stone, 'wall') }); const H = 7.5, TH = 2.6;
+    const roofA = toonMat({ map: T.roofTiles('#3d5a9a') }), roofB = toonMat({ map: T.roofTiles('#c8553d') });
+    const cuts = [x0]; for (const [gx, hw] of gaps) cuts.push(gx - hw, gx + hw); cuts.push(x1); cuts.sort((a, b) => a - b);
+    for (let i = 0; i < cuts.length; i += 2) {
+      const a = cuts[i], b = cuts[i + 1]; const n = Math.max(1, Math.round((b - a) / 14));
+      for (let k = 0; k < n; k++) {
+        const sa = a + (b - a) * k / n, sb = a + (b - a) * (k + 1) / n, len = sb - sa + 0.3, cx = (sa + sb) / 2; const gy = heightAt ? Math.min(heightAt(cx, z), 0.5) : 0;
+        const g = new THREE.Group();
+        this.piece(g, box(len, H + 2, TH, 3), stoneM, 0, H / 2 - 1, 0, 0, { ot: 0.06 });
+        for (let c = 0; c < Math.floor(len / 2.6); c++) for (const sz of [-1, 1]) this.piece(g, box(1.2, 1.1, 0.6, 2), stoneM, -len / 2 + 1.3 + c * 2.6, H + 0.5, sz * (TH / 2 - 0.3), 0, { ot: 0.03 });
+        this.place(g, cx, gy, z, 0);
+        this.collideBox(cx, z, len / 2, TH / 2 + 0.2, 0, { h: H + 2 });
+        if ((k % 4 === 0 && k > 0) || (k === 0 && i > 0)) { const t = new THREE.Group(); this.piece(t, cyl(3.0, 3.0, H + 5, 14, 3), stoneM, 0, (H + 5) / 2 - 1, 0, 0, { ot: 0.06 }); this.piece(t, new THREE.ConeGeometry(3.8, 4.4, 14), roofA, 0, H + 6.2, 0, 0, { ot: 0.06 }); this.place(t, sa, gy, z, 0); this.collideCircle(sa, z, 3.1, H + 8); }
+      }
+    }
+    for (const [gx, hw] of gaps) {
+      const gy = heightAt ? Math.min(heightAt(gx, z), 0.5) : 0;
+      const g = new THREE.Group();
+      for (const sx of [-1, 1]) {
+        this.piece(g, cyl(3.6, 3.6, H + 8, 16, 3), stoneM, sx * (hw + 2.2), (H + 8) / 2 - 1, 0, 0, { ot: 0.07 });
+        this.piece(g, new THREE.ConeGeometry(4.5, 5.2, 16), roofB, sx * (hw + 2.2), H + 9.6, 0, 0, { ot: 0.07 });
+        const ban = toonMat({ map: T.bannerTex('#c8553d', '#f2d27a'), side: THREE.DoubleSide, noCache: true });
+        for (const sz of [-1, 1]) this.piece(g, new THREE.PlaneGeometry(1.6, 4), ban, sx * (hw + 2.2), 6.5, sz * 3.7, 0, { outline: false });
+      }
+      this.piece(g, box(hw * 2 + 2, 3.2, TH + 1.2, 3), stoneM, 0, H + 1.6, 0, 0, { ot: 0.07 });
+      for (let c = 0; c < 5; c++) for (const sz of [-1, 1]) this.piece(g, box(1.1, 1.1, 0.7, 2), stoneM, -hw + c * (hw / 2), H + 3.7, sz * (TH / 2 + 0.3), 0, { ot: 0.03 });
+      this.place(g, gx, gy, z, 0);
+      for (const sx of [-1, 1]) this.collideCircle(gx + sx * (hw + 2.2), z, 3.7, H + 12);
+    }
+  }
+  // the royal castle: curtain wall with corner towers, gatehouse and a tall keep; front (gate) = local +z
+  castle(x, y, z, ry) {
+    const th = this.theme; const g = new THREE.Group();
+    const stoneM = toonMat({ map: T.stoneBlocks('#dcd6cc', 'castle') }); const darkM = toonMat({ map: T.stoneBlocks(th.stone, 'castle2') });
+    const roofM = toonMat({ map: T.roofTiles('#3d5a9a') }), roofR = toonMat({ map: T.roofTiles('#c8553d') }), goldM = toonMat({ color: 0xd9b24c });
+    const winM = toonMat({ map: T.windowTex(), emissive: 0x2a1a00 });
+    const W = 92, D = 72, WH = 10, gateHW = 5;
+    const cos = Math.cos(ry), sin = Math.sin(ry); const wp = (lx, lz) => [x + lx * cos + lz * sin, z - lx * sin + lz * cos];
+    const wall = (lx, lz, len, rot) => {
+      this.piece(g, box(len, WH, 3, 3), darkM, lx, WH / 2, lz, rot, { ot: 0.07 });
+      for (let c = 0; c < Math.floor(len / 3); c++) { const o = -len / 2 + 1.5 + c * 3; const ox = rot ? 0 : o, oz = rot ? o : 0; this.piece(g, box(1.4, 1.2, 3.4, 2), darkM, lx + ox, WH + 0.6, lz + oz, rot, { ot: 0.03 }); }
+      const [cx, cz] = wp(lx, lz); this.collideBox(cx, cz, len / 2, 1.7, ry + rot, { h: WH + 2 });
+    };
+    wall(0, -D / 2, W, 0); wall(-W / 2, 0, D, Math.PI / 2); wall(W / 2, 0, D, Math.PI / 2);
+    const seg = (W / 2 - gateHW - 4); for (const sx of [-1, 1]) wall(sx * (gateHW + 4 + seg / 2), D / 2, seg, 0);
+    for (const [cx, cz] of [[-W / 2, -D / 2], [W / 2, -D / 2], [-W / 2, D / 2], [W / 2, D / 2]]) {
+      this.piece(g, cyl(5, 5, WH + 8, 18, 3), stoneM, cx, (WH + 8) / 2, cz, 0, { ot: 0.07 }); this.piece(g, new THREE.ConeGeometry(6.2, 7, 18), roofM, cx, WH + 11.5, cz, 0, { ot: 0.07 });
+      const [px, pz] = wp(cx, cz); this.collideCircle(px, pz, 5.2, WH + 14);
+    }
+    // gatehouse
+    for (const sx of [-1, 1]) { this.piece(g, cyl(3.8, 3.8, WH + 6, 16, 3), stoneM, sx * (gateHW + 2), (WH + 6) / 2, D / 2, 0, { ot: 0.07 }); this.piece(g, new THREE.ConeGeometry(4.7, 5.5, 16), roofR, sx * (gateHW + 2), WH + 8.7, D / 2, 0, { ot: 0.07 }); const [px, pz] = wp(sx * (gateHW + 2), D / 2); this.collideCircle(px, pz, 3.9, WH + 10); }
+    this.piece(g, box(gateHW * 2 + 2, 4, 4, 3), stoneM, 0, WH + 0.5, D / 2, 0, { ot: 0.07 });
+    const ban = toonMat({ map: T.bannerTex('#3d5a9a', '#f2d27a'), side: THREE.DoubleSide, noCache: true });
+    for (const sx of [-1, 1]) this.piece(g, new THREE.PlaneGeometry(2, 5.5), ban, sx * (gateHW + 2), 8, D / 2 + 4, 0, { outline: false });
+    // keep
+    const kz = -8;
+    this.piece(g, box(40, 20, 26, 4), stoneM, 0, 10, kz, 0, { ot: 0.08 });
+    this.piece(g, box(26, 12, 18, 4), stoneM, 0, 26, kz, 0, { ot: 0.08 });
+    const r1 = gableRoof(18, 26, 7, 0.6); this.piece(g, r1.roof, roofM, 0, 32, kz, Math.PI / 2, { ot: 0.08 }); this.piece(g, r1.gable, stoneM, 0, 32, kz, Math.PI / 2, { outline: false });
+    for (const [cx, cz] of [[-20, kz - 13], [20, kz - 13], [-20, kz + 13], [20, kz + 13]]) { this.piece(g, cyl(3.2, 3.2, 28, 14, 3), stoneM, cx, 14, cz, 0, { ot: 0.07 }); this.piece(g, new THREE.ConeGeometry(4, 8, 14), roofM, cx, 32, cz, 0, { ot: 0.07 }); }
+    this.piece(g, cyl(5.5, 5.5, 22, 18, 3), stoneM, 0, 41, kz, 0, { ot: 0.08 }); this.piece(g, new THREE.ConeGeometry(7, 14, 18), roofR, 0, 59, kz, 0, { ot: 0.08 });
+    this.piece(g, new THREE.TorusGeometry(5.7, 0.4, 6, 32), goldM, 0, 52, kz, 0, { rx: Math.PI / 2, ot: 0.04 });
+    for (let i = 0; i < 6; i++) for (const f of [0, 1]) this.piece(g, new THREE.PlaneGeometry(1.4, 2.6), winM, -15 + i * 6, 6 + f * 8, kz + 13.03, 0, { outline: false, shadow: false });
+    this.piece(g, new THREE.PlaneGeometry(4.5, 6), toonMat({ map: T.doorTex() }), 0, 3, kz + 13.04, 0, { outline: false, shadow: false });
+    { const [px, pz] = wp(0, kz); this.collideBox(px, pz, 22, 15, ry, { h: 40 }); }
+    this.place(g, x, y, z, ry);
+    return { gate: wp(0, D / 2 + 6), keepFront: wp(0, kz + 18) };
+  }
   // finalise: merge static meshes per material, add outlines
   batch() {
     const groups = new Map();

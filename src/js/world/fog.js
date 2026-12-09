@@ -20,6 +20,16 @@ export class Fog {
     void cs; if (changed) this.dirty = true; return changed;
   }
   redraw() { const N = this.N, g = this.g; g.clearRect(0, 0, N, N); g.fillStyle = '#1b2036'; for (let k = 0; k < N * N; k++) if (!this.cells[k]) g.fillRect(k % N, Math.floor(k / N), 1, 1); }
+  // reveal every cell whose centre satisfies fn(x, z) (e.g. the whole walled country)
+  revealWhere(fn) {
+    const N = this.N; let changed = false;
+    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+      const k = j * N + i; if (this.cells[k]) continue;
+      const cx = (i + 0.5) / N * this.world - this.world / 2 + this.ox, cz = (j + 0.5) / N * this.world - this.world / 2 + this.oz;
+      if (fn(cx, cz)) { this.cells[k] = 1; changed = true; this.g.clearRect(i, j, 1, 1); }
+    }
+    if (changed) this.dirty = true; return changed;
+  }
   revealAll() { this.cells.fill(1); this.redraw(); this.dirty = true; }
   ratio() { let n = 0; for (const c of this.cells) n += c; return n / this.cells.length; }
   serialize() { const bytes = new Uint8Array(Math.ceil(this.cells.length / 8)); for (let i = 0; i < this.cells.length; i++) if (this.cells[i]) bytes[i >> 3] |= 1 << (i & 7); let s = ''; for (const b of bytes) s += String.fromCharCode(b); return btoa(s); }

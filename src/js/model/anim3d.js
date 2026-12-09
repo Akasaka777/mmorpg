@@ -12,7 +12,7 @@ class Runner {
     let dur = def.dur, map = null;
     if (def.phased) { const w = o.windup ?? def.windup ?? 0.5, a = o.active ?? def.active ?? 0.15, r = o.recover ?? def.recover ?? 0.5; dur = w + a + r; map = [w / dur, (w + a) / dur]; }
     dur /= (o.speed || 1);
-    this.cur = { def, t: 0, dur, map, onEvent: o.onEvent, fired: new Set(), loop: !!o.loop || !!def.loop, hold: o.hold ?? def.hold, name: o.name, u: 0 };
+    this.cur = { def, t: 0, dur, map, onEvent: o.onEvent, fired: new Set(), loop: !!o.loop || !!def.loop, hold: o.hold ?? def.hold, holdFor: o.holdFor ?? def.holdFor, held: 0, name: o.name, u: 0 };
     return this.cur;
   }
   u2(c, pt) { if (!c.map) return pt; if (pt <= 1) return pt * c.map[0]; if (pt <= 2) return c.map[0] + (pt - 1) * (c.map[1] - c.map[0]); return c.map[1] + (pt - 2) * (1 - c.map[1]); }
@@ -20,7 +20,8 @@ class Runner {
   update(dt) {
     const c = this.cur; if (!c) return null;
     const prev = c.t / c.dur; c.t += dt; let u = c.t / c.dur;
-    if (c.hold !== undefined && u > c.hold) { u = c.hold; c.t = u * c.dur; }
+    // hold: freeze the pose at u = hold. holdFor (seconds): release the pose after that long and finish the motion
+    if (c.hold !== undefined && u > c.hold) { c.held += dt; if (c.holdFor !== undefined && c.held >= c.holdFor) c.hold = undefined; else { u = c.hold; c.t = u * c.dur; } }
     const ev = c.def.events;
     if (ev) for (const k in ev) { const evs = Array.isArray(ev[k]) ? ev[k] : [ev[k]]; evs.forEach((e, i) => { const eu = this.u2(c, e); const id = k + i; if (!c.fired.has(id) && prev <= eu && u >= eu) { c.fired.add(id); c.onEvent && c.onEvent(k, i); } }); }
     if (u >= 1) { if (c.loop) { c.t -= c.dur; c.fired.clear(); u = c.t / c.dur; } else { this.cur = null; c.onEvent && c.onEvent('end'); return null; } }

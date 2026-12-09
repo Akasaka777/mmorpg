@@ -4,15 +4,15 @@
 // Also hosts the town services (guild, blacksmith, shop, inn, travel gate) and small choice dialogs.
 // Every change applies to the real player stats immediately.
 import { ITEMS, RARITY, WEAPON_TYPES, WTYPE_IDS, AFFIXES, SLOTS, SLOT_LABEL, gearMain, upgradeCost, MAX_PLUS, genEquipment, MAT_BY_TIER } from '../data/items.js';
-import { SKILLS, BRANCHES, SKILL_BY_ID, reqMet, artUsable } from '../data/skills.js';
+import { SKILLS, ARTS, BRANCHES, BRANCH_BY_ID, TREES, TREE_BY_ID, WT_LABEL, SKILL_BY_ID, skillsOfTree, treeLayout, rootOf, rankOf, baseSkills, reqMet, artUsable, artBlockReason } from '../data/skills.js';
 import { STAT_DEFS, computeStats, expToNext, equippedItem, canLearn } from '../game/stats.js';
 import { QUESTS } from '../data/quests.js';
 import { getFloor, MAX_FLOOR } from '../data/floors.js';
-import { COMPANIONS, COMPANION_BY_ID, MAX_PARTY, DUELISTS, guildRank, GUILD_RANKS, GUILD_FOUND_COST, GUILD_FOUND_RANK, EMBLEM_COLORS } from '../data/party.js';
+import { COMPANIONS, COMPANION_BY_ID, MAX_PARTY, DUELISTS, guildRank, GUILD_RANKS, GUILD_FOUND_COST, GUILD_FOUND_RANK, EMBLEM_COLORS, NPC_GUILDS, NPC_GUILD_BY_ID, GUILD_RECRUIT, GUILD_MIN_LV, GUILD_MAX_MEMBERS, defaultGuildSettings, guildCondList, guildBonus } from '../data/party.js';
 import { itemIcon, gearIcon, skillIcon, statIcon } from '../art/icons.js';
 import { renderPortrait } from '../art/portrait.js';
 import { playerType, gearKey, getType } from '../data/cast.js';
-import { RNG, fmt } from '../core/util.js';
+import { RNG, fmt, clamp } from '../core/util.js';
 import { esc } from './ui.js';
 import { exportSaveText, importSaveText, deleteSave } from '../game/game.js';
 
@@ -33,6 +33,7 @@ const GROUPS = [
   { id: 'config', label: 'SETTINGS', items: [['system', 'System', 'システム'], ['logout', 'Logout', 'ログアウト']] },
 ];
 const RING_TOP = 112, RING_GAP = 104; // icon column layout (UI units)
+const SV_W = 470, SV_H = 534; // skill tree viewport (UI units)
 // original emblem glyphs (64x64, stroke style)
 const S = (d) => `<svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
 const EMBLEM = {
@@ -42,13 +43,26 @@ const EMBLEM = {
   map: S('<circle cx="32" cy="32" r="21"/><path d="M32 13l5 19-5 19-5-19z" fill="currentColor" stroke-width="2.5"/><path d="M13 32h6M45 32h6"/>'),
   config: S('<circle cx="32" cy="32" r="8"/><path d="M32 8v8M32 48v8M8 32h8M48 32h8M15 15l6 6M43 43l6 6M15 49l6-6M43 21l6-6"/><circle cx="32" cy="32" r="17"/>'),
 };
-const CTX_ICON = { player: '◆', skills: '✦', items: '◇', equip: '⚔', quests: '❖', party: '◎', guild: '⚑', duel: '✕', message: '✉', map: '◈', system: '⚙', logout: '⏻' };
+// popup widths (UI units): the ring column, the list and the popup are centred as one block, so how far everything
+// slides depends on which button / menu is open
+const POP_W = { skills: 880, equip: 840, map: 840, player: 820, system: 800, guild: 780, guild_info: 780, guild_join: 800, guild_found: 780, party: 760, duel: 760, items: 760, quests: 760, message: 720, logout: 640 };
+const CTX_ICON = { player: '◆', skills: '✦', items: '◇', equip: '⚔', quests: '❖', party: '◎', guild: '⚑', guild_info: '▹', guild_join: '▹', guild_found: '▹', duel: '✕', message: '✉', map: '◈', system: '⚙', logout: '⏻' };
 
 export class Menus {
   constructor(ui) { this.ui = ui; this.el = ui.modal; this.mode = null; this.pop = null; this.group = null; this.sel = null; this.msgFilter = 'all'; this.sysTab = 'settings'; }
   get s() { return this.game.save; }
   get p() { return this.game.player; }
+  // left edge of the ring block (--rl) and popup width (--pw) for the current state
+  layout() {
+    const rm = $('.ringmenu', this.el); if (!rm) return;
+    const W = this.pop ? (POP_W[this.pop] || 800) : 0;
+    rm.style.setProperty('--pw', W || 800);
+    if (rm.classList.contains('solo')) return;
+    const block = this.pop ? 322 + W : this.group ? 304 : 96;
+    rm.style.setProperty('--rl', Math.max(8, Math.round((1280 - block) / 2)));
+  }
   close() {
+    if (this._tvOff) this._tvOff();
     this.el.classList.remove('on', 'ring'); this.el.innerHTML = ''; this.ui.audio.play('ui_close', { vol: 0.4 });
     if (this.game) this.game.input.enabled = true;
     this.mode = null; this.pop = null; this.group = null;
@@ -87,12 +101,50 @@ export class Menus {
     const rm = $('.ringmenu', this.el); const moved = !rm.classList.contains('side'); rm.classList.add('side');
     this.el.querySelectorAll('.ric').forEach((b) => b.classList.toggle('on', b.dataset.g === gid));
     const ctx = $('#rCtx', this.el); ctx.style.top = U(RING_TOP + idx * RING_GAP - (g.items.length > 3 ? 40 : 0));
-    ctx.innerHTML = `<div class="ch">${g.label}</div>` + g.items.map(([id, en, jp], i) => `<div class="ci ${this.pop === id ? 'on' : ''}" data-p="${id}" style="--k:${i}"><i>${CTX_ICON[id]}</i><b>${en}</b><small>${jp}</small>${id === 'message' && this.ui.unread ? `<em>${this.ui.unread}</em>` : ''}</div>`).join('');
+    this.renderCtx();
     ctx.classList.toggle('late', moved); ctx.classList.remove('show'); void ctx.offsetWidth; ctx.classList.add('show');
-    ctx.querySelectorAll('.ci').forEach((c) => c.onclick = (e) => { e.stopPropagation(); this.openPopup(c.dataset.p); });
-    this.ui.audio.play('ui_ok', { vol: 0.3 });
+    this.layout(); this.ui.audio.play('ui_ok', { vol: 0.3 });
   }
-  hideCtx() { this.group = null; const ctx = $('#rCtx', this.el); if (ctx) { ctx.classList.remove('show'); ctx.innerHTML = ''; } this.el.querySelectorAll('.ric').forEach((b) => b.classList.remove('on')); const rm = $('.ringmenu', this.el); if (rm) rm.classList.remove('side'); }
+  // context list entries; Guild expands into its own sub-menus (info / applications / founding or settings)
+  ctxItems(g) {
+    const out = [];
+    for (const it of g.items) {
+      out.push({ id: it[0], en: it[1], jp: it[2] });
+      if (it[0] === 'guild' && this.ctxSub === 'guild') for (const sub of this.guildSubs()) out.push(sub);
+    }
+    return out;
+  }
+  guildSubs() {
+    const G = this.s.guild; const own = G && G.kind === 'own'; const napp = own ? (G.applicants || []).length : 0;
+    return [
+      { id: 'guild_info', en: 'Info', jp: 'ギルド情報', sub: true },
+      { id: 'guild_join', en: own ? 'Applicants' : 'Join', jp: own ? '加入申請（承認）' : '加入申請', sub: true, badge: napp },
+      { id: 'guild_found', en: own ? 'Settings' : 'Found', jp: own ? 'ギルド設定' : '設立', sub: true },
+    ];
+  }
+  // still=true: re-render in place (only newly revealed sub-entries animate)
+  renderCtx(still = false) {
+    const g = GROUPS.find((x) => x.id === this.group); const ctx = $('#rCtx', this.el); if (!g || !ctx) return;
+    const had = new Set([...ctx.querySelectorAll('.ci')].map((c) => c.dataset.p)); ctx.classList.toggle('still', still); if (still) ctx.classList.remove('late');
+    const unread = (id) => id === 'message' && this.ui.unread ? this.ui.unread : 0;
+    ctx.innerHTML = `<div class="ch">${g.label}</div>` + this.ctxItems(g).map((c, i) => {
+      const on = this.pop === c.id || (c.id === 'guild' && this.ctxSub === 'guild');
+      const n = c.badge || unread(c.id);
+      return `<div class="ci ${c.sub ? 'sub' : ''} ${on ? 'on' : ''} ${still && !had.has(c.id) ? 'fresh' : ''}" data-p="${c.id}" style="--k:${i}"><i>${c.id === 'guild' ? (this.ctxSub === 'guild' ? '▾' : '▸') : CTX_ICON[c.id]}</i><b>${c.en}</b><small>${c.jp}</small>${n ? `<em>${n}</em>` : ''}</div>`;
+    }).join('');
+    ctx.querySelectorAll('.ci').forEach((c) => c.onclick = (e) => {
+      e.stopPropagation(); const id = c.dataset.p;
+      if (id === 'guild') {
+        const opening = this.ctxSub !== 'guild'; this.ctxSub = opening ? 'guild' : null;
+        if (opening) return this.openPopup('guild_info');
+        if (this.pop && this.pop.startsWith('guild')) return this.closePopup();
+        this.renderCtx(true); this.ui.audio.play('ui_ok', { vol: 0.3 }); return;
+      }
+      if (!id.startsWith('guild_')) this.ctxSub = null;
+      this.openPopup(id);
+    });
+  }
+  hideCtx() { this.group = null; this.ctxSub = null; const ctx = $('#rCtx', this.el); if (ctx) { ctx.classList.remove('show'); ctx.innerHTML = ''; } this.el.querySelectorAll('.ric').forEach((b) => b.classList.remove('on')); const rm = $('.ringmenu', this.el); if (rm) rm.classList.remove('side'); this.pop = null; const host = $('#rPop', this.el); if (host) host.innerHTML = ''; this.layout(); }
   // popup: standalone=true opens it without the ring (e.g. from an NPC)
   openPopup(id, standalone = false) {
     if (standalone || this.mode !== 'ring') {
@@ -102,9 +154,10 @@ export class Menus {
       this.game.input.exitLock();
     }
     this.pop = id; this.sel = null; this.ui.audio.play('ui_open', { vol: 0.35 });
-    this.el.querySelectorAll('.ci').forEach((c) => c.classList.toggle('on', c.dataset.p === id));
+    if (this.group === 'social') { this.ctxSub = id.startsWith('guild') ? 'guild' : null; this.renderCtx(true); }
+    else this.el.querySelectorAll('.ci').forEach((c) => c.classList.toggle('on', c.dataset.p === id));
     if (id === 'message') { this.ui.unread = 0; this.el.querySelectorAll('.badge, .rctx .ci em').forEach((b) => b.remove()); }
-    this.renderPopup(true);
+    this.layout(); this.renderPopup(true);
   }
   render() { this.renderPopup(false); }
   renderPopup(anim) {
@@ -120,8 +173,10 @@ export class Menus {
     if (P.after) P.after(host);
   }
   closePopup() {
+    if (this._tvOff) this._tvOff();
     if (this.mode !== 'ring') return this.close();
-    this.pop = null; const host = $('#rPop', this.el); if (host) host.innerHTML = '';
+    this.pop = null; const host = $('#rPop', this.el); if (host) host.innerHTML = ''; this.layout();
+    if (this.ctxSub) { this.ctxSub = null; this.renderCtx(true); }
     this.el.querySelectorAll('.ci').forEach((c) => c.classList.remove('on')); this.ui.audio.play('ui_close', { vol: 0.3 });
   }
   // ================================================================ dialogs
@@ -141,42 +196,88 @@ export class Menus {
   bind_player() { this.bind_status(); }
   pop_items() { return { title: 'Items　アイテム', body: this.tab_items() }; }
   pop_quests() { return { title: 'Quests　クエスト', body: this.tab_quests() }; }
-  // ---------------------------------------------------------------- skills: radial tree + sword skill set
+  // ---------------------------------------------------------------- skills: common tree + one tree per weapon type
+  // The tree sits in a viewport that can be zoomed (mouse wheel) and panned (right drag / left drag on empty space).
+  skillTreeOf() { if (!this.skillTree || !TREE_BY_ID[this.skillTree]) this.skillTree = this.p.stats.wtype; return this.skillTree; }
   skillPos(k) {
-    const C = 236, RAD = [0, 64, 112, 162, 208];
+    const L = treeLayout(k.tree), C = L.size / 2;
     if (!k.branch) return [C, C];
-    const br = BRANCHES.find((b) => b.id === k.branch); const a = (br.angle + (k.off || 0)) * Math.PI / 180;
-    return [C + Math.sin(a) * RAD[k.ring], C - Math.cos(a) * RAD[k.ring]];
+    const br = BRANCH_BY_ID[k.branch]; const a = (br.angle + (k.off || 0)) * Math.PI / 180;
+    return [C + Math.sin(a) * L.rad[k.ring], C - Math.cos(a) * L.rad[k.ring]];
+  }
+  treeView(tree) {
+    this.views = this.views || {};
+    if (!this.views[tree]) { const L = treeLayout(tree); const z = Math.min(SV_W, SV_H) / L.size; this.views[tree] = { z, fit: z, x: (SV_W - L.size * z) / 2, y: (SV_H - L.size * z) / 2 }; }
+    return this.views[tree];
   }
   pop_skills() {
-    const s = this.s, S = this.p.stats; const sel = SKILL_BY_ID[this.skillSel || 'core'];
-    const links = []; const rings = [64, 112, 162, 208].map((r) => `<circle cx="236" cy="236" r="${r}" class="rg"/>`).join('');
-    for (const k of SKILLS) for (const q of k.req || []) { const a = this.skillPos(SKILL_BY_ID[q]), b = this.skillPos(k); const on = (s.skills[q] || 0) > 0 && (s.skills[k.id] || 0) > 0; links.push(`<line x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}" class="${on ? 'on' : (s.skills[q] || 0) > 0 ? 'half' : ''}"/>`); }
-    const brLabels = BRANCHES.map((b) => { const a = (b.angle + 30) * Math.PI / 180; const x = 236 + Math.sin(a) * 96, y = 236 - Math.cos(a) * 96; return `<div class="brl" style="left:${U(x - 14)};top:${U(y - 14)};color:${b.color}">${b.name}</div>`; }).join('');
-    const nodes = SKILLS.map((k) => {
-      const [x, y] = this.skillPos(k); const r = s.skills[k.id] || 0; const can = canLearn(s, k); const reqOk = reqMet(s, k);
-      const br = BRANCHES.find((b) => b.id === k.branch); const big = k.type === 'root' ? 56 : k.type === 'art' ? 46 : 40;
-      return `<div class="sn ${k.type} ${r > 0 ? 'has' : ''} ${can ? 'can' : ''} ${!reqOk && r === 0 ? 'lock' : ''} ${sel.id === k.id ? 'sel' : ''}" data-skill="${k.id}" title="${esc(k.name)}" style="left:${U(x - big / 2)};top:${U(y - big / 2)};width:${U(big)};height:${U(big)};--c:${br ? br.color : '#ffe7a6'}"><img src="${skillIcon(k.id)}">${k.max > 1 && r > 0 ? `<i>${r}</i>` : ''}</div>`;
+    const s = this.s, S = this.p.stats; const tree = this.skillTreeOf(); const L = treeLayout(tree), C = L.size / 2;
+    const list = skillsOfTree(tree);
+    if (!this.skillSel || !SKILL_BY_ID[this.skillSel] || SKILL_BY_ID[this.skillSel].tree !== tree) this.skillSel = rootOf(tree);
+    const sel = SKILL_BY_ID[this.skillSel];
+    const rings = L.rad.slice(1).map((r) => `<circle cx="${C}" cy="${C}" r="${r}" class="rg"/>`).join('');
+    const links = [];
+    for (const k of list) for (const q of k.req || []) { const a = this.skillPos(SKILL_BY_ID[q]), b = this.skillPos(k); const on = rankOf(s, q) > 0 && rankOf(s, k.id) > 0; links.push(`<line x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}" class="${on ? 'on' : rankOf(s, q) > 0 ? 'half' : ''}"/>`); }
+    const brs = BRANCHES.filter((b) => b.tree === tree);
+    const brLabels = brs.map((b) => { const a = (b.angle + (tree === 'common' ? 30 : 22)) * Math.PI / 180; const r = tree === 'common' ? (L.rad[1] + L.rad[2]) * 0.42 : (L.rad[1] + L.rad[2]) / 2; const x = C + Math.sin(a) * r, y = C - Math.cos(a) * r; return `<div class="brl" style="left:${U(x - 17)};top:${U(y - 17)};color:${b.color}">${b.name}</div>`; }).join('');
+    const nodes = list.map((k) => {
+      const [x, y] = this.skillPos(k); const r = rankOf(s, k.id); const can = canLearn(s, k); const reqOk = reqMet(s, k);
+      const br = BRANCH_BY_ID[k.branch]; const big = k.type === 'root' ? 76 : k.type === 'art' ? 62 : 54;
+      const icon = k.type === 'root' && k.wt ? gearIcon({ slot: 'weapon', wtype: k.wt, rarity: 3 }) : skillIcon(k.id);
+      return `<div class="sn ${k.type} ${r > 0 ? 'has' : ''} ${can ? 'can' : ''} ${!reqOk && r === 0 ? 'lock' : ''} ${sel.id === k.id ? 'sel' : ''}" data-skill="${k.id}" title="${esc(k.name)}" style="left:${U(x - big / 2)};top:${U(y - big / 2)};width:${U(big)};height:${U(big)};--c:${br ? br.color : '#ffe7a6'}"><img src="${icon}">${k.max > 1 && r > 0 ? `<i>${r}</i>` : ''}${k.type !== 'root' ? `<u>${esc(k.name.replace(/《.*》/, '').replace(/^奥義・/, '奥義・'))}</u>` : ''}</div>`;
     }).join('');
+    const v = this.treeView(tree);
     // detail
-    const r = s.skills[sel.id] || 0; const br = BRANCHES.find((b) => b.id === sel.branch);
+    const r = rankOf(s, sel.id); const br = BRANCH_BY_ID[sel.branch];
     const reqTxt = sel.req ? sel.req.map((q) => SKILL_BY_ID[q].name.replace(/《.*》/, '')).join(sel.any ? ' または ' : ' と ') : '';
-    const usable = sel.type === 'art' ? artUsable(sel, S.wtype, S.hasShield) : true;
-    const learnBtn = r >= sel.max ? '<span class="tagok">習得済み</span>' : `<button class="btn small" data-learn="${sel.id}" ${canLearn(s, sel) ? '' : 'disabled'}>習得（${sel.cost}pt）</button>`;
+    const block = sel.type === 'art' ? artBlockReason(sel, S.wtype, S.hasShield) : '';
+    const lvNg = sel.lv && s.level < sel.lv;
+    const learnBtn = r >= sel.max ? '<span class="tagok">習得済み</span>' : `<button class="btn small" data-learn="${sel.id}" ${canLearn(s, sel) ? '' : 'disabled'}>習得（${sel.cost}pt）</button>${lvNg ? `<small class="note">Lv${sel.lv}で習得できます</small>` : ''}`;
     const setBtns = sel.type === 'art' && r > 0 ? `<div class="setbtns">セット先：${[0, 1, 2, 3].map((i) => `<button class="btn small ${s.skillSet[i] === sel.id ? '' : 'sub'}" data-setart="${i}">${i + 1}</button>`).join('')}</div>` : '';
-    const detail = `<div class="card sdet"><div class="sh"><img src="${skillIcon(sel.id)}"><div><b>${esc(sel.name)}</b><small style="color:${br ? br.color : 'var(--gold)'}">${br ? '【' + br.name + '】' : '【中心】'}${sel.type === 'art' ? 'ソードスキル' : sel.type === 'root' ? '起点' : 'パッシブ'}　Lv ${r}/${sel.max}</small></div></div>
-      <p>${esc(sel.desc)}</p>${sel.type === 'art' ? `<div class="kv"><span>再使用</span><b>${sel.cd}秒</b></div>${sel.mul ? `<div class="kv"><span>威力</span><b>×${sel.mul}</b></div>` : ''}${!usable ? '<div class="warn">現在の武器では使用できません</div>' : ''}` : ''}
-      ${reqTxt ? `<div class="kv"><span>前提</span><b>${esc(reqTxt)}</b></div>` : ''}<div class="acts">${learnBtn}</div>${setBtns}</div>`;
-    const set = [0, 1, 2, 3].map((i) => { const id = s.skillSet[i]; const k = id && SKILL_BY_ID[id]; const ok = k && artUsable(k, S.wtype, S.hasShield); return `<div class="aslot ${k ? '' : 'empty'} ${k && !ok ? 'ng' : ''}" data-slotart="${i}"><em>${i + 1}</em>${k ? `<img src="${skillIcon(id)}"><b>${esc(k.name.replace(/《.*》/, ''))}</b><span data-clear="${i}">×</span>` : '<b>空き</b>'}</div>`; }).join('');
-    const arts = SKILLS.filter((k) => k.type === 'art' && (s.skills[k.id] || 0) > 0);
+    const where = br ? `【${TREE_BY_ID[tree].label}・${br.name}】` : `【${TREE_BY_ID[tree].label}・中心】`;
+    const kindTxt = sel.type === 'art' ? 'ソードスキル' : sel.type === 'root' ? '起点' : 'パッシブ';
+    const detail = `<div class="card sdet"><div class="sh"><img src="${sel.type === 'root' && sel.wt ? gearIcon({ slot: 'weapon', wtype: sel.wt, rarity: 3 }) : skillIcon(sel.id)}"><div><b>${esc(sel.name)}</b><small style="color:${br ? br.color : 'var(--gold)'}">${where}${kindTxt}　Lv ${r}/${sel.max}</small></div></div>
+      <p>${esc(sel.desc)}</p>${sel.type === 'art' ? `<div class="kv"><span>対応武器</span><b>${WT_LABEL[sel.wt]}${sel.needShield ? '（盾が必要）' : ''}</b></div><div class="kv"><span>再使用</span><b>${sel.cd}秒</b></div>${sel.mul ? `<div class="kv"><span>威力</span><b>×${sel.mul}</b></div>` : ''}${block ? `<div class="warn">${esc(block)}。セットはできますが、発動できません。</div>` : ''}` : ''}
+      ${sel.type === 'passive' && sel.wt && sel.wt !== S.wtype ? `<div class="warn">${WT_LABEL[sel.wt]}を装備している時だけ効果があります</div>` : ''}
+      ${reqTxt && sel.type !== 'root' ? `<div class="kv"><span>前提</span><b>${esc(reqTxt)}</b></div>` : ''}${sel.lv ? `<div class="kv"><span>必要レベル</span><b class="${lvNg ? 'dn' : ''}">Lv${sel.lv}</b></div>` : ''}${sel.type !== 'root' ? `<div class="acts">${learnBtn}</div>` : ''}${setBtns}</div>`;
+    const set = [0, 1, 2, 3].map((i) => { const id = s.skillSet[i]; const k = id && SKILL_BY_ID[id]; const ok = k && artUsable(k, S.wtype, S.hasShield); return `<div class="aslot ${k ? '' : 'empty'} ${k && !ok ? 'ng' : ''}" data-slotart="${i}"><em>${i + 1}</em>${k ? `<img src="${skillIcon(id)}"><b>${esc(k.name.replace(/《.*》/, ''))}<small>${WT_LABEL[k.wt] || ''}</small></b><span data-clear="${i}">×</span>` : '<b>空き</b>'}</div>`; }).join('');
+    const arts = ARTS.filter((k) => rankOf(s, k.id) > 0);
     return {
-      title: 'Skills　スキルツリー', cls: 'wide',
-      body: `<div class="skillwrap"><div class="stree"><svg viewBox="0 0 472 472">${rings}${links.join('')}</svg>${brLabels}${nodes}</div>
+      title: 'Skills', cls: 'skillpop',
+      tabs: TREES.map((t) => [t.id, t.id === S.wtype ? `⚔${t.label}` : t.label]), cur: tree,
+      onTab: (t) => { this.skillTree = t; this.skillSel = rootOf(t); },
+      body: `<div class="skillwrap"><div class="sview" data-tree="${tree}"><div class="stree" style="width:${U(L.size)};height:${U(L.size)};transform:translate(${U(v.x)},${U(v.y)}) scale(${v.z})"><svg viewBox="0 0 ${L.size} ${L.size}">${rings}${links.join('')}</svg>${brLabels}${nodes}</div>
+          <div class="svctl"><button class="btn small sub" data-zin title="拡大">＋</button><button class="btn small sub" data-zout title="縮小">－</button><button class="btn small sub" data-zfit title="全体表示">⟲</button></div>
+          <div class="svhint">右ドラッグ：移動　ホイール：拡大・縮小</div>${tree !== 'common' && tree !== S.wtype ? `<div class="svwarn">装備中の武器は${WT_LABEL[S.wtype]}です。このツリーのソードスキルは${WT_LABEL[tree]}装備時のみ発動します</div>` : ''}</div>
         <div class="sside"><div class="pts">スキルポイント <b>${s.skillPoints}</b></div>${detail}
-        <div class="card"><h3>ソードスキル・セット（1〜4キー）</h3><div class="aset">${set}</div><small class="note">ノードを選び「セット先」を押すか、習得済みアーツを空きスロットへ。<br>武器種で使えないアーツは赤く表示されます。</small>
-        ${arts.length ? `<div class="artlist">${arts.map((k) => `<img src="${skillIcon(k.id)}" title="${esc(k.name)}" data-quick="${k.id}" class="${s.skillSet.includes(k.id) ? 'in' : ''} ${artUsable(k, S.wtype, S.hasShield) ? '' : 'ng'}">`).join('')}</div>` : ''}</div>
-        <div style="text-align:right"><button class="btn small sub" data-sreset>振り直す（${fmt(this.skillResetCost())} クラウン）</button></div></div></div>`,
+        <div class="card"><h3>ソードスキル・セット（1〜4キー）</h3><div class="aset">${set}</div><small class="note">どの武器のスキルもセットできますが、発動できるのは装備中の武器（${WT_LABEL[S.wtype]}）のスキルだけです。発動できないスキルは赤く表示されます。</small>
+        ${arts.length ? `<div class="artlist">${arts.map((k) => `<img src="${skillIcon(k.id)}" title="${esc(k.name)}（${WT_LABEL[k.wt]}）" data-quick="${k.id}" class="${s.skillSet.includes(k.id) ? 'in' : ''} ${artUsable(k, S.wtype, S.hasShield) ? '' : 'ng'}">`).join('')}</div>` : ''}</div>
+        <div style="text-align:right"><button class="btn small sub" data-sreset>すべて振り直す（${fmt(this.skillResetCost())} クラウン）</button></div></div></div>`,
+      after: (host) => this.bindTreeView(host, tree),
     };
+  }
+  bindTreeView(host, tree) {
+    if (this._tvOff) this._tvOff();
+    const view = host.querySelector('.sview'), el = host.querySelector('.stree'); if (!view || !el) return;
+    const L = treeLayout(tree); const v = this.treeView(tree);
+    const apply = () => { el.style.transform = `translate(${U(v.x)},${U(v.y)}) scale(${v.z})`; };
+    const unit = () => view.getBoundingClientRect().width / SV_W; // screen pixels per UI unit
+    const keep = () => { const S = L.size * v.z; v.x = clamp(v.x, SV_W / 2 - S, SV_W / 2); v.y = clamp(v.y, SV_H / 2 - S, SV_H / 2); };
+    const zoomAt = (f, cx, cy) => { const nz = clamp(v.z * f, v.fit * 0.8, 2.4); v.x = cx - (cx - v.x) * nz / v.z; v.y = cy - (cy - v.y) * nz / v.z; v.z = nz; keep(); apply(); };
+    view.addEventListener('wheel', (e) => { e.preventDefault(); e.stopPropagation(); const r = view.getBoundingClientRect(), k = unit(); zoomAt(e.deltaY < 0 ? 1.15 : 1 / 1.15, (e.clientX - r.left) / k, (e.clientY - r.top) / k); }, { passive: false });
+    view.oncontextmenu = (e) => { e.preventDefault(); e.stopPropagation(); };
+    let drag = null;
+    view.onmousedown = (e) => {
+      const onNode = e.target.closest('.sn, .svctl');
+      if (e.button === 2 || e.button === 1 || (e.button === 0 && !onNode)) { drag = { x: e.clientX, y: e.clientY, k: unit() }; view.classList.add('drag'); e.preventDefault(); }
+    };
+    const move = (e) => { if (!drag) return; v.x += (e.clientX - drag.x) / drag.k; v.y += (e.clientY - drag.y) / drag.k; drag.x = e.clientX; drag.y = e.clientY; keep(); apply(); };
+    const up = () => { if (drag) { drag = null; view.classList.remove('drag'); } };
+    window.addEventListener('mousemove', move); window.addEventListener('mouseup', up);
+    this._tvOff = () => { window.removeEventListener('mousemove', move); window.removeEventListener('mouseup', up); this._tvOff = null; };
+    const btn = (sel, fn) => { const b = view.querySelector(sel); if (b) b.onclick = (e) => { e.stopPropagation(); fn(); this.ui.audio.play('ui_ok', { vol: 0.2 }); }; };
+    btn('[data-zin]', () => zoomAt(1.25, SV_W / 2, SV_H / 2)); btn('[data-zout]', () => zoomAt(1 / 1.25, SV_W / 2, SV_H / 2));
+    btn('[data-zfit]', () => { v.z = v.fit; v.x = (SV_W - L.size * v.z) / 2; v.y = (SV_H - L.size * v.z) / 2; apply(); });
   }
   skillResetCost() { return 80 * this.s.level; }
   bind_skills() {
@@ -185,13 +286,13 @@ export class Menus {
     this.bind('[data-learn]', (d) => { const k = SKILL_BY_ID[d.learn]; if (!canLearn(s, k)) { this.ui.audio.play('deny', { vol: 0.4 }); return; } s.skills[k.id] = (s.skills[k.id] || 0) + 1; s.skillPoints -= k.cost; this.p.recompute(); this.ui.audio.play('skill'); if (k.type === 'art') { const i = s.skillSet.indexOf(null); if (i >= 0 && !s.skillSet.includes(k.id)) s.skillSet[i] = k.id; this.ui.toast(`ソードスキル《${k.name}》を習得！`, 'good'); } this.ui.skillEls = null; this.game.saveGame(); this.render(); });
     const put = (i, id) => { const j = s.skillSet.indexOf(id); if (j >= 0) s.skillSet[j] = null; s.skillSet[i] = id; this.ui.skillEls = null; this.ui.audio.play('equip', { vol: 0.5 }); this.render(); };
     this.bind('[data-setart]', (d) => put(Number(d.setart), this.skillSel));
-    this.bind('[data-quick]', (d) => { const i = s.skillSet.indexOf(null); if (s.skillSet.includes(d.quick)) { this.skillSel = d.quick; return this.render(); } if (i < 0) return this.ui.toast('空きスロットがありません（×で外せます）'); put(i, d.quick); });
-    this.bind('[data-slotart]', (d) => { const id = s.skillSet[Number(d.slotart)]; if (id) { this.skillSel = id; this.render(); } else { const k = SKILL_BY_ID[this.skillSel]; if (k && k.type === 'art' && s.skills[k.id]) put(Number(d.slotart), k.id); } });
+    this.bind('[data-quick]', (d) => { const i = s.skillSet.indexOf(null); if (s.skillSet.includes(d.quick)) { this.skillSel = d.quick; this.skillTree = SKILL_BY_ID[d.quick].tree; return this.render(); } if (i < 0) return this.ui.toast('空きスロットがありません（×で外せます）'); put(i, d.quick); });
+    this.bind('[data-slotart]', (d) => { const id = s.skillSet[Number(d.slotart)]; if (id) { this.skillSel = id; this.skillTree = SKILL_BY_ID[id].tree; this.render(); } else { const k = SKILL_BY_ID[this.skillSel]; if (k && k.type === 'art' && rankOf(s, k.id)) put(Number(d.slotart), k.id); } });
     this.bind('[data-clear]', (d) => { s.skillSet[Number(d.clear)] = null; this.ui.skillEls = null; this.render(); });
-    this.bind('[data-sreset]', () => {
-      const c = this.skillResetCost(); const spent = Object.entries(s.skills).reduce((a, [id, r]) => a + (id === 'core' ? 0 : r * (SKILL_BY_ID[id] ? SKILL_BY_ID[id].cost : 1)), 0);
+    this.bind('[data-sreset]', async () => {
+      const c = this.skillResetCost(); const spent = Object.entries(s.skills).reduce((a, [id, r]) => a + (rankOf(s, id) && SKILL_BY_ID[id] && SKILL_BY_ID[id].type !== 'root' ? r * SKILL_BY_ID[id].cost : 0), 0);
       if (!spent) return this.ui.toast('振り直すスキルがありません'); if (s.cr < c) return this.ui.toast('クラウンが足りません', 'warn');
-      s.cr -= c; s.skillPoints += spent; s.skills = { core: 1 }; s.skillSet = [null, null, null, null]; this.p.recompute(); this.ui.skillEls = null; this.ui.toast(`スキルを振り直した（${spent}pt 返還）`, 'good'); this.render();
+      s.cr -= c; s.skillPoints += spent; s.skills = baseSkills(); s.skillSet = [null, null, null, null]; this.p.recompute(); this.ui.skillEls = null; this.ui.toast(`スキルを振り直した（${spent}pt 返還）`, 'good'); this.game.saveGame(); this.render();
     });
   }
   // ---------------------------------------------------------------- equipment: 7 slots around a full-body view
@@ -226,7 +327,7 @@ export class Menus {
     this.bind('[data-equip]', (d) => {
       const it = this.s.gear.find((g) => g.uid === d.equip); const before = this.p.stats.wtype;
       this.s.equipped[it.slot] = it.uid; this.p.recompute(); this.p.refreshLook(); this.ui.audio.play('equip'); this.ui.toast(`${it.name} を装備した`);
-      if (it.slot === 'weapon' && it.wtype !== before) { this.ui.toast(`武器種が「${WEAPON_TYPES[it.wtype].label}」に変わった。攻撃モーションも変化する`, 'good'); this.ui.skillEls = null; }
+      if (it.slot === 'weapon' && it.wtype !== before) { this.ui.toast(`武器種が「${WEAPON_TYPES[it.wtype].label}」に変わった。攻撃モーションと、発動できるソードスキル（${WEAPON_TYPES[it.wtype].label}のツリー）が変わる`, 'good'); this.ui.skillEls = null; this.skillTree = it.wtype; }
       this.game.saveGame(); this.render();
     });
     this.bind('[data-unequip]', () => { const sl = this.slotSel || 'weapon'; if (sl === 'weapon') return; this.s.equipped[sl] = null; this.p.recompute(); this.p.refreshLook(); this.render(); });
@@ -251,33 +352,140 @@ export class Menus {
     this.bind('[data-invite]', (d) => { if (s.party.length >= MAX_PARTY) return; const c = COMPANION_BY_ID[d.invite]; s.party.push(c.id); this.game.spawnParty(); this.ui.toast(`${c.name}がパーティに加わった`, 'good'); this.game.msg('party', `${c.name}「${c.line}」`); this.game.party.find((x) => x.def.id === c.id)?.say(c.line, 3.5); this.ui.audio.play('quest'); this.game.saveGame(); this.render(); });
     this.bind('[data-kick]', (d) => { const c = COMPANION_BY_ID[d.kick]; s.party = s.party.filter((x) => x !== c.id); this.game.spawnParty(); this.ui.toast(`${c.name}がパーティを離れた`); this.game.msg('party', `${c.name}とパーティを解散した。`); this.game.saveGame(); this.render(); });
   }
-  pop_guild() {
-    const s = this.s; const R = guildRank(s); const g = s.guild;
-    const ri = GUILD_RANKS.findIndex((x) => x.r === R.rank); const prog = R.next ? Math.min(1, (R.pts - GUILD_RANKS[ri].pts) / (R.next.pts - GUILD_RANKS[ri].pts)) : 1;
-    const canFound = GUILD_RANKS.findIndex((x) => x.r === GUILD_FOUND_RANK) <= ri;
-    const emb = (col, name) => `<div class="gemb" style="--c:${col}"><span>${esc((name || '?').slice(0, 1))}</span></div>`;
-    const mine = g ? `<div class="card"><h3>所属ギルド</h3><div class="gcard">${emb(g.color, g.name)}<div class="d"><b>${esc(g.name)}</b><small>ギルドマスター：${esc(s.name)}　設立：第${g.floor}層</small><p>メンバー：${esc(s.name)}${(s.party || []).map((id) => '、' + COMPANION_BY_ID[id].name).join('')}</p><div class="tagok">ギルドボーナス：獲得EXP・クラウン +5%</div></div></div><div style="margin-top:8px"><button class="btn small sub" data-gleave>ギルドを解散する</button></div></div>`
-      : `<div class="card"><h3>ギルドを設立する</h3><p style="color:var(--sub)">自分のギルドを作ると、獲得EXP・クラウンが常に +5% になる。（条件：ランク${GUILD_FOUND_RANK}以上・${fmt(GUILD_FOUND_COST)} クラウン）</p>
-        <div class="set"><label>ギルド名</label><input type="text" id="gName" maxlength="12" placeholder="例：暁の剣" value="${esc(this.gName || '')}"></div>
-        <div class="set"><label>紋章の色</label><div class="sw">${EMBLEM_COLORS.map((c) => `<span data-gcol="${c}" class="${(this.gCol || EMBLEM_COLORS[0]) === c ? 'on' : ''}" style="background:${c}"></span>`).join('')}</div></div>
-        <button class="btn" data-gfound ${canFound && s.cr >= GUILD_FOUND_COST ? '' : 'disabled'}>設立する</button>${!canFound ? `<small class="note">　ランク${GUILD_FOUND_RANK}で設立できます。</small>` : s.cr < GUILD_FOUND_COST ? '<small class="note">　クラウンが足りません。</small>' : ''}</div>`;
+  // ---- Guild: 情報 / 加入申請 / 設立（マスターは設定）
+  gEmb(col, name) { return `<div class="gemb" style="--c:${col}"><span>${esc((name || '?').slice(0, 1))}</span></div>`; }
+  guildRankCard() {
+    const s = this.s; const R = guildRank(s); const ri = GUILD_RANKS.findIndex((x) => x.r === R.rank);
+    const prog = R.next ? Math.min(1, (R.pts - GUILD_RANKS[ri].pts) / (R.next.pts - GUILD_RANKS[ri].pts)) : 1;
+    return `<div class="card"><h3>冒険者ランク</h3><div class="grank"><div class="rk">${R.rank}</div><div class="d"><div class="bar"><i class="fill" style="width:${prog * 100}%;background:linear-gradient(90deg,#e8b94e,#ffe7a6)"></i></div><small>貢献度 ${R.pts}${R.next ? `　次のランク ${R.next.r} まで ${R.next.pts - R.pts}` : '　最高ランク'}</small><small>クエスト達成・層の攻略・決闘の勝利・レベルで上がる</small></div></div></div>`;
+  }
+  guildCondText(st) {
+    const rec = GUILD_RECRUIT.find((x) => x[0] === st.recruit); const wl = st.weapon === 'any' ? '指定なし' : WEAPON_TYPES[st.weapon].label;
+    return `${rec ? rec[1] : ''}　／　Lv${st.minLv}以上　／　武器種：${wl}`;
+  }
+  pop_guild() { return this.pop_guild_info(); }
+  bind_guild() { this.bind_guild_info(); }
+  pop_guild_info() {
+    const s = this.s; const G = s.guild; const bonus = Math.round(guildBonus(s) * 100);
+    let mine;
+    if (!G) mine = `<div class="card"><h3>所属ギルド</h3><div class="empty">どのギルドにも所属していない。</div><small class="note">「加入申請」から既存のギルドに入るか、「設立」で自分のギルドを作れる。</small><div class="gbtns"><button class="btn small" data-gopen="guild_join">加入申請へ</button><button class="btn small sub" data-gopen="guild_found">設立へ</button></div>${s.guildApp ? `<div class="warn">《${esc((NPC_GUILD_BY_ID[s.guildApp.id] || {}).name || '')}》に加入申請中…（返事を待っている）</div>` : ''}</div>`;
+    else if (G.kind === 'member') {
+      const N = NPC_GUILD_BY_ID[G.id] || {};
+      mine = `<div class="card"><h3>所属ギルド</h3><div class="gcard">${this.gEmb(G.color, G.name)}<div class="d"><b>${esc(G.name)}</b><small>ギルドマスター：${esc(N.master || G.master || '?')}　メンバー：${(N.members || 0) + 1}人</small><p>${esc(N.desc || '')}</p><div class="tagok">ギルドボーナス：獲得EXP・クラウン +${bonus}%</div></div></div><div class="gbtns"><button class="btn small sub" data-gquit>ギルドを脱退する</button></div></div>`;
+    } else {
+      const st = G.settings || defaultGuildSettings(); const mem = G.members || [];
+      mine = `<div class="card"><h3>所属ギルド（あなたがマスター）</h3><div class="gcard">${this.gEmb(G.color, G.name)}<div class="d"><b>${esc(G.name)}</b><small>ギルドマスター：${esc(s.name)}　設立：第${G.floor}層　メンバー：${mem.length + 1}/${GUILD_MAX_MEMBERS + 1}人</small><small>募集条件：${this.guildCondText(st)}</small>${st.note ? `<p>「${esc(st.note)}」</p>` : ''}<div class="tagok">ギルドボーナス：獲得EXP・クラウン +${bonus}%（メンバー1人につき +1%、最大 +10%）</div></div></div>
+        <h3 style="margin-top:10px">メンバー</h3><div class="gml"><div class="gm"><b>${esc(s.name)}</b><span class="tagok">マスター</span><small>Lv${s.level}・${WEAPON_TYPES[this.p.stats.wtype].label}</small></div>${mem.map((m, i) => `<div class="gm"><b>${esc(m.name)}</b><small>Lv${m.lv}・${WEAPON_TYPES[m.wtype] ? WEAPON_TYPES[m.wtype].label : '?'}</small><button class="btn small sub" data-gkick="${i}">除名</button></div>`).join('')}</div>
+        ${mem.length ? '' : '<small class="note">まだメンバーはいない。条件を設定して募集すると、冒険者から加入申請が届く（パーティの仲間が自動で入ることはない）。</small>'}
+        <div class="gbtns"><button class="btn small" data-gopen="guild_found">ギルド設定</button><button class="btn small" data-gopen="guild_join">加入申請${(G.applicants || []).length ? `（${G.applicants.length}件）` : ''}</button><button class="btn small sub" data-gleave>ギルドを解散する</button></div></div>`;
+    }
     const act = this.game.activeQuests();
     return {
-      title: 'Guild　ギルド',
-      body: `<div class="card"><h3>冒険者ランク</h3><div class="grank"><div class="rk">${R.rank}</div><div class="d"><div class="bar"><i class="fill" style="width:${prog * 100}%;background:linear-gradient(90deg,#e8b94e,#ffe7a6)"></i></div><small>貢献度 ${R.pts}${R.next ? `　次のランク ${R.next.r} まで ${R.next.pts - R.pts}` : '　最高ランク'}</small><small>クエスト達成・層の攻略・決闘の勝利・レベルで上がる</small></div></div></div>
-        ${mine}<div class="card"><h3>冒険者ギルド（受付：ミラ）</h3><div class="kv"><span>進行中の依頼</span><b>${act.length}件</b></div><div class="kv"><span>報告できる依頼</span><b>${act.filter((q) => q.state === 'ready').length}件</b></div><small class="note">依頼の受注・報告は街のギルド受付で行えます。</small></div>`,
+      title: 'Guild　ギルド情報',
+      body: `${this.guildRankCard()}${mine}<div class="card"><h3>冒険者ギルド（受付：ミラ）</h3><div class="kv"><span>進行中の依頼</span><b>${act.length}件</b></div><div class="kv"><span>報告できる依頼</span><b>${act.filter((q) => q.state === 'ready').length}件</b></div><small class="note">依頼の受注・報告は街のギルド受付で行えます。</small></div>`,
     };
   }
-  bind_guild() {
-    const s = this.s; const inp = $('#gName', this.el);
-    if (inp) { inp.oninput = () => { this.gName = inp.value; }; inp.onkeydown = (e) => e.stopPropagation(); }
+  bind_guild_info() {
+    const s = this.s;
+    this.bind('[data-gopen]', (d) => this.openPopup(d.gopen));
+    this.bind('[data-gkick]', async (d) => { const G = s.guild; const m = G.members[+d.gkick]; if (!m) return; const k = await this.choice('除名', `${m.name}をギルドから除名しますか？`, ['除名する', 'やめる']); if (k === 0) { G.members.splice(+d.gkick, 1); this.game.msg('guild', `${m.name}をギルド《${G.name}》から除名した。`); this.game.saveGame(); } this.reopenGuild('guild_info'); });
+    this.bind('[data-gquit]', async () => { const G = s.guild; const k = await this.choice('ギルド脱退', `ギルド《${G.name}》を脱退しますか？`, ['脱退する', 'やめる']); if (k === 0) { s.guild = null; this.game.msg('guild', `ギルド《${G.name}》を脱退した。`); this.game.saveGame(); } this.reopenGuild('guild_info'); });
+    this.bind('[data-gleave]', async () => { const G = s.guild; const k = await this.choice('ギルド解散', `ギルド《${G.name}》を解散しますか？（設立費用は戻らず、メンバーも離れます）`, ['解散する', 'やめる']); if (k === 0) { s.guild = null; this.game.msg('guild', `ギルド《${G.name}》を解散した。`); this.game.saveGame(); } this.reopenGuild('guild_info'); });
+  }
+  // choice() replaces the menu contents, so come back to the same guild page afterwards
+  reopenGuild(id) { this.openRing(); this.showCtx('social'); this.openPopup(id); }
+  pop_guild_join() {
+    const s = this.s; const G = s.guild;
+    if (G && G.kind === 'own') {
+      const st = G.settings || defaultGuildSettings(); const ap = G.applicants || []; const full = (G.members || []).length >= GUILD_MAX_MEMBERS;
+      return {
+        title: 'Guild　加入申請',
+        body: `<div class="card"><h3>《${esc(G.name)}》への加入申請（${ap.length}件）</h3><small class="note">募集条件：${this.guildCondText(st)}　— 条件を満たす冒険者だけが申請してくる。</small>
+          ${st.recruit === 'closed' ? '<div class="warn">現在「募集停止」中のため、新しい申請は届かない。（ギルド設定で変更）</div>' : ''}${full ? '<div class="warn">メンバーが上限に達している。</div>' : ''}
+          ${ap.map((a, i) => `<div class="gapp"><div class="d"><b>${esc(a.name)}</b><small>Lv${a.lv}・${WEAPON_TYPES[a.wtype] ? WEAPON_TYPES[a.wtype].label : '?'}</small><p>「${esc(a.line)}」</p></div><button class="btn small" data-gok="${i}" ${full ? 'disabled' : ''}>承認</button><button class="btn small sub" data-gng="${i}">拒否</button></div>`).join('') || '<div class="empty">申請はまだない。しばらく冒険していると届く。</div>'}</div>`,
+      };
+    }
+    const app = s.guildApp;
+    const card = (N) => {
+      const conds = guildCondList(N, s); const ok = conds.every((c) => c[1]); const pending = app && app.id === N.id;
+      const btn = G ? `<button class="btn small" disabled>${G.id === N.id ? '所属中' : '加入申請'}</button>`
+        : pending ? `<button class="btn small sub" data-gcancel>申請を取り消す</button>`
+        : `<button class="btn small" data-gjoin="${N.id}" ${ok && !app ? '' : 'disabled'}>${N.mode === 'open' ? '加入する' : '申請する'}</button>`;
+      return `<div class="gapp">${this.gEmb(N.color, N.name)}<div class="d"><b>${esc(N.name)}　<small>${N.mode === 'open' ? '自由加入' : '承認制'}</small></b><small>マスター：${esc(N.master)}　メンバー：${N.members}人</small><p>${esc(N.desc)}</p><div class="gconds">${conds.map(([l, k]) => `<span class="${k ? 'ok' : 'ng'}">${k ? '✓' : '✗'} ${l}</span>`).join('')}</div>${pending ? '<small class="note">申請中…ギルドマスターの返事を待っている。</small>' : ''}</div>${btn}</div>`;
+    };
+    return {
+      title: 'Guild　加入申請',
+      body: `${G ? `<div class="warn">すでにギルド《${esc(G.name)}》に所属しています。別のギルドに入るには、ギルド情報から脱退してください。</div>` : ''}<div class="card"><h3>メンバー募集中のギルド</h3><small class="note">条件を満たしたギルドに加入できる。自由加入はすぐに、承認制はしばらくすると返事が来る。所属ギルドのメンバーになると獲得EXP・クラウン +3%。</small>${NPC_GUILDS.map(card).join('')}</div>`,
+    };
+  }
+  bind_guild_join() {
+    const s = this.s;
+    this.bind('[data-gjoin]', (d) => {
+      const N = NPC_GUILD_BY_ID[d.gjoin]; if (!N || s.guild || s.guildApp) return;
+      if (!guildCondList(N, s).every((c) => c[1])) return this.ui.toast('加入条件を満たしていません', 'warn');
+      if (N.mode === 'open') { s.guild = { kind: 'member', id: N.id, name: N.name, color: N.color, master: N.master, floor: this.game.floorN, at: Date.now() }; this.ui.toast(`ギルド《${N.name}》に加入した！`, 'good'); this.ui.audio.play('quest'); this.game.msg('guild', `ギルド《${N.name}》に加入した。`); }
+      else { s.guildApp = { id: N.id, t: s.playTime }; this.ui.toast(`《${N.name}》に加入申請を送った。返事を待とう`); this.game.msg('guild', `ギルド《${N.name}》に加入申請を送った。`); }
+      this.game.saveGame(); this.renderCtx(true); this.render();
+    });
+    this.bind('[data-gcancel]', () => { s.guildApp = null; this.ui.toast('加入申請を取り消した'); this.game.saveGame(); this.render(); });
+    this.bind('[data-gok]', (d) => {
+      const G = s.guild; const a = G.applicants[+d.gok]; if (!a || (G.members || []).length >= GUILD_MAX_MEMBERS) return;
+      G.applicants.splice(+d.gok, 1); G.members.push({ name: a.name, lv: a.lv, wtype: a.wtype, at: Date.now() });
+      this.ui.toast(`${a.name}がギルドに加入した`, 'good'); this.ui.audio.play('quest'); this.game.msg('guild', `${a.name}の加入を承認した。`); this.game.saveGame(); this.renderCtx(true); this.render();
+    });
+    this.bind('[data-gng]', (d) => { const G = s.guild; const a = G.applicants[+d.gng]; if (!a) return; G.applicants.splice(+d.gng, 1); this.game.msg('guild', `${a.name}の加入申請を断った。`); this.game.saveGame(); this.renderCtx(true); this.render(); });
+  }
+  // founding form, or the master's settings once the guild exists
+  guildForm(st, isNew) {
+    const col = this.gCol || EMBLEM_COLORS[0];
+    return `<div class="set"><label>ギルド名</label><input type="text" id="gName" maxlength="12" placeholder="例：暁の剣" value="${esc(this.gName || '')}"></div>
+      <div class="set"><label>紋章の色</label><div class="sw">${EMBLEM_COLORS.map((c) => `<span data-gcol="${c}" class="${col === c ? 'on' : ''}" style="background:${c}"></span>`).join('')}</div></div>
+      <div class="set"><label>募集</label><div class="sw">${GUILD_RECRUIT.map(([k, l]) => `<span data-grec="${k}" class="${st.recruit === k ? 'on' : ''}">${l}</span>`).join('')}</div></div>
+      <div class="set"><label>加入条件：レベル</label><select id="gMinLv">${GUILD_MIN_LV.map((v) => `<option value="${v}" ${st.minLv === v ? 'selected' : ''}>Lv${v}以上</option>`).join('')}</select></div>
+      <div class="set"><label>加入条件：武器種</label><select id="gWeapon"><option value="any" ${st.weapon === 'any' ? 'selected' : ''}>指定なし</option>${Object.entries(WEAPON_TYPES).map(([k, w]) => `<option value="${k}" ${st.weapon === k ? 'selected' : ''}>${w.label}</option>`).join('')}</select></div>
+      <div class="set"><label>募集メッセージ</label><input type="text" id="gNote" maxlength="24" placeholder="例：初心者歓迎！" value="${esc(st.note || '')}" style="flex:1"></div>
+      ${isNew ? '' : ''}`;
+  }
+  pop_guild_found() {
+    const s = this.s; const G = s.guild;
+    if (G && G.kind === 'member') return { title: 'Guild　設立', body: `<div class="warn">ギルド《${esc(G.name)}》に所属しているため設立できません。ギルド情報から脱退すると設立できます。</div>` };
+    if (G && G.kind === 'own') {
+      if (this.gFormFor !== G.at) { this.gFormFor = G.at; this.gName = G.name; this.gCol = G.color; this.gSet = { ...defaultGuildSettings(), ...(G.settings || {}) }; }
+      return { title: 'Guild　ギルド設定', body: `<div class="card"><h3>《${esc(G.name)}》の設定（ギルドマスター）</h3><small class="note">加入条件を満たす冒険者だけが申請してくる。「自由加入」は申請なしでそのまま加入、「承認制」は加入申請メニューで承認する。</small>${this.guildForm(this.gSet, false)}<div class="gbtns"><button class="btn" data-gsave>設定を保存</button></div></div>` };
+    }
+    if (!this.gSet || this.gFormFor) { this.gSet = defaultGuildSettings(); this.gFormFor = null; }
+    const R = guildRank(s); const ri = GUILD_RANKS.findIndex((x) => x.r === R.rank); const canFound = GUILD_RANKS.findIndex((x) => x.r === GUILD_FOUND_RANK) <= ri;
+    return {
+      title: 'Guild　設立',
+      body: `<div class="card"><h3>ギルドを設立する</h3><p style="color:var(--sub)">自分のギルドを作ると、獲得EXP・クラウンが常に +5%（メンバー1人につき +1%、最大 +10%）。条件：ランク${GUILD_FOUND_RANK}以上・${fmt(GUILD_FOUND_COST)} クラウン</p>
+        ${this.guildForm(this.gSet, true)}
+        <small class="note">設立時のメンバーはあなた一人。パーティの仲間が自動で加入することはなく、メンバーは加入申請を承認して迎え入れる。</small>
+        <div class="gbtns"><button class="btn" data-gfound ${canFound && s.cr >= GUILD_FOUND_COST ? '' : 'disabled'}>設立する</button>${!canFound ? `<small class="note">　ランク${GUILD_FOUND_RANK}で設立できます（現在 ${R.rank}）。</small>` : s.cr < GUILD_FOUND_COST ? '<small class="note">　クラウンが足りません。</small>' : ''}</div></div>`,
+    };
+  }
+  bind_guild_found() {
+    const s = this.s; const st = this.gSet;
+    const inp = (id, fn) => { const e = $(id, this.el); if (!e) return; e.oninput = e.onchange = () => fn(e.value); e.onkeydown = (ev) => ev.stopPropagation(); };
+    inp('#gName', (v) => { this.gName = v; });
+    inp('#gNote', (v) => { if (st) st.note = v; });
+    inp('#gMinLv', (v) => { if (st) st.minLv = +v; });
+    inp('#gWeapon', (v) => { if (st) st.weapon = v; });
     this.bind('[data-gcol]', (d) => { this.gCol = d.gcol; this.render(); });
+    this.bind('[data-grec]', (d) => { if (st) st.recruit = d.grec; this.render(); });
     this.bind('[data-gfound]', () => {
       const name = (this.gName || '').trim(); if (!name) return this.ui.toast('ギルド名を入力してください', 'warn');
-      if (s.cr < GUILD_FOUND_COST) return; s.cr -= GUILD_FOUND_COST; s.guild = { name, color: this.gCol || EMBLEM_COLORS[0], floor: this.game.floorN, at: Date.now() };
-      this.ui.toast(`ギルド《${name}》を設立した！`, 'good'); this.ui.audio.play('fanfare'); this.game.msg('guild', `ギルド《${name}》を設立した。`); this.game.saveGame(); this.render();
+      if (s.cr < GUILD_FOUND_COST || s.guild) return; s.cr -= GUILD_FOUND_COST; s.guildApp = null;
+      // the founder starts alone: party companions are NOT added as members
+      s.guild = { kind: 'own', name, color: this.gCol || EMBLEM_COLORS[0], floor: this.game.floorN, at: Date.now(), members: [], applicants: [], settings: { ...st }, lastApp: s.playTime };
+      this.ui.toast(`ギルド《${name}》を設立した！`, 'good'); this.ui.audio.play('fanfare'); this.game.msg('guild', `ギルド《${name}》を設立した。`); this.game.saveGame(); this.openPopup('guild_info');
     });
-    this.bind('[data-gleave]', async () => { const g = s.guild; const k = await this.choice('ギルド解散', `ギルド《${g.name}》を解散しますか？（設立費用は戻りません）`, ['解散する', 'やめる']); if (k === 0) { s.guild = null; this.game.msg('guild', `ギルド《${g.name}》を解散した。`); this.game.saveGame(); } this.openRing(); this.showCtx('social'); this.openPopup('guild'); });
+    this.bind('[data-gsave]', () => {
+      const G = s.guild; if (!G || G.kind !== 'own') return; const name = (this.gName || '').trim(); if (!name) return this.ui.toast('ギルド名を入力してください', 'warn');
+      G.name = name; G.color = this.gCol || G.color; G.settings = { ...st };
+      // pending applicants who no longer meet the conditions are turned away
+      const before = (G.applicants || []).length; G.applicants = (G.applicants || []).filter((a) => a.lv >= st.minLv && (st.weapon === 'any' || a.wtype === st.weapon));
+      this.ui.toast(`ギルド設定を保存した${before > G.applicants.length ? `（条件を満たさない申請 ${before - G.applicants.length}件を取り下げ）` : ''}`, 'good'); this.game.msg('guild', `ギルド《${name}》の設定を変更した（${this.guildCondText(st)}）。`); this.game.saveGame(); this.renderCtx(true); this.render();
+    });
   }
   pop_duel() {
     const s = this.s, g = this.game; const inTown = g.area.kind === 'field' && g.inTownNow();
@@ -338,7 +546,7 @@ export class Menus {
     else body = `<div class="card"><h3>セーブ</h3><p style="color:var(--sub)">街に入る・クエスト報告・ボス撃破・宿屋・安息の結晶・階の移動で自動セーブされます。</p><button class="btn" data-save>今すぐセーブ</button></div>
       <div class="card"><h3>書き出し・読み込み</h3><p style="color:var(--sub)">新しいバージョンを別のフォルダに展開したときなど、進行状況を引き継ぐためにセーブデータをファイルに書き出せます。</p><div class="acts"><button class="btn sub" data-export>ファイルに書き出す</button> <button class="btn sub" data-import>ファイルから読み込む</button></div><input type="file" id="svFile" accept=".json,application/json" style="display:none"></div>
       <div class="card"><h3>セーブデータの削除</h3><p style="color:var(--sub)">セーブデータを削除してタイトルに戻ります。元に戻せません。</p><button class="btn red" data-delsave>セーブデータを削除する</button></div>
-      <div class="card"><h3>保存場所</h3><p style="color:var(--sub)">${window.agNative ? 'デスクトップ版では、ゲームを展開したフォルダ内の <b>userdata</b> フォルダに保存されます。フォルダごと削除するとセーブデータも消えます。' : 'ブラウザ版では、このブラウザのサイトデータ（localStorage）に保存されます。'}</p><p>Ars Gladii v${window.AG_VERSION || '2.1.0'}</p></div>`;
+      <div class="card"><h3>保存場所</h3><p style="color:var(--sub)">${window.agNative ? 'デスクトップ版では、ゲームを展開したフォルダ内の <b>userdata</b> フォルダに保存されます。フォルダごと削除するとセーブデータも消えます。' : 'ブラウザ版では、このブラウザのサイトデータ（localStorage）に保存されます。'}</p><p>Ars Gladii v${window.AG_VERSION || '2.2.0'}</p></div>`;
     void st;
     return { title: 'System　システム', tabs: [['settings', '設定'], ['controls', '操作'], ['dev', '開発者モード'], ['data', 'データ']], cur: t, onTab: (k) => { this.sysTab = k; }, body };
   }

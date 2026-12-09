@@ -21,11 +21,22 @@ import { getType } from '../data/cast.js';
 import { RNG, rand, pick, clamp, lerp, damp, wrapAngle } from '../core/util.js';
 import { bus } from '../core/events.js';
 import { Companion } from './companion.js';
-import { COMPANION_BY_ID } from '../data/party.js';
+import { COMPANION_BY_ID, NPC_GUILD_BY_ID, APPLICANT_NAMES, APPLICANT_LINES, GUILD_MAX_MEMBERS, defaultGuildSettings, guildBonus } from '../data/party.js';
 
 const SAVE_KEY = 'ars-gladii-save-v1';
 const FIRST_MAIN = { 2: 'm2_1', 3: 'm3_1' };
 export function loadSave() { try { const s = localStorage.getItem(SAVE_KEY); return s ? migrateSave(JSON.parse(s)) : null; } catch (e) { return null; } }
+// magic seal drawn over the sealed tower entrance (original pattern)
+let _sealTex = null;
+function sealTex() {
+  if (_sealTex) return _sealTex;
+  const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d'); g.translate(128, 128);
+  g.strokeStyle = '#ffffff'; g.lineWidth = 6; g.beginPath(); g.arc(0, 0, 118, 0, 7); g.stroke(); g.lineWidth = 3; g.beginPath(); g.arc(0, 0, 100, 0, 7); g.stroke(); g.beginPath(); g.arc(0, 0, 46, 0, 7); g.stroke();
+  for (let i = 0; i < 24; i++) { const a = (i / 24) * Math.PI * 2; g.save(); g.rotate(a); g.fillStyle = '#ffffff'; g.fillRect(-2, -114, 4, i % 2 ? 8 : 12); g.restore(); }
+  for (const off of [0, Math.PI / 5]) { g.beginPath(); for (let i = 0; i <= 5; i++) { const a = off - Math.PI / 2 + i * (Math.PI * 4 / 5); const x = Math.cos(a) * 98, y = Math.sin(a) * 98; i ? g.lineTo(x, y) : g.moveTo(x, y); } g.lineWidth = 3; g.stroke(); }
+  g.lineWidth = 8; g.beginPath(); g.moveTo(-30, -30); g.lineTo(30, 30); g.moveTo(30, -30); g.lineTo(-30, 30); g.stroke();
+  _sealTex = new THREE.CanvasTexture(c); _sealTex.colorSpace = THREE.SRGBColorSpace; return _sealTex;
+}
 const DIRS = ['北', '北東', '東', '南東', '南', '南西', '西', '北西'];
 export const dirName = (dx, dz) => DIRS[((Math.round(Math.atan2(dx, -dz) / (Math.PI / 4)) % 8) + 8) % 8];
 export function hasSave() { return !!loadSave(); }
@@ -60,6 +71,11 @@ export class Game {
     this.loadFloor(save.floor || 1, 'town');
     if (isNew) { await this.runScene('prologue'); await this.runScene('opening'); }
     else this.ui.toast(`おかえりなさい、${save.name}さん`);
+    if (save.flags.skillRefund) {
+      const n = save.flags.skillRefund; delete save.flags.skillRefund;
+      this.msg('system', `スキルツリーが「共通」と武器ごとのツリーに分かれたため、習得済みのスキルをリセットし、スキルポイント${n}を返還した。`);
+      setTimeout(() => this.ui.toast(`スキルツリーが武器別になりました。スキルポイント${n}を返還しました（Esc → STATUS → Skills）`, 'good'), 1800);
+    }
     this.saveGame();
   }
   stop() { this.running = false; this.clearArea(); if (this.player) { this.player.dispose(); this.player = null; } this.audio.music(null); }
@@ -72,7 +88,7 @@ export class Game {
   setupFog() {
     const A = this.area; const field = A.kind === 'field';
     this.fog = new Fog(A.fogWorld, field ? 128 : 72, this.save.explored[A.fogKey] || null, ...(A.fogOrigin || [0, 0]));
-    if (field) this.fog.reveal(A.townCenter[0], A.townCenter[1], A.townR + 30);
+    if (field) { this.fog.reveal(A.townCenter[0], A.townCenter[1], A.townR + 30); if (A.revealCountry) A.revealCountry(this.fog); }
     if (field && this.towerFound()) this.fog.reveal(A.tower[0], A.tower[1], 40);
     if (this.devFlag('reveal')) this.fog.revealAll();
     A.minimap.fog = this.fog; this.fogT = 0;
@@ -80,6 +96,26 @@ export class Game {
   devFlag(k) { return !!(this.settings.dev && this.dev && this.dev[k]); }
   dungeonLevels() { return towerLevels(this.floorDef); }
   towerFound(n = this.floorN) { const t = this.save.towers[n]; return !!(t && t.found) || this.save.cleared.includes(n); }
+  bossQuestId(n = this.floorN) { return { 1: 'm1_3', 2: 'm2_3', 3: 'm3_3' }[n] || ('g' + n + '_boss'); }
+  // v2.2: the tower stays sealed until this floor's main quests lead to the guardian quest
+  towerLocked(n = this.floorN) { const s = this.save; return !s.cleared.includes(n) && !s.quests[this.bossQuestId(n)]; }
+  towerLockQuest(n = this.floorN) {
+    const s = this.save; const ids = Object.keys(QUESTS).filter((id) => QUESTS[id].main && QUESTS[id].floor === n && id !== this.bossQuestId(n));
+    const id = ids.find((k) => s.quests[k] && s.quests[k].state !== 'done') || ids.find((k) => !s.quests[k]); return id ? QUESTS[id] : null;
+  }
+  updateTowerSeal() {
+    const A = this.area; if (!A || A.kind !== 'field' || !A.towerGroup) return;
+    const locked = this.towerLocked();
+    if (locked && !A.seal) {
+      const dx = A.entrance[0] - A.tower[0], dz = A.entrance[1] - A.tower[1], l = Math.hypot(dx, dz), ea = Math.atan2(dz, dx);
+      const holder = new THREE.Group(); holder.position.set(A.tower[0] + dx / l * 15.6, 5.8, A.tower[1] + dz / l * 15.6); holder.rotation.y = -ea + Math.PI / 2;
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(11, 11), new THREE.MeshBasicMaterial({ map: sealTex(), color: 0xff6a9a, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
+      holder.add(m); A.towerGroup.add(holder); A.seal = holder; A.sealMesh = m;
+    }
+    if (A.seal) A.seal.visible = locked;
+    if (A.towerDoor) A.towerDoor.material.color.set(locked ? 0xff7a9a : 0x9fd0ff);
+    const it = (A.interact || []).find((i) => i.id === 'entrance'); if (it) it.label = locked ? '迷宮塔（封印中）' : '迷宮塔';
+  }
   towerInfo(n = this.floorN) { if (!this.save.towers[n]) this.save.towers[n] = { found: this.save.cleared.includes(n), max: 0 }; return this.save.towers[n]; }
   discoverTower() {
     const t = this.towerInfo(); if (t.found) return; t.found = true;
@@ -92,6 +128,29 @@ export class Game {
   spawnParty() {
     for (const c of this.party) c.dispose(); this.party = [];
     const p = this.player; (this.save.party || []).forEach((id, i) => { const def = COMPANION_BY_ID[id]; if (!def) return; const a = p.face + Math.PI + (i ? 0.75 : -0.75); const [x, z] = this.area.col.resolve(p.x + Math.sin(a) * 2.6, p.z + Math.cos(a) * 2.6, 0.45); const c = new Companion(this, def, i, x, z); c.face = p.face; this.party.push(c); });
+  }
+  // guild applications in both directions progress with play time (checked every couple of seconds)
+  guildTick() {
+    const s = this.save; const t = s.playTime;
+    if (s.guildApp && s.guild) s.guildApp = null;
+    if (s.guildApp && t - s.guildApp.t > 40) {
+      const G = NPC_GUILD_BY_ID[s.guildApp.id]; s.guildApp = null;
+      if (G) { s.guild = { kind: 'member', id: G.id, name: G.name, color: G.color, master: G.master, floor: this.floorN, at: Date.now() }; this.msg('guild', `ギルド《${G.name}》への加入が承認された。`); this.ui.toast(`ギルド《${G.name}》への加入が承認されました！`, 'good'); this.audio.play('quest'); this.saveGame(); }
+    }
+    const g = s.guild; if (!g || g.kind !== 'own') return;
+    const st = g.settings || (g.settings = defaultGuildSettings()); g.members = g.members || []; g.applicants = g.applicants || [];
+    if (g.lastApp === undefined) g.lastApp = t;
+    if (st.recruit === 'closed' || g.members.length >= GUILD_MAX_MEMBERS || t - g.lastApp < 120) return;
+    g.lastApp = t;
+    if (g.applicants.length >= 4) return;
+    const used = new Set([...g.members, ...g.applicants].map((m) => m.name)); const names = APPLICANT_NAMES.filter((n) => !used.has(n)); if (!names.length) return;
+    const wts = Object.keys(WEAPON_TYPES);
+    const a = { name: pick(names), lv: Math.max(1, s.level + Math.round(rand(-6, 4))), wtype: st.weapon !== 'any' && Math.random() < 0.6 ? st.weapon : pick(wts), line: pick(APPLICANT_LINES) };
+    // adventurers who do not meet the master's conditions do not apply
+    if (a.lv < (st.minLv || 1) || (st.weapon !== 'any' && a.wtype !== st.weapon)) return;
+    if (st.recruit === 'open') { g.members.push({ ...a, at: Date.now() }); this.msg('guild', `${a.name}（Lv${a.lv}・${WEAPON_TYPES[a.wtype].label}）がギルド《${g.name}》に加入した。`); this.ui.toast(`${a.name}がギルド《${g.name}》に加入しました`, 'good'); }
+    else { g.applicants.push(a); this.msg('guild', `${a.name}（Lv${a.lv}・${WEAPON_TYPES[a.wtype].label}）からギルドへの加入申請が届いた。`); this.ui.toast('ギルドに加入申請が届きました（Esc → SOCIAL → Guild → 加入申請）'); }
+    this.saveGame();
   }
   // message log (Message menu)
   msg(from, text) { const m = this.save.messages; m.push({ t: Date.now(), from, text, floor: this.floorN }); if (m.length > 120) m.splice(0, m.length - 120); this.ui.unread = (this.ui.unread || 0) + 1; }
@@ -129,9 +188,9 @@ export class Game {
     if (where === 'entrance') { const dx = A.entrance[0] - A.tower[0], dz = A.entrance[1] - A.tower[1], l = Math.hypot(dx, dz); at = [A.entrance[0] + dx / l * 5, A.entrance[1] + dz / l * 5]; face = Math.atan2(dx, dz); }
     p.x = at[0]; p.z = at[1]; p.face = face; p.vx = p.vz = 0; p.lift = 0; p.vy = 0;
     this.cam.yaw = where === 'entrance' ? face + Math.PI : 0; this.cam.pitch = 0.36; this.cam.inited = false; this.cam.focus = null;
-    this.setupFog(); this.spawnParty();
+    this.setupFog(); this.spawnParty(); this.updateTowerSeal();
     this.ui.setMinimap(this.area.minimap);
-    this.ui.floorBanner(f.name, where === 'town' ? f.town : f.title);
+    this.ui.floorBanner(f.name, where === 'town' ? `${A.countryName || f.town}　${f.town}` : f.title);
     if (this.save.cleared.includes(n)) this.towerInfo().found = true;
     this.audio.music(where === 'town' ? 'town' : 'field');
     this.lastArea = null; this.inTown = where === 'town';
@@ -173,6 +232,11 @@ export class Game {
     });
   }
   async towerGate() {
+    if (this.towerLocked()) {
+      const q = this.towerLockQuest(); this.audio.play('deny');
+      await this.ui.choice('迷宮塔の封印', `入口は光の封印で固く閉ざされている。この層のメインクエストを進めると封印が解けるようだ。${q ? `（次のメインクエスト：「${q.title}」）` : ''}`, ['わかった']);
+      return;
+    }
     const t = this.towerInfo(); const L = towerLevels(this.floorDef);
     if (!t.max) return this.enterDungeon(0);
     const opts = ['1階から登る']; for (let i = 1; i <= Math.min(t.max, L - 1); i++) opts.push(`${i + 1}階へ転移する${i === L - 1 ? '（守護者の階）' : ''}`);
@@ -193,8 +257,9 @@ export class Game {
     mk({ id: 'priest', cast: 'folk', seed: 4242, name: '修道士セオ', role: 'priest', pos: S.priest.pos, face: S.priest.face });
     mk({ id: 'trainer', cast: 'guard', name: '教官ブラム', role: 'trainer', pos: S.trainer.pos, face: S.trainer.face });
     for (const k of ['guardN', 'guardN2', 'guardE', 'guardW']) mk({ id: k, cast: 'guard', name: '門番', role: 'guard', pos: S[k].pos, face: S[k].face });
-    const nFolk = this.settings.quality === 'low' ? 7 : 13;
-    for (let i = 0; i < nFolk; i++) mk({ id: 'folk' + i, cast: 'folk', seed: this.floorN * 100 + i * 17 + 3, role: 'folk', pos: pick(A.wander), wander: A.wander });
+    for (const k of ['castleL', 'castleR']) if (S[k]) mk({ id: k, cast: 'guard', name: '王城の衛兵', role: 'castle', pos: S[k].pos, face: S[k].face });
+    const nFolk = this.settings.quality === 'low' ? 9 : 16; const sets = A.wanderSets || [A.wander];
+    for (let i = 0; i < nFolk; i++) { const w = sets[i % sets.length]; mk({ id: 'folk' + i, cast: 'folk', seed: this.floorN * 100 + i * 17 + 3, role: 'folk', pos: pick(w), wander: w }); }
   }
   initZones() {
     const f = this.floorDef; this.zones = [];
@@ -295,7 +360,7 @@ export class Game {
   onEnemyKilled(e) {
     const s = this.save;
     const lvGap = this.player.stats.level - e.lv; const expMul = lvGap > 6 ? 0.25 : lvGap > 3 ? 0.6 : 1;
-    const gb = s.guild ? 1.05 : 1; const exp = Math.max(1, Math.round(e.exp * expMul * gb)), cr = Math.round(e.cr * gb);
+    const gb = 1 + guildBonus(s); const exp = Math.max(1, Math.round(e.exp * expMul * gb)), cr = Math.round(e.cr * gb);
     s.cr += cr; s.kills[e.kindId] = (s.kills[e.kindId] || 0) + 1;
     const lvBefore = s.level; const up = addExp(s, exp);
     const drops = {};
@@ -328,16 +393,19 @@ export class Game {
     if (!s.quests.m1_1 && !s.flags.introDone) { /* started by opening scene */ }
     if (this.floorN > LAST_STORY_FLOOR || (s.floor > LAST_STORY_FLOOR)) {
       const n = this.floorN || s.floor; const gq = genQuests(n, getFloor(n));
-      for (const id in gq) { QUESTS[id] = gq[id]; if (!s.quests[id] && (gq[id].main ? s.cleared.includes(n - 1) || n === 4 : true)) { if (gq[id].main && !s.cleared.includes(n)) s.quests[id] = { state: 'active', n: 0 }; } }
+      for (const id in gq) QUESTS[id] = gq[id];
+      // the floor's main chain starts with the scouting quest (older saves that already hold the guardian quest keep it)
+      const sid = 'g' + n + '_scout', bid = 'g' + n + '_boss';
+      if (!s.cleared.includes(n) && (s.cleared.includes(n - 1) || n === 4) && !s.quests[sid] && !s.quests[bid]) s.quests[sid] = { state: 'active', n: 0 };
     }
   }
   questDef(id) { if (!QUESTS[id] && /^g(\d+)_/.test(id)) { const n = Number(id.match(/^g(\d+)_/)[1]); Object.assign(QUESTS, genQuests(n, getFloor(n))); } return QUESTS[id]; }
-  startQuest(id) { const q = this.questDef(id); if (!q || this.save.quests[id]) return; this.save.quests[id] = { state: 'active', n: 0 }; this.ui.toast(`クエスト受注：${q.title}`, 'quest'); this.msg('quest', `クエスト「${q.title}」を受注した。`); this.audio.play('quest'); if (q.hint) setTimeout(() => this.ui.hint(q.hint), 1200); this.ui.refreshQuest(); this.questCheckCollect(); }
+  startQuest(id) { const q = this.questDef(id); if (!q || this.save.quests[id]) return; this.save.quests[id] = { state: 'active', n: 0 }; this.ui.toast(`クエスト受注：${q.title}`, 'quest'); if (q.obj.type === 'boss' && q.floor === this.floorN && this.area && this.area.kind === 'field') { this.updateTowerSeal(); setTimeout(() => { this.ui.toast('迷宮塔の封印が解けた！', 'good'); this.msg('system', `${this.floorDef.name}の迷宮塔の封印が解けた。`); }, 1600); } this.msg('quest', `クエスト「${q.title}」を受注した。`); this.audio.play('quest'); if (q.hint) setTimeout(() => this.ui.hint(q.hint), 1200); this.ui.refreshQuest(); this.questCheckCollect(); }
   activeQuests() { return Object.entries(this.save.quests).filter(([, v]) => v.state === 'active' || v.state === 'ready').map(([id, v]) => ({ id, ...v, def: this.questDef(id) })).filter((q) => q.def); }
   questKill(e) {
     for (const q of this.activeQuests()) {
       if (q.state !== 'active') continue; const o = q.def.obj;
-      if (o.type === 'kill' && o.targets.includes(e.kindId) && (q.def.floor === this.floorN || this.floorN > 3)) { this.save.quests[q.id].n = Math.min(o.n, (this.save.quests[q.id].n || 0) + 1); if (this.save.quests[q.id].n >= o.n) this.questReady(q.id); }
+      if (o.type === 'kill' && o.targets.includes(e.kindId) && (q.def.floor === this.floorN || (this.floorN > 3 && !q.def.main))) { this.save.quests[q.id].n = Math.min(o.n, (this.save.quests[q.id].n || 0) + 1); if (this.save.quests[q.id].n >= o.n) this.questReady(q.id); }
       if (o.type === 'elite' && e.isElite && q.def.floor === this.floorN) { this.save.quests[q.id].n = 1; this.questReady(q.id); if (q.id === 'm2_2') this.runScene('volkDown'); }
     }
     this.questCheckCollect(); this.ui.refreshQuest();
@@ -470,7 +538,8 @@ export class Game {
         case 'smith': if (!s.flags.garrdIntro) { s.flags.garrdIntro = true; return this.runScene('garrdIntro').then(() => this.ui.openSmith()); } return this.ui.openSmith();
         case 'shop': if (!s.flags.elnaIntro) { s.flags.elnaIntro = true; return this.runScene('elnaIntro').then(() => this.ui.openShop()); } return this.ui.openShop();
         case 'inn': return this.ui.openInn();
-        case 'guard': { const A = this.area; const dir = dirName(A.tower[0] - A.townCenter[0], A.tower[1] - A.townCenter[1]); return o.say(this.towerFound() ? pick(['ここは安全だ。ゆっくり休むといい。', '街から離れるほど魔物は強くなる。気をつけろ。', '迷宮塔は階段で上へ登っていく造りだそうだ。']) : `迷宮塔は街の${dir}の方角にあるという噂だ。`, 3.8); }
+        case 'guard': { const A = this.area; const dir = dirName(A.tower[0] - A.townCenter[0], A.tower[1] - A.townCenter[1]); return o.say(this.towerFound() && this.towerLocked() ? '迷宮塔は封印されているそうだ。ギルドのメインクエストを進めれば、封印は解けるだろう。' : this.towerFound() ? pick(['ここは安全だ。ゆっくり休むといい。', '街から離れるほど魔物は強くなる。気をつけろ。', '迷宮塔は階段で上へ登っていく造りだそうだ。']) : `迷宮塔は街の${dir}の方角にあるという噂だ。`, 3.8); }
+        case 'castle': return o.say(pick([`ここは${this.area.countryName || '王国'}の王城だ。許可なき者は通せない。`, '北門の外は魔物の領域だ。国の中にいる限りは安全だぞ。', '陛下は塔を登る冒険者たちに期待しておられる。']), 3.8);
         case 'priest': return this.bless(o);
         case 'trainer': return this.ui.openDuel();
         default: return o.say(pick(['こんにちは！', 'がんばろうね！', 'あなたも攻略組？', 'パリィのコツ、教えてほしいな', '塔の上、早く見てみたい！']), 3);
@@ -508,6 +577,8 @@ export class Game {
     e.maxHp = e.hp = Math.round(S.maxHp * (o.hpMul || 2.0) + S.atk * 6); e.def = Math.round(S.atk * 0.12);
     e.atk = Math.max(4, S.maxHp * (o.atkMul || 0.085) * (60 + S.def) / 60);
     this.duel = { opp: e, def: o, t: 0, c };
+    // party members are not part of the duel: they step outside the arena and watch
+    for (const m of this.party) { const [wx, wz] = Companion.watchSpot(c, m.slot); [m.x, m.z] = this.area.col.resolve(wx, wz, m.radius); m.target = null; m.face = Math.atan2(c[0] - m.x, c[1] - m.z); }
     // the trainer steps out of sight while a duel is on (he may be the opponent himself)
     const tr = this.npcs.find((n) => n.role === 'trainer'); if (tr) { tr.hidden = true; tr.interactable = false; this.duel.trainer = tr; }
     this.cam.yaw = 0; this.cam.inited = false;
@@ -629,7 +700,7 @@ export class Game {
     if (!this.running || !this.area) return;
     const paused = this.ui.modalOpen();
     this.input.enabled = !paused && !this.cutscene && !this.player.dead;
-    if (!paused) this.save.playTime += dt;
+    if (!paused) { this.save.playTime += dt; this.guildT = (this.guildT || 0) + dt; if (this.guildT > 2) { this.guildT = 0; this.guildTick(); } }
     this.time += dt;
     let adt = paused ? 0 : dt;
     if (this.slowT > 0) { this.slowT -= dt; adt *= this.slowScale; }
@@ -716,7 +787,10 @@ export class Game {
       const town = A.isTown(p.x, p.z);
       if (town !== this.inTown) { this.inTown = town; if (!this.duel) this.audio.music(town ? 'town' : 'field'); if (town) { this.saveGame(); this.player.hp = Math.min(this.player.stats.maxHp, this.player.hp + this.player.stats.maxHp * 0.3); } }
       if (town && p.hp < p.stats.maxHp && !this.duel) p.heal(p.stats.maxHp * 0.04 * dt);
-      if (!this.towerFound() && Math.hypot(p.x - A.tower[0], p.z - A.tower[1]) < 125) this.discoverTower();
+      const td = Math.hypot(p.x - A.tower[0], p.z - A.tower[1]);
+      if (A.towerGroup) A.towerGroup.visible = this.devFlag('reveal') || (A.towerGroup.visible ? td < 175 : td < 155); // the tower only shows up close
+      if (!this.towerFound() && td < 140) this.discoverTower();
+      if (A.lod) { const vis = this.settings.quality === 'low' ? 210 : this.settings.quality === 'mid' ? 270 : 340; for (const c of A.lod) { const dx = Math.max(c.x0 - p.x, 0, p.x - c.x1), dz = Math.max(c.z0 - p.z, 0, p.z - c.z1); c.g.visible = Math.hypot(dx, dz) < (c.far ? vis * 1.8 : vis); } }
       if (this.duel) { const D = this.duel; D.t += dt; if (Math.hypot(p.x - D.c[0], p.z - D.c[1]) > 15 && !this.cutscene) { this.ui.toast('訓練場の外に出たため、決闘は棄権となった', 'warn'); this.endDuel(false); } }
       const nm = A.areaName(p.x, p.z); if (nm !== this.lastArea) { this.lastArea = nm; this.ui.areaName(nm); }
     } else {
@@ -767,6 +841,7 @@ export class Game {
     if (this.area.sea && this.area.sea.isTexture) { this.area.sea.offset.x = t * 0.004; this.area.sea.offset.y = t * 0.002; }
     if (this.area.flames) for (const f of this.area.flames) f.scale.setScalar(1.1 + Math.sin(t * 13 + f.position.x) * 0.15);
     if (this.area.doorMesh) this.area.doorMesh.rotation.z = 0;
+    if (this.area.sealMesh && this.area.seal.visible) { this.area.sealMesh.rotation.z = t * 0.35; this.area.sealMesh.material.opacity = 0.75 + Math.sin(t * 2.2) * 0.2; }
     if (this.stairs) { this.stairs.portal.rotation.z = t * 0.8; }
     for (const b of this.beacons) if (b.lit) b.fire.scale.setScalar(1.7 + Math.sin(t * 11 + b.pos[0]) * 0.2);
   }
