@@ -1,8 +1,8 @@
-// One floor's outdoor area: a large floating island made of two discs that meet at the north wall.
-// - South disc (r 400): the walled country (v2.2): a city of streets and blocks around the old town (guild, smithy,
-//   shops), a market square and the royal castle.
-// - North disc (r 500, v2.3): the wild beyond the north gate with the hunting grounds, the landmarks and the hidden
-//   labyrinth tower. The north gate is the only way between the two.
+// One floor's outdoor area: a round floating island about 2 km across (v2.4).
+// - The walled country (v2.2) lies in the south: a disc of r 400 around the origin, cut off in the north by the north
+//   wall (z = WALL_Z): a city of streets and blocks around the old town (guild, smithy, shops), a market square and the
+//   royal castle. A curtain wall runs all round it; the north gate is the only way in or out.
+// - Everything else is the wild: the hunting grounds, the landmarks and the hidden labyrinth tower.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RNG, clamp } from '../core/util.js';
@@ -13,24 +13,20 @@ import { CollisionWorld } from './collision.js';
 import { toonMat } from '../render/toon.js';
 import * as T from '../render/textures.js';
 
-export const ISLAND_R = 400; // the country disc
-export const WALL_Z = -162; // the country is the part of the south disc south of this wall
-export const WILD_R = 500; // the wild disc
-export const WILD_Z = WALL_Z - Math.sqrt(WALL_Z * WALL_Z - ISLAND_R * ISLAND_R + WILD_R * WILD_R); // ≈ -503: the discs cross exactly at the wall
-const DISCS = [{ x: 0, z: 0, r: ISLAND_R }, { x: 0, z: WILD_Z, r: WILD_R }];
+export const COUNTRY_R = 400; // the country disc (centred on the origin)
+export const WALL_Z = -162; // the north wall with the north gate
+export const WALL_R = 398; // radius of the curved part of the outer wall
+export const ISLAND_R = 1000; // the island (diameter 2 km)
+export const ISLAND_Z = -585; // its centre (x = 0): the south coast is 15 m beyond the country disc
 // distance outside the coastline (negative inside)
-export const islandEdge = (x, z) => Math.min(Math.hypot(x, z) - ISLAND_R, Math.hypot(x, z - WILD_Z) - WILD_R);
-const BOX = { x0: -524, x1: 524, z0: Math.floor(WILD_Z - WILD_R - 24), z1: ISLAND_R + 24 }; // terrain rectangle
-const MAP = { w: Math.ceil(BOX.z1 - BOX.z0), ox: 0, oz: (BOX.z0 + BOX.z1) / 2 }; // square world of the map / fog
-const MID = [0, MAP.oz];
-// outline of the two discs as one closed path (canvas coordinates through tx / tz, s = pixels per metre)
-export function islandPath(g, tx, tz, s, grow = 0) {
-  const a0 = Math.asin(WALL_Z / ISLAND_R), a1 = Math.asin((WALL_Z - WILD_Z) / WILD_R);
-  g.beginPath();
-  g.arc(tx(0), tz(0), (ISLAND_R + grow) * s, a0, Math.PI - a0); // the country (south)
-  g.arc(tx(0), tz(WILD_Z), (WILD_R + grow) * s, Math.PI - a1, Math.PI * 2 + a1); // the wild (north)
-  g.closePath();
-}
+export const islandEdge = (x, z) => Math.hypot(x, z - ISLAND_Z) - ISLAND_R;
+// distance outside the country's outer wall (negative inside)
+export const countryEdge = (x, z) => Math.max(Math.hypot(x, z) - WALL_R, WALL_Z - z);
+const BOX = { x0: -ISLAND_R - 24, x1: ISLAND_R + 24, z0: ISLAND_Z - ISLAND_R - 24, z1: ISLAND_Z + ISLAND_R + 24 }; // terrain square
+const MAP = { w: BOX.x1 - BOX.x0, ox: 0, oz: ISLAND_Z }; // square world of the map / fog
+const MID = [0, ISLAND_Z];
+// coastline as a closed path (canvas coordinates through tx / tz, s = pixels per metre)
+export function islandPath(g, tx, tz, s, grow = 0) { g.beginPath(); g.arc(tx(0), tz(ISLAND_Z), (ISLAND_R + grow) * s, 0, Math.PI * 2); g.closePath(); }
 const GRID = 58; // city street grid (m)
 const smooth = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 export function countryName(f) { const t = f.town.includes(' ') ? f.town.split(' ').pop() : f.town; return t + '王国'; }
@@ -40,8 +36,9 @@ export function buildField(floor, quality = 'high') {
   const rng = new RNG(floor.seed);
   const mx = floor.mirror ? -1 : 1;
   const P = (x, z) => [x * mx, z];
-  const R = ISLAND_R;
+  const R = COUNTRY_R;
   const inIsland = (x, z, pad = 0) => islandEdge(x, z) < -pad;
+  const inCountry = (x, z, pad = 0) => Math.hypot(x, z) < R - pad;
   const country = countryName(floor);
   // ---------------- the country: old town just inside the north gate, market square, castle, lake park
   const TC = P(0, -62), townR = 46;
@@ -50,7 +47,7 @@ export function buildField(floor, quality = 'high') {
   const CASTLE = [0, 322];
   const castleRect = { x0: -62, x1: 62, z0: 270, z1: 384 };
   const inCastle = (x, z, pad = 0) => x > castleRect.x0 - pad && x < castleRect.x1 + pad && z > castleRect.z0 - pad && z < castleRect.z1 + pad;
-  const L = { camp: P(-205, -300), stones: P(125, -318), ruins: P(300, -505), bigtree: P(-300, -610), rocks: P(205, -790), spring: P(-150, -835), watch: P(-392, -420), lake: P(-175, 120) };
+  const L = { camp: P(-260, -330), stones: P(170, -360), ruins: P(520, -600), bigtree: P(-560, -720), rocks: P(330, -1060), spring: P(-260, -1150), watch: P(-580, 20), hunters: P(590, 80), stonegate: P(60, -1420), lake: P(-175, 120) };
   const lakeR = 34, springR = 26;
   // ---------------- city layout (planned before the terrain so parks keep their grass)
   const xs = []; for (let k = -6; k <= 6; k++) xs.push(k * GRID);
@@ -59,7 +56,7 @@ export function buildField(floor, quality = 'high') {
   const cells = []; const cellMap = new Map();
   for (let j = 0; j < zs.length - 1; j++) for (let i = 0; i < xs.length - 1; i++) {
     const c = { i, j, xa: xs[i], xb: xs[i + 1], za: zs[j], zb: zs[j + 1] }; c.cx = (c.xa + c.xb) / 2; c.cz = (c.za + c.zb) / 2;
-    if (!inIsland(c.cx, c.cz, 12)) continue;
+    if (!inCountry(c.cx, c.cz, 12)) continue;
     if (rectDist(c, TC[0], TC[1]) < townR + 6) continue;
     if (c.xb > castleRect.x0 && c.xa < castleRect.x1 && c.zb > castleRect.z0 && c.za < castleRect.z1) continue;
     if (rectDist(c, L.lake[0], L.lake[1]) < lakeR + 8) c.type = 'lakepark';
@@ -68,29 +65,31 @@ export function buildField(floor, quality = 'high') {
     cells.push(c); cellMap.set(i + ',' + j, c);
   }
   const cellAt = (x, z) => { const i = Math.floor((x - xs[0]) / GRID); let j = -1; for (let k = 0; k < zs.length - 1; k++) if (z >= zs[k] && z < zs[k + 1]) j = k; return cellMap.get(i + ',' + j); };
-  const flatK = (x, z) => smooth(WALL_Z - 30, WALL_Z - 6, z);
+  const flatK = (x, z) => 1 - smooth(6, 30, countryEdge(x, z)); // level inside the wall, easing out over ~25 m
   const cityK = (x, z) => {
-    const k = smooth(WALL_Z - 6, WALL_Z + 2, z); if (k <= 0) return 0;
+    const k = 1 - smooth(-2, 6, countryEdge(x, z)); if (k <= 0) return 0;
     if (Math.hypot(x - L.lake[0], z - L.lake[1]) < lakeR + 14) return 0;
     const c = cellAt(x, z);
     if (c && (c.type === 'park' || c.type === 'lakepark') && x > c.xa + 6 && x < c.xb - 6 && z > c.za + 6 && z < c.zb - 6) return 0;
     return k;
   };
   // ---------------- the wild: roads from the north gate, the hidden tower, hunting zones
-  const hub = [0, WALL_Z - 40], X = P(-15, -540);
-  const roads = [[[0, WALL_Z + 2], hub], [hub, P(-110, -240), L.camp], [hub, P(70, -250), L.stones], [hub, P(-8, -380), X],
-    [X, P(170, -520), L.ruins], [X, P(-170, -585), L.bigtree], [X, P(90, -680), L.rocks], [X, P(-60, -720), L.spring]];
-  const trails = [[L.camp, P(-320, -352), L.watch], [L.ruins, P(300, -655), L.rocks], [L.bigtree, P(-262, -760), L.spring]];
+  const hub = [0, WALL_Z - 40], X1 = P(0, -560), X2 = P(-20, -980);
+  const roads = [[[0, WALL_Z + 2], hub], [hub, P(-110, -250), L.camp], [hub, P(80, -260), L.stones], [hub, P(-8, -380), X1],
+    [X1, P(260, -560), L.ruins], [X1, P(-280, -640), L.bigtree], [X1, P(-10, -780), X2],
+    [X2, P(160, -1010), L.rocks], [X2, P(-140, -1070), L.spring], [X2, P(30, -1200), L.stonegate],
+    [L.camp, P(-470, -230), L.watch], [L.stones, P(440, -300), L.hunters]];
+  const trails = [[L.ruins, P(450, -840), L.rocks], [L.bigtree, P(-430, -960), L.spring], [L.watch, P(-650, -330), L.bigtree], [L.hunters, P(650, -270), L.ruins]];
   const allPaths = [...roads, ...trails];
-  const wildMarks = [L.camp, L.stones, L.ruins, L.bigtree, L.rocks, L.spring, L.watch];
+  const wildMarks = [L.camp, L.stones, L.ruins, L.bigtree, L.rocks, L.spring, L.watch, L.hunters, L.stonegate];
   // hidden tower: deep in the north, away from the roads and the landmarks
   let tower = null;
-  for (let k = 0; k < 80 && !tower; k++) {
-    const c = [rng.range(-260, 260), rng.range(-905, -640)];
-    if (!inIsland(c[0], c[1], 70) || wildMarks.some((q) => Math.hypot(c[0] - q[0], c[1] - q[1]) < 95) || allPaths.some((pth) => distToPath(pth, c[0], c[1]) < 45)) continue;
+  for (let k = 0; k < 200 && !tower; k++) {
+    const c = [rng.range(-450, 450), rng.range(-1400, -950)];
+    if (!inIsland(c[0], c[1], 90) || wildMarks.some((q) => Math.hypot(c[0] - q[0], c[1] - q[1]) < 120) || allPaths.some((pth) => distToPath(pth, c[0], c[1]) < 55)) continue;
     tower = c;
   }
-  if (!tower) tower = P(140, -880);
+  if (!tower) tower = P(-200, -1380);
   const zones = [];
   const nearAny = (c, list, r) => list.some((q) => Math.hypot(c[0] - q[0], c[1] - q[1]) < r);
   zones.push({ c: P(-30, WALL_Z - 48), r: 28, def: 0 }); // starter meadow just outside the north gate
@@ -98,7 +97,7 @@ export function buildField(floor, quality = 'high') {
     let best = null, bs = -1;
     for (let k = 0; k < 16; k++) {
       const a = (k / 16) * Math.PI * 2; const c = [tower[0] + Math.cos(a) * 54, tower[1] + Math.sin(a) * 54];
-      if (!inIsland(c[0], c[1], 40) || c[1] > WALL_Z - 60) continue;
+      if (!inIsland(c[0], c[1], 40)) continue;
       const sc = Math.min(...wildMarks.map((q) => Math.hypot(c[0] - q[0], c[1] - q[1])));
       if (sc > bs) { bs = sc; best = c; }
     }
@@ -106,21 +105,22 @@ export function buildField(floor, quality = 'high') {
   }
   const eliteAt = Math.hypot(L.ruins[0] - GATE[0], L.ruins[1] - GATE[1]) > Math.hypot(L.rocks[0] - GATE[0], L.rocks[1] - GATE[1]) ? L.ruins : L.rocks;
   zones.push({ c: [eliteAt[0], eliteAt[1] + 8], r: 30, def: 4 });
-  for (let i = 0; i < 400 && zones.length < 18; i++) {
-    const c = [rng.range(-470, 470), rng.range(WILD_Z - 470, WALL_Z - 42)]; const r = rng.range(26, 34);
-    if (!inIsland(c[0], c[1], r + 16) || Math.hypot(c[0] - tower[0], c[1] - tower[1]) < 62) continue;
-    if (zones.some((z) => Math.hypot(z.c[0] - c[0], z.c[1] - c[1]) < 80) || nearAny(c, [L.camp, L.stones, L.spring, L.watch], 40)) continue;
-    zones.push({ c, r, def: clamp(Math.floor((Math.hypot(c[0] - GATE[0], c[1] - GATE[1]) - 60) / 170), 0, 3) });
+  for (let i = 0; i < 1500 && zones.length < 36; i++) {
+    const c = [rng.range(-960, 960), rng.range(ISLAND_Z - 960, ISLAND_Z + 960)]; const r = rng.range(26, 34);
+    if (!inIsland(c[0], c[1], r + 20) || countryEdge(c[0], c[1]) < r + 45 || Math.hypot(c[0] - tower[0], c[1] - tower[1]) < 70) continue;
+    if (zones.some((z) => Math.hypot(z.c[0] - c[0], z.c[1] - c[1]) < 105) || nearAny(c, [L.camp, L.stones, L.spring, L.watch, L.hunters, L.stonegate], 42)) continue;
+    zones.push({ c, r, def: clamp(Math.floor((Math.hypot(c[0] - GATE[0], c[1] - GATE[1]) - 60) / 300), 0, 3) });
   }
   // ---------------- terrain
-  const flatten = [{ x: tower[0], z: tower[1], r: 34, h: 0, soft: 18 }, { x: L.lake[0], z: L.lake[1], r: lakeR - 6, h: -3.6, soft: 14 }, { x: L.spring[0], z: L.spring[1], r: springR - 6, h: -3.6, soft: 14 }, { x: L.camp[0], z: L.camp[1], r: 18, h: 0.4, soft: 12 }, { x: L.ruins[0], z: L.ruins[1], r: 26, h: 0.2, soft: 12 }, { x: L.watch[0], z: L.watch[1], r: 18, h: 0.5, soft: 12 }];
+  const flatten = [{ x: tower[0], z: tower[1], r: 34, h: 0, soft: 18 }, { x: L.lake[0], z: L.lake[1], r: lakeR - 6, h: -3.6, soft: 14 }, { x: L.spring[0], z: L.spring[1], r: springR - 6, h: -3.6, soft: 14 }, { x: L.camp[0], z: L.camp[1], r: 18, h: 0.4, soft: 12 }, { x: L.ruins[0], z: L.ruins[1], r: 26, h: 0.2, soft: 12 }, { x: L.watch[0], z: L.watch[1], r: 18, h: 0.5, soft: 12 }, { x: L.hunters[0], z: L.hunters[1], r: 18, h: 0.4, soft: 12 }, { x: L.stonegate[0], z: L.stonegate[1], r: 22, h: 0.3, soft: 14 }];
   const cityCol = new THREE.Color(theme.stone).lerp(new THREE.Color('#ffffff'), 0.12);
-  const terrain = new Terrain({ box: BOX, edge: islandEdge, res: quality === 'low' ? 4.6 : quality === 'mid' ? 4 : 3.6, seed: floor.seed, amp: floor.theme === 'canyon' ? 8 : floor.theme === 'snow' ? 6.5 : 5, theme, flatten, paths: allPaths, pathW: 3.2, paint: [], flatK, cityK, cityCol });
+  const tres = quality === 'low' ? 4.6 : quality === 'mid' ? 4 : 3.6;
+  const terrain = new Terrain({ box: BOX, edge: islandEdge, res: tres, tile: Math.round(256 / tres), seed: floor.seed, amp: floor.theme === 'canyon' ? 8 : floor.theme === 'snow' ? 6.5 : 5, theme, flatten, paths: allPaths, pathW: 3.2, paint: [], flatK, cityK, cityCol });
   const H = (x, z) => terrain.heightAt(x, z);
   const group = new THREE.Group(); group.name = 'field';
   group.add(terrain.mesh);
-  for (const [k, d] of DISCS.entries()) group.add(islandUnderside(d.r, theme, floor.seed + k * 7, d.x, d.z));
-  const col = new CollisionWorld(); col.bounds = { type: 'circles', list: DISCS.map((d) => ({ x: d.x, z: d.z, r: d.r - 4 })) };
+  group.add(islandUnderside(ISLAND_R, theme, floor.seed, 0, ISLAND_Z));
+  const col = new CollisionWorld(); col.bounds = { type: 'circle', x: 0, z: ISLAND_Z, r: ISLAND_R - 4 };
   const B = new Builder(theme, rng);
   const S = new Scatter(group, theme);
   const tree = (x, z, s = 1) => { S.tree(x, H(x, z), z, s, rng.range(0, 6.28)); col.addCircle(x, z, 0.55 * s); };
@@ -186,8 +186,9 @@ export function buildField(floor, quality = 'high') {
   }
   // ---------------- outer wall with the north gate (the only way out to the wild quarter)
   const BW = new Builder(theme, rng);
-  const wlim = Math.sqrt(R * R - WALL_Z * WALL_Z) + 6;
-  BW.wallLine(-wlim, wlim, WALL_Z, [[0, 6]], H);
+  const wa = Math.asin(WALL_Z / WALL_R), wlim = WALL_R * Math.cos(wa); // where the north wall meets the curved wall
+  BW.wallLine(-wlim - 1, wlim + 1, WALL_Z, [[0, 6]], H);
+  BW.wallArc(0, 0, WALL_R, wa, Math.PI - wa, H); // round the east, the south (behind the castle) and the west
   // ---------------- royal castle, market square, avenue
   const BC = new Builder(theme, rng);
   const castle = BC.castle(CASTLE[0], 0, CASTLE[1], Math.PI);
@@ -210,15 +211,15 @@ export function buildField(floor, quality = 'high') {
     const hw = 5; const xa = c.xa + (c.xa === 0 ? 14 : hw), xb = c.xb - (c.xb === 0 ? 14 : hw), za = c.za + (c.j === 0 ? 7 : hw), zb = c.zb - hw;
     if (c.type === 'park' || c.type === 'lakepark') {
       const n = c.type === 'park' ? rng.int(7, 11) : rng.int(5, 8);
-      for (let k = 0; k < n * 3 && n > 0; k++) { const x = rng.range(xa + 3, xb - 3), z = rng.range(za + 3, zb - 3); if (!inIsland(x, z, 10) || Math.hypot(x - L.lake[0], z - L.lake[1]) < lakeR + 4) continue; tree(x, z, rng.range(0.9, 1.35)); if (rng.chance(0.4)) k += 2; }
-      if (c.type === 'park' && inIsland(c.cx, c.cz, 14)) { B.bench(c.cx - 3, 0, c.cz, Math.PI / 2); B.bench(c.cx + 3, 0, c.cz, -Math.PI / 2); B.lamp(c.cx, 0, c.cz + 4); }
+      for (let k = 0; k < n * 3 && n > 0; k++) { const x = rng.range(xa + 3, xb - 3), z = rng.range(za + 3, zb - 3); if (!inCountry(x, z, 10) || Math.hypot(x - L.lake[0], z - L.lake[1]) < lakeR + 4) continue; tree(x, z, rng.range(0.9, 1.35)); if (rng.chance(0.4)) k += 2; }
+      if (c.type === 'park' && inCountry(c.cx, c.cz, 14)) { B.bench(c.cx - 3, 0, c.cz, Math.PI / 2); B.bench(c.cx + 3, 0, c.cz, -Math.PI / 2); B.lamp(c.cx, 0, c.cz + 4); }
       blocks.push({ ...c, bx0: xa, bx1: xb, bz0: za, bz1: zb });
       continue;
     }
     if (c.type === 'square') { blocks.push({ ...c, bx0: xa, bx1: xb, bz0: za, bz1: zb }); continue; }
     const Bk = chunkOf(c.cx, c.cz); let any = false;
     const put = (x, z, ry, w, d) => {
-      const cs = Math.cos(ry), sn = Math.sin(ry); const ok = [[-1, -1], [1, -1], [-1, 1], [1, 1]].every(([a, b]) => { const lx = a * w / 2, lz = b * d / 2; const px = x + lx * cs + lz * sn, pz = z - lx * sn + lz * cs; return inIsland(px, pz, 9) && Math.hypot(px - MK[0], pz - MK[1]) > mkR + 5; }); if (!ok) return;
+      const cs = Math.cos(ry), sn = Math.sin(ry); const ok = [[-1, -1], [1, -1], [-1, 1], [1, 1]].every(([a, b]) => { const lx = a * w / 2, lz = b * d / 2; const px = x + lx * cs + lz * sn, pz = z - lx * sn + lz * cs; return inCountry(px, pz, 10) && Math.hypot(px - MK[0], pz - MK[1]) > mkR + 5; }); if (!ok) return;
       const fl = rng.chance(0.25) ? 3 : rng.chance(0.55) ? 2 : 1;
       const hh = Bk.rowHouse(x, 0, z, ry, { w, d, floors: fl, wall: walls[rng.int(0, 1)], chimney: rng.chance(0.3) }); any = true;
       Bk.collideBox(x, z, w / 2 + 0.1, d / 2 + 0.1, ry, { h: hh });
@@ -246,7 +247,13 @@ export function buildField(floor, quality = 'high') {
   for (let i = 0; i < 8; i++) { const a = (i / 8) * Math.PI * 2; const x = L.stones[0] + Math.cos(a) * 9, z = L.stones[1] + Math.sin(a) * 9; B.pillarRuin(x, H(x, z), z, rng.range(2.5, 4), 1.3); }
   for (let i = 0; i < 6; i++) { const a = (i / 6) * Math.PI * 2 + 0.3; const x = L.watch[0] + Math.cos(a) * 11, z = L.watch[1] + Math.sin(a) * 11; B.pillarRuin(x, H(x, z), z, rng.range(4.5, 8), 1.6); }
   for (let i = 0; i < 2; i++) { const a = i * Math.PI + 0.3; const x = L.watch[0] + Math.cos(a) * 11, z = L.watch[1] + Math.sin(a) * 11; B.arch(x, H(x, z), z, a); }
-  for (let i = 0; i < 60; i++) { const x = rng.range(BOX.x0, BOX.x1), z = rng.range(BOX.z0, WALL_Z - 30); if (!inIsland(x, z, 20) || distToPath(roads[0], x, z) < 6 || Math.hypot(x - tower[0], z - tower[1]) < 40 || nearAny([x, z], [L.spring], springR + 6)) continue; B.pillarRuin(x, H(x, z), z, rng.range(1.5, 5)); }
+  { const hy = H(L.hunters[0], L.hunters[1]); for (let i = 0; i < 3; i++) { const a = (i / 3) * Math.PI * 2 + 0.7; B.tent(L.hunters[0] + Math.cos(a) * 9, hy, L.hunters[1] + Math.sin(a) * 9, a, [0x8a6a4a, 0xa08060, 0x7a6a50][i]); } B.campfire(L.hunters[0], hy, L.hunters[1]); for (let i = 0; i < 5; i++) B.barrel(L.hunters[0] + rng.range(-13, 13), hy, L.hunters[1] + rng.range(-13, 13)); for (let i = 0; i < 3; i++) B.crate(L.hunters[0] + rng.range(-12, 12), hy, L.hunters[1] + rng.range(-12, 12), rng.range(0, 3)); }
+  { // the stone gate: a row of arches across the road deep in the north, with fallen pillars
+    const wp = roads[9][1], ra = Math.atan2(L.stonegate[1] - wp[1], L.stonegate[0] - wp[0]), ga = ra + Math.PI / 2; // road direction, and across it
+    for (let i = -1; i <= 1; i++) { const x = L.stonegate[0] + Math.cos(ga) * i * 9, z = L.stonegate[1] + Math.sin(ga) * i * 9; B.arch(x, H(x, z), z, Math.PI / 2 - ra); }
+    for (let i = 0; i < 9; i++) { const a = rng.range(0, Math.PI * 2), r = rng.range(10, 24); const x = L.stonegate[0] + Math.cos(a) * r, z = L.stonegate[1] + Math.sin(a) * r; if (distToPath(roads[9], x, z) < 5) continue; B.pillarRuin(x, H(x, z), z, rng.range(2, 6.5), rng.chance(0.4) ? 1.4 : 1); }
+  }
+  for (let i = 0; i < 200; i++) { const x = rng.range(BOX.x0, BOX.x1), z = rng.range(BOX.z0, BOX.z1); if (!inIsland(x, z, 20) || countryEdge(x, z) < 30 || allPaths.some((pth) => distToPath(pth, x, z) < 6) || Math.hypot(x - tower[0], z - tower[1]) < 40 || nearAny([x, z], [L.spring], springR + 6)) continue; B.pillarRuin(x, H(x, z), z, rng.range(1.5, 5)); }
   // ---------------- batching
   const statics = B.batch(); group.add(statics);
   const lod = [];
@@ -259,39 +266,40 @@ export function buildField(floor, quality = 'high') {
   const nz = terrain.noise;
   const near = (p, x, z, r) => Math.hypot(x - p[0], z - p[1]) < r;
   const okSpot = (x, z, pad = 0) => {
-    if (!inIsland(x, z, 8) || z > WALL_Z - 10 - pad) return false;
-    if (near(tower, x, z, 36 + pad) || near(L.camp, x, z, 18) || near(L.ruins, x, z, 24) || near(L.stones, x, z, 13) || near(L.spring, x, z, springR + 3) || near(L.watch, x, z, 16)) return false;
+    if (!inIsland(x, z, 8) || countryEdge(x, z) < 10 + pad) return false;
+    if (near(tower, x, z, 36 + pad) || near(L.camp, x, z, 18) || near(L.ruins, x, z, 24) || near(L.stones, x, z, 13) || near(L.spring, x, z, springR + 3) || near(L.watch, x, z, 16) || near(L.hunters, x, z, 18) || near(L.stonegate, x, z, 20)) return false;
     for (const p of allPaths) if (distToPath(p, x, z) < 6 + pad) return false;
     if (near(entrance, x, z, 22)) return false;
     return true;
   };
-  const maxTrees = quality === 'low' ? 720 : quality === 'mid' ? 1000 : 1350;
+  const maxTrees = quality === 'low' ? 2600 : quality === 'mid' ? 3600 : 4800;
   let trees = 0;
-  for (let i = 0; i < 36000 && trees < maxTrees; i++) {
-    const x = rng.range(BOX.x0, BOX.x1), z = rng.range(BOX.z0, WALL_Z); if (!okSpot(x, z, 2)) continue;
+  for (let i = 0; i < 140000 && trees < maxTrees; i++) {
+    const x = rng.range(BOX.x0, BOX.x1), z = rng.range(BOX.z0, BOX.z1); if (!okSpot(x, z, 2)) continue;
     const dens = nz.fbm(x * 0.012 + 30, z * 0.012, 3); const inZone = zones.some((zn) => near(zn.c, x, z, zn.r * 0.7));
     if (dens < (inZone ? 0.22 : -0.04)) continue;
     tree(x, z, rng.range(0.85, 1.4)); trees++;
   }
   S.tree(L.bigtree[0], H(L.bigtree[0], L.bigtree[1]), L.bigtree[1], 4.2, 0.4); col.addCircle(L.bigtree[0], L.bigtree[1], 2.4);
   for (let i = 0; i < 18; i++) { const a = rng.range(0, Math.PI * 2), r = springR + rng.range(5, 16); const x = L.spring[0] + Math.cos(a) * r, z = L.spring[1] + Math.sin(a) * r; if (!inIsland(x, z, 10) || allPaths.some((pth) => distToPath(pth, x, z) < 5)) continue; tree(x, z, rng.range(0.9, 1.3)); }
-  for (let i = 0; i < 26; i++) { const a = rng.range(0, Math.PI * 2), r = lakeR + rng.range(6, 18); const x = L.lake[0] + Math.cos(a) * r, z = L.lake[1] + Math.sin(a) * r; const c = cellAt(x, z); if (!c || c.type !== 'lakepark' || !inIsland(x, z, 10)) continue; tree(x, z, rng.range(0.9, 1.3)); }
-  for (let i = 0; i < 520; i++) { const x = rng.range(BOX.x0, BOX.x1), z = rng.range(BOX.z0, WALL_Z); if (!okSpot(x, z, 0)) continue; const big = near(L.rocks, x, z, 45); const s = big ? rng.range(2.5, 5.5) : rng.range(0.6, 2.2); S.rock(x, H(x, z), z, s, rng.range(0, 6), i); col.addCircle(x, z, 0.8 * s); }
+  for (let i = 0; i < 26; i++) { const a = rng.range(0, Math.PI * 2), r = lakeR + rng.range(6, 18); const x = L.lake[0] + Math.cos(a) * r, z = L.lake[1] + Math.sin(a) * r; const c = cellAt(x, z); if (!c || c.type !== 'lakepark' || !inCountry(x, z, 10)) continue; tree(x, z, rng.range(0.9, 1.3)); }
+  for (let i = 0; i < 1500; i++) { const x = rng.range(BOX.x0, BOX.x1), z = rng.range(BOX.z0, BOX.z1); if (!okSpot(x, z, 0)) continue; const big = near(L.rocks, x, z, 45); const s = big ? rng.range(2.5, 5.5) : rng.range(0.6, 2.2); S.rock(x, H(x, z), z, s, rng.range(0, 6), i); col.addCircle(x, z, 0.8 * s); }
   for (let i = 0; i < 14; i++) { const a = rng.range(0, Math.PI * 2), r = rng.range(0, 30); const x = L.rocks[0] + Math.cos(a) * r, z = L.rocks[1] + Math.sin(a) * r; S.rock(x, H(x, z), z, rng.range(3, 6), rng.range(0, 6), i); col.addCircle(x, z, 2.5); }
   const parkSpot = (x, z) => { const c = cellAt(x, z); return c && (c.type === 'park' || c.type === 'lakepark') && cityK(x, z) === 0 && Math.hypot(x - L.lake[0], z - L.lake[1]) > lakeR + 1; };
-  const grassN = quality === 'low' ? 6000 : quality === 'mid' ? 10000 : 15000;
+  const grassN = quality === 'low' ? 15000 : quality === 'mid' ? 25000 : 36000;
   for (let i = 0; i < grassN * 4 && S.grass.length < grassN; i++) {
     const x = rng.range(BOX.x0, BOX.x1), z = rng.range(BOX.z0, BOX.z1); if (!inIsland(x, z, 4)) continue;
-    if (z > WALL_Z - 8) { if (!parkSpot(x, z)) continue; } else { if (near(tower, x, z, 30) || near(L.spring, x, z, springR)) continue; let onRoad = false; for (const p of roads) if (distToPath(p, x, z) < 3.5) onRoad = true; if (onRoad || nz.noise(x * 0.05, z * 0.05) < -0.1) continue; }
+    if (countryEdge(x, z) < 8) { if (!parkSpot(x, z)) continue; } else { if (near(tower, x, z, 30) || near(L.spring, x, z, springR)) continue; let onRoad = false; for (const p of roads) if (distToPath(p, x, z) < 3.5) onRoad = true; if (onRoad || nz.noise(x * 0.05, z * 0.05) < -0.1) continue; }
     S.grassAt(x, H(x, z), z, rng.range(0.6, 1.1));
   }
-  for (let i = 0; i < 16000 && S.flowers.length < 3000; i++) { const x = rng.range(BOX.x0, BOX.x1), z = rng.range(BOX.z0, BOX.z1); if (!inIsland(x, z, 6) || near(L.spring, x, z, springR)) continue; if (z > WALL_Z - 8 ? !parkSpot(x, z) : nz.noise(x * 0.025 + 9, z * 0.025) < 0.15) continue; S.flowerAt(x, H(x, z), z, rng.range(0.6, 1.0)); }
+  for (let i = 0; i < 40000 && S.flowers.length < 7000; i++) { const x = rng.range(BOX.x0, BOX.x1), z = rng.range(BOX.z0, BOX.z1); if (!inIsland(x, z, 6) || near(L.spring, x, z, springR)) continue; if (countryEdge(x, z) < 8 ? !parkSpot(x, z) : nz.noise(x * 0.025 + 9, z * 0.025) < 0.15) continue; S.flowerAt(x, H(x, z), z, rng.range(0.6, 1.0)); }
   for (const t of S.build({ tile: 240 })) lod.push({ ...t, k: t.small ? 0.45 : 1.25 });
+  for (const t of terrain.tiles) lod.push({ ...t, d: 560 }); // ground beyond the fog is not drawn
   // ---------------- sky dressing
-  const sea = T.cloudSea().clone(); sea.needsUpdate = true; sea.repeat.set(16, 16);
-  const seaM = new THREE.Mesh(new THREE.PlaneGeometry(4600, 4600), new THREE.MeshBasicMaterial({ map: sea, color: theme.sea, fog: true })); seaM.rotation.x = -Math.PI / 2; seaM.position.set(MID[0], -110, MID[1]); group.add(seaM);
-  for (let i = 0; i < 40; i++) { const a = rng.range(0, Math.PI * 2), r = rng.range(780, 1250), y = rng.range(-80, 90); const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: T.cloudSprite(1 + (i % 4)), color: theme.cloud, fog: true, depthWrite: false, transparent: true })); const sc = rng.range(80, 180); s.scale.set(sc, sc * 0.5, 1); s.position.set(MID[0] + Math.cos(a) * r, y, MID[1] + Math.sin(a) * r); group.add(s); }
-  for (let i = 0; i < 6; i++) { const a = rng.range(0, Math.PI * 2), r = rng.range(820, 1080), y = rng.range(-40, 60), s = rng.range(18, 36); const isl = new THREE.Group(); const top = new THREE.Mesh(new THREE.CylinderGeometry(s, s * 0.85, 4, 12), toonMat({ color: theme.ground[0] })); isl.add(top); const bot = new THREE.Mesh(new THREE.ConeGeometry(s * 0.85, s * 1.8, 12), toonMat({ color: theme.cliffDark })); bot.rotation.x = Math.PI; bot.position.y = -2 - s * 0.9; isl.add(bot); isl.position.set(MID[0] + Math.cos(a) * r, y, MID[1] + Math.sin(a) * r); group.add(isl); }
+  const sea = T.cloudSea().clone(); sea.needsUpdate = true; sea.repeat.set(25, 25);
+  const seaM = new THREE.Mesh(new THREE.PlaneGeometry(7200, 7200), new THREE.MeshBasicMaterial({ map: sea, color: theme.sea, fog: true })); seaM.rotation.x = -Math.PI / 2; seaM.position.set(MID[0], -110, MID[1]); group.add(seaM);
+  for (let i = 0; i < 48; i++) { const a = rng.range(0, Math.PI * 2), r = rng.range(1080, 1650), y = rng.range(-80, 90); const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: T.cloudSprite(1 + (i % 4)), color: theme.cloud, fog: true, depthWrite: false, transparent: true })); const sc = rng.range(80, 180); s.scale.set(sc, sc * 0.5, 1); s.position.set(MID[0] + Math.cos(a) * r, y, MID[1] + Math.sin(a) * r); group.add(s); }
+  for (let i = 0; i < 8; i++) { const a = rng.range(0, Math.PI * 2), r = rng.range(1150, 1500), y = rng.range(-40, 60), s = rng.range(18, 36); const isl = new THREE.Group(); const top = new THREE.Mesh(new THREE.CylinderGeometry(s, s * 0.85, 4, 12), toonMat({ color: theme.ground[0] })); isl.add(top); const bot = new THREE.Mesh(new THREE.ConeGeometry(s * 0.85, s * 1.8, 12), toonMat({ color: theme.cliffDark })); bot.rotation.x = Math.PI; bot.position.y = -2 - s * 0.9; isl.add(bot); isl.position.set(MID[0] + Math.cos(a) * r, y, MID[1] + Math.sin(a) * r); group.add(isl); }
   // ---------------- interactables, NPC spots, chests
   const npcSpots = {
     mira: { pos: T2(-14, -4), face: TC }, garrd: { pos: smith.npc, face: smith.npcFace, work: true }, elna: { pos: T2(10.6, 11.6), face: TC },
@@ -314,8 +322,8 @@ export function buildField(floor, quality = 'high') {
   const wander = wanderSets[0];
   const chestSpots = [];
   for (const zn of zones) { const a = rng.range(0, Math.PI * 2); const [rx, rz] = col.resolve(zn.c[0] + Math.cos(a) * zn.r * 0.7, zn.c[1] + Math.sin(a) * zn.r * 0.7, 1.2); chestSpots.push([rx, rz]); }
-  for (const lm of [L.camp, L.ruins, L.bigtree, L.rocks, L.watch, [L.spring[0], L.spring[1] - springR - 8]]) { const [rx, rz] = col.resolve(lm[0] + 5, lm[1] + 5, 1.2); chestSpots.push([rx, rz]); }
-  const landmarks = [{ name: '旅人の野営地', pos: L.camp }, { name: '古代の遺跡', pos: L.ruins }, { name: '鏡の湖', pos: L.lake }, { name: '巨岩群', pos: L.rocks }, { name: '千年樹', pos: L.bigtree }, { name: '環状列石', pos: L.stones }, { name: '翠の泉', pos: L.spring, r: springR + 36 }, { name: '見張り台の跡', pos: L.watch }];
+  for (const lm of [L.camp, L.ruins, L.bigtree, L.rocks, L.watch, L.hunters, L.stonegate, [L.spring[0], L.spring[1] - springR - 8]]) { const [rx, rz] = col.resolve(lm[0] + 5, lm[1] + 5, 1.2); chestSpots.push([rx, rz]); }
+  const landmarks = [{ name: '旅人の野営地', pos: L.camp }, { name: '古代の遺跡', pos: L.ruins }, { name: '鏡の湖', pos: L.lake }, { name: '巨岩群', pos: L.rocks }, { name: '千年樹', pos: L.bigtree }, { name: '環状列石', pos: L.stones }, { name: '翠の泉', pos: L.spring, r: springR + 36 }, { name: '見張り台の跡', pos: L.watch }, { name: '狩人の宿営地', pos: L.hunters }, { name: '北の石門', pos: L.stonegate }];
   const city = { streets, blocks, castle: castleRect, lake: L.lake, lakeR, MK, mkR, TC, townR };
   const minimap = drawMap(theme, terrain, allPaths, B, S, L, lakeR, city, springR);
   const mapLabels = [
@@ -327,15 +335,19 @@ export function buildField(floor, quality = 'high') {
   const isTown = (x, z) => z > WALL_Z + 1 && x * x + z * z < R * R;
   return {
     kind: 'field', floor, theme, group, terrain, col, heightAt: H, spawn: T2(0, -9), spawnFace: Math.PI, townCenter: TC, townR, entrance, tower, path: roads[1], zones, npcSpots, interact, wander, wanderSets, chestSpots, landmarks,
-    minimap, anims: [...B.anims, ...BT.anims, ...BC.anims], sea, fogKey: 'w' + floor.id, fogWorld: MAP.w, fogOrigin: [MAP.ox, MAP.oz], fogN: 200, beaconSpots: [L.camp, L.ruins, L.stones],
+    minimap, anims: [...B.anims, ...BT.anims, ...BC.anims], sea, fogKey: 'r' + floor.id, fogWorld: MAP.w, fogOrigin: [MAP.ox, MAP.oz], fogN: 256, beaconSpots: [L.camp, L.ruins, L.stones],
     countryName: country, wallZ: WALL_Z, gate: GATE, lod, towerGroup, towerDoor: sp.door, mapLabels,
-    isTown, onIsland: (x, z) => islandEdge(x, z) < 0, drawOutline: islandPath, wildCenter: [0, WILD_Z], wildR: WILD_R,
+    isTown, onIsland: (x, z) => islandEdge(x, z) < 0, drawOutline: islandPath, islandCenter: MID, islandR: ISLAND_R, countryEdge,
     // keep monsters out of the country (they stop at the outer wall)
-    townClamp: (x, z, pad = 3) => (z > WALL_Z - pad ? [x, WALL_Z - pad] : null),
-    revealCountry: (fog) => fog.revealWhere((x, z) => z > WALL_Z - 12 && islandEdge(x, z) < 8),
+    townClamp: (x, z, pad = 3) => {
+      const r = Math.hypot(x, z); if (r >= WALL_R + pad || z <= WALL_Z - pad) return null;
+      const dN = z - (WALL_Z - pad), dR = WALL_R + pad - r; // out through the north wall or out through the curved wall
+      return dN <= dR || r < 1e-3 ? [x, WALL_Z - pad] : [x / r * (WALL_R + pad), z / r * (WALL_R + pad)];
+    },
+    revealCountry: (fog) => fog.revealWhere((x, z) => countryEdge(x, z) < 12),
     areaName(x, z) {
       if (Math.hypot(x - TC[0], z - TC[1]) < townR + 2) return floor.town;
-      if (z > WALL_Z - 1) {
+      if (countryEdge(x, z) < 1) {
         if (inCastle(x, z)) return `${country}　王城`;
         if (Math.hypot(x - MK[0], z - MK[1]) < mkR + 10) return `${country}　中央市場`;
         if (Math.hypot(x - L.lake[0], z - L.lake[1]) < lakeR + 25) return `${country}　鏡の湖公園`;
@@ -351,12 +363,12 @@ export function buildField(floor, quality = 'high') {
 }
 
 function drawMap(theme, terrain, paths, B, S, L, lakeR, city, springR) {
-  const N = 1536, W = MAP.w; const c = document.createElement('canvas'); c.width = c.height = N; const g = c.getContext('2d');
+  const N = 2048, W = MAP.w; const c = document.createElement('canvas'); c.width = c.height = N; const g = c.getContext('2d');
   const t = (v) => (v - MAP.ox + W / 2) / W * N, tz = (v) => (v - MAP.oz + W / 2) / W * N; const u = (m) => m / W * N;
   g.fillStyle = theme.cliff; islandPath(g, t, tz, N / W, 3 * W / N); g.fill();
   g.fillStyle = theme.ground[0]; islandPath(g, t, tz, N / W, -1 * W / N); g.fill();
   // country ground
-  g.save(); g.beginPath(); g.arc(t(0), tz(0), u(ISLAND_R) - 1, 0, 7); g.clip();
+  g.save(); g.beginPath(); g.arc(t(0), tz(0), u(WALL_R), 0, 7); g.clip();
   g.fillStyle = 'rgba(214,204,186,0.55)'; g.fillRect(0, tz(WALL_Z), N, N);
   g.restore();
   g.strokeStyle = theme.path; g.lineCap = 'round'; g.lineJoin = 'round'; g.lineWidth = 7;
@@ -370,8 +382,8 @@ function drawMap(theme, terrain, paths, B, S, L, lakeR, city, springR) {
   for (const s of city.streets) { g.lineWidth = Math.max(3, u(s.w)); g.beginPath(); g.moveTo(t(s.x0), tz(s.z0)); g.lineTo(t(s.x1), tz(s.z1)); g.stroke(); }
   g.fillStyle = '#efe6d2'; g.beginPath(); g.arc(t(city.MK[0]), tz(city.MK[1]), u(city.mkR), 0, 7); g.fill();
   g.fillStyle = '#6ec3e8'; g.beginPath(); g.arc(t(L.lake[0]), tz(L.lake[1]), u(lakeR), 0, 7); g.fill(); g.beginPath(); g.arc(t(L.spring[0]), tz(L.spring[1]), u(springR), 0, 7); g.fill();
-  g.fillStyle = 'rgba(40,70,40,0.42)'; for (const tr of S.trees) { g.beginPath(); g.arc(t(tr.x), tz(tr.z), u(1.9 * tr.s), 0, 7); g.fill(); }
-  g.fillStyle = 'rgba(90,80,80,0.5)'; for (const r of S.rocks) { g.beginPath(); g.arc(t(r.x), tz(r.z), u(1.05 * r.s), 0, 7); g.fill(); }
+  g.fillStyle = 'rgba(40,70,40,0.38)'; for (const tr of S.trees) { g.beginPath(); g.arc(t(tr.x), tz(tr.z), u(2.8 * tr.s), 0, 7); g.fill(); }
+  g.fillStyle = 'rgba(90,80,80,0.5)'; for (const r of S.rocks) { g.beginPath(); g.arc(t(r.x), tz(r.z), u(1.4 * r.s), 0, 7); g.fill(); }
   // old town
   g.fillStyle = theme.stone; g.beginPath(); g.arc(t(city.TC[0]), tz(city.TC[1]), u(city.townR), 0, 7); g.fill(); g.strokeStyle = '#5a5060'; g.lineWidth = 3; g.stroke();
   g.fillStyle = '#7a6a60';
@@ -379,8 +391,8 @@ function drawMap(theme, terrain, paths, B, S, L, lakeR, city, springR) {
   // castle
   const K = city.castle; g.fillStyle = '#b8b0c4'; g.fillRect(t(-46), tz(286), u(92), u(72)); g.strokeStyle = '#5a5060'; g.lineWidth = 4; g.strokeRect(t(-46), tz(286), u(92), u(72)); g.fillStyle = '#8a7f96'; g.fillRect(t(-20), tz(317), u(40), u(26)); void K;
   // outer wall + gate
-  const wl = Math.sqrt(ISLAND_R ** 2 - WALL_Z ** 2);
+  const wa = Math.asin(WALL_Z / WALL_R), wl = WALL_R * Math.cos(wa);
   g.strokeStyle = '#4a4050'; g.lineWidth = 6; g.lineCap = 'round';
-  for (const [a, b] of [[-wl, -7], [7, wl]]) { g.beginPath(); g.moveTo(t(a), tz(WALL_Z)); g.lineTo(t(b), tz(WALL_Z)); g.stroke(); }
+  g.beginPath(); g.moveTo(t(-7), tz(WALL_Z)); g.lineTo(t(-wl), tz(WALL_Z)); g.arc(t(0), tz(0), u(WALL_R), Math.PI - wa, wa, true); g.lineTo(t(7), tz(WALL_Z)); g.stroke();
   return { canvas: c, world: W, ox: MAP.ox, oz: MAP.oz };
 }

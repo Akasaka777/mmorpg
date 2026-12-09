@@ -790,7 +790,7 @@ export class Game {
       const td = Math.hypot(p.x - A.tower[0], p.z - A.tower[1]);
       if (A.towerGroup) A.towerGroup.visible = this.devFlag('reveal') || (A.towerGroup.visible ? td < 175 : td < 155); // the tower only shows up close
       if (!this.towerFound() && td < 140) this.discoverTower();
-      if (A.lod) { const vis = this.settings.quality === 'low' ? 210 : this.settings.quality === 'mid' ? 270 : 340; for (const c of A.lod) { const dx = Math.max(c.x0 - p.x, 0, p.x - c.x1), dz = Math.max(c.z0 - p.z, 0, p.z - c.z1); c.g.visible = Math.hypot(dx, dz) < vis * (c.k || (c.far ? 1.8 : 1)); } }
+      if (A.lod) { const vis = this.settings.quality === 'low' ? 210 : this.settings.quality === 'mid' ? 270 : 340; for (const c of A.lod) { const dx = Math.max(c.x0 - p.x, 0, p.x - c.x1), dz = Math.max(c.z0 - p.z, 0, p.z - c.z1); c.g.visible = Math.hypot(dx, dz) < (c.d || vis * (c.k || (c.far ? 1.8 : 1))); } }
       if (this.duel) { const D = this.duel; D.t += dt; if (Math.hypot(p.x - D.c[0], p.z - D.c[1]) > 15 && !this.cutscene) { this.ui.toast('訓練場の外に出たため、決闘は棄権となった', 'warn'); this.endDuel(false); } }
       const nm = A.areaName(p.x, p.z); if (nm !== this.lastArea) { this.lastArea = nm; this.ui.areaName(nm); }
     } else {

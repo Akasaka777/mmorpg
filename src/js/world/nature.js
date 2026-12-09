@@ -14,6 +14,8 @@ export function distToPath(path, x, z) { let d = 1e9; for (let i = 0; i < path.l
 
 // Heightfield over a rectangle (o.box = {x0, x1, z0, z1}; defaults to a square of o.size around the origin).
 // o.edge(x, z) = distance outside the island coastline (negative inside); defaults to a circle of o.radius.
+// The mesh is a group of square tiles (o.tile cells each) so tiles off screen are culled; normals come from the
+// whole heightfield, so there are no seams between tiles.
 export class Terrain {
   constructor(o) {
     this.o = o; this.R = o.radius;
@@ -22,16 +24,23 @@ export class Terrain {
     this.noise = new Noise2D(o.seed); this.noise2 = new Noise2D(o.seed + 99);
     this.nx = Math.round((b.x1 - b.x0) / o.res) + 1; this.nz = Math.round((b.z1 - b.z0) / o.res) + 1;
     this.rx = (b.x1 - b.x0) / (this.nx - 1); this.rz = (b.z1 - b.z0) / (this.nz - 1);
-    this.h = new Float32Array(this.nx * this.nz);
-    for (let j = 0; j < this.nz; j++) for (let i = 0; i < this.nx; i++) this.h[j * this.nx + i] = this.rawHeight(b.x0 + i * this.rx, b.z0 + j * this.rz);
+    const N = this.nx * this.nz; this.h = new Float32Array(N); this.pd = o.paths ? new Float32Array(N) : null;
+    for (let j = 0; j < this.nz; j++) for (let i = 0; i < this.nx; i++) {
+      const x = b.x0 + i * this.rx, z = b.z0 + j * this.rz, k = j * this.nx + i;
+      // far outside the coast: no need for the expensive parts
+      if (this.edge(x, z) > 30) { this.h[k] = -60; if (this.pd) this.pd[k] = 1e9; continue; }
+      const pd = this.pd ? (this.pd[k] = this._pathD(x, z)) : 1e9;
+      this.h[k] = this.rawHeight(x, z, pd);
+    }
+    this.tiles = [];
     this.mesh = this._build();
   }
-  rawHeight(x, z) {
+  rawHeight(x, z, pd) {
     const o = this.o;
     let h = this.noise.fbm(x * 0.012, z * 0.012, 4) * o.amp + this.noise2.noise(x * 0.004, z * 0.004) * o.amp * 1.4;
     if (o.flatK) { const k = o.flatK(x, z); if (k > 0) h = lerp(h, 0, k); } // the walled country is level ground
-    for (const f of o.flatten) { const d = Math.hypot(x - f.x, z - f.z); const k = 1 - smoothstep(f.r, f.r + (f.soft || 12), d); h = lerp(h, f.h ?? 0, k); }
-    if (o.paths) { const d = this._pathD(x, z); const k = 1 - smoothstep(4, 14, d); if (k > 0) h = lerp(h, h * 0.3, k); }
+    for (const f of o.flatten) { const d = Math.hypot(x - f.x, z - f.z); const k = 1 - smoothstep(f.r, f.r + (f.soft || 12), d); if (k > 0) h = lerp(h, f.h ?? 0, k); }
+    if (o.paths) { const d = pd ?? this._pathD(x, z); const k = 1 - smoothstep(4, 14, d); if (k > 0) h = lerp(h, h * 0.3, k); }
     const e = this.edge(x, z);
     if (e > 0) h -= Math.pow(e, 1.35) * 2.2;
     return h;
@@ -46,48 +55,66 @@ export class Terrain {
     return lerp(lerp(a, c1, tx), lerp(c, d, tx), tz);
   }
   _build() {
-    const o = this.o, th = o.theme, b = this.box, nx = this.nx, nz = this.nz;
-    const sx = b.x1 - b.x0, sz = b.z1 - b.z0;
-    const geo = new THREE.PlaneGeometry(sx, sz, nx - 1, nz - 1);
-    geo.rotateX(-Math.PI / 2); geo.translate((b.x0 + b.x1) / 2, 0, (b.z0 + b.z1) / 2);
-    const pos = geo.attributes.position; const col = new Float32Array(pos.count * 3);
+    const o = this.o, th = o.theme, b = this.box, nx = this.nx, nz = this.nz, H = this.h;
+    // colours and normals for the whole grid
+    const COL = new Float32Array(nx * nz * 3), NOR = new Float32Array(nx * nz * 3);
     const g0 = new THREE.Color(th.ground[0]), g1 = new THREE.Color(th.ground[1]), g2 = new THREE.Color(th.ground[2]);
     const pc = new THREE.Color(th.path), cl = new THREE.Color(th.cliff), cd = new THREE.Color(th.cliffDark);
-    const tmp = new THREE.Color();
-    const nzs = this.noise2;
-    for (let v = 0; v < pos.count; v++) {
-      const x = pos.getX(v), z = pos.getZ(v);
-      const i = Math.round((x - b.x0) / this.rx), j = Math.round((z - b.z0) / this.rz);
-      const y = this.h[j * nx + i]; pos.setY(v, y);
-      if (y < -30) { col[v * 3] = cd.r; col[v * 3 + 1] = cd.g; col[v * 3 + 2] = cd.b; continue; } // deep cliff
+    const tmp = new THREE.Color(); const nzs = this.noise2;
+    for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
+      const k = j * nx + i, x = b.x0 + i * this.rx, z = b.z0 + j * this.rz, y = H[k];
+      const hl = H[j * nx + Math.max(0, i - 1)], hr = H[j * nx + Math.min(nx - 1, i + 1)], hu = H[Math.max(0, j - 1) * nx + i], hd = H[Math.min(nz - 1, j + 1) * nx + i];
+      const ddx = (hr - hl) / (2 * this.rx), ddz = (hd - hu) / (2 * this.rz), nl = Math.hypot(ddx, 1, ddz);
+      NOR[k * 3] = -ddx / nl; NOR[k * 3 + 1] = 1 / nl; NOR[k * 3 + 2] = -ddz / nl;
+      if (y < -30) { COL[k * 3] = cd.r; COL[k * 3 + 1] = cd.g; COL[k * 3 + 2] = cd.b; continue; } // deep cliff
       const k1 = clamp(nzs.fbm(x * 0.02 + 5, z * 0.02, 3) * 2 + 0.5, 0, 1), k2 = clamp(nzs.noise(x * 0.05, z * 0.05 + 7) * 2 + 0.3, 0, 1);
       tmp.copy(g0).lerp(g1, k1).lerp(g2, k2 * 0.6);
-      if (o.paths) { const d = this._pathD(x, z); const wob = nzs.noise(x * 0.15, z * 0.15) * 1.6; const k = 1 - smoothstep(o.pathW - 1 + wob, o.pathW + 1.2 + wob, d); if (k > 0) tmp.lerp(pc, k * 0.92); }
-      if (o.cityK) { const k = o.cityK(x, z); if (k > 0) tmp.lerp(o.cityCol, k * (0.55 + k1 * 0.15)); }
-      for (const pz of o.paint || []) { const d = Math.hypot(x - pz.x, z - pz.z); const k = 1 - smoothstep(pz.r, pz.r + 3, d); if (k > 0) tmp.lerp(new THREE.Color(pz.color), k); }
+      if (this.pd) { const d = this.pd[k]; if (d < o.pathW + 4) { const wob = nzs.noise(x * 0.15, z * 0.15) * 1.6; const kk = 1 - smoothstep(o.pathW - 1 + wob, o.pathW + 1.2 + wob, d); if (kk > 0) tmp.lerp(pc, kk * 0.92); } }
+      if (o.cityK) { const kk = o.cityK(x, z); if (kk > 0) tmp.lerp(o.cityCol, kk * (0.55 + k1 * 0.15)); }
+      for (const pz of o.paint || []) { const d = Math.hypot(x - pz.x, z - pz.z); const kk = 1 - smoothstep(pz.r, pz.r + 3, d); if (kk > 0) tmp.lerp(new THREE.Color(pz.color), kk); }
       const e = this.edge(x, z);
-      if (e > -1) { const k = smoothstep(-1, 3, e); tmp.lerp(cl, k); if (y < -6) tmp.lerp(cd, smoothstep(-6, -30, y)); }
-      col[v * 3] = tmp.r; col[v * 3 + 1] = tmp.g; col[v * 3 + 2] = tmp.b;
+      if (e > -1) { const kk = smoothstep(-1, 3, e); tmp.lerp(cl, kk); if (y < -6) tmp.lerp(cd, smoothstep(-6, -30, y)); }
+      COL[k * 3] = tmp.r; COL[k * 3 + 1] = tmp.g; COL[k * 3 + 2] = tmp.b;
     }
-    geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
-    // drop triangles far below the rim
-    const idx = geo.index.array; const keep = [];
-    for (let t = 0; t < idx.length; t += 3) { const a = idx[t], b2 = idx[t + 1], c = idx[t + 2]; if (pos.getY(a) < -48 && pos.getY(b2) < -48 && pos.getY(c) < -48) continue; keep.push(a, b2, c); }
-    geo.setIndex(keep);
-    geo.computeVertexNormals();
-    const tex = groundDetail().clone(); tex.needsUpdate = true; tex.repeat.set(sx / 14, sz / 14);
+    const tex = groundDetail().clone(); tex.needsUpdate = true; tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.repeat.set(1, 1);
     const mat = toonMat({ vertexColors: true, map: tex, noCache: true });
-    const m = new THREE.Mesh(geo, mat); m.receiveShadow = true; m.name = 'terrain';
-    return m;
+    const group = new THREE.Group(); group.name = 'terrain';
+    const T = o.tile || 64;
+    for (let tj = 0; tj < nz - 1; tj += T) for (let ti = 0; ti < nx - 1; ti += T) {
+      const i1 = Math.min(ti + T, nx - 1), j1 = Math.min(tj + T, nz - 1), w = i1 - ti + 1, hgt = j1 - tj + 1;
+      const idx = [];
+      for (let j = tj; j < j1; j++) for (let i = ti; i < i1; i++) {
+        const a = j * nx + i, b2 = a + 1, c = a + nx, d = c + 1;
+        if (H[a] < -48 && H[b2] < -48 && H[c] < -48 && H[d] < -48) continue; // far below the rim
+        const la = (j - tj) * w + (i - ti), lb = la + 1, lc = la + w, ld = lc + 1;
+        idx.push(la, lc, lb, lb, lc, ld);
+      }
+      if (!idx.length) continue;
+      const pos = new Float32Array(w * hgt * 3), nor = new Float32Array(w * hgt * 3), col = new Float32Array(w * hgt * 3), uv = new Float32Array(w * hgt * 2);
+      for (let j = tj; j <= j1; j++) for (let i = ti; i <= i1; i++) {
+        const k = j * nx + i, l = (j - tj) * w + (i - ti), x = b.x0 + i * this.rx, z = b.z0 + j * this.rz;
+        pos[l * 3] = x; pos[l * 3 + 1] = H[k]; pos[l * 3 + 2] = z; uv[l * 2] = x / 14; uv[l * 2 + 1] = -z / 14;
+        for (let q = 0; q < 3; q++) { nor[l * 3 + q] = NOR[k * 3 + q]; col[l * 3 + q] = COL[k * 3 + q]; }
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+      geo.setAttribute('color', new THREE.BufferAttribute(col, 3)); geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+      geo.setIndex(w * hgt > 65535 ? new THREE.BufferAttribute(new Uint32Array(idx), 1) : new THREE.BufferAttribute(new Uint16Array(idx), 1));
+      geo.computeBoundingSphere();
+      const m = new THREE.Mesh(geo, mat); m.receiveShadow = true; group.add(m);
+      this.tiles.push({ g: m, x0: b.x0 + ti * this.rx, x1: b.x0 + i1 * this.rx, z0: b.z0 + tj * this.rz, z1: b.z0 + j1 * this.rz });
+    }
+    return group;
   }
 }
 
 export function islandUnderside(R, theme, seed, cx = 0, cz = 0) {
   const pts = []; const rng = new RNG(seed); const depth = 150 * Math.max(1, R / 400);
   for (let i = 0; i <= 12; i++) { const t = i / 12; pts.push(new THREE.Vector2(Math.max(0.5, (R + 6) * Math.pow(1 - t, 0.8) * (0.9 + rng.next() * 0.15)), -30 - t * depth)); }
-  const geo = new THREE.LatheGeometry(pts, 40);
+  const sc = 400 / Math.max(400, R); // big islands: more segments, gentler and broader rim noise
+  const geo = new THREE.LatheGeometry(pts, Math.round(40 / sc));
   const p = geo.attributes.position; const nz = new Noise2D(seed);
-  for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i); const k = 1 + nz.noise(x * 0.05 + y * 0.03, z * 0.05) * 0.25; p.setX(i, x * k); p.setZ(i, z * k); }
+  for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i); const k = 1 + nz.noise(x * 0.05 * sc + y * 0.03, z * 0.05 * sc) * 0.25 * Math.sqrt(sc); p.setX(i, x * k); p.setZ(i, z * k); }
   geo.computeVertexNormals();
   const tex = rockTex(theme.cliffDark).clone(); tex.needsUpdate = true; tex.repeat.set(10, 6);
   const m = new THREE.Mesh(geo, toonMat({ color: 0xffffff, map: tex, noCache: true, side: THREE.DoubleSide }));

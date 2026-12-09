@@ -361,6 +361,26 @@ export class Builder {
       for (const sx of [-1, 1]) this.collideCircle(gx + sx * (hw + 2.2), z, 3.7, H + 12);
     }
   }
+  // curved curtain wall: straight segments along a circle (centre cx, cz, radius r) from angle a0 to a1 (radians,
+  // measured from +x towards +z), with a tower at both ends and every 4th joint
+  wallArc(cx, cz, r, a0, a1, heightAt) {
+    const stoneM = toonMat({ map: T.stoneBlocks(this.theme.stone, 'wall') }); const H = 7.5, TH = 2.6;
+    const roofA = toonMat({ map: T.roofTiles('#3d5a9a') });
+    const n = Math.max(1, Math.round(Math.abs(a1 - a0) * r / 14));
+    const pt = (k) => { const a = a0 + (a1 - a0) * k / n; return [cx + Math.cos(a) * r, cz + Math.sin(a) * r]; };
+    const tower = (x, z) => { const gy = heightAt ? Math.min(heightAt(x, z), 0.5) : 0; const t = new THREE.Group(); this.piece(t, cyl(3.0, 3.0, H + 5, 14, 3), stoneM, 0, (H + 5) / 2 - 1, 0, 0, { ot: 0.06 }); this.piece(t, new THREE.ConeGeometry(3.8, 4.4, 14), roofA, 0, H + 6.2, 0, 0, { ot: 0.06 }); this.place(t, x, gy, z, 0); this.collideCircle(x, z, 3.1, H + 8); };
+    for (let k = 0; k < n; k++) {
+      const [ax, az] = pt(k), [bx, bz] = pt(k + 1); const len = Math.hypot(bx - ax, bz - az) + 0.5, mx = (ax + bx) / 2, mz = (az + bz) / 2;
+      const ry = Math.atan2(-(bz - az), bx - ax); const gy = heightAt ? Math.min(heightAt(mx, mz), 0.5) : 0;
+      const g = new THREE.Group();
+      this.piece(g, box(len, H + 2, TH, 3), stoneM, 0, H / 2 - 1, 0, 0, { ot: 0.06 });
+      for (let c = 0; c < Math.floor(len / 2.6); c++) for (const sz of [-1, 1]) this.piece(g, box(1.2, 1.1, 0.6, 2), stoneM, -len / 2 + 1.3 + c * 2.6, H + 0.5, sz * (TH / 2 - 0.3), 0, { ot: 0.03 });
+      this.place(g, mx, gy, mz, ry);
+      this.collideBox(mx, mz, len / 2, TH / 2 + 0.2, ry, { h: H + 2 });
+      if (k % 4 === 0) tower(ax, az);
+    }
+    const [ex, ez] = pt(n); tower(ex, ez);
+  }
   // the royal castle: curtain wall with corner towers, gatehouse and a tall keep; front (gate) = local +z
   castle(x, y, z, ry) {
     const th = this.theme; const g = new THREE.Group();

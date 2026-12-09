@@ -253,16 +253,23 @@ const out = process.argv[2] || '.';
   });
   ok('tower: sealed until the guardian quest is given (gate refuses, seal shown)', tw.locked0 && tw.seal && tw.dialog && tw.kind === 'field' && !tw.locked1 && !tw.seal1, JSON.stringify(tw));
   ok('tower: hidden from afar, shown up close', !tw.vis0 && tw.vis1, JSON.stringify(tw));
-  // --- v2.2 country (unchanged size) + v2.3 wider island: the wild north disc is larger than the country
+  // --- v2.2 country (unchanged size) inside the v2.4 round island (diameter ~2 km) with a wide wild around it
   const ct = await ev(() => {
     const g = window.__AG.game, A = g.area; let land = 0, town = 0; const st = 5;
-    for (let x = -600; x <= 600; x += st) for (let z = -1100; z <= 500; z += st) if (A.onIsland(x, z)) { land++; if (A.isTown(x, z)) town++; }
+    for (let x = -1050; x <= 1050; x += st) for (let z = -1650; z <= 450; z += st) if (A.onIsland(x, z)) { land++; if (A.isTown(x, z)) town++; }
     const m2 = st * st;
     const out = (x, z) => A.col.resolve(x, z, 0.5).map(Math.round);
-    const cl = A.townClamp(0, 0); return { country: Math.round(town * m2 / 1000), island: Math.round(land * m2 / 1000), wild: Math.round((land - town) * m2 / 1000), clamp: cl, fog: g.fog.explored(150, 200) && g.fog.explored(-200, 60) && !g.fog.explored(-420, -560), name: A.countryName, area: A.areaName(200, 100), tower: A.tower[1] < A.wallZ - 300, zones: A.zones.every((z) => z.c[1] < A.wallZ) && A.zones.length >= 14, north: out(0, -1200), side: out(700, -500), ratio: +g.fog.ratio(A.onIsland).toFixed(2) };
+    const wall = out(398, 0), wallS = out(0, 398);
+    return {
+      country: Math.round(town * m2 / 1000), island: Math.round(land * m2 / 1000), wild: Math.round((land - town) * m2 / 1000),
+      clamp: A.townClamp(0, 0), clampE: A.townClamp(380, 0), clampOut: A.townClamp(600, -300),
+      fog: g.fog.explored(150, 200) && g.fog.explored(-200, 60) && !g.fog.explored(-600, -800), name: A.countryName, area: A.areaName(200, 100), areaOut: A.areaName(600, 0),
+      tower: A.tower[1] < -900, zones: A.zones.every((z) => A.countryEdge(z.c[0], z.c[1]) > z.r && A.onIsland(z.c[0], z.c[1])) && A.zones.length >= 30, nz: A.zones.length,
+      north: out(0, -1700), side: out(1200, -585), south: out(0, 500), wall, wallS, ratio: +g.fog.ratio(A.onIsland).toFixed(2),
+    };
   });
-  ok('v2.3 wider island: country size unchanged (~377k m²), the wild disc beyond the north gate is larger; bounds follow the coast', ct.country > 360 && ct.country < 395 && ct.wild > 600 && ct.north[1] < -980 && ct.side[0] > 480 && ct.ratio > 0.3 && ct.ratio < 0.45, JSON.stringify(ct));
-  ok('country revealed on the map, monsters kept out; tower and zones in the wild', ct.clamp && ct.clamp[1] < -160 && ct.fog && ct.tower && ct.zones, JSON.stringify(ct));
+  ok('v2.4 round island: ~2 km across (~3.1M m²), country size unchanged (~377k m²), wide wild; bounds follow the coast', ct.country > 360 && ct.country < 395 && ct.island > 3000 && ct.island < 3300 && ct.wild > 2600 && ct.north[1] > -1600 && ct.north[1] < -1570 && ct.side[0] > 980 && ct.side[0] < 1000 && ct.south[1] > 400 && ct.south[1] < 420 && ct.ratio > 0.1 && ct.ratio < 0.3, JSON.stringify(ct));
+  ok('country walled all round (curved wall blocks), revealed on the map, monsters kept out; tower and zones in the wild', ct.clamp && ct.clamp[1] < -160 && ct.clampE && Math.hypot(ct.clampE[0], ct.clampE[1]) > 398 && ct.clampOut === null && Math.abs(Math.hypot(ct.wall[0], ct.wall[1]) - 398) > 1.2 && Math.abs(ct.wallS[1] - 398) > 1.2 && ct.fog && ct.tower && ct.zones && ct.areaOut !== ct.area, JSON.stringify(ct));
   // --- v2.2 duel: party members only watch from outside the arena; victory pose ends; the arena can be left
   const dw = await ev(() => { const g = window.__AG.game, s = g.save; s.party = ['yukito']; g.spawnParty(); g.startDuel({ id: 'bram', name: 'テスト', cast: 'guard' }); return !!g.duel; });
   await fast(2500, 4);
