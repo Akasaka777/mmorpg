@@ -1,7 +1,7 @@
 // 3D animators for rigid-part models. Sagittal motion comes from the authored keyframes (a 2D angle θ maps to
 // rotation.x = -θ); 3D-only motion (torso twist, arm roll, wing flaps, tail wag) is layered on top.
 // Every joint uses its own phase/amplitude so no two parts ever move in lock-step.
-import { clamp, lerp, damp, TAU } from '../core/util.js';
+import { clamp, lerp, damp, smoothstep, TAU } from '../core/util.js';
 import { evalTrack } from '../puppet/puppet.js';
 import { BIPED_ACTIONS, QUAD_ACTIONS, BLOB_ACTIONS, FLYER_ACTIONS } from '../puppet/anim.js';
 
@@ -52,7 +52,7 @@ export class HumanoidAnimator {
     this.m = model; this.meta = model.type.meta; this.b = model.b;
     this.t = Math.random() * 10; this.phase = Math.random(); this.walkW = 0; this.runAmt = 0;
     this.act = new Runner(); this.hurtT = 0; this.deadT = -1; this.guardW = 0; this.airW = 0; this.yaw = 0;
-    this.sHair = new Spring(55, 7); this.sHair2 = new Spring(45, 6); this.sCape = new Spring(40, 6); this.sTail = new Spring(50, 7); this.sSkirt = new Spring(60, 8);
+    this.sHair = new Spring(55, 7); this.sHair2 = new Spring(45, 6); this.sCape = new Spring(40, 6); this.sTail = new Spring(50, 7); this.sTail2 = new Spring(38, 5.5); this.sSkirt = new Spring(60, 8);
     this.amp = [0.9 + Math.random() * 0.2, 0.9 + Math.random() * 0.2, 0.9 + Math.random() * 0.2];
     this.breath = 0.27 + Math.random() * 0.08; this.s = this.meta.hipY / 0.765; this.vx = 0; this.spinFlip = 1; this.look = 0; this.lookT = 2;
     this.weaponRest = this.meta.weaponType === 'spear' || this.meta.weaponType === 'staff' ? 1.62 : 1.62;
@@ -65,42 +65,86 @@ export class HumanoidAnimator {
   die() { this.deadT = 0; this.act.cur = null; }
   trailActive() { const c = this.act.cur; if (!c || !c.def.trail) return false; const u = c.map ? this.act.pt(c, c.u) : c.u; return u >= c.def.trail[0] && u <= c.def.trail[1]; }
   update(dt, st = {}) {
-    const b = this.b, s = this.s; this.t += dt;
+    const b = this.b, s = this.s, M = this.meta; this.t += dt;
     const speed = st.speed || 0;
-    this.runAmt = damp(this.runAmt, clamp((speed - 2.6) / 3, 0, 1), 8, dt);
-    this.walkW = damp(this.walkW, clamp(speed / 1.6, 0, 1), 10, dt);
+    this.runAmt = damp(this.runAmt, st.guard ? 0 : clamp((speed - 1.8) / 1.0, 0, 1), 6, dt); // guarding: short shuffling steps
+    this.walkW = damp(this.walkW, clamp(speed / 1.2, 0, 1), 10, dt);
     this.airW = damp(this.airW, st.air ? 1 : 0, 14, dt);
     const ra = this.runAmt, ww = this.walkW;
-    const stride = (1.35 + 0.75 * ra) * s; this.phase = (this.phase + speed * dt / stride) % 1;
-    const ph = this.phase * TAU, w = this.t * TAU * this.breath, br = Math.sin(w), a = this.amp;
+    const w = this.t * TAU * this.breath, br = Math.sin(w), a = this.amp;
     this.lookT -= dt; if (this.lookT <= 0) { this.lookT = 2 + Math.random() * 4; this.lookTarget = (Math.random() - 0.5) * 0.7; }
     this.look = damp(this.look, (this.lookTarget || 0) * (1 - ww), 2, dt);
+    // weapon direction in model space (angle about x: 0 = up, PI/2 = forward, PI = down); the wrist keeps it there
+    const wpn = M.hasWeapon;
+    const aimWeapon = (c, W) => this.weaponRest - W - c.pelvis - c.torso - c.upperArmF - c.foreArmF;
+    // ---- idle: relaxed ready stance, blade lowered forward
     const ch = {
       torso: -0.03 + br * 0.012 * a[0], head: 0.03 + Math.sin(w - 0.7) * 0.026 * a[1],
-      upperArmF: 0.2 + Math.sin(w - 0.35) * 0.032, foreArmF: 0.75 + Math.sin(w - 0.6) * 0.035 * a[2],
-      upperArmB: -0.08 + Math.sin(w - 0.15) * 0.04 * a[1], foreArmB: 0.3 + Math.sin(w - 0.45) * 0.045,
-      weapon: Math.sin(w - 1.0) * 0.045, rootY: -0.012 * s + br * 0.0065 * s, rootX: 0, pelvis: br * 0.006,
-      footF: 0.06 * s, footB: -0.06 * s, liftF: 0, liftB: 0, twist: 0, armZ: 0.12 + Math.sin(w - 0.2) * 0.02, armLZ: 0.12 + Math.sin(w - 0.9) * 0.02,
+      upperArmF: (wpn ? 0.16 : 0.05) + Math.sin(w - 0.35) * 0.03, foreArmF: (wpn ? 0.55 : 0.2) + Math.sin(w - 0.6) * 0.035 * a[2],
+      upperArmB: -0.06 + Math.sin(w - 0.15) * 0.04 * a[1], foreArmB: 0.28 + Math.sin(w - 0.45) * 0.045,
+      weapon: 0, rootY: -0.008 * s + br * 0.002 * s, rootX: 0, pelvis: br * 0.006, handYaw: wpn ? -0.32 : 0,
+      footF: 0.06 * s, footB: -0.06 * s, liftF: 0, liftB: 0, pitchF: 0, pitchB: 0, toeF: 0, toeB: 0,
+      twist: 0, armZ: 0.12 + Math.sin(w - 0.2) * 0.02, armLZ: 0.12 + Math.sin(w - 0.9) * 0.02, hipYaw: 0, hipRoll: 0, hipX: 0,
     };
-    // locomotion
-    const sw = Math.sin(ph), sw2 = Math.cos(ph * 2);
-    const A = (0.2 + 0.14 * ra) * s;
-    const foot = (off) => { const q = (this.phase + off) % 1; if (q < 0.5) return [lerp(A, -A, q / 0.5), 0]; const k = (q - 0.5) / 0.5; return [lerp(-A, A, k * k * (3 - 2 * k)), Math.sin(k * Math.PI) * (0.07 + 0.12 * ra) * s]; };
-    const fF = foot(0), fB = foot(0.5);
-    const loc = {
-      torso: -(0.07 + 0.15 * ra) + sw * 0.028, head: 0.06 + 0.1 * ra + Math.sin(ph * 2 - 0.9) * 0.024,
-      upperArmF: 0.22 + 0.2 * ra - sw * (0.22 + 0.22 * ra), foreArmF: 0.85 + 0.5 * ra + Math.max(0, -sw) * 0.2,
-      upperArmB: sw * (0.48 + 0.42 * ra), foreArmB: 0.4 + 0.75 * ra + Math.max(0, sw) * 0.35, weapon: Math.sin(ph + Math.PI - 0.7) * 0.09,
-      rootY: (-(0.03 + 0.045 * ra) + (-sw2 * 0.5 + 0.5) * (0.022 + 0.03 * ra)) * s, rootX: 0, pelvis: 0,
-      footF: fF[0], footB: fB[0], liftF: fF[1], liftB: fB[1], twist: 0, armZ: 0.16, armLZ: 0.16,
-    };
-    for (const k in ch) ch[k] = lerp(ch[k], loc[k], ww);
-    const walkTwist = Math.sin(ph) * (0.1 + 0.08 * ra) * ww;
+    ch.weapon = aimWeapon(ch, 2.05 + Math.sin(w - 1.0) * 0.04);
+    // ---- locomotion: a gait cycle that blends from a walk (long stance, heel strike, rolling over the foot) to a run
+    // (short stance, flight phase, heel kick, knee drive, forefoot landing). A planted foot moves back at exactly the
+    // body's speed and rolls about its heel / the ball of the foot, so feet never slide.
+    if (ww > 0.001) {
+      const ri = clamp((speed - 2) / 4, 0, 1), fast = clamp((speed - 6.2) / 3.5, 0, 1); // jog .. sprint, faster still
+      // walking: the stride is limited by the leg's reach (short legs => quick steps); running: 3.2..3.7 steps a second,
+      // the stride grows with speed while the ground contact stays within reach, so faster running = longer flight
+      const cad = lerp(3.2, 3.7, clamp((speed - 2.5) / 3.5, 0, 1)) + 0.3 * fast;
+      const sRun = Math.max(1.1 * s, 2 * speed / cad), dRun = Math.min(0.42 * sRun, 0.6 * s);
+      const stride = lerp(0.98 * s, sRun, ra); // metres per cycle (two steps)
+      const duty = lerp(0.6, dRun / sRun, ra); // share of the cycle a foot is on the ground
+      this.phase = (this.phase + speed * dt / stride) % 1;
+      const p = this.phase, D = duty * stride, zOn = D * lerp(0.44, 0.38, ra), zOff = zOn - D;
+      const ball = 0.085 * s, hb = 0.05 * s, FH = M.footH;
+      // ankle offset (dz, dy) when the foot pitches about its heel (pitch > 0, toes up) or the ball (pitch < 0)
+      const roll = (pt) => (pt >= 0 ? [-hb * (1 - Math.cos(pt)) - FH * Math.sin(pt), FH * (Math.cos(pt) - 1) + hb * Math.sin(pt)] : [ball * (1 - Math.cos(pt)) - FH * Math.sin(pt), FH * (Math.cos(pt) - 1) - ball * Math.sin(pt)]);
+      const pOn = lerp(0.3, -0.06, ra), pOff = lerp(-0.6, lerp(-0.7, -0.85, ri), ra), pMid = lerp(-0.15, lerp(-0.3, -0.38, ri), ra);
+      const rOn = roll(pOn), rOff = roll(pOff);
+      const H = lerp(0.065, lerp(0.17, 0.34, ri), ra) * s, kH = lerp(0.9, lerp(0.75, 0.62, ri), ra);
+      const leg = (q) => { // q = 0: this foot lands
+        if (q < duty) {
+          const u = q / duty;
+          const pitch = pOn * (1 - smoothstep(0, lerp(0.18, 0.22, ra), u)) + pOff * smoothstep(lerp(0.62, 0.45, ra), 1, u);
+          const r = roll(pitch);
+          return [zOn - D * u + r[0], r[1], pitch, pitch < 0 ? -pitch : 0];
+        }
+        const u = (q - duty) / (1 - duty);
+        const e = smoothstep(0.08 * ra, 1 - 0.04 * ra, u);
+        const z = lerp(zOff + rOff[0], zOn + rOn[0], e) + ra * ri * 0.05 * s * Math.sin(Math.PI * smoothstep(0.55, 1, u));
+        const y = rOff[1] * (1 - smoothstep(0, 0.35, u)) + H * Math.sin(Math.PI * Math.pow(u, kH)) + rOn[1] * smoothstep(0.7, 1, u);
+        const pitch = lerp(lerp(pOff, pMid, smoothstep(0, 0.4, u)), pOn, smoothstep(0.62, 1, u));
+        return [z, y, pitch, -pOff * (1 - smoothstep(0, 0.25, u))];
+      };
+      const R = leg(p), Lg = leg((p + 0.5) % 1);
+      const c = TAU * p, cl = TAU * (p - 0.045); // arms follow the legs a moment later
+      const step = (p * 2) % 1; // 0 = a foot lands
+      const bounce = lerp(-Math.cos(TAU * (step - 0.06)) * 0.02, -Math.cos(TAU * (step - duty)) * lerp(0.024, 0.032, ri), ra) * s;
+      const lean = lerp(0.04, lerp(0.09, 0.2, ri), ra) + 0.06 * fast;
+      const swing = lerp(0.3, lerp(0.48, 0.68, ri), ra), elbow = lerp(0.3, lerp(1.2, 1.35, ri), ra);
+      const shield = this.shield ? 0.6 : 1;
+      const loc = {
+        torso: -lean - ra * 0.03 * Math.cos(TAU * (step - duty)), head: lean * 0.75 + 0.02 + Math.sin(TAU * step - 0.9) * 0.015,
+        upperArmB: lerp(0.02, 0.18, ra) + swing * shield * Math.cos(cl), foreArmB: (this.shield ? Math.max(elbow, 0.9) : elbow) + lerp(0.12, 0.35, ra) * Math.max(0, Math.cos(cl)),
+        upperArmF: wpn ? lerp(-0.02, lerp(-0.18, -0.3, ri), ra) - lerp(0.16, 0.22, ra) * Math.cos(cl) : lerp(0.02, 0.18, ra) - swing * Math.cos(cl),
+        foreArmF: wpn ? lerp(0.32, 0.45, ra) : elbow + lerp(0.12, 0.35, ra) * Math.max(0, -Math.cos(cl)),
+        weapon: 0, rootY: lerp(-0.022, lerp(-0.035, -0.045, ri), ra) * s + bounce, handYaw: wpn ? lerp(-0.22, -0.3, ra) : 0, rootX: 0, pelvis: 0,
+        footF: R[0], footB: Lg[0], liftF: R[1], liftB: Lg[1], pitchF: R[2], pitchB: Lg[2], toeF: R[3], toeB: Lg[3],
+        twist: 0, armZ: wpn ? lerp(0.15, 0.3, ra) : lerp(0.1, 0.2, ra), armLZ: lerp(0.1, 0.2, ra),
+        hipYaw: lerp(0.1, lerp(0.12, 0.16, ri), ra) * Math.cos(c), hipRoll: -lerp(0.05, 0.03, ra) * Math.cos(TAU * (p - duty / 2)), hipX: -lerp(0.018, 0.007, ra) * s * Math.cos(TAU * (p - duty / 2)),
+      };
+      if (wpn) loc.weapon = aimWeapon(loc, lerp(2.3, lerp(3.4, 4.0, ri), ra)); // walk: blade forward-down; run: trailing low behind
+      for (const k in ch) ch[k] = lerp(ch[k], loc[k], ww);
+    }
     // guard (sword held across, shield raised)
     this.guardW = damp(this.guardW, st.guard ? 1 : 0, 18, dt);
-    if (this.guardW > 0.001) { const g = this.guardW; const gp = { torso: -0.06, upperArmF: 1.2 + Math.sin(w) * 0.02, foreArmF: 1.45, weapon: -2.2, upperArmB: this.shield ? 1.25 : 0.85, foreArmB: this.shield ? 0.55 : 1.35, rootY: ch.rootY - 0.05 * s, footF: Math.max(ch.footF, 0.12 * s), footB: Math.min(ch.footB, -0.11 * s), armZ: -0.15, armLZ: this.shield ? -0.1 : 0.1 }; for (const k in gp) ch[k] = lerp(ch[k], gp[k], g); }
-    // airborne (jump)
-    if (this.airW > 0.001) { const g = this.airW; const ap = { torso: -0.12, upperArmF: 0.7, foreArmF: 0.9, upperArmB: 0.9, foreArmB: 0.8, footF: 0.12 * s, footB: -0.08 * s, liftF: 0.3 * s, liftB: 0.2 * s, rootY: 0 }; for (const k in ap) ch[k] = lerp(ch[k], ap[k], g); }
+    if (this.guardW > 0.001) { const g = this.guardW; const gp = { handYaw: 0, torso: -0.06, upperArmF: 1.2 + Math.sin(w) * 0.02, foreArmF: 1.45, weapon: -2.2, upperArmB: this.shield ? 1.25 : 0.85, foreArmB: this.shield ? 0.55 : 1.35, rootY: ch.rootY - 0.05 * s, footF: lerp(Math.max(ch.footF, 0.12 * s), ch.footF, this.walkW), footB: lerp(Math.min(ch.footB, -0.11 * s), ch.footB, this.walkW), armZ: -0.15, armLZ: this.shield ? -0.1 : 0.1 }; for (const k in gp) ch[k] = lerp(ch[k], gp[k], g); }
+    // airborne (jump): one knee drawn up, toes pointed
+    if (this.airW > 0.001) { const g = this.airW; const ap = { handYaw: wpn ? -0.15 : 0, torso: -0.12, upperArmF: 0.7, foreArmF: 0.9, upperArmB: 0.9, foreArmB: 0.8, footF: 0.14 * s, footB: -0.1 * s, liftF: 0.32 * s, liftB: 0.16 * s, pitchF: -0.3, pitchB: -0.5, toeF: 0, toeB: 0, rootY: 0, hipYaw: 0, hipRoll: 0, hipX: 0 }; for (const k in ap) ch[k] = lerp(ch[k], ap[k], g); }
     // actions
     const c = this.act.update(dt);
     let yaw = 0;
@@ -108,54 +152,61 @@ export class HumanoidAnimator {
       const wg = this.act.weight(c); const T = c.def.tracks;
       for (const k in T) { const v = this.act.sample(c, T[k]); const val = (k === 'rootX' || k === 'rootY' || k.startsWith('foot') || k.startsWith('lift')) ? v * s : v; ch[k] = lerp(ch[k] ?? 0, val, wg); }
       const X = EXTRA[c.name]; if (X) for (const k in X) ch[k] = lerp(ch[k] ?? 0, this.act.sample(c, X[k]), wg);
+      for (const k of ['pitchF', 'pitchB', 'toeF', 'toeB', 'hipYaw', 'hipRoll', 'hipX', 'handYaw']) ch[k] *= 1 - wg;
       if (c.def.spin) { const [s0, s1, n] = c.def.spin; const u = c.u; if (u > s0 && u < s1) yaw = ((u - s0) / (s1 - s0)) * TAU * Math.ceil(n / 2); }
     }
     this.yaw = yaw;
+    const walkTwist = ch.hipYaw; // gait pelvis yaw (faded out during actions)
     if (this.hurtT > 0) { const k = Math.pow(this.hurtT, 1.4); ch.torso += 0.28 * k; ch.head += 0.38 * k; ch.upperArmF -= 0.25 * k; ch.upperArmB += 0.45 * k; ch.rootX -= 0.06 * k * s; ch.rootY -= 0.03 * k * s; ch.twist += 0.25 * k; this.hurtT = Math.max(0, this.hurtT - dt / 0.32); }
     let dead = 0;
     if (this.deadT >= 0) { this.deadT = Math.min(1, this.deadT + dt / 0.6); dead = 1 - Math.pow(1 - this.deadT, 3); ch.torso += 0.5 * dead; ch.head += 0.4 * dead; ch.upperArmF += 1.0 * dead; ch.upperArmB += 1.3 * dead; }
     // ---- apply to joints
     const R = (bone) => bone.userData.rest;
     b.root.rotation.set(-1.35 * dead, 0, 0);
-    b.hips.position.set(0, R(b.hips).y + ch.rootY, ch.rootX);
-    b.hips.rotation.set(-ch.pelvis, walkTwist, Math.sin(ph) * 0.03 * ww);
-    b.spine.rotation.set(-ch.torso * 0.55, -walkTwist * 1.6 + ch.twist * 0.6, -Math.sin(ph) * 0.025 * ww);
-    b.chest.rotation.set(-ch.torso * 0.45, ch.twist * 0.4, 0);
-    b.neck.rotation.set(-ch.head * 0.35, -ch.twist * 0.3 + this.look * 0.4, 0);
-    b.head.rotation.set(-ch.head * 0.65 + (1 - ww) * Math.sin(w * 0.5) * 0.02, -ch.twist * 0.3 + this.look * 0.6 + walkTwist * 0.5, Math.sin(w * 0.7 + 1) * 0.02);
-    b.armR.rotation.set(-ch.upperArmF, 0, -ch.armZ); b.foreR.rotation.set(-ch.foreArmF, 0, 0); b.handR.rotation.set(0, 0, 0);
+    b.hips.position.set(ch.hipX, R(b.hips).y + ch.rootY, ch.rootX);
+    b.hips.rotation.set(-ch.pelvis, walkTwist, ch.hipRoll);
+    b.spine.rotation.set(-ch.torso * 0.55, -walkTwist * 1.5 + ch.twist * 0.6, -ch.hipRoll * 0.6);
+    b.chest.rotation.set(-ch.torso * 0.45, -walkTwist * 0.25 + ch.twist * 0.4, -ch.hipRoll * 0.3);
+    b.neck.rotation.set(-ch.head * 0.35, -ch.twist * 0.3 + this.look * 0.4 + walkTwist * 0.35, 0);
+    b.head.rotation.set(-ch.head * 0.65 + (1 - ww) * Math.sin(w * 0.5) * 0.02, -ch.twist * 0.3 + this.look * 0.6 + walkTwist * 0.4, Math.sin(w * 0.7 + 1) * 0.02 * (1 - ww));
+    b.armR.rotation.set(-ch.upperArmF, 0, -ch.armZ); b.foreR.rotation.set(-ch.foreArmF, 0, 0); b.handR.rotation.set(0, ch.handYaw, 0);
     b.weapon.rotation.set(this.weaponRest - ch.weapon, 0, 0);
     b.armL.rotation.set(-ch.upperArmB, 0, ch.armLZ); b.foreL.rotation.set(-ch.foreArmB, 0, 0);
-    // legs: 2-bone IK in the sagittal (z, y) plane, feet kept flat
-    if (!this.meta.longSkirt) {
+    // legs: 2-bone IK in the sagittal (z, y) plane; the foot pitches (heel strike / push-off) and the toes bend
+    if (!M.longSkirt) {
       const hipH = R(b.hips).y + ch.rootY + (b.thighR.userData.rest.y);
-      for (const [side, f, lift] of [['R', ch.footF, ch.liftF], ['L', ch.footB, ch.liftB]]) {
-        const th = b['thigh' + side], sn = b['shin' + side], ft = b['foot' + side];
-        const L1 = this.meta.thigh, L2 = this.meta.shin;
-        let dz = f + ch.rootX * 0 - ch.rootX, dy = (lift + this.meta.footH) - hipH; // relative to hip joint
-        dz = f - ch.rootX * 0; // foot targets are in model space; hip is at z = rootX
-        dz = f - ch.rootX;
+      for (const [side, f, lift, pitch, toe] of [['R', ch.footF, ch.liftF, ch.pitchF, ch.toeF], ['L', ch.footB, ch.liftB, ch.pitchB, ch.toeB]]) {
+        const th = b['thigh' + side], sn = b['shin' + side], ft = b['foot' + side], tb = b['toe' + side];
+        const L1 = M.thigh, L2 = M.shin;
+        const sd = side === 'R' ? -1 : 1, hx = Math.abs(th.userData.rest.x);
+        let dz = f - ch.rootX + sd * hx * Math.sin(walkTwist), dy = (lift + M.footH) - (hipH + sd * hx * Math.sin(ch.hipRoll)); // foot target relative to the (yawed, rolled) hip joint
         let D = Math.hypot(dz, dy); const maxD = (L1 + L2) * 0.999; if (D > maxD) { dz *= maxD / D; dy *= maxD / D; D = maxD; } D = Math.max(D, Math.abs(L1 - L2) + 0.01);
         const ux = dz / D, uy = dy / D; const aa = (L1 * L1 - L2 * L2 + D * D) / (2 * D); const hh = Math.sqrt(Math.max(0, L1 * L1 - aa * aa));
         const kz = ux * aa - uy * hh, ky = uy * aa + ux * hh; // knee forward
         const thighAng = Math.atan2(kz, -ky); // angle from straight down, forward positive
         const shinAng = Math.atan2(dz - kz, -(dy - ky)) - thighAng;
         const hipPitch = -ch.pelvis;
-        th.rotation.set(-thighAng - hipPitch, 0, (side === 'R' ? -1 : 1) * 0.02);
+        const inward = (side === 'R' ? -1 : 1) * (0.02 - 0.05 * ra * ww); // running feet land closer to the midline
+        th.rotation.set(-thighAng - hipPitch, -walkTwist * 0.6, inward - ch.hipRoll);
         sn.rotation.set(-shinAng, 0, 0);
-        ft.rotation.set(thighAng + shinAng, 0, 0);
+        ft.rotation.set(thighAng + shinAng - pitch, 0, 0);
+        if (tb) tb.rotation.set(-toe, 0, 0);
         if (dead) { th.rotation.x -= 0.6 * dead; sn.rotation.x += 0.9 * dead; }
       }
     }
+    // footsteps (for dust and sounds): a foot touches down
+    const prevF = this._contactF ?? ch.liftF; this.stepped = ww > 0.5 && speed > 1 && ((prevF > 0.01 && ch.liftF <= 0.01) || ((this._contactB ?? ch.liftB) > 0.01 && ch.liftB <= 0.01)); this._contactF = ch.liftF; this._contactB = ch.liftB;
     // secondary motion
     this.vx = damp(this.vx, clamp(speed / 6, 0, 1), 6, dt);
     const flutter = Math.sin(this.t * 9.5) * 0.06 * this.vx + Math.sin(this.t * 1.9) * 0.03;
     const body = ch.torso + ch.pelvis;
-    b.hair1.rotation.set(this.sHair.step(0.15 + 0.45 * this.vx + (ch.head - 0.03) * 0.8 - flutter + ch.rootY * 2 + this.airW * 0.3, dt), Math.sin(this.t * 1.3) * 0.05, 0);
-    b.hair2.rotation.set(this.sHair2.step(0.1 + 0.3 * this.vx - flutter * 0.8, dt), 0, 0);
-    b.cape.rotation.set(this.sCape.step(0.05 + 0.75 * this.vx + body * 0.9 - flutter * 1.4 + this.airW * 0.4 + dead * 0.4, dt), 0, 0);
-    b.tail.rotation.set(this.sTail.step(0.04 + 0.5 * this.vx + ch.pelvis * 0.8 - flutter + (c ? ch.torso * 0.4 : 0), dt), walkTwist * 0.5, 0);
-    b.skirt.rotation.set(this.sSkirt.step(0.12 * this.vx - flutter * 0.5 + ch.pelvis * 0.5, dt), 0, 0);
+    const bob = ch.rootY / s;
+    b.hair1.rotation.set(this.sHair.step(0.15 + 0.45 * this.vx + (ch.head - 0.03) * 0.8 - flutter + bob * 2 + this.airW * 0.3, dt), Math.sin(this.t * 1.3) * 0.05 - walkTwist * 0.4, 0);
+    b.hair2.rotation.set(this.sHair2.step(0.1 + 0.3 * this.vx - flutter * 0.8 - bob * 1.5, dt), 0, 0);
+    b.cape.rotation.set(this.sCape.step(0.05 + 0.58 * this.vx + body * 0.45 - flutter * 1.4 + this.airW * 0.4 + dead * 0.4, dt), -walkTwist * 0.5, 0);
+    b.tail.rotation.set(this.sTail.step(0.04 + 0.3 * this.vx + ch.pelvis * 0.8 - flutter * 0.7 - bob * 1.2 + (c ? ch.torso * 0.4 : 0), dt), walkTwist * 0.3, 0);
+    if (b.tail2) b.tail2.rotation.set(this.sTail2.step(0.03 + 0.2 * this.vx - flutter * 0.9 - bob * 2 + this.airW * 0.3, dt), 0, 0);
+    b.skirt.rotation.set(this.sSkirt.step(0.12 * this.vx - flutter * 0.5 + ch.pelvis * 0.5 - bob, dt), walkTwist * 0.4, 0);
   }
 }
 

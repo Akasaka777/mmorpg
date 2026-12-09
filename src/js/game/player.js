@@ -21,7 +21,7 @@ export class Player extends Actor {
     this.state = 'move'; this.combo = 0; this.comboWindow = 0; this.queued = false;
     this.parryT = 0; this.parryCd = 0; this.dodgeT = 0; this.dodgeCd = 0; this.iframe = 0; this.dodgeDir = [0, 1];
     this.cd = {}; this.counterT = 0; this.lastStandCd = 0; this.hurtT = 0; this.dashT = 0; this.hitSet = new Set();
-    this.moveDir = [0, 0]; this.ghostT = 0; this.stepT = 0; this.invuln = 0; this.fortressT = 0; this.combatT = 99;
+    this.moveDir = [0, 0]; this.ghostT = 0; this.invuln = 0; this.fortressT = 0; this.combatT = 99;
     this.refreshTrail();
   }
   static gearOf(save) { const o = {}; for (const s of SLOTS) o[s] = equippedItem(save, s); return o; }
@@ -116,8 +116,9 @@ export class Player extends Actor {
     this.speed = free && !this.airborne ? Math.hypot(this.vx, this.vz) : 0;
     if (allowTurn && has && (this.state === 'move' || this.state === 'drink')) this.turnTo(Math.atan2(wx, wz), 14, dt);
     if (this.state === 'guard') { const t = g.nearestEnemy(this, 9); if (t) this.turnTo(this.angleTo(t), 10, dt); else if (has) this.turnTo(Math.atan2(wx, wz), 10, dt); }
-    if (this.speed > 3) { this.stepT -= dt * this.speed; if (this.stepT <= 0) { this.stepT = 2.2; g.fx.dust(new THREE.Vector3(this.x, this.y + 0.05, this.z), 2, g.area && g.area.theme ? g.area.theme.path : '#d8ccb0'); g.audio.play('step', { vol: 0.18, rate: rand(0.9, 1.15) }); } }
     this.syncPuppet(dt, { speed: this.speed, guard: (this.state === 'guard' && !this.anim.acting) || this.fortressT > 0, air: this.airborne });
+    // footfalls come from the run cycle itself: a puff of dust and a step sound each time a foot lands
+    if (this.speed > 3 && this.anim.stepped) { g.fx.dust(new THREE.Vector3(this.x, this.y + 0.05, this.z), 2, g.area && g.area.theme ? g.area.theme.path : '#d8ccb0'); g.audio.play('step', { vol: 0.16, rate: rand(0.9, 1.15) }); }
   }
   jump() { this.vy = 7.4; this.lift = 0.01; this.game.audio.play('dodge', { vol: 0.5, rate: 1.3 }); this.game.fx.dust(new THREE.Vector3(this.x, this.y + 0.05, this.z), 4); }
   skillKey(I) {

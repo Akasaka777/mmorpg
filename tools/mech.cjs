@@ -270,6 +270,30 @@ const out = process.argv[2] || '.';
   });
   ok('v2.4 round island: ~2 km across (~3.1M m²), country size unchanged (~377k m²), wide wild; bounds follow the coast', ct.country > 360 && ct.country < 395 && ct.island > 3000 && ct.island < 3300 && ct.wild > 2600 && ct.north[1] > -1600 && ct.north[1] < -1570 && ct.side[0] > 980 && ct.side[0] < 1000 && ct.south[1] > 400 && ct.south[1] < 420 && ct.ratio > 0.1 && ct.ratio < 0.3, JSON.stringify(ct));
   ok('country walled all round (curved wall blocks), revealed on the map, monsters kept out; tower and zones in the wild', ct.clamp && ct.clamp[1] < -160 && ct.clampE && Math.hypot(ct.clampE[0], ct.clampE[1]) > 398 && ct.clampOut === null && Math.abs(Math.hypot(ct.wall[0], ct.wall[1]) - 398) > 1.2 && Math.abs(ct.wallS[1] - 398) > 1.2 && ct.fog && ct.tower && ct.zones && ct.areaOut !== ct.area, JSON.stringify(ct));
+  // --- v2.5 natural walk / run cycle on the player's own rig: planted feet move with the ground (no sliding),
+  // footfalls at a natural cadence, a flight phase when running; toe and lower coat-tail joints exist
+  const gait = await ev(() => {
+    const g = window.__AG.game, P = g.player, an = P.anim, m = P.model, M = an.meta, s = an.s; const V = m.root.position.constructor;
+    const pt = (bone, x, y, z) => { const v = new V(x, y, z); m.b[bone].localToWorld(v); return m.root.worldToLocal(v); };
+    const res = { bones: !!(m.b.toeR && m.b.toeL && m.b.tail2) };
+    for (const sp of [1.4, 6]) {
+      const errs = []; let prev = null, steps = 0, air = 0;
+      for (let i = 0; i < 360; i++) {
+        an.update(1 / 60, { speed: sp }); m.root.updateMatrixWorld(true);
+        const f = ['R', 'L'].flatMap((k) => [pt('toe' + k, 0, -0.016, 0), pt('foot' + k, 0, -M.footH, -0.05 * s)]);
+        if (i >= 120) {
+          if (prev) for (let j = 0; j < 4; j++) if (f[j].y < 0.004 && prev[j].y < 0.004) errs.push(Math.abs((f[j].z - prev[j].z) * 60 + sp));
+          if (Math.min(f[0].y, f[1].y) > 0.01 && Math.min(f[2].y, f[3].y) > 0.01) air++; if (an.stepped) steps++;
+        }
+        prev = f;
+      }
+      errs.sort((a, b) => a - b);
+      res[sp < 3 ? 'walk' : 'run'] = { slide: +(errs[errs.length >> 1] / sp).toFixed(3), stepsPerSec: +(steps / 4).toFixed(2), air: +(air / 240).toFixed(2) };
+    }
+    for (let i = 0; i < 30; i++) an.update(1 / 60, { speed: 0 });
+    return res;
+  });
+  ok('v2.5 run cycle: planted feet keep pace with the ground (no sliding), natural cadence, flight phase when running', gait.bones && gait.walk.slide < 0.06 && gait.run.slide < 0.06 && gait.walk.stepsPerSec > 2 && gait.walk.stepsPerSec < 3.4 && gait.run.stepsPerSec > 3.2 && gait.run.stepsPerSec < 4.4 && gait.walk.air === 0 && gait.run.air > 0.3, JSON.stringify(gait));
   // --- v2.2 duel: party members only watch from outside the arena; victory pose ends; the arena can be left
   const dw = await ev(() => { const g = window.__AG.game, s = g.save; s.party = ['yukito']; g.spawnParty(); g.startDuel({ id: 'bram', name: 'テスト', cast: 'guard' }); return !!g.duel; });
   await fast(2500, 4);

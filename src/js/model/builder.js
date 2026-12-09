@@ -111,6 +111,9 @@ function makeBodyMaterial() {
         if (uDissolve > 0.0 && dn < uDissolve) discard;`)
       .replace('#include <opaque_fragment>', `#include <opaque_fragment>
         gl_FragColor.rgb = mix(gl_FragColor.rgb, vColor.rgb * 1.15, vGlow);
+        // stepped rim light: a thin bright band along the silhouette, the way cel-shaded art separates a figure from the scene
+        float agRim = 1.0 - clamp(dot(normalize(normal), normalize(vViewPosition)), 0.0, 1.0);
+        gl_FragColor.rgb += smoothstep(0.7, 0.76, agRim) * 0.13 * vec3(1.0, 0.96, 0.88) * (1.0 - vGlow);
         gl_FragColor.rgb *= uTint;
         gl_FragColor.rgb = mix(gl_FragColor.rgb, uFlashColor, uFlash);
         if (uDissolve > 0.0 && dn < uDissolve + 0.06) gl_FragColor.rgb = uEdgeColor;`);

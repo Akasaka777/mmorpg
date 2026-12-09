@@ -141,6 +141,8 @@ function gallery(R) {
     m.root.rotation.y = Number(params.get('yaw') || 0.6);
     scene.add(m.root); list.push({ m, an, id });
   });
+  window.__galList = list;
+  window.__gal = list.map((o) => ({ id: o.id, tris: o.m.mesh.geometry.attributes.position.count / 3, hull: o.m.outline ? o.m.outline.geometry.attributes.position.count / 3 : 0 }));
   const cam = R.camera; const rows = Math.ceil(ids.length / cols); const zoom = Number(params.get('zoom') || 1);
   const ly = Number(params.get('ly') || 0.85); cam.position.set(0, (1.4 + rows * 0.5) / zoom + ly - 0.35, (6 + rows * 1.5 + cols * 0.4) / zoom); cam.lookAt(0, ly, -(rows - 1) * 1.2);
   R.followShadow(new THREE.Vector3(0, 0, 0));
@@ -164,7 +166,7 @@ function fieldTest(R) {
   else if (view === 'gate') { cam.position.set(tc[0], 8, tc[1] - 60); cam.lookAt(tc[0], 3, tc[1] - 20); }
   R.followShadow(new THREE.Vector3(cam.position.x, 0, cam.position.z - 20)); R.render(); window.__ready = true;
 }
-window.AG_VERSION = '2.4.0';
+window.AG_VERSION = '2.5.0';
 // debug helpers exposed for automated testing
 window.__dbg = {
   steps: 1,
