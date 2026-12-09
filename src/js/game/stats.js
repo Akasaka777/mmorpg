@@ -42,7 +42,9 @@ export function migrateSave(s) {
   }
   // v2.2 guilds: older saves only had an own guild (its members were the party) -> own guild with no members yet
   if (s.guild && !s.guild.kind) s.guild = { ...s.guild, kind: 'own', members: [], applicants: [], settings: { recruit: 'approval', minLv: 1, weapon: 'any', note: '' } };
-  s.explored = s.explored || {}; s.towers = s.towers || {}; s.party = s.party || []; s.messages = s.messages || []; s.skillSet = s.skillSet || [null, null, null, null]; s.duelWins = s.duelWins || 0;
+  // v2.3: the field map changed, so the old explored grids ('f' + floor) are dropped (new keys 'w' + floor)
+  s.explored = s.explored || {}; for (const k of Object.keys(s.explored)) if (/^f\d+$/.test(k)) delete s.explored[k];
+  s.towers = s.towers || {}; s.party = s.party || []; s.messages = s.messages || []; s.skillSet = s.skillSet || [null, null, null, null]; s.duelWins = s.duelWins || 0;
   if (!s.skills.core) s.skills.core = 1;
   return s;
 }

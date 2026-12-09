@@ -31,6 +31,14 @@ export class Fog {
     if (changed) this.dirty = true; return changed;
   }
   revealAll() { this.cells.fill(1); this.redraw(); this.dirty = true; }
-  ratio() { let n = 0; for (const c of this.cells) n += c; return n / this.cells.length; }
+  // explored share; with mask(x, z) only the cells whose centre passes the mask count (e.g. only the island)
+  ratio(mask = null) {
+    if (!mask) { let n = 0; for (const c of this.cells) n += c; return n / this.cells.length; }
+    if (!this._mask || this._maskFn !== mask) {
+      const N = this.N; this._maskFn = mask; this._mask = [];
+      for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const cx = (i + 0.5) / N * this.world - this.world / 2 + this.ox, cz = (j + 0.5) / N * this.world - this.world / 2 + this.oz; if (mask(cx, cz)) this._mask.push(j * N + i); }
+    }
+    let n = 0; for (const k of this._mask) n += this.cells[k]; return this._mask.length ? n / this._mask.length : 0;
+  }
   serialize() { const bytes = new Uint8Array(Math.ceil(this.cells.length / 8)); for (let i = 0; i < this.cells.length; i++) if (this.cells[i]) bytes[i >> 3] |= 1 << (i & 7); let s = ''; for (const b of bytes) s += String.fromCharCode(b); return btoa(s); }
 }

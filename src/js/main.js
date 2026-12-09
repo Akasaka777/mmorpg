@@ -164,7 +164,7 @@ function fieldTest(R) {
   else if (view === 'gate') { cam.position.set(tc[0], 8, tc[1] - 60); cam.lookAt(tc[0], 3, tc[1] - 20); }
   R.followShadow(new THREE.Vector3(cam.position.x, 0, cam.position.z - 20)); R.render(); window.__ready = true;
 }
-window.AG_VERSION = '2.2.0';
+window.AG_VERSION = '2.3.0';
 // debug helpers exposed for automated testing
 window.__dbg = {
   steps: 1,

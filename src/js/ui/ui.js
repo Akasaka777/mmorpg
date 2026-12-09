@@ -174,7 +174,7 @@ export class UI {
     g.fillStyle = '#141a2e'; g.fillRect(0, 0, N, N); g.imageSmoothingEnabled = true;
     g.drawImage(data.canvas, 0, 0, N, N);
     if (fog) g.drawImage(fog.canvas, 0, 0, N, N);
-    if (A.kind === 'field') { g.strokeStyle = 'rgba(232,196,106,0.35)'; g.lineWidth = 3; g.setLineDash([6, 8]); g.beginPath(); g.arc(tx(0), tz(0), 398 * s, 0, 7); g.stroke(); g.setLineDash([]); }
+    if (A.kind === 'field') { g.strokeStyle = 'rgba(232,196,106,0.35)'; g.lineWidth = 3; g.setLineDash([6, 8]); if (A.drawOutline) A.drawOutline(g, tx, tz, s, -2); else { g.beginPath(); g.arc(tx(0), tz(0), 398 * s, 0, 7); } g.stroke(); g.setLineDash([]); }
     g.strokeStyle = 'rgba(255,255,255,0.05)'; g.lineWidth = 1; for (let i = 1; i < 10; i++) { g.beginPath(); g.moveTo(i * N / 10, 0); g.lineTo(i * N / 10, N); g.moveTo(0, i * N / 10); g.lineTo(N, i * N / 10); g.stroke(); }
     const label = (x, z, t, col = '#fff6dc', size = 22) => { g.font = `800 ${size}px AGRound, sans-serif`; g.textAlign = 'center'; g.lineWidth = 6; g.strokeStyle = 'rgba(20,14,26,0.9)'; g.strokeText(t, tx(x), tz(z)); g.fillStyle = col; g.fillText(t, tx(x), tz(z)); };
     const glyph = (x, z, fn, sc = 1.4) => { g.save(); g.translate(tx(x), tz(z)); g.scale(sc, sc); fn(); g.restore(); };

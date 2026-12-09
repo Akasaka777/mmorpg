@@ -48,7 +48,15 @@ export class CollisionWorld {
           }
         }
       }
-      if (this.bounds) { const b = this.bounds; if (b.type === 'circle') { const dx = x - b.x, dz = z - b.z, d = Math.hypot(dx, dz); if (d > b.r - r) { x = b.x + dx / d * (b.r - r); z = b.z + dz / d * (b.r - r); } } }
+      if (this.bounds) {
+        const b = this.bounds;
+        if (b.type === 'circle') { const dx = x - b.x, dz = z - b.z, d = Math.hypot(dx, dz); if (d > b.r - r) { x = b.x + dx / d * (b.r - r); z = b.z + dz / d * (b.r - r); } }
+        else if (b.type === 'circles') { // union of discs: stay inside at least one of them
+          let best = null, bo = 1e9;
+          for (const c of b.list) { const dx = x - c.x, dz = z - c.z, d = Math.hypot(dx, dz), over = d - (c.r - r); if (over <= 0) { best = null; break; } if (over < bo) { bo = over; best = [c, dx, dz, d]; } }
+          if (best) { const [c, dx, dz, d] = best; x = c.x + dx / d * (c.r - r); z = c.z + dz / d * (c.r - r); }
+        }
+      }
       if (!moved) break;
     }
     return [x, z];
