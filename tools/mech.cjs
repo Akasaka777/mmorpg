@@ -2,7 +2,7 @@
 // combat defence, results popup, stats, sword-skill set, weapon types, smith, shop, potion, gear, guild,
 // jump / dodge / camera look-up, minimap orientation, wall push-back, fog of war, party, duel, ring menu,
 // developer mode, save & continue, level cap / EXP table (v2.7), field relief and the terraced country (v2.8),
-// stamina and the kingdom's services (v2.9).
+// stamina and the kingdom's services (v2.9), guard / parry motions per weapon and black eyes (v2.9.1).
 const { chromium } = require('playwright');
 const out = process.argv[2] || '.';
 (async () => {
@@ -14,7 +14,9 @@ const out = process.argv[2] || '.';
   const ok = (name, cond, extra = '') => { if (!cond) fails++; console.log((cond ? 'PASS ' : 'FAIL ') + name + (extra ? '  ' + extra : '')); };
   const fast = async (ms, n = 6) => { await ev((n) => { window.__dbg.steps = n; }, n); await p.waitForTimeout(ms); await ev(() => { window.__dbg.steps = 1; }); };
   await p.goto('http://localhost:8080/'); await p.waitForFunction(() => window.__ready, null, { timeout: 90000 });
-  await ev(() => localStorage.clear()); await p.click('text=はじめから'); await p.waitForTimeout(400); await p.click('#cGo'); await p.waitForTimeout(1200);
+  await ev(() => localStorage.clear()); await p.click('text=はじめから'); await p.waitForTimeout(400);
+  const eyeSw = await ev(() => [...document.querySelectorAll('[data-k="eyes"]')].map((e) => e.dataset.v)); await p.click('[data-k="eyes"][data-v="#26222b"]').catch(() => {}); await p.waitForTimeout(300);
+  await p.click('#cGo'); await p.waitForTimeout(1200);
   await ev(() => { window.__dbg.steps = 10; });
   for (let i = 0; i < 100; i++) { const d = await ev(() => { const g = window.__AG.game, ui = window.__AG.ui; if (ui.narr.open) ui.advanceNarr(); if (ui.dlg.open) { ui.advanceDialog(); ui.advanceDialog(); } return g && !g.cutscene && !ui.narr.open; }); if (d && i > 3) break; await p.waitForTimeout(300); }
   await ev(() => { window.__dbg.steps = 1; });
@@ -511,6 +513,41 @@ const out = process.argv[2] || '.';
   const co = await ev(() => { const g = window.__AG.game, P = g.player, st = g.area.stations[2]; const r = { d: +Math.hypot(P.x - st.drop[0], P.z - st.drop[1]).toFixed(2), area: g.area.areaName(P.x, P.z), cr: g.save.cr }; g.addRenown(200); r.rank = g.renownRank(); r.fare = g.coachFare(); r.price = g.priceOf(100); window.__AG.ui.menus.openShop('buy'); r.shopNote = document.querySelector('.win').textContent.includes('5%引き'); window.__AG.ui.menus.close(); return r; });
   await p.screenshot({ path: out + '/m_v29_coach.png' });
   ok('v2.9 coach: rides to another station for 15 crowns; renown ranks make it free and give shop discounts', co.d < 1 && co.area.includes('王城') && cr2 - co.cr === 15 && co.rank === 2 && co.fare === 0 && co.price === 95 && co.shopNote, JSON.stringify({ cr2, co }));
+  // --- v2.9.1 guard: each weapon held its own way by IK (wrist and blade where the guard says), the off hand on the blade /
+  // the grip / the shield (raised and facing the front); parry, its follow-through, the block recoil and the guard break
+  const gp = await ev(() => {
+    const g = window.__AG.game, P = g.player, V = P.root.position.constructor; const out = {};
+    const frame = (A) => { A.m.root.updateMatrixWorld(true); const b = A.b, hp = b.hips.getWorldPosition(new V()), rq = A.m.root.getWorldQuaternion(new A.swQ.constructor()).invert();
+      const rel = (v) => { v.sub(hp).applyQuaternion(rq).divideScalar(A.s); return [-v.x, v.z, v.y]; }; const dir = (v) => { v.applyQuaternion(rq); return [-v.x, v.z, v.y]; };
+      const w = b.weapon, o = w.localToWorld(new V(0, 0, 0)); return { hand: rel(b.handR.getWorldPosition(new V())), handL: rel(b.handL.getWorldPosition(new V())), blade: dir(w.localToWorld(new V(0, 1, 0)).sub(o)), grip: rel(o.clone()), b, rq }; };
+    const dist = (a, c) => Math.hypot(a[0] - c[0], a[1] - c[1], a[2] - c[2]);
+    const hold = (n) => { for (let i = 0; i < n; i++) P.anim.update(1 / 60, { guard: true }); };
+    g.input.mouse.right = true; g.save.equipped.shield = null; // (earlier checks may have left a shield on)
+    for (const wt of ['sword', 'great', 'spear']) {
+      window.__dbg.gear(1, 1, wt); P.anim.setArmed(true); P.state = 'guard'; hold(50); const A = P.anim, f = frame(A), G = A.guard;
+      const dl = Math.hypot(...G.d), bd = Math.acos(Math.min(1, (f.blade[0] * G.d[0] + f.blade[1] * G.d[1] + f.blade[2] * G.d[2]) / dl));
+      const twoAt = A.twoGrip !== undefined ? f.grip.map((x, i) => x + f.blade[i] * A.twoGrip / A.s) : null;
+      out[wt] = { gw: +A.guardW.toFixed(2), hand: +dist(f.hand, G.h).toFixed(3), blade: +bd.toFixed(2), off: +(twoAt ? dist(f.handL, twoAt) : dist(f.handL, f.grip.map((x, i) => x + f.blade[i] * G.palm * A.meta.weaponLen / A.s))).toFixed(2) };
+    }
+    window.__dbg.gear(1, 1, 'sword'); window.__dbg.gearSlot('shield', 1); P.anim.setArmed(true); P.state = 'guard'; hold(50);
+    { const A = P.anim, f = frame(A), n = new V(1, 0, 0).applyQuaternion(A.b.shield.getWorldQuaternion(new A.swQ.constructor())).applyQuaternion(f.rq); out.shield = { set: A.guard === A.constructor.GUARD.shield, face: +n.z.toFixed(2), handL: +dist(f.handL, A.guard.off).toFixed(2) }; }
+    // the parry beats the blade out to the right (shield: the shield goes out); caught blows follow through, blocks recoil
+    P.state = 'guard'; P.anim.stop(); hold(20); const sh0 = frame(P.anim).handL; P.anim.play('parry'); for (let i = 0; i < 9; i++) P.anim.update(1 / 60, { guard: true });
+    out.shieldBeat = +(frame(P.anim).handL[1] - sh0[1]).toFixed(2);
+    window.__dbg.gear(1, 1, 'sword'); g.save.equipped.shield = null; P.recompute(); P.refreshLook(); P.anim.setArmed(true); P.state = 'guard'; hold(50);
+    const b0 = frame(P.anim).blade[0]; P.anim.play('parry'); for (let i = 0; i < 9; i++) P.anim.update(1 / 60, { guard: true }); out.beat = [+b0.toFixed(2), +frame(P.anim).blade[0].toFixed(2)];
+    const r = {}; const reset = () => { P.invuln = 0; P.iframe = 0; P.hp = P.stats.maxHp; P.sta = 100; P.exhausted = false; P.state = 'guard'; };
+    reset(); P.anim.stop(); r.block = P.takeHit({ dmg: 20 }); r.blockT = +P.anim.blockT.toFixed(2);
+    reset(); P.anim.stop(); P.parryT = 0.2; r.parry = P.takeHit({ dmg: 20 }); r.ok = P.anim.act.cur && P.anim.act.cur.name;
+    reset(); P.anim.play('parry'); P.parryT = 0; r.open = P.takeHit({ dmg: 20 });
+    reset(); P.anim.stop(); P.sta = 2; r.brk = P.takeHit({ dmg: 20 }); r.brkAct = P.anim.act.cur && P.anim.act.cur.name;
+    g.input.mouse.right = false; reset(); P.state = 'move'; P.anim.stop(); out.r = r; return out;
+  });
+  ok('v2.9.1 guard: each weapon holds its own guard (wrist and blade by IK, the off hand on the blade / the grip)', ['sword', 'great', 'spear'].every((k) => gp[k].gw > 0.95 && gp[k].hand < 0.06 && gp[k].blade < 0.12 && gp[k].off < 0.12), JSON.stringify({ sword: gp.sword, great: gp.great, spear: gp.spear }));
+  ok('v2.9.1 guard with a shield: the shield is raised in front and faces the foe; its parry pushes it out', gp.shield.set && gp.shield.face > 0.85 && gp.shield.handL < 0.08 && gp.shieldBeat > 0.03, JSON.stringify({ shield: gp.shield, beat: gp.shieldBeat }));
+  ok('v2.9.1 parry beats the blade from left to right; a caught blow follows through, a block recoils, a failed parry leaves an opening, no stamina breaks the guard', gp.beat[0] < -0.5 && gp.beat[1] > 0.1 && gp.r.block === 'guarded' && gp.r.blockT > 0.9 && gp.r.parry === 'parried' && gp.r.ok === 'parry_ok' && gp.r.open === 'hit' && gp.r.brk === 'guardbreak' && gp.r.brkAct === 'guard_break', JSON.stringify({ beat: gp.beat, r: gp.r }));
+  const eyes = await ev(() => window.__AG.game.save.app.eyes);
+  ok('v2.9.1 character creation: black eyes can be chosen', eyeSw.length === 6 && eyeSw[5] === '#26222b' && eyes === '#26222b', JSON.stringify({ eyeSw, eyes }));
   console.log(errs.join('\n') || 'no errors');
   console.log(fails ? `${fails} FAILED` : 'ALL PASSED');
   await b.close();

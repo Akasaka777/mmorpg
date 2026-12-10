@@ -1,7 +1,7 @@
 {
   "name": "ars-gladii",
   "productName": "Ars Gladii",
-  "version": "2.9.0",
+  "version": "2.9.1",
   "description": "Ars Gladii - 浮遊塔を昇るオンラインアクションRPG",
   "main": "electron/main.cjs",
   "author": "Ars Gladii Project",

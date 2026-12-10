@@ -243,6 +243,7 @@ html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
 .create input[type=text] { width: 100%; font-family: inherit; font-size: calc(var(--u) * 20); font-weight: 800; padding: calc(var(--u) * 8) calc(var(--u) * 12); border-radius: calc(var(--u) * 10); border: calc(var(--u) * 2.5) solid #2b1d29; background: #fff8e6; color: #2b1d29; outline: none; }
 .sw { display: flex; flex-wrap: wrap; gap: calc(var(--u) * 8); }
 .sw span { cursor: pointer; min-width: calc(var(--u) * 40); height: calc(var(--u) * 36); padding: 0 calc(var(--u) * 10); border-radius: calc(var(--u) * 9); border: calc(var(--u) * 2.5) solid #2b1d29; display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: calc(var(--u) * 13); background: rgba(255, 255, 255, 0.1); }
+.sw span[data-k="eyes"] { box-shadow: inset 0 0 0 calc(var(--u) * 2.5) rgba(255, 255, 255, 0.3); }
 .sw span.on { outline: calc(var(--u) * 3) solid var(--gold); outline-offset: calc(var(--u) * 2); }
 .death { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: calc(var(--u) * 24); background: radial-gradient(ellipse, rgba(60, 0, 10, 0.55), rgba(10, 0, 4, 0.92)); animation: fadein 1s; }
 .death h1 { font-size: calc(var(--u) * 46); font-weight: 900; color: #ff8a8a; text-shadow: 0 calc(var(--u) * 4) 0 #000; margin: 0; letter-spacing: calc(var(--u) * 6); }

@@ -16,7 +16,7 @@ export const HAIR_COLORS = [
 export const COAT_COLORS = [
   { name: '夜藍', c: '#2f4a8a' }, { name: '深紅', c: '#a83a3a' }, { name: '森緑', c: '#2f7a52' }, { name: '白銀', c: '#e8ecf2' }, { name: '漆黒', c: '#2e2a36' },
 ];
-export const EYE_COLORS = ['#3a6fc4', '#3d9a6a', '#b0603a', '#8a4fc0', '#c23a52'];
+export const EYE_COLORS = ['#3a6fc4', '#3d9a6a', '#b0603a', '#8a4fc0', '#c23a52', '#26222b'];
 
 export const RARITY_GLOW = ['', '#9ef0a0', '#8fd0ff', '#d59bff', '#ffd36b'];
 export const RARITY_METAL = ['#cfd8e3', '#d8e6dc', '#cfe3f5', '#e2d6f2', '#f5e7c4'];
@@ -156,7 +156,7 @@ export function townsfolkType(seed, civ) {
   const wtypes = ['sword', 'spear', 'staff', 'rapier', 'katana', 'mace', 'dagger', 'great'];
   const wt = wtypes[r(wtypes.length)];
   const sp = {
-    body: BODY[fem ? 'female' : 'hero'], female: fem, hair: { style: styles[r(3)], color: HAIR_COLORS[r(6)].c }, eyes: EYE_COLORS[r(5)],
+    body: BODY[fem ? 'female' : 'hero'], female: fem, hair: { style: styles[r(3)], color: HAIR_COLORS[r(6)].c }, eyes: EYE_COLORS[r(EYE_COLORS.length)],
     outfit: r(3) === 0 ? { type: 'leather', main: coats[r(7)], trim: '#d6b25a', scarf: r(2) ? '#e8e2d0' : undefined } : { type: 'coat', main: coats[r(7)], sub: '#efe9dc', trim: '#d6b25a', coatTail: r(2) === 1, tailLen: 0.38 },
     legs: { pants: ['#3b3346', '#4a3a2a', '#2a3a4a'][r(3)], boots: ['#5a3f33', '#3a2a22'][r(2)] },
     weapon: wt === 'staff' ? { type: 'staff', len: 0.9, gem: '#7fd6ff' } : { type: wt }, sheath: true,

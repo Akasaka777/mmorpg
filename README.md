@@ -3,7 +3,7 @@
 空に浮かぶ百の島々と、それを貫く白亜の塔《アルス・スパイア》。
 ログアウトを封じられたVRMMOの世界で、剣の技《アルス》だけを頼りに百層の頂を目指す、オンラインアクションRPG です。
 
-**現在のバージョン：v2.9.0**（変更履歴は [CHANGELOG.md](CHANGELOG.md)）
+**現在のバージョン：v2.9.1**（変更履歴は [CHANGELOG.md](CHANGELOG.md)）
 
 > 本作のキャラクター・世界観・ストーリー・UI・ロゴ・音楽・効果音はすべてオリジナルです。
 > 「VRMMOに閉じ込められ、百層の塔を昇る」というジャンルの物語を、独自の設定（管理AI《オルド》、受付嬢ミラの秘密、相棒リオ など）で描いています。
@@ -13,6 +13,10 @@
 
 | | |
 |---|---|
+| ![武器ごとのガードの構え](docs/screenshots/guard_stances.jpg) | ![パリィのモーション](docs/screenshots/parry_motion.jpg) |
+| ガードの構えは武器種ごとに違う（上：左から片手直剣・短剣・片手棍・細剣・刀剣・両手剣・槍。下：盾を持つと、盾を前に出して武器は肩の高さで切っ先を前に向ける） | パリィ（左から ガード → 刃を引き寄せる → 踏み込んで弾く → 押さえる → 構えに戻る。上から片手直剣・盾・両手剣・槍。盾の時は盾で打ち払う） |
+| ![ガード中の反応](docs/screenshots/guard_reactions.jpg) | ![黒い瞳](docs/screenshots/eyes_black.jpg) |
+| ガード中の反応（左から 構え → 攻撃を受けて押し込まれる → パリィ成功で刃を振り抜く（2コマ） → ガードブレイクで武器を弾き上げられてよろめく（2コマ）） | キャラクター作成の瞳の色に**黒**を追加（左下は黒い瞳の顔のアップ） |
 | ![ダッシュ](docs/screenshots/stamina_sprint.jpg) | ![ガードブレイク](docs/screenshots/stamina_guardbreak.jpg) |
 | スタミナ：Shift長押しでダッシュ（HPの下の黄緑のゲージがスタミナ。ダッシュ中は減っていく） | スタミナ切れでガードすると**ガードブレイク**（ゲージが橙色の間は回復待ち） |
 | ![王城の書記官と王国の手配書](docs/screenshots/royal_clerk.jpg) | ![王国の手配書](docs/screenshots/royal_menu.jpg) |
@@ -57,11 +61,11 @@
 ## 遊び方
 
 ### Windows
-1. `dist/ArsGladii-v2.9.0-win32-x64.zip`（GitHub の Releases からも入手可）を展開
+1. `dist/ArsGladii-v2.9.1-win32-x64.zip`（GitHub の Releases からも入手可）を展開
 2. `ArsGladii.exe` を起動（F11 でフルスクリーン切替）
 
 ### Linux
-1. `dist/ArsGladii-v2.9.0-linux-x64.zip` を展開
+1. `dist/ArsGladii-v2.9.1-linux-x64.zip` を展開
 2. `./ArsGladii` を起動
 
 ### ソースから起動（Windows / macOS / Linux）
@@ -197,7 +201,7 @@ electron/        デスクトップアプリ本体
 | `npm run audio` | BGM・効果音を再生成 |
 | `npm run dist:win` / `npm run dist:linux` | 配布用 zip を `dist/` に作成 |
 | `node tools/flow.cjs <dir>` | 第1〜4層を通しで自動プレイ（メインクエスト・塔の封印解除・塔の探索・階段での登頂・ボス）しスクリーンショット保存 |
-| `node tools/mech.cjs <dir>` | パリィ・ガード・回避・ジャンプ・カメラ・ミニマップ・壁際・武器種・納刀と抜刀・攻撃の振り（手首の軌道・刃の向き）・装備・武器ごとのスキルツリー（ズーム・移動・発動条件）・決闘・仲間・ギルド・塔の封印・王国・開発者モード・セーブ等を自動検証 |
+| `node tools/mech.cjs <dir>` | パリィ・ガード（武器ごとの構え・盾の向き・パリィの弾き）・回避・ジャンプ・カメラ・ミニマップ・壁際・武器種・納刀と抜刀・攻撃の振り（手首の軌道・刃の向き）・装備・武器ごとのスキルツリー（ズーム・移動・発動条件）・決闘・仲間・ギルド・塔の封印・王国・開発者モード・セーブ等を自動検証 |
 
 ---
 

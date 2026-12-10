@@ -119,12 +119,6 @@ export const BIPED_ACTIONS = {
       [0.68, [0.02, 0.4, 0.08], [0.04, 0.42, -0.9], 1, [0.6, -0.4, -0.6]],
       [0.84, [0.08, 0.3, 0.1], [0.1, 0.55, -0.83]],
       [1, [0.17, 0.17, 0], [0.21, 0.88, -0.43]]] },
-  parry: { dur: 0.36, events: { hit: 0.3 }, trail: [0.12, 0.45], blendIn: 0.02, tracks: {
-    torso: [[0, -0.05], [0.25, 0.12, 4], [0.6, 0.0], [1, -0.03]],
-    upperArmF: [[0, 1.25], [0.25, 2.5, 4], [0.6, 1.4], [1, 0.2]],
-    foreArmF: [[0, 1.5], [0.25, 0.5, 4], [1, 0.75]],
-    weapon: [[0, -2.38], [0.25, -0.5, 4], [0.6, -0.6], [1, 0]],
-    upperArmB: [[0, 0.8], [0.25, -0.6], [1, -0.08]], rootX: [[0, 0], [0.25, -0.06], [1, 0]] } },
   dodge: { dur: 0.34, blendIn: 0.02, tracks: {
     torso: [[0, -0.03], [0.2, -0.5, 1], [0.7, -0.4], [1, -0.03]], head: [[0, 0.03], [0.2, 0.3], [1, 0.03]],
     upperArmF: [[0, 0.2], [0.2, -0.5, 1], [0.7, -0.4], [1, 0.2]], foreArmF: [[0, 0.75], [0.2, 1.3], [1, 0.75]],
@@ -331,6 +325,63 @@ BIPED_ACTIONS.arts_bash = { free: true, dur: 0.5, events: { hit: 0.4 }, tracks: 
   torso: [[0, -0.03], [0.3, 0.15], [0.42, -0.3, 4], [1, -0.03]], upperArmB: [[0, -0.08], [0.3, 0.4], [0.42, 1.5, 4], [0.7, 1.4], [1, -0.08]], foreArmB: [[0, 0.3], [0.3, 1.2], [0.42, 0.2, 4], [1, 0.3]],
   rootX: [[0, 0], [0.42, 0.25, 4], [1, 0]], footF: [[0, 0.08], [0.42, 0.35, 4], [1, 0.08]] } };
 BIPED_ACTIONS.guard_hold = { dur: 1.6, keep: true, tracks: { torso: [[0, -0.06], [1, -0.06]], upperArmF: [[0, 1.2], [1, 1.2]], foreArmF: [[0, 1.45], [1, 1.45]], weapon: [[0, -2.2], [1, -2.2]], upperArmB: [[0, 0.9], [1, 0.9]], foreArmB: [[0, 1.2], [1, 1.2]], rootY: [[0, -0.06], [1, -0.06]] } };
+
+// ---------------- guard reactions. A parry starts from the held guard (anim3d GUARD) and settles back into it while the
+// guard is still held (toGuard); the keys at u = 0 / 1 only shape the edges and are replaced by the real poses.
+// parry: a sharp beat that knocks the blow aside (one-handed: inside to outside, the off hand lets go and swings back
+// for balance); parry_ok: the follow-through when it caught a blow (a wide sweep held in the slow motion, then back);
+// guard_break: the guard knocked open by a blow it could not stop (weapon flung up and out, stumbling back two steps).
+const GD = { sword: [[0.2, 0.3, 0.33], [-0.74, 0.24, 0.63]], shield: [[0.24, 0.1, 0.44], [-0.2, 0.9, 0.38]], great: [[0.12, 0.3, 0.2], [-0.42, 0.2, 0.88]], katana: [[0.17, 0.3, 0.32], [-0.62, 0.3, 0.72]], spear: [[0.2, 0.22, 0.12], [-0.55, 0.4, 0.73]] };
+const gk = (set, u) => [u, ...GD[set]];
+// body of a beat (u: gather, strike, hold), added to the guard's stance (add: BEAT_ADD): the shoulders and hips turn into
+// it (tw > 0: to the right), the body dips and a half step goes forward with the leading foot (lead: 'F' right, 'B' left)
+const BEAT = (a, b, c, tw = 0.5, lead = 'F') => ({
+  twist: [[0, 0], [a, -0.12 * Math.sign(tw)], [b, tw, 4], [c, tw * 0.9], [1, 0]], hipTurn: [[0, 0], [a, -0.05 * Math.sign(tw)], [b, tw * 0.5, 4], [c, tw * 0.45], [1, 0]],
+  torso: [[0, 0], [a, 0.04], [b, -0.1, 4], [c, -0.08], [1, 0]], head: [[0, 0], [b, 0.06], [1, 0]],
+  rootX: [[0, 0], [a, -0.02], [b, 0.06, 4], [c, 0.05], [1, 0]], rootY: [[0, 0], [a, 0.005], [b, -0.025, 4], [c, -0.02], [1, 0]],
+  ['foot' + lead]: [[0, 0], [a, 0], [b, 0.09, 1], [c, 0.085], [1, 0]], ['lift' + lead]: [[0, 0], [a, 0], [(a + b) / 2, 0.035], [b, 0], [1, 0]] });
+const BEAT_ADD = { twist: 1, hipTurn: 1, torso: 1, head: 1, rootX: 1, rootY: 1, footF: 1, footB: 1, liftF: 1, liftB: 1 };
+const OFF_BACK = (a, b, c) => ({ upperArmB: [[0, 1.1], [a, 0.9], [b, -0.35, 4], [c, -0.3], [1, 1.1]], foreArmB: [[0, 1.5], [b, 0.8], [1, 1.5]], armLZ: [[0, -0.25], [a, -0.1], [b, 0.5, 4], [c, 0.45], [1, -0.25]] });
+BIPED_ACTIONS.parry = { dur: 0.4, events: { hit: 0.3 }, trail: [0.12, 0.5], blendIn: 0.02, toGuard: true, swOut: 0.62, add: BEAT_ADD,
+  tracks: { ...BEAT(0.12, 0.3, 0.5), ...OFF_BACK(0.12, 0.3, 0.5) },
+  sw: [gk('sword', 0), [0.12, [0.08, 0.32, 0.36], [-0.88, 0.3, 0.37], 1, [0.8, -0.2, -0.55]], [0.3, [0.32, 0.42, 0.42], [0.36, 0.42, 0.83], 4, [0.9, -0.1, -0.4]],
+    [0.5, [0.3, 0.4, 0.42], [0.3, 0.38, 0.87], 1, [0.9, -0.1, -0.4]], gk('sword', 1)],
+  alt: {} };
+BIPED_ACTIONS.parry_ok = { dur: 0.52, trail: [0.0, 0.3], blendIn: 0.02, toGuard: true, swOut: 0.7, add: BEAT_ADD,
+  tracks: { ...BEAT(0.02, 0.16, 0.44, 0.68), ...OFF_BACK(0.02, 0.16, 0.44) },
+  sw: [[0, [0.32, 0.42, 0.42], [0.36, 0.42, 0.83]], [0.16, [0.44, 0.34, 0.5], [0.82, 0.16, 0.55], 4, [0.95, -0.1, -0.2]], [0.44, [0.4, 0.33, 0.47], [0.76, 0.22, 0.61], 1, [0.95, -0.1, -0.25]],
+    [0.72, [0.26, 0.33, 0.38], [-0.1, 0.45, 0.89], 0, [0.85, -0.2, -0.45]], gk('sword', 1)],
+  alt: {} };
+// a shield beats the blow aside with the shield (sh*: the shield's offsets) while the sword stays cocked for the counter
+const SH_BEAT = (a, b, c, k) => ({
+  shR: [[0, 0], [a, 0.04], [b, -0.12 * k, 4], [c, -0.1 * k], [1, 0]], shF: [[0, 0], [a, -0.04], [b, 0.13 * k, 4], [c, 0.11 * k], [1, 0]], shU: [[0, 0], [a, -0.02], [b, 0.07 * k, 4], [c, 0.06 * k], [1, 0]],
+  ...BEAT(a, b, c, -0.25 * k, 'B') });
+BIPED_ACTIONS.parry.alt.shield = { dur: 0.4, events: { hit: 0.3 }, blendIn: 0.02, toGuard: true, keepOff: true, swOut: 0.62, add: BEAT_ADD, tracks: SH_BEAT(0.12, 0.3, 0.5, 1),
+  sw: [gk('shield', 0), [0.14, [0.26, 0.05, 0.47], [-0.18, 0.92, 0.35], 1, [0.9, -0.3, -0.3]], [0.32, [0.28, 0.0, 0.49], [-0.12, 0.93, 0.35], 0, [0.9, -0.35, -0.25]], gk('shield', 1)] };
+BIPED_ACTIONS.parry_ok.alt.shield = { dur: 0.52, blendIn: 0.02, toGuard: true, keepOff: true, swOut: 0.7, add: BEAT_ADD, tracks: SH_BEAT(0.02, 0.16, 0.44, 1.5),
+  sw: [gk('shield', 0), [0.16, [0.29, -0.04, 0.5], [-0.1, 0.92, 0.38], 4, [0.9, -0.35, -0.25]], [0.44, [0.28, -0.02, 0.49], [-0.12, 0.92, 0.37], 1, [0.9, -0.35, -0.25]], gk('shield', 1)] };
+// two-handed: both hands drive the beat (swAbs: the keys are the right hand's real place); the spear sweeps out to the left
+const TWO_BEAT = (set, dur, gather, beat, hold, tw) => ({ dur, events: { hit: 0.3 }, trail: [0.12, 0.5], blendIn: 0.02, toGuard: true, swAbs: true, swOut: 0.62, swSym: set === 'spear', add: BEAT_ADD,
+  tracks: BEAT(0.12, 0.3, 0.5, tw, set === 'katana' ? 'F' : 'B'), sw: [gk(set, 0), [0.12, ...gather, 1], [0.3, ...beat, 4], [0.5, ...hold, 1], gk(set, 1)] });
+const TWO_OK = (set, beat, far, tw) => ({ dur: 0.56, trail: [0.0, 0.3], blendIn: 0.02, toGuard: true, swAbs: true, swOut: 0.7, swSym: set === 'spear', add: BEAT_ADD,
+  tracks: BEAT(0.02, 0.16, 0.44, tw, set === 'katana' ? 'F' : 'B'), sw: [[0, ...beat], [0.16, ...far, 4], [0.44, ...far, 1], gk(set, 1)] });
+BIPED_ACTIONS.parry.alt.great = TWO_BEAT('great', 0.46, [[0.06, 0.3, 0.22], [-0.6, 0.22, 0.77]], [[0.24, 0.36, 0.26], [0.5, 0.35, 0.79]], [[0.22, 0.35, 0.25], [0.45, 0.33, 0.83]], 0.4);
+BIPED_ACTIONS.parry.alt.katana = TWO_BEAT('katana', 0.4, [[0.1, 0.3, 0.34], [-0.78, 0.32, 0.54]], [[0.3, 0.38, 0.36], [0.55, 0.45, 0.7]], [[0.28, 0.37, 0.36], [0.5, 0.42, 0.76]], 0.45);
+BIPED_ACTIONS.parry.alt.spear = TWO_BEAT('spear', 0.42, [[0.18, 0.2, 0.18], [-0.35, 0.35, 0.87]], [[0.15, 0.34, 0.2], [-0.72, 0.5, 0.48]], [[0.16, 0.32, 0.19], [-0.7, 0.5, 0.5]], -0.3);
+BIPED_ACTIONS.parry_ok.alt.great = TWO_OK('great', [[0.24, 0.36, 0.26], [0.5, 0.35, 0.79]], [[0.3, 0.32, 0.3], [0.78, 0.25, 0.58]], 0.55);
+BIPED_ACTIONS.parry_ok.alt.katana = TWO_OK('katana', [[0.3, 0.38, 0.36], [0.55, 0.45, 0.7]], [[0.38, 0.32, 0.42], [0.85, 0.22, 0.48]], 0.62);
+BIPED_ACTIONS.parry_ok.alt.spear = TWO_OK('spear', [[0.15, 0.34, 0.2], [-0.72, 0.5, 0.48]], [[0.13, 0.3, 0.22], [-0.9, 0.36, 0.25]], -0.45);
+BIPED_ACTIONS.guard_break = { dur: 0.85, blendIn: 0.02, blendOut: 0.22, swOut: 0.7,
+  tracks: {
+    torso: [[0, -0.1], [0.12, 0.3, 4], [0.4, 0.25], [0.72, 0.0], [1, -0.03]], head: [[0, 0.05], [0.12, 0.18, 4], [0.45, 0.12], [1, 0.03]],
+    twist: [[0, 0], [0.12, -0.3, 4], [0.45, -0.25], [1, 0]], hipTurn: [[0, 0], [0.12, -0.15, 4], [0.45, -0.12], [1, 0]],
+    rootX: [[0, 0], [0.15, -0.08], [0.5, -0.14], [0.8, -0.06], [1, 0]], rootY: [[0, -0.07], [0.12, -0.03], [0.4, -0.1], [0.7, -0.05], [1, 0]],
+    footF: [[0, 0.15], [0.12, 0.12], [0.32, -0.12, 1], [0.7, -0.08], [1, 0.06]], liftF: [[0, 0], [0.14, 0], [0.23, 0.07], [0.32, 0], [1, 0]], pitchF: [[0, 0], [0.3, 0.15], [0.4, 0], [1, 0]],
+    footB: [[0, -0.17], [0.38, -0.17], [0.55, -0.28, 1], [1, -0.06]], liftB: [[0, 0], [0.4, 0], [0.47, 0.05], [0.55, 0], [1, 0]],
+    upperArmB: [[0, 1.1], [0.12, 0.5, 4], [0.45, 0.4], [1, -0.08]], foreArmB: [[0, 1.5], [0.12, 0.3], [1, 0.3]], armLZ: [[0, -0.25], [0.12, 1.15, 4], [0.45, 0.95], [1, 0.12]],
+    two: [[0, 1], [0.06, 0, 1], [0.78, 0], [1, 1]] },
+  sw: [gk('sword', 0), [0.12, [0.34, 0.06, 0.55], [0.55, -0.3, 0.78], 4, [0.85, -0.2, 0.2]], [0.36, [0.36, 0.0, 0.52], [0.66, -0.42, 0.62], 1, [0.85, -0.3, 0.1]],
+    [0.7, [0.24, 0.14, 0.16], [0.35, 0.7, -0.6], 0], [1, [0.17, 0.17, 0], [0.21, 0.88, -0.43]]] };
 
 // ---------------- sheathe / draw (upper body only: the legs keep walking). One motion set per weapon type.
 // aim = the blade's pitch (0 up, PI/2 forward, PI down); ik = right hand onto the hilt / carry point; ikL = left hand on

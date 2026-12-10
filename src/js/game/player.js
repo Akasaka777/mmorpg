@@ -106,7 +106,8 @@ export class Player extends Actor {
       }
       case 'guard': {
         this.calmT = 0;
-        if (!guardHeld && this.parryT <= 0 && !this.anim.acting) { this.state = 'move'; break; }
+        // letting go ends the guard at once, except during a parry's own beat (a parry_ok or a swing's tail just plays on)
+        if (!guardHeld && this.parryT <= 0 && !(this.anim.act.cur && this.anim.act.cur.name === 'parry')) { this.state = 'move'; break; }
         if (atkPressed && this.parryCd <= 0) { this.parryT = S.parryWin; this.parryCd = 0.55; this.anim.play('parry', { speed: 1 }); g.audio.play('swing', { vol: 0.5, rate: 1.3 }); }
         if (dodgePressed) { this.startDodge(); break; }
         targetSpeed = has ? S.moveSpeed * 0.38 : 0;
@@ -123,7 +124,7 @@ export class Player extends Actor {
           if (u < 0.3 && has) this.turnTo(Math.atan2(wx, wz), 6, dt);
           if (u > 0.58 && this.queued && this.combo + 1 < S.combo) { this.startAttack(this.combo + 1); break; }
           if (u > 0.5 && dodgePressed) { this.startDodge(); break; }
-          if (u > 0.6 && guardHeld) { this.anim.stop(); this.state = 'guard'; break; }
+          if (u > 0.6 && guardHeld) { this.state = 'guard'; break; } // the swing's tail blends into the guard
           if (u > 0.6) { const sk = I && this.skillKey(I); if (sk) { this.startSkill(sk); break; } }
         } else this.updateSkill(dt, u, has, wx, wz);
         allowTurn = false;
@@ -147,7 +148,7 @@ export class Player extends Actor {
     this.speed = free && !this.airborne ? Math.hypot(this.vx, this.vz) : 0;
     if (allowTurn && has && (this.state === 'move' || this.state === 'drink' || this.state === 'draw')) this.turnTo(Math.atan2(wx, wz), 14, dt);
     if (this.state === 'guard') { const t = g.nearestEnemy(this, 9); if (t) this.turnTo(this.angleTo(t), 10, dt); else if (has) this.turnTo(Math.atan2(wx, wz), 10, dt); }
-    this.syncPuppet(dt, { speed: this.speed, guard: (this.state === 'guard' && !this.anim.acting) || this.fortressT > 0, air: this.airborne });
+    this.syncPuppet(dt, { speed: this.speed, guard: this.state === 'guard' || this.fortressT > 0, air: this.airborne });
     // footfalls come from the run cycle itself: a puff of dust and a step sound each time a foot lands
     if (this.speed > 3 && this.anim.stepped) { g.fx.dust(new THREE.Vector3(this.x, this.y + 0.05, this.z), 2, g.area && g.area.theme ? g.area.theme.path : '#d8ccb0'); g.audio.play('step', { vol: 0.16, rate: rand(0.9, 1.15) }); }
   }
@@ -314,7 +315,7 @@ export class Player extends Actor {
     if ((this.parryT > 0 || this.fortressT > 0) && info.parryable !== false && !info.unblockable && facingSrc) { this.parrySuccess(info); if (this.fortressT > 0 && src && src.takeDamage && !src.dead) this.dealDamage(src, { mul: this.skill ? this.skill.mul : 1.6, knock: 1.5, poise: 5, stop: 0.08 }); return 'parried'; }
     let dmg = info.dmg; let guarded = false, broke = false;
     const atkLv = src && src.lv ? src.lv : S.level;
-    if (this.state === 'guard' && !info.unblockable && facingSrc && !this.anim.acting) {
+    if (this.state === 'guard' && !info.unblockable && facingSrc && !this.parryOpen()) {
       // blocking costs stamina by how hard the hit is (better guard = cheaper); without enough stamina the guard breaks
       const cost = this.guardCost(info, atkLv);
       if (this.canSpend(cost)) { this.useSta(cost, 1.0); dmg *= (1 - S.guard); guarded = true; }
@@ -326,11 +327,11 @@ export class Player extends Actor {
     const kb = (info.knock || 0.6) * (guarded ? 0.4 : 1);
     this.moveBy(kd[0] / l * kb, kd[1] / l * kb);
     const p = new THREE.Vector3(this.x, this.y + 1.1 + this.lift, this.z);
-    if (guarded) { g.fx.guardSpark(p); g.audio.play('guard', { rate: rand(0.95, 1.08) }); this.anim.hurt(0.35); g.popText(this, String(dmg), 'guard'); }
+    if (guarded) { g.fx.guardSpark(this.guardPoint()); g.audio.play('guard', { rate: rand(0.95, 1.08) }); if (this.anim.block) this.anim.block(0.45 + info.dmg / Math.max(1, S.maxHp) * 2.5 + (info.heavy ? 0.3 : 0)); else this.anim.hurt(0.35); g.popText(this, String(dmg), 'guard'); }
     else if (broke) {
-      g.fx.guardSpark(p); g.fx.hitSpark(p, '#ffb06a', true); g.audio.play('guard', { rate: 0.7 }); g.audio.play('hurt', { vol: 0.8 }); this.flash(0.2, '#ffb06a');
+      g.fx.guardSpark(this.guardPoint()); g.fx.hitSpark(p, '#ffb06a', true); g.audio.play('guard', { rate: 0.7 }); g.audio.play('hurt', { vol: 0.8 }); this.flash(0.2, '#ffb06a');
       g.popText(this, 'ガードブレイク ' + dmg, 'hurt'); g.shake(0.25); g.ui.hurtFlash();
-      this.anim.stop(); this.anim.hurt(1); this.state = 'hurt'; this.hurtT = 0.85; this.pendAct = null;
+      if (!this.anim.play('guard_break')) { this.anim.stop(); this.anim.hurt(1); } this.state = 'hurt'; this.hurtT = 0.85; this.pendAct = null;
     } else {
       g.fx.hitSpark(p, '#ff7a6a'); g.audio.play('hurt', { rate: rand(0.95, 1.05) }); this.flash(0.14, '#ff5a5a'); this.anim.hurt(1);
       g.popText(this, String(dmg), 'hurt'); g.shake(info.heavy ? 0.3 : 0.12); g.ui.hurtFlash();
@@ -344,11 +345,16 @@ export class Player extends Actor {
     }
     return guarded ? 'guarded' : broke ? 'guardbreak' : 'hit';
   }
+  // a failed parry leaves an opening: the guard does not block until the parry's motion is over
+  parryOpen() { const c = this.anim.act && this.anim.act.cur; return !!(c && c.name === 'parry' && this.parryT <= 0); }
+  // where a blocked blow lands: in front of the chest, on the raised weapon / shield
+  guardPoint() { return new THREE.Vector3(this.x + this.dirX() * 0.5, this.y + 1.25 + this.lift, this.z + this.dirZ() * 0.5); }
   guardCost(info, atkLv) { const S = this.stats; const full = mitigate(info.dmg, S.def, atkLv || S.level); return clamp(10 + 70 * full / S.maxHp, 10, 60) * (1.7 - S.guard) * (info.heavy ? 1.3 : 1); }
   parrySuccess(info) {
     const g = this.game, S = this.stats, src = info.src;
     const p = new THREE.Vector3(this.x + this.dirX() * 0.6, this.y + 1.2, this.z + this.dirZ() * 0.6);
     g.fx.parryFlash(p); g.audio.play('parry'); g.slowmo(0.4, 0.22); g.popText(this, 'PARRY!', 'parry'); g.shake(0.2);
+    if (this.state === 'guard') this.anim.play('parry_ok'); // the blade (or shield) follows through, then settles back into the guard
     this.counterT = 2.0; this.parryT = 0; this.parryCd = 0.15; this.invuln = 0.3; this.sta = Math.min(S.maxSta, this.sta + 15);
     if (S.parryHeal) { const h = this.heal(S.maxHp * S.parryHeal); if (h > 0) g.popText(this, '+' + Math.round(h), 'heal'); }
     if (info.projectile) info.projectile.reflect(this);
