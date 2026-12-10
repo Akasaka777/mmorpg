@@ -37,12 +37,18 @@ export class Companion extends Actor {
     if (dP > 40) { const a = p.face + Math.PI + (this.slot ? 0.7 : -0.7); this.x = p.x + Math.sin(a) * 2.5; this.z = p.z + Math.cos(a) * 2.5; [this.x, this.z] = g.area.col.resolve(this.x, this.z, this.radius); }
     if (!this.target || this.target.dead || this.target.state === 'dormant' || Math.hypot(this.target.x - p.x, this.target.z - p.z) > 18) this.target = g.cutscene ? null : this.pickTarget();
     const t = this.target;
+    // allies put their weapons away when nothing is around for 5 s and draw them again when a fight starts
+    const A = this.anim; this.calmT = t && !g.cutscene ? 0 : (this.calmT || 0) + dt;
+    if (A.canSheathe) {
+      if (t && !g.cutscene && !A.armed && !A.acting) A.draw({ speed: 1.25 });
+      else if (this.calmT > 5 && A.armed && !A.acting) A.sheathe();
+    }
     if (t && !g.cutscene) {
       const want = t.radius + 1.6, d = this.distTo(t);
       if (d > want && !this.anim.acting) { this.turnTo(this.angleTo(t), 9, dt); speed = Math.min(this.def.slow ? 5.5 : 6.5, (d - want) * 4 + 1); this.moveBy(this.dirX() * speed * dt, this.dirZ() * speed * dt); }
       else if (!this.anim.acting) this.turnTo(this.angleTo(t), 9, dt);
       this.atkT -= dt;
-      if (this.atkT <= 0 && d < want + 0.8 && !this.anim.acting) {
+      if (this.atkT <= 0 && d < want + 0.8 && !this.anim.acting && (A.armed || !A.canSheathe)) {
         this.atkT = this.def.fast ? rand(0.7, 1.1) : this.def.slow ? rand(1.6, 2.2) : rand(1.1, 1.6);
         this.face = this.angleTo(t); const anim = ['slash1', 'slash2', 'slash3'][this.combo++ % 3];
         this.anim.play(anim, { speed: this.def.fast ? 1.35 : this.def.slow ? 0.85 : 1.05, onEvent: (ev) => { if (ev === 'hit') this.strike(t); } });

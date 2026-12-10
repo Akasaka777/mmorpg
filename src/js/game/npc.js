@@ -21,6 +21,8 @@ export class NPC extends Actor {
     this.work = o.work; this.interactable = o.interactable !== false; this.marker = null; this.mood = o.mood;
     if (this.work === 'hammer') this.anim.play('hammer', { loop: true, onEvent: (ev) => { if (ev === 'hit' && game.player && this.distTo(game.player) < 18) { game.audio.play('anvil', { vol: 0.25, rate: rand(0.95, 1.05) }); game.fx.burst({ x: this.x + this.dirX() * 0.9, y: this.y + 0.9, z: this.z + this.dirZ() * 0.9 }, { n: 6, color: '#ffb347', speed: 3, size: 0.1, frame: 1, life: 0.35 }); } } });
     if (this.work === 'wave') this.anim.play('wave', { loop: true });
+    if (this.isPlayer && this.anim.setArmed) this.anim.setArmed(false); // townsfolk walk the streets with their weapons put away
+    this.armT = 0;
   }
   say(text, t = 3.5) { this.bubble = text; this.bubbleT = t; }
   update(dt) {
@@ -37,6 +39,12 @@ export class NPC extends Actor {
       }
     } else if (p && this.distTo(p) < 5 && !this.work) { this.turnTo(this.angleTo(p), 5, dt); }
     else if (!this.work) this.turnTo(this.baseFace, 3, dt);
+    // now and then a resting adventurer draws their weapon, looks it over and puts it away again
+    const A = this.anim;
+    if (this.isPlayer && A.canSheathe && !A.acting) {
+      if (A.armed) { this.armT += dt; if (this.armT > 4 + (this.seedT || (this.seedT = rand(0, 3)))) { A.sheathe(); this.armT = 0; } }
+      else if (speed === 0 && !this.talking && Math.random() < dt * 0.012) { A.draw(); this.armT = 0; }
+    }
     this.speed = speed;
     this.syncPuppet(dt, { speed });
   }

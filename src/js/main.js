@@ -135,8 +135,10 @@ function gallery(R) {
   const cols = Math.min(ids.length, 8);
   ids.forEach((id, i) => {
     const sc = Number(params.get('scale') || 1);
-    const type = id === 'player' ? playerType({ hair: params.get('hair') || 'spiky', female: params.has('female') }, {}) : getType(id);
+    const wts = (params.get('wt') || '').split(','), wt = wts[i] || wts[0];
+    const type = id === 'player' ? playerType({ hair: params.get('hair') || 'spiky', female: params.has('female') }, wt ? { weapon: { wtype: wt, uid: 'gal_' + wt, rarity: Number(params.get('rar') || 0) }, shield: params.has('shield') ? { rarity: 1 } : undefined } : {}) : getType(id);
     const m = new Model3D(type, { scale: sc }); const an = makeAnimator3D(m);
+    if (params.has('sheathed') && an.setArmed) an.setArmed(false);
     m.root.position.set((i % cols - (cols - 1) / 2) * 1.6 * sc, 0, -Math.floor(i / cols) * 2.4);
     m.root.rotation.y = Number(params.get('yaw') || 0.6);
     scene.add(m.root); list.push({ m, an, id });
@@ -145,9 +147,10 @@ function gallery(R) {
   window.__gal = list.map((o) => ({ id: o.id, tris: o.m.mesh.geometry.attributes.position.count / 3, hull: o.m.outline ? o.m.outline.geometry.attributes.position.count / 3 : 0 }));
   const cam = R.camera; const rows = Math.ceil(ids.length / cols); const zoom = Number(params.get('zoom') || 1);
   const ly = Number(params.get('ly') || 0.85); cam.position.set(0, (1.4 + rows * 0.5) / zoom + ly - 0.35, (6 + rows * 1.5 + cols * 0.4) / zoom); cam.lookAt(0, ly, -(rows - 1) * 1.2);
+  if (params.has('top')) { cam.position.set(0, 4.2 / zoom + ly, 0.01); cam.lookAt(0, ly, 0); }
   R.followShadow(new THREE.Vector3(0, 0, 0));
   const speed = Number(params.get('speed') || 0);
-  const step = (dt) => { for (const o of list) { if (anim !== 'idle' && !o.an.acting) o.an.play(anim, { windup: 0.6, active: 0.2, recover: 0.6 }); o.an.update(dt, { speed, guard: params.has('guard'), air: params.has('air') }); if (o.an.yaw) o.m.root.rotation.y = 0.6 + o.an.yaw; } };
+  const step = (dt) => { for (const o of list) { if (anim === 'sheathe') { if (!o.an.acting && o.an.armed && !o.an.wb) o.an.sheathe(); } else if (anim === 'draw') { if (!o.an.acting && !o.an.armed) o.an.draw(); } else if (anim !== 'idle' && !o.an.acting) o.an.play(anim, { windup: 0.6, active: 0.2, recover: 0.6 }); o.an.update(dt, { speed, guard: params.has('guard'), air: params.has('air') }); o.m.root.rotation.y = Number(params.get('yaw') || 0.6) + (o.an.yaw || 0); } };
   window.__step = (secs) => { const n = Math.round(secs * 60); for (let i = 0; i < n; i++) step(1 / 60); R.render(); };
   window.__step(Number(params.get('t') || 1)); window.__ready = true;
 }
@@ -166,7 +169,7 @@ function fieldTest(R) {
   else if (view === 'gate') { cam.position.set(tc[0], 8, tc[1] - 60); cam.lookAt(tc[0], 3, tc[1] - 20); }
   R.followShadow(new THREE.Vector3(cam.position.x, 0, cam.position.z - 20)); R.render(); window.__ready = true;
 }
-window.AG_VERSION = '2.5.0';
+window.AG_VERSION = '2.6.0';
 // debug helpers exposed for automated testing
 window.__dbg = {
   steps: 1,

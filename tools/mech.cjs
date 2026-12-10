@@ -114,7 +114,8 @@ const out = process.argv[2] || '.';
   });
   await ev(() => window.__AG.ui.menus.close());
   await p.keyboard.press('Digit1'); await p.waitForTimeout(200);
-  const used = await ev(() => { const g = window.__AG.game; return { state: g.player.state, cd: g.player.cd.sword_cross }; });
+  // a sheathed weapon is drawn first, then the skill runs
+  let used = null; for (let i = 0; i < 40; i++) { used = await ev(() => { const g = window.__AG.game; return { state: g.player.state, cd: g.player.cd.sword_cross }; }); if (used.state !== 'draw') break; await p.waitForTimeout(150); }
   ok('skill tree opens on the equipped weapon tree; outer node needs its inner node', sk.tree === 'sword' && sk.lockedFirst && sk.cross === 1 && sk.flash === 1, JSON.stringify(sk));
   ok('skill tree: wheel zoom and right-drag pan', sk.zoom && sk.pan, JSON.stringify(sk.t));
   ok('learned sword skill auto-set to slot 1 and usable', sk.set[0] === 'sword_cross' && (used.state === 'skill' || used.cd > 0), JSON.stringify(used));
@@ -294,6 +295,38 @@ const out = process.argv[2] || '.';
     return res;
   });
   ok('v2.5 run cycle: planted feet keep pace with the ground (no sliding), natural cadence, flight phase when running', gait.bones && gait.walk.slide < 0.06 && gait.run.slide < 0.06 && gait.walk.stepsPerSec > 2 && gait.walk.stepsPerSec < 3.4 && gait.run.stepsPerSec > 3.2 && gait.run.stepsPerSec < 4.4 && gait.walk.air === 0 && gait.run.air > 0.3, JSON.stringify(gait));
+  // --- v2.6 weapon put away after 5 s without attacking (per-type motion), drawn again by an attack; natural swings:
+  // the wrist follows the swing's path, the blade's edge leads the cut, and nothing goes NaN
+  const sw = await ev(() => {
+    const g = window.__AG.game, P = g.player, an = P.anim, m = P.model, B = m.b; const V = m.root.position.constructor;
+    const res = { can: an.canSheathe, set: an.motionSet };
+    an.stop(); an.setArmed(true); for (let i = 0; i < 10; i++) an.update(1 / 60, {});
+    res.sheathe = !!an.sheathe(); for (let i = 0; i < 300 && (an.acting || an.wb); i++) an.update(1 / 60, {});
+    res.stowed = B.weapon.parent === B.sheath && !an.armed;
+    res.draw = !!an.draw(); for (let i = 0; i < 300 && (an.acting || an.wb); i++) an.update(1 / 60, {});
+    res.inHand = B.weapon.parent === B.handR && an.armed;
+    let err = 0, nan = false, lead = null, prevTip = null;
+    an.play('slash1', {});
+    for (let i = 0; i < 400 && an.acting; i++) {
+      an.update(1 / 240, {}); m.root.updateMatrixWorld(true); const c = an.act.cur; if (!c) break;
+      if (an.swW > 0.99) { const h = new V(); B.handR.getWorldPosition(h); B.root.worldToLocal(h).sub(B.hips.position).divideScalar(an.s); err = Math.max(err, h.distanceTo(an.swH)); }
+      const tip = new V(0, 0.7, 0); B.weapon.localToWorld(tip);
+      if (prevTip && lead === null && c.u >= 0.45) { const v = tip.clone().sub(prevTip).normalize(); const e = new V(1, 0, 0).transformDirection(B.weapon.matrixWorld); lead = Math.abs(v.dot(e)); }
+      prevTip = tip;
+      m.root.traverse((o) => { if (o.isBone && (Number.isNaN(o.position.x) || Number.isNaN(o.quaternion.x))) nan = true; });
+    }
+    res.wristErr = +err.toFixed(3); res.edgeLead = lead === null ? null : +lead.toFixed(2); res.nan = nan;
+    return res;
+  });
+  ok("v2.6 sheathe / draw: each weapon type's own motion puts the weapon on its scabbard and takes it back into the hand", sw.can && sw.sheathe && sw.stowed && sw.draw && sw.inHand, JSON.stringify(sw));
+  ok('v2.6 natural swing: the wrist follows the swing path, the edge leads the cut, no NaN', sw.wristErr < 0.03 && sw.edgeLead > 0.8 && !sw.nan, JSON.stringify(sw));
+  const calm = await ev(() => { const P = window.__AG.game.player; P.anim.stop(); P.anim.setArmed(true); P.state = 'move'; P.calmT = 6; return true; });
+  await fast(700, 4);
+  const calm2 = await ev(() => { const P = window.__AG.game.player, an = P.anim; return { sheathing: an.sheathing || !an.armed, act: an.act.cur && an.act.cur.name }; });
+  await fast(2500, 6);
+  const calm3 = await ev(() => { const P = window.__AG.game.player, an = P.anim; const r = { armed: an.armed, parent: P.model.b.weapon.parent.name }; P.startDraw({ kind: 'attack' }); r.state = P.state; return r; });
+  let calm4 = null; for (let i = 0; i < 30; i++) { calm4 = await ev(() => { const P = window.__AG.game.player; return { state: P.state, armed: P.anim.armed, act: P.anim.act.cur && P.anim.act.cur.name }; }); if (calm4.state === 'attack') break; await p.waitForTimeout(100); }
+  ok('v2.6 idle for 5 s puts the weapon away; attacking draws it first, then attacks', calm && calm2.sheathing && !calm3.armed && calm3.parent === 'sheath' && calm3.state === 'draw' && calm4.state === 'attack' && calm4.armed, JSON.stringify({ calm2, calm3, calm4 }));
   // --- v2.2 duel: party members only watch from outside the arena; victory pose ends; the arena can be left
   const dw = await ev(() => { const g = window.__AG.game, s = g.save; s.party = ['yukito']; g.spawnParty(); g.startDuel({ id: 'bram', name: 'テスト', cast: 'guard' }); return !!g.duel; });
   await fast(2500, 4);

@@ -22,6 +22,7 @@ export class Player extends Actor {
     this.parryT = 0; this.parryCd = 0; this.dodgeT = 0; this.dodgeCd = 0; this.iframe = 0; this.dodgeDir = [0, 1];
     this.cd = {}; this.counterT = 0; this.lastStandCd = 0; this.hurtT = 0; this.dashT = 0; this.hitSet = new Set();
     this.moveDir = [0, 0]; this.ghostT = 0; this.invuln = 0; this.fortressT = 0; this.combatT = 99;
+    this.calmT = 0; this.pendAct = null; // seconds without attacking (5 s: the weapon is put away), action waiting for the draw
     this.refreshTrail();
   }
   static gearOf(save) { const o = {}; for (const s of SLOTS) o[s] = equippedItem(save, s); return o; }
@@ -33,7 +34,9 @@ export class Player extends Actor {
     if (type === this.type) return;
     g.world.remove(this.root); this.model.dispose(); if (this.trail) this.trail.dispose();
     const fresh = new Actor(g, type, { radius: 0.45 });
+    const wasArmed = this.anim.armed;
     this.type = type; this.model = this.puppet = fresh.model; this.anim = fresh.anim; this.root = fresh.root; this.trail = fresh.trail; this.weaponLen = fresh.weaponLen; this.height = fresh.height;
+    if (!wasArmed && this.anim.setArmed) this.anim.setArmed(false);
     this.refreshTrail();
   }
   get alive() { return !this.dead; }
@@ -47,7 +50,7 @@ export class Player extends Actor {
     for (const k in this.buffs) { const b = this.buffs[k]; if (b.t > 0) { b.t -= dt; if (b.t <= 0) { delete this.buffs[k]; this.recompute(); } } }
     this.parryT = Math.max(0, this.parryT - dt); this.parryCd = Math.max(0, this.parryCd - dt); this.dodgeCd = Math.max(0, this.dodgeCd - dt);
     this.iframe = Math.max(0, this.iframe - dt); this.counterT = Math.max(0, this.counterT - dt); this.lastStandCd = Math.max(0, this.lastStandCd - dt);
-    this.comboWindow = Math.max(0, this.comboWindow - dt); this.invuln = Math.max(0, this.invuln - dt); this.fortressT = Math.max(0, this.fortressT - dt); this.combatT += dt;
+    this.comboWindow = Math.max(0, this.comboWindow - dt); this.invuln = Math.max(0, this.invuln - dt); this.fortressT = Math.max(0, this.fortressT - dt); this.combatT += dt; this.calmT += dt;
     if (S.valor && ((this.hp / S.maxHp < 0.4) !== this._valorOn)) { this._valorOn = this.hp / S.maxHp < 0.4; this.recompute(); }
     if (S.regen && this.combatT > 4 && !this.dead && this.hp < S.maxHp) this.heal(S.maxHp * S.regen * dt);
     // vertical motion (jump / gravity)
@@ -58,24 +61,29 @@ export class Player extends Actor {
     let wx = rx * mv[0] + fx * mv[1], wz = rz * mv[0] + fz * mv[1];
     const has = Math.hypot(wx, wz) > 0.01; if (has) { const l = Math.hypot(wx, wz); wx /= l; wz /= l; }
     this.moveDir = has ? [wx, wz] : [0, 0];
-    const I = input && input.enabled ? input : null;
+    const I = input && input.enabled ? input : null; this._input = input;
     const atkPressed = I && I.mouse.leftPressed, guardHeld = I && I.mouse.right;
     const dodgePressed = I && I.hit('shiftleft', 'shiftright'), jumpPressed = I && I.hit('space');
     let targetSpeed = 0, allowTurn = true;
     switch (this.state) {
-      case 'move': {
+      case 'move': case 'draw': {
         // a victory pose (after a duel or a boss) ends as soon as the player moves
         if (has && this.anim.act.cur && this.anim.act.cur.name === 'victory') this.anim.stop();
-        if (atkPressed) { this.startAttack(this.comboWindow > 0 ? this.combo : 0); break; }
-        if (dodgePressed) { this.startDodge(); break; }
+        const drawing = this.state === 'draw';
+        if (drawing && !this.anim.drawing) { this.state = 'move'; this.runPending(); break; } // the draw finished (or was cut short)
+        if (atkPressed) { if (this.needDraw()) this.startDraw({ kind: 'attack' }); else this.startAttack(this.comboWindow > 0 ? this.combo : 0); break; }
+        if (dodgePressed) { this.pendAct = null; this.startDodge(); break; }
         if (jumpPressed && !this.airborne) this.jump();
-        if (guardHeld && !this.airborne) { this.state = 'guard'; break; }
-        const sk = I && this.skillKey(I); if (sk) { this.startSkill(sk); break; }
-        if (I && I.hit('keyq')) { this.drinkBest(); break; }
+        if (guardHeld && !this.airborne) { if (this.needDraw()) this.startDraw({ kind: 'guard' }); else { this.state = 'guard'; break; } }
+        const sk = I && this.skillKey(I); if (sk) { if (this.needDraw()) this.startDraw({ kind: 'skill', s: sk }); else { this.startSkill(sk); break; } }
+        if (!drawing && I && I.hit('keyq')) { this.drinkBest(); break; }
+        // put the weapon away after 5 s without attacking (each weapon type has its own motion; the legs keep walking)
+        if (!drawing && this.calmT > 5 && this.anim.canSheathe && this.anim.armed && !this.anim.acting && !this.airborne) this.anim.sheathe();
         targetSpeed = has ? S.moveSpeed * (this.airborne ? 0.9 : 1) : 0;
         break;
       }
       case 'guard': {
+        this.calmT = 0;
         if (!guardHeld && this.parryT <= 0 && !this.anim.acting) { this.state = 'move'; break; }
         if (atkPressed && this.parryCd <= 0) { this.parryT = S.parryWin; this.parryCd = 0.55; this.anim.play('parry', { speed: 1 }); g.audio.play('swing', { vol: 0.5, rate: 1.3 }); }
         if (dodgePressed) { this.startDodge(); break; }
@@ -83,7 +91,7 @@ export class Player extends Actor {
         break;
       }
       case 'attack': case 'skill': {
-        const c = this.anim.act.cur;
+        const c = this.anim.act.cur; this.calmT = 0;
         if (!c) { this.state = 'move'; if (this.stateWas === 'attack') this.comboWindow = 0.35; break; }
         const u = c.u || 0;
         if (atkPressed && this.state === 'attack') this.queued = true;
@@ -111,10 +119,10 @@ export class Player extends Actor {
     }
     const tvx = this.moveDir[0] * targetSpeed, tvz = this.moveDir[1] * targetSpeed;
     this.vx = damp(this.vx, tvx, this.airborne ? 6 : 16, dt); this.vz = damp(this.vz, tvz, this.airborne ? 6 : 16, dt);
-    const free = this.state === 'move' || this.state === 'guard' || this.state === 'drink';
+    const free = this.state === 'move' || this.state === 'guard' || this.state === 'drink' || this.state === 'draw';
     if (free || (this.airborne && this.state === 'attack')) this.moveBy(this.vx * dt, this.vz * dt); else { this.vx *= 0.8; this.vz *= 0.8; }
     this.speed = free && !this.airborne ? Math.hypot(this.vx, this.vz) : 0;
-    if (allowTurn && has && (this.state === 'move' || this.state === 'drink')) this.turnTo(Math.atan2(wx, wz), 14, dt);
+    if (allowTurn && has && (this.state === 'move' || this.state === 'drink' || this.state === 'draw')) this.turnTo(Math.atan2(wx, wz), 14, dt);
     if (this.state === 'guard') { const t = g.nearestEnemy(this, 9); if (t) this.turnTo(this.angleTo(t), 10, dt); else if (has) this.turnTo(Math.atan2(wx, wz), 10, dt); }
     this.syncPuppet(dt, { speed: this.speed, guard: (this.state === 'guard' && !this.anim.acting) || this.fortressT > 0, air: this.airborne });
     // footfalls come from the run cycle itself: a puff of dust and a step sound each time a foot lands
@@ -138,7 +146,23 @@ export class Player extends Actor {
     for (const e of g.enemies) { if (e.dead || e.state === 'dormant' || e.friendly) continue; const d = this.distTo(e) - e.radius; if (d > maxD) continue; const da = Math.abs(wrapAngle(this.angleTo(e) - want)); if (da > 1.9) continue; const s = d + da * 2.2; if (s < bs) { bs = s; best = e; } }
     this.face = best ? this.angleTo(best) : want; return best;
   }
+  // the weapon is put away (or on its way into the scabbard): it has to be drawn before attacking / guarding
+  needDraw() { return this.anim.canSheathe && !this.anim.armed; }
+  startDraw(p) {
+    this.pendAct = p; this.calmT = 0;
+    if (this.state === 'draw') return;
+    if (!this.anim.draw({ speed: 1.35, onEvent: (ev) => { if (ev === 'ready' && this.state === 'draw') { this.state = 'move'; this.runPending(); } } })) { this.runPending(); return; }
+    this.state = 'draw'; this.game.audio.play('swing', { vol: 0.25, rate: 1.5 });
+  }
+  runPending() {
+    const p = this.pendAct; this.pendAct = null; if (!p || this.dead) return;
+    const I = this._input && this._input.enabled ? this._input : null;
+    if (p.kind === 'attack') this.startAttack(0);
+    else if (p.kind === 'guard') { if (I && I.mouse.right) this.state = 'guard'; }
+    else if (p.kind === 'skill' && this.skillReady(p.s)) this.startSkill(p.s);
+  }
   startAttack(i) {
+    this.calmT = 0;
     const S = this.stats; const wt = WEAPON_TYPES[S.wtype] || WEAPON_TYPES.sword;
     const anim = wt.combo[i] || 'slash1'; const step = STEP[anim];
     this.state = 'attack'; this.stateWas = 'attack'; this.combo = i; this.queued = false; this.hitSet.clear(); this.stepAnim = anim;
@@ -155,6 +179,7 @@ export class Player extends Actor {
     this.anim.play('dodge', { speed: 1 }); this.game.audio.play('dodge', { rate: rand(0.95, 1.1) });
   }
   startSkill(s) {
+    this.calmT = 0;
     const g = this.game; this.state = 'skill'; this.stateWas = 'skill'; this.skill = s; this.cd[s.id] = s.cd * (1 - this.stats.cdr); this.hitSet.clear();
     const S = this.stats;
     if (s.kind === 'shadow') {
@@ -264,7 +289,7 @@ export class Player extends Actor {
     let dmg = info.dmg; let guarded = false;
     if (this.state === 'guard' && !info.unblockable && facingSrc && !this.anim.acting) { dmg *= (1 - S.guard); guarded = true; }
     dmg = Math.max(1, Math.round(dmg * 60 / (60 + S.def)));
-    this.hp -= dmg; this.combatT = 0;
+    this.hp -= dmg; this.combatT = 0; this.calmT = Math.min(this.calmT, 2);
     const kd = info.dir || (src ? [this.x - src.x, this.z - src.z] : [0, 0]); const l = Math.hypot(kd[0], kd[1]) || 1;
     const kb = (info.knock || 0.6) * (guarded ? 0.4 : 1);
     this.moveBy(kd[0] / l * kb, kd[1] / l * kb);
@@ -274,7 +299,7 @@ export class Player extends Actor {
       g.fx.hitSpark(p, '#ff7a6a'); g.audio.play('hurt', { rate: rand(0.95, 1.05) }); this.flash(0.14, '#ff5a5a'); this.anim.hurt(1);
       g.popText(this, String(dmg), 'hurt'); g.shake(info.heavy ? 0.3 : 0.12); g.ui.hurtFlash();
       const armor = this.state === 'skill' && this.skill && ['smash', 'nova', 'flurry', 'ultimate', 'meteor'].includes(this.skill.kind);
-      if (!armor) { this.anim.stop(); this.state = 'hurt'; this.hurtT = info.heavy ? 0.45 : 0.26; }
+      if (!armor) { this.anim.stop(); this.state = 'hurt'; this.hurtT = info.heavy ? 0.45 : 0.26; this.pendAct = null; }
     }
     if (this.hp <= 0) {
       if (S.lastStand && this.lastStandCd <= 0) { this.hp = 1; this.lastStandCd = 60; g.popText(this, '不屈!', 'parry'); g.fx.parryFlash(p); this.invuln = 1.0; }

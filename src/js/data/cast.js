@@ -55,7 +55,7 @@ export function playerSpec(app, gear = {}) {
     body: BODY[app.female ? 'female' : 'hero'], female: !!app.female, skin: '#f6d6bf',
     hair: { style: app.hair || 'spiky', color: app.hairColor || HAIR_COLORS[0].c }, eyes: app.eyes || EYE_COLORS[0], hairTie: '#e04a5a',
     outfit, legs: { pants: '#3b3346', boots: '#5a3f33' }, equip: eq,
-    weapon: weaponLook(gear.weapon), cape: tier >= 4 ? { color: shadeOf(coat, 0.1), lining: '#f2cf6a', len: 0.72, w: 0.14 } : null,
+    weapon: weaponLook(gear.weapon), sheath: true, cape: tier >= 4 ? { color: shadeOf(coat, 0.1), lining: '#f2cf6a', len: 0.72, w: 0.14 } : null,
   };
 }
 
@@ -152,7 +152,7 @@ export function townsfolkType(seed) {
     body: BODY[fem ? 'female' : 'hero'], female: fem, hair: { style: styles[r(3)], color: HAIR_COLORS[r(6)].c }, eyes: EYE_COLORS[r(5)],
     outfit: r(3) === 0 ? { type: 'leather', main: coats[r(7)], trim: '#d6b25a', scarf: r(2) ? '#e8e2d0' : undefined } : { type: 'coat', main: coats[r(7)], sub: '#efe9dc', trim: '#d6b25a', coatTail: r(2) === 1, tailLen: 0.38 },
     legs: { pants: ['#3b3346', '#4a3a2a', '#2a3a4a'][r(3)], boots: ['#5a3f33', '#3a2a22'][r(2)] },
-    weapon: wt === 'staff' ? { type: 'staff', len: 0.9, gem: '#7fd6ff' } : { type: wt },
+    weapon: wt === 'staff' ? { type: 'staff', len: 0.9, gem: '#7fd6ff' } : { type: wt }, sheath: true,
     shield: r(3) === 0 && ['sword', 'mace', 'dagger'].includes(wt) ? { type: r(2) ? 'round' : 'kite', color: coats[r(7)], metal: '#a9b0bb' } : undefined,
     mouth: r(3) === 0 ? 'grin' : undefined,
   };

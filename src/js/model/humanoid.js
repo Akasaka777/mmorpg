@@ -5,6 +5,7 @@ import { ModelBuilder } from './builder.js';
 import { limb, limbP, arcPanel, curve, ellipsoid, sphere, rbox, cyl, cone, torus, lathe, at, warp, cut, slab } from './shapes.js';
 import { faceTexture, makeFaceMesh } from './face.js';
 import { buildWeapon } from './weapons3d.js';
+import { buildSheath, sheathKind } from './sheath.js';
 import { shadeOf, lightOf } from '../core/util.js';
 
 const SKIN = '#f6d6bf';
@@ -27,6 +28,7 @@ export function buildHumanoid(name, sp) {
   const W = (o.bulk || 1);
   const sleeve = o.sleeve || o.main, glove = (eq.hands && eq.hands.color) || o.handColor || skin;
   const robe = o.type === 'robe', bones = o.type === 'bones', rock = o.type === 'rock';
+  const sheathed = !!(sp.sheath && sp.weapon && !robe && !bones && !rock), sheathL = sheathed && sheathKind(sp.weapon.type) === 'hipL'; // a scabbard on the left hip moves the pouch to the right
   // ---------------- skeleton
   B.bone('root', null, [0, 0, 0]);
   B.bone('hips', 'root', [0, hipY, 0]);
@@ -86,7 +88,7 @@ export function buildHumanoid(name, sp) {
     const wp = b.waist * W * (sp.female ? 1.06 : 1);
     B.add('hips', at(lathe([[0.0001, -0.105], [wp * 0.62, -0.1], [wp * 1.12, -0.065], [wp * 1.27, -0.02], [wp * 1.25, 0.02], [wp * 1.12, 0.07], [wp * 1.02, 0.1], [0.0001, 0.105]], 18), 0, 0, 0, 0, 0, 0, 1, 1, 0.74), legs.pants);
     if (o.belt !== false && !robe) { B.add('hips', at(cyl(wp * 1.19, wp * 1.16, 0.045, 18), 0, 0.062, 0, 0, 0, 0, 1, 1, 0.77), o.belt || '#5a3b2a'); B.add('hips', at(rbox(0.05, 0.04, 0.02, 0.006), 0, 0.065, 0.09 * W), o.trim || '#d6b25a'); }
-    if (o.pouch !== false && !robe) B.add('hips', at(rbox(0.06, 0.07, 0.05, 0.015), b.waist * 1.25 * W, 0.0, 0.02), o.pouch || '#7a5236');
+    if (o.pouch !== false && !robe) B.add('hips', at(rbox(0.06, 0.07, 0.05, 0.015), (sheathL ? -1 : 1) * b.waist * 1.25 * W, 0.0, 0.02), o.pouch || '#7a5236');
   }
   // ---------------- torso
   const main = o.main || '#3a5a9a', sub = o.sub || '#f2efe6', trim = o.trim || '#d6b25a';
@@ -184,8 +186,10 @@ export function buildHumanoid(name, sp) {
   if (sp.weapon) buildWeapon(B, 'weapon', sp.weapon);
   const shd = sp.shield || eq.shield;
   if (shd) buildShield(B, 'shield', shd);
+  let sheath = null;
+  if (sheathed) { const waist = b.waist * W; sheath = buildSheath(B, sp.weapon, { wp: waist * (sp.female ? 1.06 : 1), T, sh, fz: Math.max(waist, sh * 0.84) * 0.75 + 0.004, W }, { outfit: o.type, leather: o.sheathColor }); }
   const height = hipY + T + neckLen + (hc + hr) + 0.02;
-  return B.build({ rig: 'biped', hipY, thigh: L1, shin: L2, footH: FH, torso: T, armU: b.armU, armF: b.armF, height, hasWeapon: !!sp.weapon, weaponType: sp.weapon && sp.weapon.type, weaponLen: sp.weapon ? (sp.weapon.len || 0.8) : 0, longSkirt: robe, spec: sp, hairChain: !!(sp.hair && (sp.hair.style === 'pony' || sp.hair.style === 'long')), hasCape: !!sp.cape, hasTail: !!o.coatTail, hasSkirt: !!(o.skirt || robe) });
+  return B.build({ rig: 'biped', hipY, thigh: L1, shin: L2, footH: FH, torso: T, armU: b.armU, armF: b.armF, height, hasWeapon: !!sp.weapon, weaponType: sp.weapon && sp.weapon.type, weaponLen: sp.weapon ? (sp.weapon.len || 0.8) : 0, longSkirt: robe, spec: sp, hairChain: !!(sp.hair && (sp.hair.style === 'pony' || sp.hair.style === 'long')), hasCape: !!sp.cape, hasTail: !!o.coatTail, hasSkirt: !!(o.skirt || robe), sheath });
 }
 
 // ------------------------------------------------------------------ heads

@@ -1,6 +1,7 @@
 // 3D animators for rigid-part models. Sagittal motion comes from the authored keyframes (a 2D angle θ maps to
 // rotation.x = -θ); 3D-only motion (torso twist, arm roll, wing flaps, tail wag) is layered on top.
 // Every joint uses its own phase/amplitude so no two parts ever move in lock-step.
+import * as THREE from 'three';
 import { clamp, lerp, damp, smoothstep, TAU } from '../core/util.js';
 import { evalTrack } from '../puppet/puppet.js';
 import { BIPED_ACTIONS, QUAD_ACTIONS, BLOB_ACTIONS, FLYER_ACTIONS } from '../puppet/anim.js';
@@ -27,24 +28,81 @@ class Runner {
     if (u >= 1) { if (c.loop) { c.t -= c.dur; c.fired.clear(); u = c.t / c.dur; } else { this.cur = null; c.onEvent && c.onEvent('end'); return null; } }
     c.u = u; return c;
   }
-  weight(c) { if (c.loop) return 1; const d = c.def; return clamp(Math.min(c.u / (d.blendIn ?? 0.06), (1 - c.u) / (d.blendOut ?? 0.16)), 0, 1); }
+  // an action that starts from the pose it interrupts (c.from) needs no blend-in: its first key is that pose
+  weight(c) { if (c.loop) return 1; const d = c.def; return clamp(Math.min(c.from ? 1 : c.u / (d.blendIn ?? 0.06), (1 - c.u) / (d.blendOut ?? 0.16)), 0, 1); }
   sample(c, tr) { return evalTrack(tr, c.map ? this.pt(c, c.u) : c.u); }
+}
+
+const _q = new THREE.Quaternion(), _e = new THREE.Euler(), _m4 = new THREE.Matrix4();
+const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _v3 = new THREE.Vector3(), _v4 = new THREE.Vector3(), _v5 = new THREE.Vector3(), _v6 = new THREE.Vector3(), _v7 = new THREE.Vector3(), _v8 = new THREE.Vector3(), _v9 = new THREE.Vector3();
+const EASE = [(t) => t * t * (3 - 2 * t), (t) => 1 - Math.pow(1 - t, 3), (t) => t, (t) => t * t * t, (t) => 1 - Math.pow(1 - t, 5)];
+// keyframe track whose first / last key value can be replaced: actions start from the pose they interrupt and end in
+// the current base pose (idle, walk, run...), so nothing snaps
+function evalK(tr, u, v0, vN) {
+  const n = tr.length; const val = (i) => (i === 0 && v0 !== undefined ? v0 : i === n - 1 && vN !== undefined ? vN : tr[i][1]);
+  if (u <= tr[0][0]) return val(0);
+  for (let i = 0; i < n - 1; i++) { const b = tr[i + 1]; if (u <= b[0]) { const a = tr[i]; const k = (u - a[0]) / Math.max(1e-6, b[0] - a[0]); const va = val(i); return va + (val(i + 1) - va) * EASE[b[2] || 0](k); } }
+  return val(n - 1);
+}
+const SCALED = (k) => k === 'rootX' || k === 'rootY' || k.startsWith('foot') || k.startsWith('lift');
+const SPECIAL = { aim: 1, ik: 1, ikL: 1, two: 1 };
+// sheathe / draw motion set per weapon type, the off hand's place on a two-handed grip (weapon-local y)
+const MOTION_SET = { sword: 'sword', katana: 'katana', rapier: 'rapier', dagger: 'dagger', mace: 'mace', hammer: 'mace', axe: 'mace', club: 'mace', great: 'great', cursed: 'great', spear: 'spear', staff: 'spear' };
+const TWO_HAND = { great: -0.135, cursed: -0.135, katana: -0.125, spear: 0.36 };
+// relaxed armed stance per weapon (right arm, wrist yaw, blade pitch); two-handed weapons are held in front of the body
+// dir / edge: the blade's direction and its edge in model space (+Z forward) for two-handed guards
+const STANCE = {
+  default: { uF: 0.16, fF: 0.55, z: 0.12, yaw: -0.32, W: 2.05 },
+  great: { uF: 0.42, fF: 0.95, z: -0.32, yaw: -0.1, W: 1.9, dir: [0.12, -0.55, 1], edge: [0, -1, -0.3] },
+  katana: { uF: 0.45, fF: 1.05, z: -0.34, yaw: -0.1, W: 1.5, dir: [0.1, -0.12, 1], edge: [0, -1, 0] },
+  spear: { uF: -0.3, fF: 1.4, z: 0.04, yaw: -0.3, W: 1.2, dir: [0.7, 0.35, 0.8], edge: [1, 0, 0] },
+};
+function frameQ(dir, edge) { const Y = new THREE.Vector3(...dir).normalize(), X = new THREE.Vector3(...edge); X.addScaledVector(Y, -X.dot(Y)).normalize(); return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(X, Y, new THREE.Vector3().crossVectors(X, Y))); }
+for (const k in STANCE) if (STANCE[k].dir) STANCE[k].q = frameQ(STANCE[k].dir, STANCE[k].edge);
+const _qa = new THREE.Quaternion(), _qb = new THREE.Quaternion();
+// elbow directions (chest space) for the hand reaching the carry point
+const POLE = { hipL: [-0.5, -0.35, 0.8], back: [-0.85, 0.1, -0.5], hipR: [-0.55, -0.1, -0.83], backX: [-0.35, 0.8, 0.5], backS: [-0.35, 0.8, 0.5] };
+
+// ---- swings: an attack is a path of the right wrist (hips-relative, character frame [right, forward, up], metres)
+// and the blade's direction at each key; the arm follows by IK and the edge leads along the tip's own path.
+// key: [u, hand, blade, ease, elbow pole (chest space, [r, f, up]), edge override]
+const toM = (v) => new THREE.Vector3(-v[0], v[2], v[1]); // [right, forward, up] -> model space
+const DEF_POLE = [0.6, -0.3, -0.75];
+function swKeys(D) {
+  if (D._sw) return D._sw;
+  const K = D.sw.map((k) => ({ u: k[0], h: toM(k[1]), d: toM(k[2]).normalize(), e: k[3] || 0, p: toM(k[4] || DEF_POLE).normalize(), eo: k[5] ? toM(k[5]) : null }));
+  K.forEach((k) => { k.h2 = new THREE.Vector3(k.h.x * 0.65, k.h.y, k.h.z + 0.03); }); // two hands on the grip: closer to the body's centre
+  const tip = K.map((k) => k.h.clone().addScaledVector(k.d, 0.75));
+  const edges = K.map((k, i) => {
+    if (k.eo) return k.eo.clone().addScaledVector(k.d, -k.eo.dot(k.d)).normalize();
+    const t = tip[Math.min(K.length - 1, i + 1)].clone().sub(tip[Math.max(0, i - 1)]); t.addScaledVector(k.d, -t.dot(k.d));
+    return t.lengthSq() > 1e-6 ? t.normalize() : null;
+  });
+  // keep the edge's sign continuous outward from the strike (the key nearest the hit)
+  const hit = D.events && D.events.hit !== undefined ? [].concat(D.events.hit)[0] : 0.5;
+  let h = 0; K.forEach((k, i) => { if (Math.abs(k.u - hit) < Math.abs(K[h].u - hit)) h = i; });
+  if (!edges[h]) edges[h] = new THREE.Vector3(1, 0, 0).addScaledVector(K[h].d, -K[h].d.x).normalize();
+  for (const dir of [1, -1]) for (let i = h + dir; i >= 0 && i < K.length; i += dir) {
+    const prev = edges[i - dir]; let e = edges[i];
+    if (!e) e = prev.clone().addScaledVector(K[i].d, -prev.dot(K[i].d)); if (e.lengthSq() < 1e-6) e = new THREE.Vector3(1, 0, 0);
+    e.normalize(); if (!K[i].eo && e.dot(prev) < 0) e.negate(); edges[i] = e;
+  }
+  K.forEach((k, i) => { k.q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(edges[i], k.d, new THREE.Vector3().crossVectors(edges[i], k.d))); });
+  return (D._sw = K);
+}
+const _sh = new THREE.Vector3(), _sq = new THREE.Quaternion(), _sp = new THREE.Vector3();
+function catmull(out, p0, p1, p2, p3, t) {
+  const t2 = t * t, t3 = t2 * t;
+  return out.set(0, 0, 0).addScaledVector(p0, -0.5 * t3 + t2 - 0.5 * t).addScaledVector(p1, 1.5 * t3 - 2.5 * t2 + 1).addScaledVector(p2, -1.5 * t3 + 2 * t2 + 0.5 * t).addScaledVector(p3, 0.5 * t3 - 0.5 * t2);
 }
 
 // 3D-only extra channels per action (torso twist / weapon-arm roll) for diagonal & horizontal swings
 const EXTRA = {
-  slash1: { twist: [[0, 0], [0.3, 0.45], [0.48, -0.5, 4], [0.7, -0.42], [1, 0]], armZ: [[0, 0.12], [0.3, 0.55], [0.48, -0.3, 4], [1, 0.12]] },
-  slash2: { twist: [[0, 0], [0.26, -0.45], [0.46, 0.5, 4], [0.7, 0.4], [1, 0]], armZ: [[0, 0.12], [0.26, -0.15], [0.46, 0.65, 4], [1, 0.12]] },
-  slash3: { twist: [[0, 0], [0.3, 0.55], [0.44, -0.25, 4], [1, 0]], armZ: [[0, 0.12], [0.3, 0.3], [0.44, 0.05], [1, 0.12]] },
-  slash4: { twist: [[0, 0], [0.35, 0.35], [0.55, -0.4, 4], [1, 0]], armZ: [[0, 0.12], [0.35, 0.4], [0.55, -0.2, 4], [1, 0.12]] },
-  arts_flurry: { twist: [[0, 0], [0.1, 0.4], [0.2, -0.4], [0.3, 0.4], [0.4, -0.4], [0.5, 0.4], [0.6, -0.4], [0.7, 0.4], [0.8, -0.3], [1, 0]] },
-  arts_thrust: { twist: [[0, 0], [0.26, 0.6], [0.32, -0.2, 4], [1, 0]] },
-  arts_smash: { twist: [[0, 0], [0.42, 0.2], [0.56, -0.2], [1, 0]] },
-  e_slash: { twist: [[0, 0], [1, 0.45], [1.5, -0.45, 4], [3, 0]], armZ: [[0, 0.12], [1, 0.5], [1.5, -0.25, 4], [3, 0.12]] },
-  e_sweep: { twist: [[0, 0], [1, 0.8], [1.4, -0.7, 4], [3, 0]], armZ: [[0, 0.12], [1, 0.9], [1.4, 0.9], [3, 0.12]] },
-  e_stab: { twist: [[0, 0], [1, 0.5], [1.4, -0.2, 4], [3, 0]] },
-  e_punch: { twist: [[0, 0], [1, 0.55], [1.4, -0.35, 4], [3, 0]] },
-  e_throw: { twist: [[0, 0], [1, 0.6], [1.3, -0.4, 4], [3, 0]] },
+  e_slash: { twist: [[0, 0], [1, -0.45], [1.5, 0.45, 4], [3, 0]], hipTurn: [[0, 0], [1, -0.2], [1.4, 0.2, 1], [3, 0]], armZ: [[0, 0.12], [1, 0.5], [1.5, -0.25, 4], [3, 0.12]] },
+  e_sweep: { twist: [[0, 0], [1, -0.7], [1.4, 0.7, 4], [3, 0]], hipTurn: [[0, 0], [1, -0.3], [1.35, 0.3, 1], [3, 0]], armZ: [[0, 0.12], [1, 0.9], [1.4, 0.9], [3, 0.12]] },
+  e_stab: { twist: [[0, 0], [1, -0.5], [1.4, 0.3, 4], [3, 0]], hipTurn: [[0, 0], [1, -0.2], [1.35, 0.2, 1], [3, 0]] },
+  e_punch: { twist: [[0, 0], [1, -0.55], [1.4, 0.35, 4], [3, 0]], hipTurn: [[0, 0], [1, -0.25], [1.35, 0.2, 1], [3, 0]] },
+  e_throw: { twist: [[0, 0], [1, -0.6], [1.3, 0.4, 4], [3, 0]], hipTurn: [[0, 0], [1, -0.25], [1.25, 0.2, 1], [3, 0]] },
 };
 
 export class HumanoidAnimator {
@@ -57,8 +115,40 @@ export class HumanoidAnimator {
     this.breath = 0.27 + Math.random() * 0.08; this.s = this.meta.hipY / 0.765; this.vx = 0; this.spinFlip = 1; this.look = 0; this.lookT = 2;
     this.weaponRest = this.meta.weaponType === 'spear' || this.meta.weaponType === 'staff' ? 1.62 : 1.62;
     this.shield = !!(this.meta.spec && (this.meta.spec.shield || (this.meta.spec.equip && this.meta.spec.equip.shield)));
+    // sheathing: where the weapon rests when put away (null: always in hand), whether it is in hand now
+    const sh = this.meta.sheath; this.sh = sh && model.b.sheath ? { ...sh, q: new THREE.Quaternion(...sh.q) } : null;
+    this.motionSet = MOTION_SET[this.meta.weaponType] || 'sword';
+    this.armed = !!this.meta.hasWeapon; this.armW = this.armed ? 1 : 0; this.wb = null; this.pend = null; this.ikTarget = new THREE.Vector3(); this.lastCh = null;
+    this.swW = 0; this.swH = new THREE.Vector3(); this.swQ = new THREE.Quaternion(); this.swP = new THREE.Vector3(); this.swNow = null;
+    this.twoGrip = this.meta.hasWeapon ? TWO_HAND[this.meta.weaponType] : undefined; this.twoW = 0;
+    this.stance = STANCE[this.twoGrip !== undefined ? this.motionSet : 'default'] || STANCE.default;
+    const b = this.b; if (b.weapon && b.handR && b.weapon.parent !== b.handR) { b.handR.add(b.weapon); b.weapon.position.copy(b.weapon.userData.rest); b.weapon.scale.set(1, 1, 1); }
   }
-  play(name, o = {}) { const d = BIPED_ACTIONS[name]; if (!d) return null; const c = this.act.start(d, o); c.name = name; return c; }
+  play(name, o = {}) {
+    const d = BIPED_ACTIONS[name]; if (!d) return null;
+    const user = o.onEvent; let c = null;
+    c = this.act.start(d, { ...o, onEvent: (ev, i) => { if (c) this.actEvent(c, ev); if (user) user(ev, i); } });
+    c.name = name; c.from = !d.keep && !c.loop && this.lastCh ? { ...this.lastCh } : null;
+    c.swFrom = d.sw && this.swNow ? { h: this.swNow.h.clone(), q: this.swNow.q.clone() } : null;
+    return c;
+  }
+  actEvent(c, ev) {
+    if (!this.sh) return;
+    if (ev === 'stow' && this.armed) this.pend = { mode: 'stow', c };
+    else if (ev === 'grab' && !this.armed) this.pend = { mode: 'out', c };
+  }
+  // put the weapon away / take it out with the weapon type's own motion; setArmed switches instantly (no motion)
+  get canSheathe() { return !!this.sh; }
+  get sheathing() { const c = this.act.cur; return !!(c && c.def.stow); }
+  get drawing() { const c = this.act.cur; return !!(c && c.def.grab); }
+  sheathe(o = {}) { if (!this.sh || !this.armed || this.wb) return null; return this.play('sheathe_' + this.motionSet, o); }
+  draw(o = {}) { if (!this.sh || this.armed) return null; return this.play('draw_' + this.motionSet, o); }
+  setArmed(on) {
+    if (!this.sh) return; const b = this.b, w = b.weapon;
+    this.armed = on; this.armW = on ? 1 : 0; this.wb = null; this.pend = null; this.twoW = 0;
+    if (on) { b.handR.add(w); w.position.copy(w.userData.rest); } else { b.sheath.add(w); w.position.set(0, 0, 0); w.quaternion.copy(this.sh.q); }
+    w.scale.set(1, 1, 1);
+  }
   stop() { this.act.cur = null; }
   get acting() { return !!this.act.cur; }
   hurt(k = 1) { this.hurtT = Math.min(1, k); }
@@ -75,18 +165,20 @@ export class HumanoidAnimator {
     this.lookT -= dt; if (this.lookT <= 0) { this.lookT = 2 + Math.random() * 4; this.lookTarget = (Math.random() - 0.5) * 0.7; }
     this.look = damp(this.look, (this.lookTarget || 0) * (1 - ww), 2, dt);
     // weapon direction in model space (angle about x: 0 = up, PI/2 = forward, PI = down); the wrist keeps it there
-    const wpn = M.hasWeapon;
+    // weapon in hand (aw = 1) or put away (aw = 0: both hands free, the arms swing like an unarmed person's)
+    this.armW = M.hasWeapon ? damp(this.armW, this.armed ? 1 : 0, 7, dt) : 0;
+    const aw = this.armW, ST = this.stance;
     const aimWeapon = (c, W) => this.weaponRest - W - c.pelvis - c.torso - c.upperArmF - c.foreArmF;
-    // ---- idle: relaxed ready stance, blade lowered forward
+    // ---- idle: relaxed ready stance, blade lowered forward (two-handed weapons held in front of the body)
     const ch = {
       torso: -0.03 + br * 0.012 * a[0], head: 0.03 + Math.sin(w - 0.7) * 0.026 * a[1],
-      upperArmF: (wpn ? 0.16 : 0.05) + Math.sin(w - 0.35) * 0.03, foreArmF: (wpn ? 0.55 : 0.2) + Math.sin(w - 0.6) * 0.035 * a[2],
+      upperArmF: lerp(0.05, ST.uF, aw) + Math.sin(w - 0.35) * 0.03, foreArmF: lerp(0.2, ST.fF, aw) + Math.sin(w - 0.6) * 0.035 * a[2],
       upperArmB: -0.06 + Math.sin(w - 0.15) * 0.04 * a[1], foreArmB: 0.28 + Math.sin(w - 0.45) * 0.045,
-      weapon: 0, rootY: -0.008 * s + br * 0.002 * s, rootX: 0, pelvis: br * 0.006, handYaw: wpn ? -0.32 : 0,
+      weapon: 0, rootY: -0.008 * s + br * 0.002 * s, rootX: 0, pelvis: br * 0.006, handYaw: ST.yaw * aw,
       footF: 0.06 * s, footB: -0.06 * s, liftF: 0, liftB: 0, pitchF: 0, pitchB: 0, toeF: 0, toeB: 0,
-      twist: 0, armZ: 0.12 + Math.sin(w - 0.2) * 0.02, armLZ: 0.12 + Math.sin(w - 0.9) * 0.02, hipYaw: 0, hipRoll: 0, hipX: 0,
+      twist: 0, armZ: lerp(0.12, ST.z, aw) + Math.sin(w - 0.2) * 0.02, armLZ: 0.12 + Math.sin(w - 0.9) * 0.02, hipYaw: 0, hipRoll: 0, hipX: 0, hipTurn: 0, spinW: 0, spinY: 0,
     };
-    ch.weapon = aimWeapon(ch, 2.05 + Math.sin(w - 1.0) * 0.04);
+    ch.weapon = aimWeapon(ch, ST.W + Math.sin(w - 1.0) * 0.04);
     // ---- locomotion: a gait cycle that blends from a walk (long stance, heel strike, rolling over the foot) to a run
     // (short stance, flight phase, heel kick, knee drive, forefoot landing). A planted foot moves back at exactly the
     // body's speed and rolls about its heel / the ball of the foot, so feet never slide.
@@ -130,31 +222,46 @@ export class HumanoidAnimator {
       const loc = {
         torso: -lean - ra * 0.03 * Math.cos(TAU * (step - duty)), head: lean * 0.75 + 0.02 + Math.sin(TAU * step - 0.9) * 0.015,
         upperArmB: lerp(0.02, 0.18, ra) + swing * shield * Math.cos(cl), foreArmB: (this.shield ? Math.max(elbow, 0.9) : elbow) + lerp(0.12, 0.35, ra) * Math.max(0, Math.cos(cl)),
-        upperArmF: wpn ? lerp(-0.02, lerp(-0.18, -0.3, ri), ra) - lerp(0.16, 0.22, ra) * Math.cos(cl) : lerp(0.02, 0.18, ra) - swing * Math.cos(cl),
-        foreArmF: wpn ? lerp(0.32, 0.45, ra) : elbow + lerp(0.12, 0.35, ra) * Math.max(0, -Math.cos(cl)),
-        weapon: 0, rootY: lerp(-0.022, lerp(-0.035, -0.045, ri), ra) * s + bounce, handYaw: wpn ? lerp(-0.22, -0.3, ra) : 0, rootX: 0, pelvis: 0,
+        upperArmF: lerp(lerp(0.02, 0.18, ra) - swing * Math.cos(cl), lerp(-0.02, lerp(-0.18, -0.3, ri), ra) - lerp(0.16, 0.22, ra) * Math.cos(cl), aw),
+        foreArmF: lerp(elbow + lerp(0.12, 0.35, ra) * Math.max(0, -Math.cos(cl)), lerp(0.32, 0.45, ra), aw),
+        weapon: 0, rootY: lerp(-0.022, lerp(-0.035, -0.045, ri), ra) * s + bounce, handYaw: lerp(-0.22, -0.3, ra) * aw, rootX: 0, pelvis: 0,
         footF: R[0], footB: Lg[0], liftF: R[1], liftB: Lg[1], pitchF: R[2], pitchB: Lg[2], toeF: R[3], toeB: Lg[3],
-        twist: 0, armZ: wpn ? lerp(0.15, 0.3, ra) : lerp(0.1, 0.2, ra), armLZ: lerp(0.1, 0.2, ra),
+        twist: 0, armZ: lerp(lerp(0.1, 0.2, ra), lerp(0.15, 0.3, ra), aw), armLZ: lerp(0.1, 0.2, ra),
         hipYaw: lerp(0.1, lerp(0.12, 0.16, ri), ra) * Math.cos(c), hipRoll: -lerp(0.05, 0.03, ra) * Math.cos(TAU * (p - duty / 2)), hipX: -lerp(0.018, 0.007, ra) * s * Math.cos(TAU * (p - duty / 2)),
       };
-      if (wpn) loc.weapon = aimWeapon(loc, lerp(2.3, lerp(3.4, 4.0, ri), ra)); // walk: blade forward-down; run: trailing low behind
-      for (const k in ch) ch[k] = lerp(ch[k], loc[k], ww);
+      loc.weapon = aimWeapon(loc, lerp(2.3, lerp(3.4, 4.0, ri), ra)); // walk: blade forward-down; run: trailing low behind
+      for (const k in loc) ch[k] = lerp(ch[k], loc[k], ww);
     }
     // guard (sword held across, shield raised)
     this.guardW = damp(this.guardW, st.guard ? 1 : 0, 18, dt);
     if (this.guardW > 0.001) { const g = this.guardW; const gp = { handYaw: 0, torso: -0.06, upperArmF: 1.2 + Math.sin(w) * 0.02, foreArmF: 1.45, weapon: -2.2, upperArmB: this.shield ? 1.25 : 0.85, foreArmB: this.shield ? 0.55 : 1.35, rootY: ch.rootY - 0.05 * s, footF: lerp(Math.max(ch.footF, 0.12 * s), ch.footF, this.walkW), footB: lerp(Math.min(ch.footB, -0.11 * s), ch.footB, this.walkW), armZ: -0.15, armLZ: this.shield ? -0.1 : 0.1 }; for (const k in gp) ch[k] = lerp(ch[k], gp[k], g); }
     // airborne (jump): one knee drawn up, toes pointed
-    if (this.airW > 0.001) { const g = this.airW; const ap = { handYaw: wpn ? -0.15 : 0, torso: -0.12, upperArmF: 0.7, foreArmF: 0.9, upperArmB: 0.9, foreArmB: 0.8, footF: 0.14 * s, footB: -0.1 * s, liftF: 0.32 * s, liftB: 0.16 * s, pitchF: -0.3, pitchB: -0.5, toeF: 0, toeB: 0, rootY: 0, hipYaw: 0, hipRoll: 0, hipX: 0 }; for (const k in ap) ch[k] = lerp(ch[k], ap[k], g); }
+    if (this.airW > 0.001) { const g = this.airW; const ap = { handYaw: -0.15 * aw, torso: -0.12, upperArmF: 0.7, foreArmF: 0.9, upperArmB: 0.9, foreArmB: 0.8, footF: 0.14 * s, footB: -0.1 * s, liftF: 0.32 * s, liftB: 0.16 * s, pitchF: -0.3, pitchB: -0.5, toeF: 0, toeB: 0, rootY: 0, hipYaw: 0, hipRoll: 0, hipX: 0 }; for (const k in ap) ch[k] = lerp(ch[k], ap[k], g); }
     // actions
     const c = this.act.update(dt);
-    let yaw = 0;
+    let yaw = 0, ikR = 0, ikL = 0, twoOv;
     if (c) {
-      const wg = this.act.weight(c); const T = c.def.tracks;
-      for (const k in T) { const v = this.act.sample(c, T[k]); const val = (k === 'rootX' || k === 'rootY' || k.startsWith('foot') || k.startsWith('lift')) ? v * s : v; ch[k] = lerp(ch[k] ?? 0, val, wg); }
-      const X = EXTRA[c.name]; if (X) for (const k in X) ch[k] = lerp(ch[k] ?? 0, this.act.sample(c, X[k]), wg);
-      for (const k of ['pitchF', 'pitchB', 'toeF', 'toeB', 'hipYaw', 'hipRoll', 'hipX', 'handYaw']) ch[k] *= 1 - wg;
-      if (c.def.spin) { const [s0, s1, n] = c.def.spin; const u = c.u; if (u > s0 && u < s1) yaw = ((u - s0) / (s1 - s0)) * TAU * Math.ceil(n / 2); }
+      const wg = this.act.weight(c), D = c.def, T = D.tracks, u = c.map ? this.act.pt(c, c.u) : c.u, end = c.map ? 3 : 1, from = D.keep ? null : c.from, add = D.add;
+      const base = this._base || (this._base = {}); Object.assign(base, ch); base.aim = this.weaponRest - ch.weapon - ch.pelvis - ch.torso - ch.upperArmF - ch.foreArmF;
+      // upper-body actions (sheathe, draw) leave the legs and hips to the gait
+      if (!D.upper) for (const k of ['pitchF', 'pitchB', 'toeF', 'toeB', 'hipYaw', 'hipRoll', 'hipX']) ch[k] *= 1 - wg;
+      if (!T.handYaw) ch.handYaw *= 1 - wg;
+      const smp = (tr, k) => {
+        if (add && add[k]) return evalK(tr, u);
+        const sc = SCALED(k) ? s : 1; const v0 = from && from[k] !== undefined ? from[k] / sc : undefined;
+        const vN = !D.keep && tr[tr.length - 1][0] >= end - 1e-6 && base[k] !== undefined ? base[k] / sc : undefined;
+        return evalK(tr, u, v0, vN) * sc;
+      };
+      for (const k in T) { if (SPECIAL[k]) continue; const v = smp(T[k], k); if (add && add[k]) ch[k] = (ch[k] ?? 0) + (k.startsWith('spin') ? v : v * wg); else ch[k] = lerp(ch[k] ?? 0, v, wg); }
+      const X = EXTRA[c.name]; if (X) for (const k in X) ch[k] = lerp(ch[k] ?? 0, smp(X[k], k), wg);
+      // a shield stays up in front while the sword arm works (the off arm's counter-swing is kept small)
+      if (this.shield && D.sw) { const k = 0.7 * wg; ch.upperArmB = lerp(ch.upperArmB, 0.95, k); ch.foreArmB = lerp(ch.foreArmB, 1.05, k); ch.armLZ = lerp(ch.armLZ, 0.02, k); }
+      if (T.aim) ch.weapon = lerp(ch.weapon, aimWeapon(ch, smp(T.aim, 'aim')), wg);
+      if (T.ik) ikR = evalK(T.ik, u) * wg; if (T.ikL) ikL = evalK(T.ikL, u) * wg; if (T.two) twoOv = evalK(T.two, u);
+      if (D.sw) this.evalSwing(c, D, u, wg);
+      if (D.spin) { const [s0, s1, n] = D.spin; const uu = c.u; if (uu > s0 && uu < s1) yaw = ((uu - s0) / (s1 - s0)) * TAU * Math.ceil(n / 2); }
     }
+    if (!c || !c.def.sw) this.swW = 0;
     this.yaw = yaw;
     const walkTwist = ch.hipYaw; // gait pelvis yaw (faded out during actions)
     if (this.hurtT > 0) { const k = Math.pow(this.hurtT, 1.4); ch.torso += 0.28 * k; ch.head += 0.38 * k; ch.upperArmF -= 0.25 * k; ch.upperArmB += 0.45 * k; ch.rootX -= 0.06 * k * s; ch.rootY -= 0.03 * k * s; ch.twist += 0.25 * k; this.hurtT = Math.max(0, this.hurtT - dt / 0.32); }
@@ -164,13 +271,14 @@ export class HumanoidAnimator {
     const R = (bone) => bone.userData.rest;
     b.root.rotation.set(-1.35 * dead, 0, 0);
     b.hips.position.set(ch.hipX, R(b.hips).y + ch.rootY, ch.rootX);
-    b.hips.rotation.set(-ch.pelvis, walkTwist, ch.hipRoll);
-    b.spine.rotation.set(-ch.torso * 0.55, -walkTwist * 1.5 + ch.twist * 0.6, -ch.hipRoll * 0.6);
-    b.chest.rotation.set(-ch.torso * 0.45, -walkTwist * 0.25 + ch.twist * 0.4, -ch.hipRoll * 0.3);
+    // the pelvis turns first in a swing (hipTurn) and the chest follows (twist = the shoulders' total turn)
+    const hipYaw = walkTwist + ch.hipTurn, tw = ch.twist - ch.hipTurn;
+    b.hips.rotation.set(-ch.pelvis, hipYaw, ch.hipRoll);
+    b.spine.rotation.set(-ch.torso * 0.55, -walkTwist * 1.5 + tw * 0.6, -ch.hipRoll * 0.6);
+    b.chest.rotation.set(-ch.torso * 0.45, -walkTwist * 0.25 + tw * 0.4, -ch.hipRoll * 0.3);
     b.neck.rotation.set(-ch.head * 0.35, -ch.twist * 0.3 + this.look * 0.4 + walkTwist * 0.35, 0);
     b.head.rotation.set(-ch.head * 0.65 + (1 - ww) * Math.sin(w * 0.5) * 0.02, -ch.twist * 0.3 + this.look * 0.6 + walkTwist * 0.4, Math.sin(w * 0.7 + 1) * 0.02 * (1 - ww));
-    b.armR.rotation.set(-ch.upperArmF, 0, -ch.armZ); b.foreR.rotation.set(-ch.foreArmF, 0, 0); b.handR.rotation.set(0, ch.handYaw, 0);
-    b.weapon.rotation.set(this.weaponRest - ch.weapon, 0, 0);
+    b.armR.rotation.set(-ch.upperArmF, 0, -ch.armZ); b.foreR.rotation.set(-ch.foreArmF, 0, 0); b.handR.rotation.set(0, ch.handYaw + ch.spinY, 0);
     b.armL.rotation.set(-ch.upperArmB, 0, ch.armLZ); b.foreL.rotation.set(-ch.foreArmB, 0, 0);
     // legs: 2-bone IK in the sagittal (z, y) plane; the foot pitches (heel strike / push-off) and the toes bend
     if (!M.longSkirt) {
@@ -179,7 +287,7 @@ export class HumanoidAnimator {
         const th = b['thigh' + side], sn = b['shin' + side], ft = b['foot' + side], tb = b['toe' + side];
         const L1 = M.thigh, L2 = M.shin;
         const sd = side === 'R' ? -1 : 1, hx = Math.abs(th.userData.rest.x);
-        let dz = f - ch.rootX + sd * hx * Math.sin(walkTwist), dy = (lift + M.footH) - (hipH + sd * hx * Math.sin(ch.hipRoll)); // foot target relative to the (yawed, rolled) hip joint
+        let dz = f - ch.rootX + sd * hx * Math.sin(hipYaw), dy = (lift + M.footH) - (hipH + sd * hx * Math.sin(ch.hipRoll)); // foot target relative to the (yawed, rolled) hip joint
         let D = Math.hypot(dz, dy); const maxD = (L1 + L2) * 0.999; if (D > maxD) { dz *= maxD / D; dy *= maxD / D; D = maxD; } D = Math.max(D, Math.abs(L1 - L2) + 0.01);
         const ux = dz / D, uy = dy / D; const aa = (L1 * L1 - L2 * L2 + D * D) / (2 * D); const hh = Math.sqrt(Math.max(0, L1 * L1 - aa * aa));
         const kz = ux * aa - uy * hh, ky = uy * aa + ux * hh; // knee forward
@@ -187,13 +295,34 @@ export class HumanoidAnimator {
         const shinAng = Math.atan2(dz - kz, -(dy - ky)) - thighAng;
         const hipPitch = -ch.pelvis;
         const inward = (side === 'R' ? -1 : 1) * (0.02 - 0.05 * ra * ww); // running feet land closer to the midline
-        th.rotation.set(-thighAng - hipPitch, -walkTwist * 0.6, inward - ch.hipRoll);
+        th.rotation.set(-thighAng - hipPitch, -hipYaw * 0.6, inward - ch.hipRoll);
         sn.rotation.set(-shinAng, 0, 0);
         ft.rotation.set(thighAng + shinAng - pitch, 0, 0);
         if (tb) tb.rotation.set(-toe, 0, 0);
         if (dead) { th.rotation.x -= 0.6 * dead; sn.rotation.x += 0.9 * dead; }
       }
     }
+    // weapon (in hand / sheathed / moving between), then the arm IK: the hand onto the hilt while sheathing / drawing,
+    // the off hand on the scabbard's mouth or on a two-handed grip
+    this.stanceW = ST.q ? aw * (1 - ww) * (1 - this.guardW) * (1 - this.airW) * (c ? 1 - this.act.weight(c) : 1) : 0;
+    this.placeWeapon(dt, ch);
+    if (this.swW > 0.001) this.applySwing();
+    if (ikR > 0.001 && this.sh) {
+      this.ikRight(ikR, c);
+      if (c && c.def.stow && b.weapon.parent === b.handR) { // line the blade up with the scabbard as the hand arrives
+        b.handR.getWorldQuaternion(_qa).invert(); b.sheath.getWorldQuaternion(_qb).multiply(this.sh.q);
+        b.weapon.quaternion.slerp(_qa.multiply(_qb), ikR * ikR);
+      }
+    }
+    if (this.twoGrip !== undefined) {
+      const free = c && (c.def.free || c.def.stow || c.def.grab);
+      const twoT = this.armed && !this.wb && !this.pend ? (twoOv !== undefined ? twoOv : free ? 0 : (1 - ww * 0.9 * (1 - this.guardW)) * (1 - this.airW)) : 0;
+      this.twoW = damp(this.twoW, twoT, twoOv !== undefined ? 22 : 12, dt);
+      if (this.twoW > 0.001) { b.weapon.updateWorldMatrix(true, false); _v2.set(0, this.twoGrip, 0).applyMatrix4(b.weapon.matrixWorld); this.ik2(b.armL, b.foreL, _v2, [0.45, -0.85, -0.1], this.twoW, 0.035, true); }
+    }
+    if (ikL > 0.001 && this.sh && this.sh.mouth != null) { b.sheath.updateWorldMatrix(true, false); _v2.set(0, this.sh.mouth, 0).applyQuaternion(this.sh.q).applyMatrix4(b.sheath.matrixWorld); this.ik2(b.armL, b.foreL, _v2, [0.75, -0.25, -0.6], ikL, 0.03); }
+    const LC = this.lastCh || (this.lastCh = {}); Object.assign(LC, ch); LC.aim = this.weaponRest - ch.weapon - ch.pelvis - ch.torso - ch.upperArmF - ch.foreArmF; LC.spinW = 0; LC.spinY = 0;
+    this.measureSwing();
     // footsteps (for dust and sounds): a foot touches down
     const prevF = this._contactF ?? ch.liftF; this.stepped = ww > 0.5 && speed > 1 && ((prevF > 0.01 && ch.liftF <= 0.01) || ((this._contactB ?? ch.liftB) > 0.01 && ch.liftB <= 0.01)); this._contactF = ch.liftF; this._contactB = ch.liftB;
     // secondary motion
@@ -209,6 +338,90 @@ export class HumanoidAnimator {
     b.skirt.rotation.set(this.sSkirt.step(0.12 * this.vx - flutter * 0.5 + ch.pelvis * 0.5 - bob, dt), walkTwist * 0.4, 0);
   }
 }
+
+HumanoidAnimator.prototype.placeWeapon = function (dt, ch) {
+  const b = this.b, wpn = b.weapon, sh = this.sh; if (!wpn) return;
+  if (this.pend) {
+    const p = this.pend, D = p.c.def, dur = p.c.dur; this.pend = null;
+    if (p.mode === 'stow') { const [u0, u1, u2] = D.stow; this.reparent(b.sheath); this.wb = { mode: 'stow', t: 0, dA: Math.max(0.02, (u1 - u0) * dur), dB: Math.max(0.02, (u2 - u1) * dur), p0: wpn.position.clone(), q0: wpn.quaternion.clone(), ease: D.stowEase }; this.armed = false; }
+    else { const [u0, u1, u2] = D.grab; this.wb = { mode: 'out', t: 0, dB: Math.max(0.02, (u1 - u0) * dur), dA: Math.max(0.02, (u2 - u1) * dur) }; this.armed = true; }
+  }
+  _e.set(this.weaponRest - ch.weapon + ch.spinW, 0, 0); _q.setFromEuler(_e); // the wrist's pose for the weapon in hand
+  const W = this.wb;
+  if (!W) {
+    if (wpn.parent !== b.handR) return;
+    wpn.position.copy(wpn.userData.rest); wpn.quaternion.copy(_q);
+    if (this.stanceW > 0.001) { b.handR.getWorldQuaternion(_qa).invert(); this.m.root.getWorldQuaternion(_qb).multiply(this.stance.q); wpn.quaternion.slerp(_qa.multiply(_qb), this.stanceW); } // two-handed guard: the blade points where the stance says
+    return;
+  }
+  W.t += dt;
+  const ext = _v.set(0, sh.seat * sh.ins, 0).applyQuaternion(sh.q); // grip position with the blade pulled out of the scabbard
+  if (W.mode === 'stow') { // line the blade up with the scabbard's mouth, then slide it home
+    if (W.t < W.dA) { const e = EASE[0](W.t / W.dA); wpn.position.lerpVectors(W.p0, ext, e); wpn.quaternion.slerpQuaternions(W.q0, sh.q, e); }
+    else { const k = Math.min(1, (W.t - W.dA) / W.dB); const e = W.ease === 'in' ? k * k * k : EASE[0](k); wpn.position.copy(ext).multiplyScalar(1 - e); wpn.quaternion.copy(sh.q); if (k >= 1) this.wb = null; }
+  } else if (W.mode === 'out') { // slide out along the scabbard, then the hand takes over
+    const k = Math.min(1, W.t / W.dB); wpn.position.copy(ext).multiplyScalar(k * (2 - k)); wpn.quaternion.copy(sh.q);
+    if (k >= 1) { this.reparent(b.handR); this.wb = { mode: 'hand', t: 0, dA: W.dA, p0: wpn.position.clone(), q0: wpn.quaternion.clone() }; }
+  } else {
+    const k = Math.min(1, W.t / W.dA); const e = EASE[0](k); wpn.position.lerpVectors(W.p0, wpn.userData.rest, e); wpn.quaternion.slerpQuaternions(W.q0, _q, e); if (k >= 1) this.wb = null;
+  }
+};
+// move the weapon to another bone keeping its world placement
+HumanoidAnimator.prototype.reparent = function (parent) { const w = this.b.weapon; this.m.root.updateWorldMatrix(true, true); parent.attach(w); w.scale.set(1, 1, 1); };
+// right hand onto the weapon's hold point; before it is stowed: where that point will be once lined up with the scabbard
+HumanoidAnimator.prototype.ikRight = function (w, c) {
+  const b = this.b, sh = this.sh, wpn = b.weapon;
+  if (wpn.parent === b.sheath) { wpn.updateWorldMatrix(true, false); this.ikTarget.set(0, sh.hold, 0).applyMatrix4(wpn.matrixWorld); }
+  else if (c && c.def.stow) { b.sheath.updateWorldMatrix(true, false); this.ikTarget.set(0, sh.hold + sh.seat * sh.ins, 0).applyQuaternion(sh.q).applyMatrix4(b.sheath.matrixWorld); }
+  this.ik2(b.armR, b.foreR, this.ikTarget, POLE[sh.kind] || POLE.hipL, w, 0.045);
+};
+// two-bone arm IK in chest space: the wrist stops endOff short of the target, the elbow bends toward pole
+HumanoidAnimator.prototype.ik2 = function (arm, fore, tgtW, pole, w, endOff, fade) {
+  const M = this.meta, chest = this.b.chest;
+  chest.updateWorldMatrix(true, false); _m4.copy(chest.matrixWorld).invert();
+  const T = _v3.copy(tgtW).applyMatrix4(_m4), S = arm.position;
+  const dv = _v4.copy(T).sub(S); let L0 = dv.length(); if (L0 < 1e-5) return; dv.divideScalar(L0);
+  const a = M.armU, c2 = M.armF; const D = clamp(L0 - endOff, Math.abs(a - c2) + 0.01, (a + c2) * 0.999);
+  if (fade) w *= clamp(1 - (L0 - endOff - (a + c2)) / 0.08, 0, 1); // out of reach: let go rather than reach stiffly
+  const cosA = clamp((a * a + D * D - c2 * c2) / (2 * a * D), -1, 1), sinA = Math.sqrt(1 - cosA * cosA);
+  const n = _v5.set(pole[0], pole[1], pole[2]); n.addScaledVector(dv, -n.dot(dv)); if (n.lengthSq() < 1e-6) n.set(0, 0, 1).addScaledVector(dv, -dv.z); n.normalize();
+  const E = _v6.copy(S).addScaledVector(dv, a * cosA).addScaledVector(n, a * sinA), Wr = _v7.copy(S).addScaledVector(dv, D);
+  const Y = _v8.copy(S).sub(E).normalize(), Z = _v9.copy(Wr).sub(E); const fl = Z.length(); Z.addScaledVector(Y, -Z.dot(Y)).normalize();
+  const flex = Math.acos(clamp(-Y.dot(_v5.copy(Wr).sub(E).divideScalar(fl)), -1, 1));
+  _m4.makeBasis(_v3.crossVectors(Y, Z), Y, Z); _q.setFromRotationMatrix(_m4);
+  arm.quaternion.slerp(_q, w); fore.rotation.set(lerp(fore.rotation.x, -flex, w), 0, 0);
+};
+
+// the swing's wrist target / blade orientation / elbow pole at u (the first key starts where the wrist and blade are)
+HumanoidAnimator.prototype.evalSwing = function (c, D, u, wg) {
+  const K = swKeys(D), n = K.length; let i = 0; while (i < n - 2 && u > K[i + 1].u) i++;
+  const a = K[i], b = K[i + 1], f = c.swFrom;
+  const k = EASE[b.e](clamp((u - a.u) / Math.max(1e-6, b.u - a.u), 0, 1));
+  const two = this.twoGrip !== undefined;
+  const H = (j) => (j === 0 && f ? f.h : two ? K[j].h2 : K[j].h), Q = (j) => (j === 0 && f ? f.q : K[j].q);
+  catmull(this.swH, H(i - 1 < 0 ? 0 : i - 1), H(i), H(i + 1), H(i + 2 > n - 1 ? n - 1 : i + 2), k);
+  this.swQ.slerpQuaternions(Q(i), Q(i + 1), k);
+  this.swP.lerpVectors(a.p, b.p, k);
+  const out = D.swOut ?? 0.76;
+  this.swW = wg * (f ? 1 : clamp(u / 0.05, 0, 1)) * (u > out ? EASE[0](clamp((1 - u) / (1 - out), 0, 1)) : 1);
+};
+HumanoidAnimator.prototype.applySwing = function () {
+  const b = this.b, w = this.swW;
+  b.root.updateWorldMatrix(true, false);
+  _sh.copy(this.swH).multiplyScalar(this.s).add(b.hips.position); b.root.localToWorld(_sh);
+  _sp.copy(this.swP);
+  this.ik2(b.armR, b.foreR, _sh, [_sp.x, _sp.y, _sp.z], w, 0);
+  const wpn = b.weapon; if (!wpn || wpn.parent !== b.handR || this.wb) return;
+  b.handR.updateWorldMatrix(true, false); b.handR.getWorldQuaternion(_qa).invert(); b.root.getWorldQuaternion(_qb).multiply(this.swQ);
+  wpn.quaternion.slerp(_qa.multiply(_qb), w);
+};
+// where the wrist and the blade are now (the next swing starts from here)
+HumanoidAnimator.prototype.measureSwing = function () {
+  const b = this.b; if (!b.handR || !b.weapon) return;
+  const S = this.swNow || (this.swNow = { h: new THREE.Vector3(), q: new THREE.Quaternion() });
+  b.handR.updateWorldMatrix(true, false); b.handR.getWorldPosition(S.h); b.root.worldToLocal(S.h).sub(b.hips.position).divideScalar(this.s);
+  if (b.weapon.parent === b.handR) { b.weapon.updateWorldMatrix(true, false); b.root.getWorldQuaternion(_sq).invert(); b.weapon.getWorldQuaternion(S.q).premultiply(_sq); }
+};
 
 export class QuadAnimator3D {
   constructor(model) { this.m = model; this.meta = model.type.meta; this.b = model.b; this.t = Math.random() * 10; this.phase = 0; this.walkW = 0; this.act = new Runner(); this.hurtT = 0; this.deadT = -1; this.sT1 = new Spring(40, 6); this.sT2 = new Spring(30, 5); this.yaw = 0; this.spinFlip = 1; }
