@@ -16,7 +16,7 @@ import { SKILL_BY_ID } from './data/skills.js';
 import { QUESTS } from './data/quests.js';
 import { THEMES } from './data/themes.js';
 import { ITEMS, genEquipment } from './data/items.js';
-import { addExp } from './game/stats.js';
+import { addExp, MAX_LEVEL, expToNext, migrateSave } from './game/stats.js';
 
 const params = new URLSearchParams(location.search);
 const DEFAULT_SETTINGS = { bgm: 0.55, sfx: 0.8, sens: 1, invertY: false, shake: 'normal', quality: 'high', fullscreen: false };
@@ -169,15 +169,16 @@ function fieldTest(R) {
   else if (view === 'gate') { cam.position.set(tc[0], 8, tc[1] - 60); cam.lookAt(tc[0], 3, tc[1] - 20); }
   R.followShadow(new THREE.Vector3(cam.position.x, 0, cam.position.z - 20)); R.render(); window.__ready = true;
 }
-window.AG_VERSION = '2.6.1';
+window.AG_VERSION = '2.7.0';
 // debug helpers exposed for automated testing
 window.__dbg = {
   steps: 1,
   info() { const r = window.__R.renderer.info; return { calls: r.render.calls, tris: r.render.triangles, geos: r.memory.geometries, tex: r.memory.textures }; },
-  give(lv = 10) { const g = window.__AG.game; const s = g.save; while (s.level < lv) { s.exp = 0; s.level++; s.statPoints += 3; s.skillPoints += 1; } g.player.recompute(); g.player.hp = g.player.stats.maxHp; },
+  give(lv = 10) { const g = window.__AG.game; const s = g.save; lv = Math.min(MAX_LEVEL, lv); while (s.level < lv) { s.exp = 0; s.level++; s.statPoints += 3; s.skillPoints += 1; } g.player.recompute(); g.player.hp = g.player.stats.maxHp; },
   gear(floor = 3, rarity = 4, wtype) { const g = window.__AG.game; const it = genEquipment(floor, 'weapon', rarity, undefined, wtype); g.save.gear.push(it); g.save.equipped.weapon = it.uid; g.player.recompute(); g.player.refreshLook(); return it; },
   gearSlot(slot, rarity = 3, floor = 3) { const g = window.__AG.game; const it = genEquipment(floor, slot, rarity); g.save.gear.push(it); g.save.equipped[slot] = it.uid; g.player.recompute(); g.player.refreshLook(); return it; },
   items() { const g = window.__AG.game; for (const k in ITEMS) g.save.inv[k] = (g.save.inv[k] || 0) + 5; },
+  lvl: { MAX_LEVEL, expToNext, addExp, migrateSave, getFloor },
 };
 
 boot().catch((e) => { console.error(e); const m = document.getElementById('bootmsg'); if (m) m.textContent = '起動に失敗しました: ' + e.message; });

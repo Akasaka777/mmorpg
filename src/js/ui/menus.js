@@ -5,7 +5,7 @@
 // Every change applies to the real player stats immediately.
 import { ITEMS, RARITY, WEAPON_TYPES, WTYPE_IDS, AFFIXES, SLOTS, SLOT_LABEL, gearMain, upgradeCost, MAX_PLUS, genEquipment, MAT_BY_TIER } from '../data/items.js';
 import { SKILLS, ARTS, BRANCHES, BRANCH_BY_ID, TREES, TREE_BY_ID, WT_LABEL, SKILL_BY_ID, skillsOfTree, treeLayout, rootOf, rankOf, baseSkills, reqMet, artUsable, artBlockReason } from '../data/skills.js';
-import { STAT_DEFS, computeStats, expToNext, equippedItem, canLearn } from '../game/stats.js';
+import { STAT_DEFS, computeStats, expToNext, MAX_LEVEL, equippedItem, canLearn } from '../game/stats.js';
 import { QUESTS } from '../data/quests.js';
 import { getFloor, MAX_FLOOR } from '../data/floors.js';
 import { COMPANIONS, COMPANION_BY_ID, MAX_PARTY, DUELISTS, guildRank, GUILD_RANKS, GUILD_FOUND_COST, GUILD_FOUND_RANK, EMBLEM_COLORS, NPC_GUILDS, NPC_GUILD_BY_ID, GUILD_RECRUIT, GUILD_MIN_LV, GUILD_MAX_MEMBERS, defaultGuildSettings, guildCondList, guildBonus } from '../data/party.js';
@@ -546,7 +546,7 @@ export class Menus {
     else body = `<div class="card"><h3>セーブ</h3><p style="color:var(--sub)">街に入る・クエスト報告・ボス撃破・宿屋・安息の結晶・階の移動で自動セーブされます。</p><button class="btn" data-save>今すぐセーブ</button></div>
       <div class="card"><h3>書き出し・読み込み</h3><p style="color:var(--sub)">新しいバージョンを別のフォルダに展開したときなど、進行状況を引き継ぐためにセーブデータをファイルに書き出せます。</p><div class="acts"><button class="btn sub" data-export>ファイルに書き出す</button> <button class="btn sub" data-import>ファイルから読み込む</button></div><input type="file" id="svFile" accept=".json,application/json" style="display:none"></div>
       <div class="card"><h3>セーブデータの削除</h3><p style="color:var(--sub)">セーブデータを削除してタイトルに戻ります。元に戻せません。</p><button class="btn red" data-delsave>セーブデータを削除する</button></div>
-      <div class="card"><h3>保存場所</h3><p style="color:var(--sub)">${window.agNative ? 'デスクトップ版では、ゲームを展開したフォルダ内の <b>userdata</b> フォルダに保存されます。フォルダごと削除するとセーブデータも消えます。' : 'ブラウザ版では、このブラウザのサイトデータ（localStorage）に保存されます。'}</p><p>Ars Gladii v${window.AG_VERSION || '2.6.1'}</p></div>`;
+      <div class="card"><h3>保存場所</h3><p style="color:var(--sub)">${window.agNative ? 'デスクトップ版では、ゲームを展開したフォルダ内の <b>userdata</b> フォルダに保存されます。フォルダごと削除するとセーブデータも消えます。' : 'ブラウザ版では、このブラウザのサイトデータ（localStorage）に保存されます。'}</p><p>Ars Gladii v${window.AG_VERSION || '2.7.0'}</p></div>`;
     void st;
     return { title: 'System　システム', tabs: [['settings', '設定'], ['controls', '操作'], ['dev', '開発者モード'], ['data', 'データ']], cur: t, onTab: (k) => { this.sysTab = k; }, body };
   }
@@ -598,7 +598,7 @@ export class Menus {
     this.bind('[data-dtg]', (d) => { g.dev[d.dtg] = d.v === '1'; if (d.dtg === 'reveal' && g.fog) { if (g.dev.reveal) g.fog.revealAll(); } if (d.dtg === 'fast') p.recompute(); this.render(); });
     for (const id of ['dvSlot', 'dvWt', 'dvRar']) { const el = $('#' + id, this.el); if (el) { if (this['_' + id]) el.value = this['_' + id]; el.onchange = () => { this['_' + id] = el.value; }; } }
     this.bind('[data-dact]', (d) => {
-      const k = d.dact; const lvUp = (n) => { const b = s.level; for (let i = 0; i < n; i++) { s.exp = 0; s.level++; s.statPoints += 3; s.skillPoints++; } g.onLevelUp(b, s.level); };
+      const k = d.dact; const lvUp = (n) => { const b = s.level; for (let i = 0; i < n && s.level < MAX_LEVEL; i++) { s.exp = 0; s.level++; s.statPoints += 3; s.skillPoints++; } g.onLevelUp(b, s.level); };
       switch (k) {
         case 'lv1': lvUp(1); break; case 'lv10': lvUp(10); break;
         case 'cr': s.cr += 10000; break; case 'sp': s.skillPoints += 5; break; case 'heal': p.hp = p.stats.maxHp; break;
@@ -635,7 +635,7 @@ export class Menus {
     const derived = [['最大HP', S.maxHp], ['攻撃力', S.atk], ['防御力', S.def], ['攻撃速度', pct(S.aspd)], ['移動速度', `${S.moveSpeed.toFixed(1)} m/s`], ['クリティカル率', pct(S.crit)], ['クリティカル威力', pct(S.critDmg)], ['パリィ受付', `${Math.round(S.parryWin * 1000)} ms`], ['ガード軽減', pct(S.guard)], ['通常攻撃', `${S.combo}段コンボ`]];
     const prev = this.preview;
     const alloc = STAT_DEFS.map((d) => { const v = s.stats[d.id]; const capped = d.cap && v >= d.cap; return `<div class="alloc"><img src="${statIcon(d.id)}"><div class="d"><b>${d.label}</b><small>${d.desc} / 1pt${d.cap ? `（上限${d.cap}）` : ''}</small></div><div class="v">${v}</div><button class="btn small" data-alloc="${d.id}" ${s.statPoints > 0 && !capped ? '' : 'disabled'}>＋</button></div>`; }).join('');
-    return `<div class="cols"><div class="col" style="flex:0.9"><div class="card" style="display:flex;gap:14px;align-items:center"><img src="${this.ui.portrait('player')}" style="width:calc(var(--u)*120);height:calc(var(--u)*120)"><div><div style="font-size:calc(var(--u)*22);font-weight:900">${esc(s.name)}</div><div style="color:var(--gold);font-weight:800">Lv ${s.level}</div><div style="color:var(--sub)">EXP ${fmt(s.exp)} / ${fmt(expToNext(s.level))}</div><div style="color:var(--sub)">プレイ時間 ${Math.floor(s.playTime / 3600)}時間${Math.floor(s.playTime / 60) % 60}分</div><div style="color:var(--gold)">✦ ${fmt(s.cr)} クラウン</div></div></div>
+    return `<div class="cols"><div class="col" style="flex:0.9"><div class="card" style="display:flex;gap:14px;align-items:center"><img src="${this.ui.portrait('player')}" style="width:calc(var(--u)*120);height:calc(var(--u)*120)"><div><div style="font-size:calc(var(--u)*22);font-weight:900">${esc(s.name)}</div><div style="color:var(--gold);font-weight:800">Lv ${s.level}${s.level >= MAX_LEVEL ? ' (MAX)' : ''}</div><div style="color:var(--sub)">${s.level >= MAX_LEVEL ? 'EXP ―（最大レベル）' : `EXP ${fmt(s.exp)} / ${fmt(expToNext(s.level))}`}</div><div style="color:var(--sub)">プレイ時間 ${Math.floor(s.playTime / 3600)}時間${Math.floor(s.playTime / 60) % 60}分</div><div style="color:var(--gold)">✦ ${fmt(s.cr)} クラウン</div></div></div>
       <div class="card"><h3>能力値</h3>${derived.map(([k, v]) => `<div class="kv"><span>${k}</span><b>${v}${prev && prev[k] !== undefined && prev[k] !== v ? ` <span class="up">(${prev[k]}→)</span>` : ''}</b></div>`).join('')}</div></div>
       <div class="col"><div class="card"><h3>キャラクター強化</h3><div class="pts">ステータスポイント <b>${s.statPoints}</b></div>${alloc}
       <div style="margin-top:12px;color:var(--sub);font-size:calc(var(--u)*12.5)">レベルアップごとに3ポイント獲得。振った数値はすぐに戦闘へ反映されます。</div>

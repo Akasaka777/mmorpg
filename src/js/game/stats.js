@@ -1,6 +1,8 @@
 // Player progression: save-data shape, level curve, derived stats from level + allocated points + skills + gear + buffs.
 import { SKILL_BY_ID, reqMet, rankOf, baseSkills, OLD_SKILL_COST } from '../data/skills.js';
 import { gearMain, starterGear, WEAPON_TYPES, SLOTS } from '../data/items.js';
+import { MAX_LEVEL, expToNext } from '../data/levels.js';
+export { MAX_LEVEL, expToNext };
 
 export const STAT_DEFS = [
   { id: 'atk', label: '攻撃', desc: '攻撃力 +2.5', icon: 'sword' },
@@ -8,8 +10,6 @@ export const STAT_DEFS = [
   { id: 'mspd', label: '移動速度', desc: '移動速度 +2.5%', icon: 'boot', cap: 16 },
   { id: 'hp', label: '最大体力', desc: '最大HP +16', icon: 'heart' },
 ];
-export const expToNext = (lv) => Math.floor(20 + 14 * Math.pow(lv, 1.5));
-export const MAX_LEVEL = 200;
 
 export function newSave(name, app) {
   const gear = starterGear(app.weapon || 'sword');
@@ -46,6 +46,10 @@ export function migrateSave(s) {
   s.explored = s.explored || {}; for (const k of Object.keys(s.explored)) if (/^[fw]\d+$/.test(k)) delete s.explored[k];
   s.towers = s.towers || {}; s.party = s.party || []; s.messages = s.messages || []; s.skillSet = s.skillSet || [null, null, null, null]; s.duelWins = s.duelWins || 0;
   if (!s.skills.core) s.skills.core = 1;
+  // v2.7: the level cap went from 200 to 99 -> higher saves are set to Lv99 (allocated points and skills are kept)
+  if (s.level > MAX_LEVEL) { s.level = MAX_LEVEL; s.exp = 0; }
+  if (s.level >= MAX_LEVEL) s.exp = 0;
+  if (s.guild) for (const m of [...(s.guild.members || []), ...(s.guild.applicants || [])]) if (m && m.lv > MAX_LEVEL) m.lv = MAX_LEVEL;
   return s;
 }
 
@@ -91,6 +95,7 @@ export function computeStats(save, buffs = {}, hpRatio = 1) {
 export function addExp(save, n) {
   save.exp += n; let gained = 0;
   while (save.level < MAX_LEVEL && save.exp >= expToNext(save.level)) { save.exp -= expToNext(save.level); save.level++; save.statPoints += 3; save.skillPoints += 1; gained++; }
+  if (save.level >= MAX_LEVEL) save.exp = 0; // EXP past the level cap is not kept
   return gained;
 }
 export function skillUnlocked(save, id) { return rankOf(save, id) > 0; }

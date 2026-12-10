@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { Actor } from './actor.js';
 import { playerType } from '../data/cast.js';
 import { rand, pick } from '../core/util.js';
+import { mitigate } from '../data/levels.js';
 
 const BARKS = ['そっちは任せた！', 'いい調子！', '囲まれないように！', '回復は早めにね！', 'まだいける！', 'ナイス！'];
 const CHEERS = ['がんばれー！', 'そこだ！', '負けるな！', 'いい動き！', '落ち着いていこう！', '見てるよ！'];
@@ -79,7 +80,7 @@ export class Companion extends Actor {
   }
   strike(t) {
     const g = this.game; if (!t || t.dead || t.state === 'dormant' || this.distTo(t) > t.radius + 3) return;
-    const S = g.player.stats; const dmg = Math.max(1, Math.round(S.atk * this.def.mul * rand(0.9, 1.1) * 60 / (60 + t.def)));
+    const S = g.player.stats; const dmg = Math.max(1, Math.round(mitigate(S.atk * this.def.mul * rand(0.9, 1.1), t.def, S.level)));
     t.takeDamage(dmg, { dir: [Math.sin(this.face), Math.cos(this.face)], knock: 0.35, poise: this.def.slow ? 2 : 1, ally: true });
     g.fx.hitSpark(new THREE.Vector3(t.x, t.y + Math.min(1.6, (t.height || 1.4) * 0.6), t.z), '#bfe8ff');
     g.audio.play('hit', { vol: 0.3, rate: rand(1.1, 1.25) });

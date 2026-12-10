@@ -1,4 +1,5 @@
 // Enemy archetypes. Stats are base values at level 1 and scale with level (see enemyStats).
+import { MAX_LEVEL, killExp, ENEMY_GROWTH } from './levels.js';
 // attacks: anim = animator action, windup/active/recover = telegraph timings, shape = hit shape.
 export const ENEMIES = {
   slime: { name: 'グリーンジェル', cast: 'slime', hp: 42, atk: 8, def: 1, speed: 2.6, radius: 0.5, aggro: 9, poise: 1, exp: 1.0, cr: 1.0, drops: [['jelly', 0.5], ['potion_s', 0.06]],
@@ -38,15 +39,21 @@ export const ENEMIES = {
 // field elites reuse a base archetype with boosted stats
 export function eliteOf(type) { const b = ENEMIES[type]; return { ...b, hp: b.hp * 4, atk: b.atk * 1.35, def: b.def * 1.4, poise: b.poise + 4, exp: b.exp * 4, cr: b.cr * 5, elite: true, drops: [...b.drops.map(([i, r]) => [i, Math.min(1, r * 2.5)]), ['gem', 0.5], ['potion_m', 0.5]] }; }
 
+// levels up to 22 (floors 1-3) scale as they always have; above that enemies also grow by tier (ENEMY_GROWTH) and
+// their EXP follows the EXP table (killExp), up to the level cap
 export function enemyStats(def, lv) {
+  lv = Math.max(1, Math.min(MAX_LEVEL, lv)); const x = Math.max(0, lv - 22);
   return {
-    hp: Math.round(def.hp * (1 + 0.32 * (lv - 1))),
-    atk: def.atk * (1 + 0.16 * (lv - 1)),
+    hp: Math.round(def.hp * (1 + 0.32 * (lv - 1)) * (1 + ENEMY_GROWTH.hp * x)),
+    atk: def.atk * (1 + 0.16 * (lv - 1)) * (1 + ENEMY_GROWTH.atk * x),
     def: def.def * (1 + 0.12 * (lv - 1)),
-    exp: Math.round((8 + 4.5 * Math.pow(lv, 1.25)) * def.exp),
+    exp: Math.max(1, Math.round(killExp(lv) * def.exp)),
     cr: Math.round((4 + 2.2 * lv) * def.cr),
   };
 }
+// a floor guardian's HP: the story guardians keep their own values, the generated ones follow their level
+export function bossHp(lv, n) { lv = Math.min(MAX_LEVEL, lv); return Math.round(BOSS_HP_BASE * (1 + 0.32 * (lv - 1)) * (1 + ENEMY_GROWTH.hp * Math.max(0, lv - 22)) * (1 + 0.004 * Math.max(0, n - 3))); }
+export const BOSS_HP_BASE = 1000;
 
 // Boss definitions (patterns implemented in game/boss.js). Stat block uses explicit hp.
 export const BOSSES = {

@@ -1,5 +1,6 @@
 // Items: consumables, materials, and procedurally generated equipment (bosses only).
 import { RNG } from '../core/util.js';
+import { gearFloor } from './levels.js';
 
 export const RARITY = [
   { name: 'コモン', color: '#e8e8e8' }, { name: 'アンコモン', color: '#7fe08a' }, { name: 'レア', color: '#6ab8ff' }, { name: 'エピック', color: '#c58bff' }, { name: 'レジェンド', color: '#ffc94a' },
@@ -71,7 +72,7 @@ export function rollRarity(floor, rng, bonus = 0) {
 export function genEquipment(floor, slot, rarity, rng = new RNG(Math.random() * 1e9), wtype) {
   const tier = tierOfFloor(floor);
   const pre = rng.pick(NAME_PREFIX[tier]);
-  const scale = 1 + (floor - 1) * 0.55;
+  const gf = gearFloor(floor), scale = 1 + (gf - 1) * 0.55; // strength follows the floor's level (floors 1-3 as before)
   const rMul = [1, 1.12, 1.26, 1.42, 1.62][rarity];
   const item = { uid: newUid(), slot, rarity, floor, tier, plus: 0, affixes: [] };
   if (slot === 'weapon') {
@@ -93,7 +94,7 @@ export function genEquipment(floor, slot, rarity, rng = new RNG(Math.random() * 
     item.affixes.push({ id: a.id, v: Math.round(v * 1000) / 1000 });
   }
   if (rarity >= 4) item.name = '【伝説】' + item.name;
-  item.value = Math.round((40 + floor * 30) * rMul * (1 + nAff * 0.3) * (slot === 'weapon' ? 1 : 0.6));
+  item.value = Math.round((40 + gf * 30) * rMul * (1 + nAff * 0.3) * (slot === 'weapon' ? 1 : 0.6));
   return item;
 }
 export function starterGear(wtype = 'sword') {
@@ -110,7 +111,7 @@ export function gearMain(item) {
 }
 export function upgradeCost(item) {
   const n = item.plus + 1;
-  const cr = Math.round((60 + item.floor * 45) * Math.pow(n, 1.45) * [1, 1.1, 1.25, 1.45, 1.7][item.rarity]);
+  const cr = Math.round((60 + gearFloor(item.floor || 1) * 45) * Math.pow(n, 1.45) * [1, 1.1, 1.25, 1.45, 1.7][item.rarity]);
   const mats = MAT_BY_TIER[item.tier] || MAT_BY_TIER[1];
   const need = [{ id: mats[n % mats.length], n: 1 + Math.floor(n * 0.8) }];
   if (n >= 5) need.push({ id: 'gem', n: n >= 8 ? 2 : 1 });

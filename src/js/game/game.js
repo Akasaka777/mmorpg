@@ -17,6 +17,7 @@ import { ITEMS, genEquipment, rollRarity, MAT_BY_TIER, tierOfFloor, SLOTS, WEAPO
 import { QUESTS, genQuests } from '../data/quests.js';
 import { SCENES, CREDITS } from './story.js';
 import { addExp, computeStats, migrateSave, equippedItem } from './stats.js';
+import { MAX_LEVEL, defK, mitigate } from '../data/levels.js';
 import { getType } from '../data/cast.js';
 import { RNG, rand, pick, clamp, lerp, damp, wrapAngle } from '../core/util.js';
 import { bus } from '../core/events.js';
@@ -145,7 +146,7 @@ export class Game {
     if (g.applicants.length >= 4) return;
     const used = new Set([...g.members, ...g.applicants].map((m) => m.name)); const names = APPLICANT_NAMES.filter((n) => !used.has(n)); if (!names.length) return;
     const wts = Object.keys(WEAPON_TYPES);
-    const a = { name: pick(names), lv: Math.max(1, s.level + Math.round(rand(-6, 4))), wtype: st.weapon !== 'any' && Math.random() < 0.6 ? st.weapon : pick(wts), line: pick(APPLICANT_LINES) };
+    const a = { name: pick(names), lv: Math.max(1, Math.min(MAX_LEVEL, s.level + Math.round(rand(-6, 4)))), wtype: st.weapon !== 'any' && Math.random() < 0.6 ? st.weapon : pick(wts), line: pick(APPLICANT_LINES) };
     // adventurers who do not meet the master's conditions do not apply
     if (a.lv < (st.minLv || 1) || (st.weapon !== 'any' && a.wtype !== st.weapon)) return;
     if (st.recruit === 'open') { g.members.push({ ...a, at: Date.now() }); this.msg('guild', `${a.name}（Lv${a.lv}・${WEAPON_TYPES[a.wtype].label}）がギルド《${g.name}》に加入した。`); this.ui.toast(`${a.name}がギルド《${g.name}》に加入しました`, 'good'); }
@@ -298,7 +299,7 @@ export class Game {
   }
   spawnEnemy(kind, lv, x, z, o = {}) {
     const hue = this.floorDef && this.floorDef.generated ? this.floorDef.variantHue : 0;
-    const e = new Enemy(this, kind, Math.max(1, lv), { x, z, zone: o.zone, elite: o.elite, name: o.name, hue: hue && !o.elite ? hue : 0, hueKey: 'f' + this.floorN });
+    const e = new Enemy(this, kind, Math.max(1, Math.min(MAX_LEVEL, lv)), { x, z, zone: o.zone, elite: o.elite, name: o.name, hue: hue && !o.elite ? hue : 0, hueKey: 'f' + this.floorN });
     e.kindId = o.id || kind.cast; e.minion = !!o.minion;
     this.enemies.push(e); return e;
   }
@@ -572,10 +573,11 @@ export class Game {
     const p = this.player, S = p.stats;
     p.x = c[0]; p.z = c[1] + 4.5; p.face = Math.PI; p.hp = S.maxHp; p.vx = p.vz = 0;
     const kind = { name: o.name, cast: o.cast, hp: 100, atk: 10, def: 5, speed: o.speed || 4.6, radius: 0.5, aggro: 30, poise: 4, exp: 0, cr: 0, drops: [], attacks: o.attacks || DUEL_ATTACKS, scale: o.scale || 1 };
-    const e = this.spawnEnemy(kind, Math.max(1, this.save.level + (o.lvOff || 0)), c[0], c[1] - 4.5, { id: 'duel' });
+    const lv = Math.max(1, Math.min(MAX_LEVEL, this.save.level + (o.lvOff || 0)));
+    const e = this.spawnEnemy(kind, lv, c[0], c[1] - 4.5, { id: 'duel' });
     e.duelist = true; e.face = 0; e.home = [c[0], c[1]];
     e.maxHp = e.hp = Math.round(S.maxHp * (o.hpMul || 2.0) + S.atk * 6); e.def = Math.round(S.atk * 0.12);
-    e.atk = Math.max(4, S.maxHp * (o.atkMul || 0.085) * (60 + S.def) / 60);
+    e.atk = Math.max(4, S.maxHp * (o.atkMul || 0.085) * (defK(lv) + S.def) / defK(lv));
     this.duel = { opp: e, def: o, t: 0, c };
     // party members are not part of the duel: they step outside the arena and watch
     for (const m of this.party) { const [wx, wz] = Companion.watchSpot(c, m.slot); [m.x, m.z] = this.area.col.resolve(wx, wz, m.radius); m.target = null; m.face = Math.atan2(c[0] - m.x, c[1] - m.z); }
@@ -915,7 +917,7 @@ class Director {
         if (d > 0.6 && !this.anim.acting) { this.turnTo(Math.atan2(dx, dz), 8, dt); speed = Math.min(6, d * 3); this.moveBy(this.dirX() * speed * dt, this.dirZ() * speed * dt); }
         else this.turnTo(this.angleTo(b), 8, dt);
         this.atkT -= dt;
-        if (this.atkT <= 0 && !danger && this.distTo(b) < b.radius + 3.6) { this.atkT = rand(1.4, 2.2); this.face = this.angleTo(b); this.anim.play('slash3', { speed: 1.1, onEvent: (ev) => { if (ev === 'hit' && !b.dead && b.state !== 'dormant') { const dmg = Math.max(1, Math.round(g.player.stats.atk * 0.45 * 60 / (60 + b.def))); b.hp -= dmg; if (b.hp <= 0) { b.hp = 1; } b.flash(0.08); g.popText(b, String(dmg), 'ally'); g.fx.hitSpark(new THREE.Vector3(b.x, b.y + 1.5, b.z), '#ffb0a0'); g.audio.play('hit', { vol: 0.35, rate: 1.2 }); } } }); }
+        if (this.atkT <= 0 && !danger && this.distTo(b) < b.radius + 3.6) { this.atkT = rand(1.4, 2.2); this.face = this.angleTo(b); this.anim.play('slash3', { speed: 1.1, onEvent: (ev) => { if (ev === 'hit' && !b.dead && b.state !== 'dormant') { const dmg = Math.max(1, Math.round(mitigate(g.player.stats.atk * 0.45, b.def, g.player.stats.level))); b.hp -= dmg; if (b.hp <= 0) { b.hp = 1; } b.flash(0.08); g.popText(b, String(dmg), 'ally'); g.fx.hitSpark(new THREE.Vector3(b.x, b.y + 1.5, b.z), '#ffb0a0'); g.audio.play('hit', { vol: 0.35, rate: 1.2 }); } } }); }
         this.lineT -= dt; if (this.lineT <= 0) { this.lineT = rand(7, 12); this.say(pick(['そこだ！', '畳みかけるぞ！', '油断するな！', 'まだまだぁ！', '援護する！']), 2); }
       }
       this.speed = speed; this.syncPuppet(dt, { speed });

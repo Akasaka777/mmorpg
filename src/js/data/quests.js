@@ -1,4 +1,5 @@
 // Guild quests. Main quests drive the story; side quests (掲示板 / NPC) give extra rewards.
+import { killExp } from './levels.js';
 export const QUESTS = {
   m1_1: { floor: 1, main: true, title: '剣の徒、最初の一歩', desc: '北門を出た先「風見の丘」でグリーンジェルを3体倒そう。', obj: { type: 'kill', targets: ['slime'], n: 3 }, reward: { exp: 45, cr: 100, items: { potion_s: 3 } }, next: 'm1_2', hint: '左クリックで攻撃。連打でコンボになる。' },
   m1_2: { floor: 1, main: true, title: '灰狼の古道', desc: '街道を荒らすグレイウルフを4体討伐する。', obj: { type: 'kill', targets: ['wolf'], n: 4 }, reward: { exp: 140, cr: 220, items: { potion_s: 2, tonic_atk: 1 } }, next: 'm1_3', hint: '右クリック長押しでガード。敵の攻撃が当たる瞬間、ガード中に左クリックでパリィ！' },
@@ -19,15 +20,18 @@ export const QUESTS = {
   s3_2: { floor: 3, title: '彷徨う近衛騎士', giver: 'board', desc: '古城の外郭を彷徨う近衛騎士を眠らせてほしい。', obj: { type: 'elite', floor: 3 }, reward: { exp: 1500, cr: 1600, items: { gem: 2 } } },
   s3_3: { floor: 3, title: '霊光の研究', giver: 'elna', desc: '霊光の欠片を4つエルナに届ける。', obj: { type: 'collect', item: 'ecto', n: 4 }, reward: { exp: 800, cr: 1000, items: { potion_l: 1 } } },
 };
-// generated quests for floors 4-100
+// generated quests for floors 4-100. Rewards follow the floor's level: EXP in "enemies of that level" (killExp), crowns
+// like the enemies' own drops
 export function genQuests(floor, f) {
   const out = {};
-  out['g' + floor + '_boss'] = { floor, main: true, title: `${f.name}の守護者`, desc: `島に隠れた迷宮塔を探し出し、最上階に待つ《${f.boss.name}》を討て。`, obj: { type: 'boss', floor }, reward: { exp: Math.round(300 * Math.pow(1.18, floor)), cr: Math.round(500 * Math.pow(1.15, floor)) }, next: floor < 100 ? 'g' + (floor + 1) + '_scout' : null };
+  const zl = f.lv[0] + 2, el = f.dungeon.lv[0], bl = f.boss.lv;
+  const ex = (lv, k) => Math.round(killExp(lv) * k), cr = (lv, k) => Math.round((4 + 2.2 * lv) * k);
+  out['g' + floor + '_boss'] = { floor, main: true, title: `${f.name}の守護者`, desc: `島に隠れた迷宮塔を探し出し、最上階に待つ《${f.boss.name}》を討て。`, obj: { type: 'boss', floor }, reward: { exp: ex(bl, 10), cr: cr(bl, 12) }, next: floor < 100 ? 'g' + (floor + 1) + '_scout' : null };
   // scouting the wild quarter comes first: reporting it to the guild unseals the tower (v2.2)
-  out['g' + floor + '_scout'] = { floor, main: true, title: `${f.name}の調査`, desc: `北門の外に広がる島の魔物を12体討伐し、ギルドに報告して迷宮塔の封印を解く許可を得よう。`, obj: { type: 'kill', targets: f.zones.flatMap((z) => z.enemies), n: 12 }, reward: { exp: Math.round(160 * Math.pow(1.17, floor)), cr: Math.round(260 * Math.pow(1.14, floor)), items: { potion_m: 1 } }, next: 'g' + floor + '_boss' };
+  out['g' + floor + '_scout'] = { floor, main: true, title: `${f.name}の調査`, desc: `北門の外に広がる島の魔物を12体討伐し、ギルドに報告して迷宮塔の封印を解く許可を得よう。`, obj: { type: 'kill', targets: f.zones.flatMap((z) => z.enemies), n: 12 }, reward: { exp: ex(zl, 5), cr: cr(zl, 8), items: { potion_m: 1 } }, next: 'g' + floor + '_boss' };
   const t = f.zones[1].enemies[0];
-  out['g' + floor + '_hunt'] = { floor, title: '討伐依頼：' + f.zones[1].name, giver: 'board', desc: `周辺の魔物を10体討伐する。`, obj: { type: 'kill', targets: f.zones.flatMap((z) => z.enemies), n: 10 }, reward: { exp: Math.round(120 * Math.pow(1.17, floor)), cr: Math.round(200 * Math.pow(1.14, floor)), items: { potion_m: 2 } } };
-  out['g' + floor + '_elite'] = { floor, title: '強敵出現：' + (f.zones[4].elite ? f.zones[4].elite.name : ''), giver: 'board', desc: `${f.zones[4].name}に現れた強敵を倒せ。`, obj: { type: 'elite', floor }, reward: { exp: Math.round(250 * Math.pow(1.17, floor)), cr: Math.round(400 * Math.pow(1.14, floor)), items: { gem: 1 } } };
+  out['g' + floor + '_hunt'] = { floor, title: '討伐依頼：' + f.zones[1].name, giver: 'board', desc: `周辺の魔物を10体討伐する。`, obj: { type: 'kill', targets: f.zones.flatMap((z) => z.enemies), n: 10 }, reward: { exp: ex(zl, 4), cr: cr(zl, 6), items: { potion_m: 2 } } };
+  out['g' + floor + '_elite'] = { floor, title: '強敵出現：' + (f.zones[4].elite ? f.zones[4].elite.name : ''), giver: 'board', desc: `${f.zones[4].name}に現れた強敵を倒せ。`, obj: { type: 'elite', floor }, reward: { exp: ex(el, 6), cr: cr(el, 10), items: { gem: 1 } } };
   void t;
   return out;
 }

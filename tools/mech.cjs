@@ -170,7 +170,10 @@ const out = process.argv[2] || '.';
   await ev(() => { const g = window.__AG.game; g.save.party = []; g.spawnParty(); const P = g.player; P.x = g.area.townCenter[0]; P.z = g.area.townCenter[1] - 6; window.__AG.ui.menus.openPopup('duel', true); document.querySelector('[data-duel="bram"]').click(); });
   const hp0 = await ev(() => { const g = window.__AG.game; g.player.invuln = 0; return g.player.hp; });
   const states = new Set(); let minD = 99;
-  for (let i = 0; i < 10; i++) { await fast(500, 4); const s1 = await ev(() => { const g = window.__AG.game, D = g.duel; if (!D) return null; const e = D.opp; return [e.state, Math.hypot(e.x - g.player.x, e.z - g.player.z)]; }); if (!s1) break; states.add(s1[0]); minD = Math.min(minD, s1[1]); }
+  // sample by game time (about 12 s), not by a fixed number of real-time waits: under software rendering the game can
+  // advance only ~3 s in 10 waits, before the opponent has closed in
+  const t0d = await ev(() => window.__AG.game.time);
+  for (let i = 0; i < 60; i++) { await fast(500, 4); const s1 = await ev(() => { const g = window.__AG.game, D = g.duel; if (!D) return null; const e = D.opp; return [e.state, Math.hypot(e.x - g.player.x, e.z - g.player.z), g.time]; }); if (!s1) break; states.add(s1[0]); minD = Math.min(minD, s1[1]); if (s1[2] - t0d > 12 || (minD < 4 && (states.has('windup') || states.has('active')))) break; }
   const engaged = await ev(() => ({ duel: !!window.__AG.game.duel, hp: window.__AG.game.player.hp }));
   ok('duel: the opponent appears in the arena and fights', engaged.duel && minD < 4 && (states.has('windup') || states.has('active') || engaged.hp < hp0) && !states.has('return'), JSON.stringify({ states: [...states], minD: +minD.toFixed(1), hp: [hp0, engaged.hp] }));
   const ab = await ev(() => { const g = window.__AG.game, m = window.__AG.ui.menus; m.openPopup('duel', true); const has = !!document.querySelector('[data-surrender]') && !!document.querySelector('[data-abort]'); const w = g.save.duelWins; document.querySelector('[data-abort]').click(); return { has, duel: !!g.duel, wins: [w, g.save.duelWins] }; });
@@ -348,6 +351,22 @@ const out = process.argv[2] || '.';
     return res;
   });
   ok('v2.6.1 spear: both hands stay on the shaft and the butt never passes through the body', sp.set === 'spear' && sp.frames > 200 && sp.gap < 0.06 && sp.clear > 0, JSON.stringify(sp));
+  // --- v2.7 level cap 99: EXP table (Lv1->2 150, Lv98->99 2,000,000), floors / bosses stay within Lv99, EXP stops at the cap,
+  // old saves above Lv99 are set to Lv99, and the HUD bar / status screen show the cap
+  const lvc = await ev(() => {
+    const g = window.__AG.game, s = g.save, A = window.__dbg.lvl; const r = {};
+    r.max = A.MAX_LEVEL; r.e1 = A.expToNext(1); r.e98 = A.expToNext(98); r.e10 = A.expToNext(10);
+    let mono = true; for (let i = 2; i <= 98; i++) if (A.expToNext(i) <= A.expToNext(i - 1)) mono = false; r.mono = mono;
+    let top = 0; for (let n = 1; n <= 100; n++) { const f = A.getFloor(n); top = Math.max(top, f.lv[1], f.dungeon.lv[1], f.boss.lv); } r.top = top; r.last = A.getFloor(100).boss.lv;
+    const keep = { level: s.level, exp: s.exp, sp: s.statPoints, kp: s.skillPoints };
+    s.level = 98; s.exp = 0; A.addExp(s, 5000000); r.after = [s.level, s.exp];
+    const m = { ...s, level: 150, exp: 1234, skills: { ...s.skills } }; A.migrateSave(m); r.mig = [m.level, m.exp];
+    g.player.recompute();
+    const m2 = window.__AG.ui.menus; m2.openRing(); m2.showCtx('status'); m2.openPopup('player'); r.maxTxt = /MAX/.test(document.querySelector('.win.pop') ? document.querySelector('.win.pop').innerText : ''); m2.close();
+    Object.assign(s, { level: keep.level, exp: keep.exp, statPoints: keep.sp, skillPoints: keep.kp }); g.player.recompute();
+    return r;
+  });
+  ok('v2.7 level cap 99 and EXP table 150 -> 2,000,000', lvc.max === 99 && lvc.e1 === 150 && lvc.e98 === 2000000 && lvc.mono && lvc.top <= 99 && lvc.last === 99 && lvc.after[0] === 99 && lvc.after[1] === 0 && lvc.mig[0] === 99 && lvc.mig[1] === 0 && lvc.maxTxt, JSON.stringify(lvc));
   // --- v2.2 duel: party members only watch from outside the arena; victory pose ends; the arena can be left
   const dw = await ev(() => { const g = window.__AG.game, s = g.save; s.party = ['yukito']; g.spawnParty(); g.startDuel({ id: 'bram', name: 'テスト', cast: 'guard' }); return !!g.duel; });
   await fast(2500, 4);

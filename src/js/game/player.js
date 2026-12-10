@@ -9,6 +9,7 @@ import { ITEMS, WEAPON_TYPES, SLOTS } from '../data/items.js';
 import { clamp, wrapAngle, rand, damp } from '../core/util.js';
 import { afterimage3D } from '../model/fx3d.js';
 import { Projectile } from './enemy.js';
+import { mitigate } from '../data/levels.js';
 
 const STEP = { slash1: { mul: 1.0, lunge: 0.9, knock: 0.5, poise: 1, stop: 0.05 }, slash2: { mul: 1.1, lunge: 0.8, knock: 0.5, poise: 1, stop: 0.05 }, slash3: { mul: 1.3, lunge: 1.4, knock: 1.0, poise: 2, stop: 0.07 }, slash4: { mul: 1.8, lunge: 1.6, knock: 2.0, poise: 3, stop: 0.1, aoe: 1.2 } };
 const RARITY_TRAIL = [0xbfe8ff, 0x9ef0a0, 0x8fd0ff, 0xd59bff, 0xffd36b];
@@ -238,7 +239,7 @@ export class Player extends Actor {
     const g = this.game, S = this.stats;
     const crit = o.crit || Math.random() < S.crit || this.counterT > 0;
     let dmg = S.atk * (o.mul || 1) * rand(0.93, 1.07); if (crit) dmg *= S.critDmg; if (e.staggerT > 0) dmg *= 1.3;
-    dmg *= 60 / (60 + e.def); dmg = Math.max(1, Math.round(dmg));
+    dmg = Math.max(1, Math.round(mitigate(dmg, e.def, S.level)));
     const dir = [e.x - this.x, e.z - this.z]; const l = Math.hypot(dir[0], dir[1]) || 1;
     e.takeDamage(dmg, { crit, knock: o.knock || 0.5, dir: [dir[0] / l, dir[1] / l], poise: (o.poise || 1) * S.poise, src: this });
     if (o.stun && !e.isBoss && !e.dead) { e.staggerT = Math.max(e.staggerT, o.stun); e.state = 'stagger'; }
@@ -288,7 +289,7 @@ export class Player extends Actor {
     if ((this.parryT > 0 || this.fortressT > 0) && info.parryable !== false && !info.unblockable && facingSrc) { this.parrySuccess(info); if (this.fortressT > 0 && src && src.takeDamage && !src.dead) this.dealDamage(src, { mul: this.skill ? this.skill.mul : 1.6, knock: 1.5, poise: 5, stop: 0.08 }); return 'parried'; }
     let dmg = info.dmg; let guarded = false;
     if (this.state === 'guard' && !info.unblockable && facingSrc && !this.anim.acting) { dmg *= (1 - S.guard); guarded = true; }
-    dmg = Math.max(1, Math.round(dmg * 60 / (60 + S.def)));
+    dmg = Math.max(1, Math.round(mitigate(dmg, S.def, src && src.lv ? src.lv : S.level)));
     this.hp -= dmg; this.combatT = 0; this.calmT = Math.min(this.calmT, 2);
     const kd = info.dir || (src ? [this.x - src.x, this.z - src.z] : [0, 0]); const l = Math.hypot(kd[0], kd[1]) || 1;
     const kb = (info.knock || 0.6) * (guarded ? 0.4 : 1);

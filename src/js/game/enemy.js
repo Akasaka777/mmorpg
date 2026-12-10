@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { Actor } from './actor.js';
 import { getType, variantType } from '../data/cast.js';
 import { enemyStats } from '../data/enemies.js';
+import { mitigate } from '../data/levels.js';
 import { clamp, wrapAngle, rand, TAU } from '../core/util.js';
 import { softCircle } from '../render/textures.js';
 
@@ -248,7 +249,7 @@ export class Projectile {
         if (res !== 'parried' && res !== 'dodged') this.done = true;
       }
     } else {
-      for (const e of g.enemies) { if (e.dead || e.friendly || e.state === 'dormant' || (this.hitSet && this.hitSet.has(e))) continue; if (Math.hypot(e.x - this.x, e.z - this.z) < this.radius + e.radius) { const dmg = Math.max(1, Math.round(this.dmg * 60 / (60 + e.def))); e.takeDamage(dmg, { crit: !this.pierce, knock: 1, dir: [this.vx, this.vz].map((v) => v / Math.hypot(this.vx, this.vz)), poise: 4 }); g.onPlayerHit(e, dmg); g.fx.hitSpark(new THREE.Vector3(e.x, e.y + 1, e.z), '#ffe08a', true); g.audio.play('hit_crit'); if (this.pierce) this.hitSet.add(e); else { this.done = true; break; } } }
+      for (const e of g.enemies) { if (e.dead || e.friendly || e.state === 'dormant' || (this.hitSet && this.hitSet.has(e))) continue; if (Math.hypot(e.x - this.x, e.z - this.z) < this.radius + e.radius) { const dmg = Math.max(1, Math.round(mitigate(this.dmg, e.def, g.player.stats.level))); e.takeDamage(dmg, { crit: !this.pierce, knock: 1, dir: [this.vx, this.vz].map((v) => v / Math.hypot(this.vx, this.vz)), poise: 4 }); g.onPlayerHit(e, dmg); g.fx.hitSpark(new THREE.Vector3(e.x, e.y + 1, e.z), '#ffe08a', true); g.audio.play('hit_crit'); if (this.pierce) this.hitSet.add(e); else { this.done = true; break; } } }
     }
     const col = g.area.col; if (col && this.kind !== 'wave' && this.kind !== 'pwave') { const [rx, rz] = col.resolve(this.x, this.z, 0.1); if (Math.abs(rx - this.x) + Math.abs(rz - this.z) > 0.01) this.done = true; }
     if (this.life <= 0) this.done = true;

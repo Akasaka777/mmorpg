@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { Enemy } from './enemy.js';
 import { ENEMIES, BOSSES } from '../data/enemies.js';
+import { killExp } from '../data/levels.js';
 import { clamp, rand, wrapAngle } from '../core/util.js';
 
 const M = {
@@ -52,7 +53,7 @@ export class Boss extends Enemy {
     super(game, kind, fb.lv, { x: o.x, z: o.z, hp: fb.hp, hue: fb.variant ? game.floorDef.variantHue : 0, hueKey: 'boss' + game.floorN });
     this.isBoss = true; this.fb = fb; this.ai = fb.final ? 'final' : fb.ai; this.moves = M[this.ai] || M.knight;
     this.radius = base.radius * (fb.scale / 2.5);
-    this.maxHp = this.hp = fb.hp; this.exp = Math.round((8 + 4.5 * Math.pow(fb.lv, 1.25)) * 18); this.cr = Math.round((4 + 2.2 * fb.lv) * 25);
+    this.maxHp = this.hp = fb.hp; this.exp = Math.round(killExp(fb.lv) * 18); this.cr = Math.round((4 + 2.2 * fb.lv) * 25);
     this.phase = 1; this.queue = []; this.summoned = { a: false, b: false }; this.arena = o.arena; this.lift = 0; this.vanish = 0;
     this.state = 'dormant';
   }

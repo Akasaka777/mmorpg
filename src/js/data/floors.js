@@ -1,6 +1,8 @@
 // Floor definitions. Floors 1-3 are hand-authored (story chapter); 4-100 are generated from templates.
 import { THEME_CYCLE } from './themes.js';
 import { RNG } from '../core/util.js';
+import { floorLv0, MAX_LEVEL } from './levels.js';
+import { bossHp } from './enemies.js';
 
 const HAND = [
   { id: 1, title: '風渡る始まりの草原', town: '始まりの街 リュミエール', theme: 'meadow', seed: 1101, mirror: false,
@@ -36,15 +38,15 @@ export function getFloor(n) {
     const rng = new RNG(n * 7919 + 13);
     const theme = THEME_CYCLE[(n - 1) % THEME_CYCLE.length];
     const set = ENEMY_SETS[theme];
-    const lv0 = 14 + n * 6;
+    const lv0 = floorLv0(n), cap = (v) => Math.min(MAX_LEVEL, v);
     const zoneNames = ['の外れ', 'の丘', 'の谷', 'の奥地', 'の秘境'];
     const t = TITLE_PARTS[theme][n % 3];
     const tmpl = BOSS_TEMPLATES[(n - 4) % BOSS_TEMPLATES.length];
     f = {
       id: n, title: t, town: TOWN_NAMES[(n - 4) % TOWN_NAMES.length] + (n > 23 ? ['・ノヴァ', '・アルタ', '・ゼニス', '・ルーメ'][Math.floor((n - 24) / 20) % 4] : ''), theme, seed: 1000 + n * 101, mirror: n % 2 === 0, variantHue: ((n * 0.137) % 1) - 0.5,
       zones: zoneNames.map((zn, i) => ({ name: t.replace(/の.*$/, '') + zn, enemies: [set[i % 4], set[(i + 1) % 4], set[(i + 2) % 4]].slice(0, 2 + (i % 2)), ...(i === 4 ? { elite: { type: set[3], name: '異形の' + ['番人', '暴君', '徘徊者'][n % 3], scale: 1.7 } } : {}) })),
-      lv: [lv0, lv0 + 5], dungeon: { enemies: set.slice(1), lv: [lv0 + 5, lv0 + 6] },
-      boss: { id: tmpl.type, type: tmpl.type, name: (n === 100 ? '管理者オルド' : tmpl.names[Math.floor(n / 4) % 4] + tmpl.suffix), title: `第${n}層の守護者`, lv: lv0 + 8, ai: n === 100 ? 'knight' : tmpl.ai, scale: tmpl.scale, hp: Math.round(2600 * Math.pow(1.22, n - 1)), variant: n !== 100 },
+      lv: [lv0, cap(lv0 + 5)], dungeon: { enemies: set.slice(1), lv: [cap(lv0 + 5), cap(lv0 + 6)] },
+      boss: { id: tmpl.type, type: tmpl.type, name: (n === 100 ? '管理者オルド' : tmpl.names[Math.floor(n / 4) % 4] + tmpl.suffix), title: `第${n}層の守護者`, lv: n === 100 ? MAX_LEVEL : cap(lv0 + 8), ai: n === 100 ? 'knight' : tmpl.ai, scale: tmpl.scale, hp: bossHp(n === 100 ? MAX_LEVEL : cap(lv0 + 8), n), variant: n !== 100 },
       generated: true,
     };
     if (n === 100) { f.title = '天頂の聖域'; f.town = '最終拠点 ゼニス'; f.theme = 'sakura'; f.boss.type = 'ordo_boss'; f.boss.id = 'ordo_boss'; f.boss.scale = 2.4; f.boss.title = '塔の管理者'; f.boss.final = true; }

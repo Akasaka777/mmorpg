@@ -2,7 +2,7 @@
 import { Overlay } from './overlay.js';
 import { ITEMS, RARITY } from '../data/items.js';
 import { SKILLS, SKILL_BY_ID, artUsable } from '../data/skills.js';
-import { expToNext } from '../game/stats.js';
+import { expToNext, MAX_LEVEL } from '../game/stats.js';
 import { itemIcon, gearIcon, skillIcon } from '../art/icons.js';
 import { renderPortrait } from '../art/portrait.js';
 import { portraitType, playerPortraitType } from '../data/cast.js';
@@ -218,7 +218,7 @@ export class UI {
     $('#hHp').style.width = r * 100 + '%'; this.hpShown = Math.max(r, this.hpShown - 0.004); if (r > this.hpShown) this.hpShown = r; $('#hHpT').style.width = this.hpShown * 100 + '%';
     $('#hHpTx').textContent = `${Math.ceil(p.hp)} / ${p.stats.maxHp}`; $('#hHpBar').classList.toggle('low', r < 0.3);
     document.getElementById('vignette').classList.toggle('low', r < 0.25 && !p.dead);
-    $('#hExp').style.width = (s.exp / expToNext(s.level) * 100) + '%';
+    $('#hExp').style.width = (s.level >= MAX_LEVEL ? 100 : Math.min(100, s.exp / expToNext(s.level) * 100)) + '%';
     $('#hCr').textContent = `✦ ${fmt(s.cr)} クラウン${s.statPoints || s.skillPoints ? `　<未振りポイントあり>` : ''}`;
     const bf = Object.entries(p.buffs).filter(([, b]) => b.t > 0).map(([, b]) => `<em>${esc(b.name)} ${Math.ceil(b.t)}s</em>`).join('') + (p.counterT > 0 ? '<em style="color:#ffe08a">反撃チャンス</em>' : '');
     if (bf !== this._bf) { this._bf = bf; $('#hBuffs').innerHTML = bf; }
