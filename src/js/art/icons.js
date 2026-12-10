@@ -124,10 +124,32 @@ export function skillIcon(skillId) {
 }
 function heart(g, col) { g.beginPath(); g.moveTo(48, 80); g.bezierCurveTo(10, 56, 16, 18, 48, 34); g.bezierCurveTo(80, 18, 86, 56, 48, 80); g.fillStyle = col; g.strokeStyle = INK; g.lineWidth = 5; g.stroke(); g.fill(); shine(g, 34, 40, 6, 4, -0.5); }
 function boot(g, dx = 0) { g.beginPath(); g.moveTo(34 + dx, 16); g.lineTo(56 + dx, 16); g.lineTo(56 + dx, 56); g.lineTo(80 + dx, 66); g.lineTo(80 + dx, 80); g.lineTo(30 + dx, 80); g.closePath(); g.fillStyle = '#b07a4a'; g.strokeStyle = INK; g.lineWidth = 5; g.stroke(); g.fill(); }
+// stamina: a ring gauge, mostly full, with a gust of wind through it
+function stamina(g) {
+  g.lineCap = 'round'; g.strokeStyle = INK; g.lineWidth = 17; g.beginPath(); g.arc(48, 50, 30, -Math.PI * 0.5, Math.PI * 1.15); g.stroke();
+  g.strokeStyle = '#c8e84a'; g.lineWidth = 9; g.beginPath(); g.arc(48, 50, 30, -Math.PI * 0.5, Math.PI * 1.15); g.stroke();
+  g.strokeStyle = INK; g.lineWidth = 11; for (const [y, w] of [[42, 26], [56, 18]]) { g.beginPath(); g.moveTo(48 - w / 2, y); g.lineTo(48 + w / 2, y); g.stroke(); }
+  g.strokeStyle = '#f4ffd0'; g.lineWidth = 5; for (const [y, w] of [[42, 26], [56, 18]]) { g.beginPath(); g.moveTo(48 - w / 2, y); g.lineTo(48 + w / 2, y); g.stroke(); }
+  g.lineCap = 'butt';
+}
 function bolt(g) { g.beginPath(); g.moveTo(56, 10); g.lineTo(24, 54); g.lineTo(46, 54); g.lineTo(38, 86); g.lineTo(74, 38); g.lineTo(52, 38); g.closePath(); g.fillStyle = '#ffe06b'; g.strokeStyle = INK; g.lineWidth = 5; g.stroke(); g.fill(); }
 export function statIcon(id) {
   return mk('stat:' + id, (g) => {
     if (id === 'atk') { g.save(); g.translate(48, 50); g.rotate(-0.78); g.beginPath(); g.moveTo(-6, 6); g.lineTo(-6, -32); g.lineTo(0, -40); g.lineTo(6, -32); g.lineTo(6, 6); g.closePath(); g.fillStyle = '#e8f2ff'; g.strokeStyle = INK; g.lineWidth = 5; g.stroke(); g.fill(); g.beginPath(); g.roundRect(-16, 6, 32, 7, 3); g.fillStyle = '#d9b24c'; g.stroke(); g.fill(); g.beginPath(); g.roundRect(-4, 13, 8, 18, 3); g.fillStyle = '#6a4a3a'; g.stroke(); g.fill(); g.restore(); }
-    else if (id === 'aspd') bolt(g); else if (id === 'mspd') boot(g); else heart(g, '#ff6a7a');
+    else if (id === 'aspd') bolt(g); else if (id === 'mspd') boot(g); else if (id === 'sta') stamina(g); else heart(g, '#ff6a7a');
+  });
+}
+// market food (v2.9): a plate with the dish on it
+export function mealIcon(id, col = '#e8b45a') {
+  return mk('meal:' + id, (g) => {
+    g.beginPath(); g.ellipse(48, 70, 38, 14, 0, 0, 7); fs(g, '#f4f0e6'); g.beginPath(); g.ellipse(48, 68, 26, 8, 0, 0, 7); g.fillStyle = '#e2dccc'; g.fill();
+    switch (id) {
+      case 'bread': g.beginPath(); g.ellipse(48, 52, 28, 18, 0, Math.PI, 0); g.lineTo(76, 62); g.lineTo(20, 62); g.closePath(); fs(g, col); g.strokeStyle = shadeOf(col, 0.35); g.lineWidth = 4; for (const x of [36, 48, 60]) { g.beginPath(); g.moveTo(x - 4, 42); g.lineTo(x + 4, 52); g.stroke(); } shine(g, 38, 42, 6, 3, -0.3); break;
+      case 'soup': case 'stew': g.beginPath(); g.moveTo(18, 44); g.lineTo(78, 44); g.quadraticCurveTo(76, 72, 48, 72); g.quadraticCurveTo(20, 72, 18, 44); fs(g, id === 'stew' ? '#8a5a3a' : '#e8e2d0'); g.beginPath(); g.ellipse(48, 44, 30, 7, 0, 0, 7); fs(g, col, 4); for (const [x, y, c] of [[38, 43, '#f0c050'], [54, 45, '#7ac050'], [47, 41, '#e8704a']]) { g.beginPath(); g.arc(x, y, 3.2, 0, 7); g.fillStyle = c; g.fill(); } g.strokeStyle = 'rgba(255,255,255,0.7)'; g.lineWidth = 3; for (const x of [40, 52]) { g.beginPath(); g.moveTo(x, 32); g.quadraticCurveTo(x + 5, 26, x, 20); g.stroke(); } break;
+      case 'tart': g.beginPath(); g.moveTo(22, 62); g.lineTo(74, 62); g.lineTo(48, 30); g.closePath(); fs(g, '#e8c890'); g.beginPath(); g.moveTo(30, 56); g.lineTo(66, 56); g.lineTo(48, 36); g.closePath(); g.fillStyle = col; g.fill(); for (const [x, y] of [[44, 50], [52, 50], [48, 42]]) { g.beginPath(); g.arc(x, y, 3.5, 0, 7); fs(g, '#c8304a', 2); } break;
+      case 'skewer': g.strokeStyle = INK; g.lineWidth = 7; g.beginPath(); g.moveTo(14, 70); g.lineTo(82, 30); g.stroke(); g.strokeStyle = '#c8a070'; g.lineWidth = 3; g.beginPath(); g.moveTo(14, 70); g.lineTo(82, 30); g.stroke(); for (const [x, y, c] of [[30, 61, col], [46, 52, '#7ac050'], [62, 42, col]]) { g.beginPath(); g.roundRect(x - 8, y - 8, 16, 16, 4); fs(g, c, 4); } break;
+      case 'fish': g.beginPath(); g.ellipse(44, 56, 24, 11, -0.1, 0, 7); fs(g, col); g.beginPath(); g.moveTo(66, 54); g.lineTo(82, 44); g.lineTo(80, 66); g.closePath(); fs(g, shadeOf(col, 0.15), 4); g.beginPath(); g.arc(30, 54, 2.6, 0, 7); g.fillStyle = INK; g.fill(); g.strokeStyle = '#5a9a3a'; g.lineWidth = 3; g.beginPath(); g.moveTo(40, 46); g.lineTo(50, 40); g.moveTo(48, 47); g.lineTo(58, 42); g.stroke(); shine(g, 40, 50, 6, 2.5, -0.1); break;
+      default: g.beginPath(); g.arc(48, 52, 18, 0, 7); fs(g, col);
+    }
   });
 }

@@ -139,8 +139,15 @@ export function playerType(app, gear) {
   return t;
 }
 // random townsfolk / other "players" for the online atmosphere
-export function townsfolkType(seed) {
-  const k = 'folk' + seed;
+// civ (v2.9): townsfolk who work in the kingdom (no weapon) dressed for the job: 'cook' | 'baker' | 'clerk' | 'driver'
+const CIV = {
+  cook: { outfit: { type: 'apron', main: '#7a5a3a', sub: '#f6efe0', pocket: true }, headwear: 'bandana', headwearColor: '#f6efe0' },
+  baker: { outfit: { type: 'apron', main: '#c87a4a', sub: '#fff6e6' }, headwear: 'scarf', headwearColor: '#fff2d0' },
+  clerk: { outfit: { type: 'uniform', main: '#3a3f6a', sub: '#f4f0e6', trim: '#e0b040' } },
+  driver: { outfit: { type: 'leather', main: '#6a4a2a', trim: '#c8a050', scarf: '#c0453a' } },
+};
+export function townsfolkType(seed, civ) {
+  const k = 'folk' + seed + (civ ? ':' + civ : '');
   if (cache.has(k)) return cache.get(k);
   const r = (n) => { seed = (seed * 9301 + 49297) % 233280; return Math.floor((seed / 233280) * n); };
   const fem = r(2) === 1;
@@ -157,6 +164,7 @@ export function townsfolkType(seed) {
     mouth: r(3) === 0 ? 'grin' : undefined,
   };
   if (fem && sp.outfit.type === 'coat' && r(2)) { sp.outfit.skirt = shadeOf(sp.outfit.main, 0.1); sp.outfit.skirtLen = 0.22; }
+  if (civ && CIV[civ]) { delete sp.weapon; delete sp.shield; delete sp.sheath; Object.assign(sp, CIV[civ]); if (fem && civ !== 'driver') { sp.outfit = { ...sp.outfit, skirt: sp.outfit.main, skirtLen: 0.28 }; } }
   const t = new PuppetType(bipedDef(k, sp));
   cache.set(k, t);
   return t;

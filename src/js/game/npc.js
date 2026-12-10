@@ -12,9 +12,9 @@ const CHATTER = [
 
 export class NPC extends Actor {
   constructor(game, o) {
-    const type = o.cast === 'folk' ? townsfolkType(o.seed || Math.floor(Math.random() * 99999)) : getType(o.cast, null, o.scale || 1);
+    const type = o.cast === 'folk' ? townsfolkType(o.seed || Math.floor(Math.random() * 99999), o.civ) : getType(o.cast, null, o.scale || 1);
     super(game, type, { x: o.pos[0], z: o.pos[1], radius: 0.45, scale: o.scale || 1, trail: false });
-    this.id = o.id; this.name = o.name || (o.cast === 'folk' ? pick(PLAYER_NAMES) : ''); this.role = o.role; this.isPlayer = o.cast === 'folk';
+    this.id = o.id; this.name = o.name || (o.cast === 'folk' ? pick(PLAYER_NAMES) : ''); this.role = o.role; this.isPlayer = o.cast === 'folk' && !o.staff; this.vendor = o.vendor; this.station = o.station; // staff: townsfolk who work here (no adventurer chatter)
     this.home = [...o.pos]; this.wander = o.wander || null; this.target = null; this.waitT = rand(0, 4);
     if (o.face) this.face = Math.atan2(o.face[0] - o.pos[0], o.face[1] - o.pos[1]);
     this.baseFace = this.face; this.talkR = o.talkR || 2.6; this.bubble = null; this.bubbleT = 0; this.chatT = rand(6, 20);

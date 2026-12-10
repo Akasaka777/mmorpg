@@ -22,13 +22,14 @@ export class UI {
       <div id="hud" class="hide">
         <div class="pl panel"><div class="row"><span class="lv">Lv<b id="hLv">1</b></span><span class="nm" id="hName"></span></div>
           <div class="bar" id="hHpBar"><i class="trail" id="hHpT"></i><i class="fill" id="hHp"></i><span id="hHpTx"></span></div>
+          <div class="bar sta" id="hStaBar"><i class="fill" id="hSta"></i></div>
           <div class="bar exp"><i class="fill" id="hExp"></i></div><div class="buffs" id="hBuffs"></div></div>
         <div class="crwn" id="hCr"></div>
         <div class="mm"><div class="ring"><canvas id="mmc" width="392" height="392"></canvas><div class="n">N</div></div><div class="fl" id="hFloor"></div><div class="ar" id="hArea"></div></div>
         <div class="qt panel" id="hQuest"></div>
         <div class="chat" id="hChat"></div>
         <div class="skills" id="hSkills"></div>
-        <div class="keys" id="hKeys"><div>移動<b>WASD</b> 攻撃<b>左クリック</b> ガード<b>右長押し</b> ソードスキル<b>1〜4</b></div><div>ジャンプ<b>Space</b> 回避<b>Shift</b> 回復<b>Q</b> 調べる<b>F</b> メニュー<b>Esc</b></div></div>
+        <div class="keys" id="hKeys"><div>移動<b>WASD</b> 攻撃<b>左クリック</b> ガード<b>右長押し</b> ソードスキル<b>1〜4</b></div><div>ジャンプ<b>Space</b> 回避・ダッシュ<b>Shift</b> 回復<b>Q</b> 調べる<b>F</b> メニュー<b>Esc</b></div></div>
         <pre class="devinfo" id="hDev"></pre>
         <div class="bossbar" id="hBoss"><div class="bn" id="hBossN"></div><div class="bar"><i class="trail" id="hBossT"></i><i class="fill" id="hBossF"></i></div></div>
         <div class="prompt panel" id="hPrompt"></div>
@@ -109,12 +110,13 @@ export class UI {
     setTimeout(() => { el.style.transition = 'opacity 0.4s, transform 0.4s'; el.style.opacity = 0; el.style.transform = 'translateX(30px)'; setTimeout(() => el.remove(), 400); }, r.boss ? 7000 : 3600);
   }
   levelUp(lv, pts, n) { const el = $('#hLvUp'); el.innerHTML = `<div class="a">LEVEL UP!</div><div class="b">Lv ${lv}　ステータスポイント +${pts}　スキルポイント +${n}</div><div class="b" style="font-size:calc(var(--u)*13);color:var(--sub)">Escメニューの《ステータス》《スキル》で強化しよう</div>`; el.classList.remove('on'); void el.offsetWidth; el.classList.add('on'); }
-  questComplete(q, r) { this.toast(`クエスト完了：${q.title}　EXP+${fmt(r.exp || 0)}　${fmt(r.cr || 0)}クラウン`, 'quest'); }
+  questComplete(q, r) { this.toast(`クエスト完了：${q.title}　EXP+${fmt(r.exp || 0)}　${fmt(r.cr || 0)}クラウン${r.renown ? `　名声+${r.renown}` : ''}`, 'quest'); }
   bossBar(b) { this.boss = b; const el = $('#hBoss'); el.classList.toggle('on', !!b); if (b) { $('#hBossN').innerHTML = `<small>Lv${b.lv}</small>${esc(b.name)}`; this.bossShown = 1; } }
   npcMarker(n) {
     const g = this.game; if (!g || !g.save) return null;
     const qs = g.activeQuests();
-    if (n.role === 'guild' && qs.some((q) => q.state === 'ready' && q.def.giver !== 'garrd' && q.def.giver !== 'elna')) return '？';
+    if (n.role === 'guild' && qs.some((q) => q.state === 'ready' && q.def.giver !== 'garrd' && q.def.giver !== 'elna' && q.def.giver !== 'royal')) return '？';
+    if (n.role === 'royal') { if (qs.some((q) => q.state === 'ready' && q.def.giver === 'royal')) return '？'; if (g.royalBountyIds().some((id) => !g.save.quests[id])) return '！'; }
     if (n.role === 'smith' && qs.some((q) => q.state === 'ready' && q.def.giver === 'garrd')) return '？';
     if (n.role === 'shop' && qs.some((q) => q.state === 'ready' && q.def.giver === 'elna')) return '？';
     if (n.role === 'guild' && this.menus.availableQuests().length) return '！';
@@ -218,9 +220,11 @@ export class UI {
     $('#hHp').style.width = r * 100 + '%'; this.hpShown = Math.max(r, this.hpShown - 0.004); if (r > this.hpShown) this.hpShown = r; $('#hHpT').style.width = this.hpShown * 100 + '%';
     $('#hHpTx').textContent = `${Math.ceil(p.hp)} / ${p.stats.maxHp}`; $('#hHpBar').classList.toggle('low', r < 0.3);
     document.getElementById('vignette').classList.toggle('low', r < 0.25 && !p.dead);
+    const sr = clamp(p.sta / p.stats.maxSta, 0, 1); const sb = $('#hStaBar'); $('#hSta').style.width = sr * 100 + '%';
+    sb.classList.toggle('ex', p.exhausted); sb.classList.toggle('deny', p.staFlash > 0); sb.classList.toggle('run', p.sprinting);
     $('#hExp').style.width = (s.level >= MAX_LEVEL ? 100 : Math.min(100, s.exp / expToNext(s.level) * 100)) + '%';
     $('#hCr').textContent = `✦ ${fmt(s.cr)} クラウン${s.statPoints || s.skillPoints ? `　<未振りポイントあり>` : ''}`;
-    const bf = Object.entries(p.buffs).filter(([, b]) => b.t > 0).map(([, b]) => `<em>${esc(b.name)} ${Math.ceil(b.t)}s</em>`).join('') + (p.counterT > 0 ? '<em style="color:#ffe08a">反撃チャンス</em>' : '');
+    const bf = Object.entries(p.buffs).filter(([, b]) => b.t > 0).map(([k, b]) => `<em${k === 'meal' ? ' class="meal"' : ''}>${esc(b.name)} ${b.t > 99 ? Math.ceil(b.t / 60) + '分' : Math.ceil(b.t) + 's'}</em>`).join('') + (p.counterT > 0 ? '<em style="color:#ffe08a">反撃チャンス</em>' : '');
     if (bf !== this._bf) { this._bf = bf; $('#hBuffs').innerHTML = bf; }
     for (const e of this.skillEls) {
       if (!e.s) continue;
@@ -237,7 +241,7 @@ export class UI {
     const g = this.game; if (!g || !g.save) return;
     const qs = g.activeQuests().sort((a, b) => (b.def.main ? 1 : 0) - (a.def.main ? 1 : 0)).slice(0, 3);
     const ob = g.objective ? g.objective() : null; const dist = ob ? Math.round(Math.hypot(ob.x - g.player.x, ob.z - g.player.z)) : 0;
-    const html = '<h4>QUEST' + (ob && dist > 8 ? `<span style="float:right;color:#fff">◆ ${esc(ob.label)} ${dist}m</span>` : '') + '</h4>' + (qs.length ? qs.map((q) => { const o = q.def.obj; const prog = o.type === 'kill' || o.type === 'collect' ? ` (${q.n || 0}/${o.n})` : o.type === 'beacon' ? ` (${q.n || 0}/3)` : ''; return `<div class="q ${q.def.main ? 'main' : ''} ${q.state === 'ready' ? 'ready' : ''}"><b>${esc(q.def.title)}${prog}</b><small>${q.state === 'ready' ? '✔ ギルドに報告しよう' : esc(q.def.desc)}</small></div>`; }).join('') : '<div class="q"><small>ギルドで依頼を受けよう</small></div>');
+    const html = '<h4>QUEST' + (ob && dist > 8 ? `<span style="float:right;color:#fff">◆ ${esc(ob.label)} ${dist}m</span>` : '') + '</h4>' + (qs.length ? qs.map((q) => { const o = q.def.obj; const prog = o.type === 'kill' || o.type === 'collect' ? ` (${q.n || 0}/${o.n})` : o.type === 'beacon' ? ` (${q.n || 0}/3)` : ''; return `<div class="q ${q.def.main ? 'main' : ''} ${q.state === 'ready' ? 'ready' : ''}"><b>${esc(q.def.title)}${prog}</b><small>${q.state === 'ready' ? `✔ ${{ royal: '王城の書記官', garrd: '鍛冶屋のガルド', elna: 'よろず屋のエルナ' }[q.def.giver] || 'ギルド'}に報告しよう` : esc(q.def.desc)}</small></div>`; }).join('') : '<div class="q"><small>ギルドで依頼を受けよう</small></div>');
     if (html !== this._qhtml) { this._qhtml = html; $('#hQuest').innerHTML = html; }
   }
   // ------------------------------------------------------------- menus

@@ -9,7 +9,9 @@ import { STAT_DEFS, computeStats, expToNext, MAX_LEVEL, equippedItem, canLearn }
 import { QUESTS } from '../data/quests.js';
 import { getFloor, MAX_FLOOR } from '../data/floors.js';
 import { COMPANIONS, COMPANION_BY_ID, MAX_PARTY, DUELISTS, guildRank, GUILD_RANKS, GUILD_FOUND_COST, GUILD_FOUND_RANK, EMBLEM_COLORS, NPC_GUILDS, NPC_GUILD_BY_ID, GUILD_RECRUIT, GUILD_MIN_LV, GUILD_MAX_MEMBERS, defaultGuildSettings, guildCondList, guildBonus } from '../data/party.js';
-import { itemIcon, gearIcon, skillIcon, statIcon } from '../art/icons.js';
+import { itemIcon, gearIcon, skillIcon, statIcon, mealIcon } from '../art/icons.js';
+import { RENOWN_RANKS, MEALS, MEAL_TIME, CODEX_KINDS, CODEX_STEPS } from '../data/kingdom.js';
+import { ENEMIES } from '../data/enemies.js';
 import { renderPortrait } from '../art/portrait.js';
 import { playerType, gearKey, getType } from '../data/cast.js';
 import { RNG, fmt, clamp } from '../core/util.js';
@@ -541,12 +543,12 @@ export class Menus {
     const t = this.sysTab; const st = this.game.settings;
     let body;
     if (t === 'settings') body = this.tab_settings();
-    else if (t === 'controls') body = `<div class="card"><h3>操作</h3><div class="ctl">${[['移動', 'W A S D / 方向キー（斜めでも速度一定）'], ['視点', 'マウス（画面クリックで視点ロック）　ホイール：ズーム　上下で見上げる・見下ろす'], ['攻撃', '左クリック（連打でコンボ。武器種ごとにモーションが変化）'], ['ガード', '右クリック長押し'], ['パリィ', 'ガード中、敵の攻撃が当たる瞬間に左クリック'], ['ジャンプ', 'Space（地面を走る衝撃波はジャンプでかわせる）'], ['回避', 'Shift（無敵時間あり）'], ['ソードスキル', '1〜4（Skillsでセットしたもの）'], ['回復薬', 'Q（最適なものを自動選択）'], ['話す・調べる', 'F'], ['メニュー', 'Esc（もう一度押すと一段階戻る）']].map(([a, b]) => `<div class="kv"><span>${a}</span><b>${b}</b></div>`).join('')}</div></div><div class="card"><h3>ヒント</h3><p style="color:var(--sub);line-height:1.8">敵の攻撃範囲は地面に赤く表示され、満ちる瞬間がパリィのタイミング。ピンク色はガード不能。<br>迷宮塔は島のどこかに隠れている。霧の晴れていない場所を探そう。</p></div>`;
+    else if (t === 'controls') body = `<div class="card"><h3>操作</h3><div class="ctl">${[['移動', 'W A S D / 方向キー（斜めでも速度一定）'], ['視点', 'マウス（画面クリックで視点ロック）　ホイール：ズーム　上下で見上げる・見下ろす'], ['攻撃', '左クリック（連打でコンボ。武器種ごとにモーションが変化）'], ['ガード', '右クリック長押し'], ['パリィ', 'ガード中、敵の攻撃が当たる瞬間に左クリック'], ['ジャンプ', 'Space（地面を走る衝撃波はジャンプでかわせる。スタミナ10）'], ['回避', 'Shift（無敵時間あり。スタミナ25）'], ['ダッシュ', 'Shift 長押し（回避のあと押したままにする。スタミナを使い続ける）'], ['スタミナ', 'HPの下の黄緑のゲージ。ガードで攻撃を受けても減り、足りないとガードブレイク'], ['ソードスキル', '1〜4（Skillsでセットしたもの）'], ['回復薬', 'Q（最適なものを自動選択）'], ['話す・調べる', 'F'], ['メニュー', 'Esc（もう一度押すと一段階戻る）']].map(([a, b]) => `<div class="kv"><span>${a}</span><b>${b}</b></div>`).join('')}</div></div><div class="card"><h3>ヒント</h3><p style="color:var(--sub);line-height:1.8">敵の攻撃範囲は地面に赤く表示され、満ちる瞬間がパリィのタイミング。ピンク色はガード不能。<br>迷宮塔は島のどこかに隠れている。霧の晴れていない場所を探そう。</p></div>`;
     else if (t === 'dev') body = this.tab_dev();
     else body = `<div class="card"><h3>セーブ</h3><p style="color:var(--sub)">街に入る・クエスト報告・ボス撃破・宿屋・安息の結晶・階の移動で自動セーブされます。</p><button class="btn" data-save>今すぐセーブ</button></div>
       <div class="card"><h3>書き出し・読み込み</h3><p style="color:var(--sub)">新しいバージョンを別のフォルダに展開したときなど、進行状況を引き継ぐためにセーブデータをファイルに書き出せます。</p><div class="acts"><button class="btn sub" data-export>ファイルに書き出す</button> <button class="btn sub" data-import>ファイルから読み込む</button></div><input type="file" id="svFile" accept=".json,application/json" style="display:none"></div>
       <div class="card"><h3>セーブデータの削除</h3><p style="color:var(--sub)">セーブデータを削除してタイトルに戻ります。元に戻せません。</p><button class="btn red" data-delsave>セーブデータを削除する</button></div>
-      <div class="card"><h3>保存場所</h3><p style="color:var(--sub)">${window.agNative ? 'デスクトップ版では、ゲームを展開したフォルダ内の <b>userdata</b> フォルダに保存されます。フォルダごと削除するとセーブデータも消えます。' : 'ブラウザ版では、このブラウザのサイトデータ（localStorage）に保存されます。'}</p><p>Ars Gladii v${window.AG_VERSION || '2.8.0'}</p></div>`;
+      <div class="card"><h3>保存場所</h3><p style="color:var(--sub)">${window.agNative ? 'デスクトップ版では、ゲームを展開したフォルダ内の <b>userdata</b> フォルダに保存されます。フォルダごと削除するとセーブデータも消えます。' : 'ブラウザ版では、このブラウザのサイトデータ（localStorage）に保存されます。'}</p><p>Ars Gladii v${window.AG_VERSION || '2.9.0'}</p></div>`;
     void st;
     return { title: 'System　システム', tabs: [['settings', '設定'], ['controls', '操作'], ['dev', '開発者モード'], ['data', 'データ']], cur: t, onTab: (k) => { this.sysTab = k; }, body };
   }
@@ -632,7 +634,7 @@ export class Menus {
   // ================================================================ shared tab contents
   tab_status() {
     const s = this.s, S = this.p.stats;
-    const derived = [['最大HP', S.maxHp], ['攻撃力', S.atk], ['防御力', S.def], ['攻撃速度', pct(S.aspd)], ['移動速度', `${S.moveSpeed.toFixed(1)} m/s`], ['クリティカル率', pct(S.crit)], ['クリティカル威力', pct(S.critDmg)], ['パリィ受付', `${Math.round(S.parryWin * 1000)} ms`], ['ガード軽減', pct(S.guard)], ['通常攻撃', `${S.combo}段コンボ`]];
+    const derived = [['最大HP', S.maxHp], ['攻撃力', S.atk], ['防御力', S.def], ['攻撃速度', pct(S.aspd)], ['移動速度', `${S.moveSpeed.toFixed(1)} m/s`], ['最大スタミナ', S.maxSta], ['スタミナ回復', `${Math.round(S.staRegen)} /秒`], ['クリティカル率', pct(S.crit)], ['クリティカル威力', pct(S.critDmg)], ['パリィ受付', `${Math.round(S.parryWin * 1000)} ms`], ['ガード軽減', pct(S.guard)], ['通常攻撃', `${S.combo}段コンボ`]];
     const prev = this.preview;
     const alloc = STAT_DEFS.map((d) => { const v = s.stats[d.id]; const capped = d.cap && v >= d.cap; return `<div class="alloc"><img src="${statIcon(d.id)}"><div class="d"><b>${d.label}</b><small>${d.desc} / 1pt${d.cap ? `（上限${d.cap}）` : ''}</small></div><div class="v">${v}</div><button class="btn small" data-alloc="${d.id}" ${s.statPoints > 0 && !capped ? '' : 'disabled'}>＋</button></div>`; }).join('');
     return `<div class="cols"><div class="col" style="flex:0.9"><div class="card" style="display:flex;gap:14px;align-items:center"><img src="${this.ui.portrait('player')}" style="width:calc(var(--u)*120);height:calc(var(--u)*120)"><div><div style="font-size:calc(var(--u)*22);font-weight:900">${esc(s.name)}</div><div style="color:var(--gold);font-weight:800">Lv ${s.level}${s.level >= MAX_LEVEL ? ' (MAX)' : ''}</div><div style="color:var(--sub)">${s.level >= MAX_LEVEL ? 'EXP ―（最大レベル）' : `EXP ${fmt(s.exp)} / ${fmt(expToNext(s.level))}`}</div><div style="color:var(--sub)">プレイ時間 ${Math.floor(s.playTime / 3600)}時間${Math.floor(s.playTime / 60) % 60}分</div><div style="color:var(--gold)">✦ ${fmt(s.cr)} クラウン</div></div></div>
@@ -646,7 +648,7 @@ export class Menus {
     this.bind('[data-alloc]', (d) => { const s = this.s; if (s.statPoints <= 0) return; const before = this.snapshot(); s.stats[d.alloc]++; s.statPoints--; this.p.recompute(); if (d.alloc === 'hp') this.p.hp = Math.min(this.p.stats.maxHp, this.p.hp + 16); this.preview = before; this.ui.audio.play('upgrade', { vol: 0.5, rate: 1.3 }); this.render(); });
     this.bind('[data-reset]', () => { const s = this.s, c = this.resetCost(); const spent = Object.values(s.stats).reduce((a, b) => a + b, 0); if (!spent) return this.ui.toast('振り直すポイントがありません'); if (s.cr < c) return this.ui.toast('クラウンが足りません', 'warn'); s.cr -= c; s.statPoints += spent; for (const k in s.stats) s.stats[k] = 0; this.p.recompute(); this.preview = null; this.render(); });
   }
-  snapshot() { const S = this.p.stats; return { '最大HP': S.maxHp, '攻撃力': S.atk, '防御力': S.def, '攻撃速度': pct(S.aspd), '移動速度': `${S.moveSpeed.toFixed(1)} m/s` }; }
+  snapshot() { const S = this.p.stats; return { '最大HP': S.maxHp, '攻撃力': S.atk, '防御力': S.def, '攻撃速度': pct(S.aspd), '移動速度': `${S.moveSpeed.toFixed(1)} m/s`, '最大スタミナ': S.maxSta }; }
   tab_items() {
     const inv = this.s.inv;
     const ids = Object.keys(inv).filter((k) => inv[k] > 0 && ITEMS[k]).sort((a, b) => ['potion', 'buff', 'warp', 'mat', 'key'].indexOf(ITEMS[a].type) - ['potion', 'buff', 'warp', 'mat', 'key'].indexOf(ITEMS[b].type));
@@ -688,7 +690,7 @@ export class Menus {
   }
   openGuild(tab = 'guild') {
     this.mode = 'guild'; const g = this.game;
-    const ready = g.activeQuests().filter((q) => q.state === 'ready' && (!q.def.giver || q.def.giver === 'board' || tab === 'guild') && q.def.giver !== 'garrd' && q.def.giver !== 'elna');
+    const ready = g.activeQuests().filter((q) => q.state === 'ready' && (!q.def.giver || q.def.giver === 'board' || tab === 'guild') && q.def.giver !== 'garrd' && q.def.giver !== 'elna' && q.def.giver !== 'royal');
     const avail = this.availableQuests();
     const act = g.activeQuests().filter((q) => q.state === 'active');
     const say = ready.length ? 'お疲れさまでした！ 報告を受け付けますね。' : avail.length ? '新しい依頼が届いています。腕試しにいかがですか？' : act.length ? '依頼の達成、お待ちしていますね。どうかお気をつけて。' : '今日も塔の攻略、がんばってください！';
@@ -744,7 +746,8 @@ export class Menus {
     const stock = ['potion_s', 'potion_m', 'potion_l', 'tonic_atk', 'tonic_spd', 'feather'].filter((id) => id !== 'potion_l' || g.floorN >= 2 || s.unlocked >= 2);
     const elnaReady = g.activeQuests().filter((q) => q.state === 'ready' && q.def.giver === 'elna');
     let body;
-    if (tab === 'buy') body = `<div class="grid">${stock.map((id) => { const it = ITEMS[id]; return `<div class="li"><img src="${itemIcon(id, it)}"><div class="d"><b>${esc(it.name)}</b><small>${esc(it.desc)}<br>所持 ${s.inv[id] || 0}</small></div><div style="display:flex;flex-direction:column;gap:4px;align-items:flex-end"><span style="color:var(--gold);font-weight:900">${fmt(it.price)}</span><span><button class="btn small" data-buy="${id}" data-n="1" ${s.cr >= it.price ? '' : 'disabled'}>×1</button> <button class="btn small" data-buy="${id}" data-n="5" ${s.cr >= it.price * 5 ? '' : 'disabled'}>×5</button></span></div></div>`; }).join('')}</div>`;
+    const price = (id) => g.priceOf(ITEMS[id].price); const disc = g.shopDiscount();
+    if (tab === 'buy') body = `${disc ? `<div style="color:var(--gold);margin-bottom:8px">王国の名声により ${Math.round(disc * 100)}%引き</div>` : ''}<div class="grid">${stock.map((id) => { const it = ITEMS[id]; return `<div class="li"><img src="${itemIcon(id, it)}"><div class="d"><b>${esc(it.name)}</b><small>${esc(it.desc)}<br>所持 ${s.inv[id] || 0}</small></div><div style="display:flex;flex-direction:column;gap:4px;align-items:flex-end"><span style="color:var(--gold);font-weight:900">${fmt(price(id))}</span><span><button class="btn small" data-buy="${id}" data-n="1" ${s.cr >= price(id) ? '' : 'disabled'}>×1</button> <button class="btn small" data-buy="${id}" data-n="5" ${s.cr >= price(id) * 5 ? '' : 'disabled'}>×5</button></span></div></div>`; }).join('')}</div>`;
     else {
       const mats = Object.keys(s.inv).filter((k) => ITEMS[k] && ITEMS[k].type === 'mat' && s.inv[k] > 0);
       const gear = s.gear.filter((x) => !Object.values(s.equipped).includes(x.uid));
@@ -753,17 +756,91 @@ export class Menus {
     }
     const head = `<div class="npchead"><img src="${this.ui.portrait('elna')}"><div class="say">${elnaReady.length ? 'わあ、頼んでた品だね！ ありがとう！' : tab === 'buy' ? '回復薬は多めに持っていくのがコツだよ！' : 'いらない素材は高く買い取るよ〜。'}　<b style="color:#8a5a00">所持：${fmt(s.cr)} クラウン</b></div></div>${elnaReady.map((q) => `<div class="qline"><div class="d"><b>${esc(q.def.title)}</b></div><button class="btn" data-report="${q.id}">渡す</button></div>`).join('')}${this.npcQuests('elna')}`;
     this.frame('よろず屋', [['buy', '購入'], ['sell', '売却']], tab, head + body, (t) => this.openShop(t));
-    this.bind('[data-buy]', (d) => { const it = ITEMS[d.buy], n = Number(d.n); if (s.cr < it.price * n) return; s.cr -= it.price * n; s.inv[d.buy] = (s.inv[d.buy] || 0) + n; this.ui.audio.play('coin'); g.saveGame(); this.openShop('buy'); });
+    this.bind('[data-buy]', (d) => { const n = Number(d.n), c = price(d.buy) * n; if (s.cr < c) return; s.cr -= c; s.inv[d.buy] = (s.inv[d.buy] || 0) + n; this.ui.audio.play('coin'); g.saveGame(); this.openShop('buy'); });
     this.bind('[data-sell]', (d) => { const n = s.inv[d.sell]; s.cr += ITEMS[d.sell].price * n; delete s.inv[d.sell]; this.ui.audio.play('coin'); g.questCheckCollect(); this.openShop('sell'); });
     this.bind('[data-sellg]', (d) => { const i = s.gear.findIndex((x) => x.uid === d.sellg); const x = s.gear[i]; s.cr += Math.round(x.value * (1 + x.plus * 0.3)); s.gear.splice(i, 1); this.ui.audio.play('coin'); g.saveGame(); this.openShop('sell'); });
     this.bind('[data-report]', (d) => { g.completeQuest(d.report); this.openShop(tab); });
     this.bind('[data-acceptq]', (d) => { g.startQuest(d.acceptq); this.openShop(tab); });
   }
+  // ================================================================ the kingdom (v2.9): royal clerk, food stalls, coach line
+  questLine(id, btn) {
+    const g = this.game, q = g.questDef(id); const r = q.reward;
+    return `<div class="qline"><div class="d"><b>${esc(q.title)}</b><small>${esc(q.desc)}</small><div class="rw">報酬：EXP ${fmt(r.exp || 0)} / ${fmt(r.cr || 0)} クラウン${Object.keys(r.items || {}).map((k) => ` / ${ITEMS[k].name}×${r.items[k]}`).join('')}${r.renown ? ` / 名声 +${r.renown}` : ''}</div></div>${btn}</div>`;
+  }
+  openRoyal(tab = 'bounty') {
+    this.mode = 'royal'; const g = this.game, s = this.s, K = s.kingdom;
+    const rank = g.renownRank(), R = RENOWN_RANKS[rank], next = RENOWN_RANKS[rank + 1];
+    const ids = g.royalBountyIds(); const st = (id) => s.quests[id] ? s.quests[id].state : null;
+    const ready = ids.filter((id) => st(id) === 'ready');
+    const say = ready.length ? '依頼の達成、確かに確認いたしました。王国を代表して御礼申し上げます。' : ids.some((id) => !st(id)) ? `${this.game.area.countryName || '王国'}より、剣の徒どのへの依頼がございます。` : '本日の手配書はすべて片付いております。お見事です。';
+    const bar = `<div class="card"><h3>王国の名声</h3><div class="kv"><span>称号</span><b style="color:var(--gold)">${esc(R.name)}</b></div><div class="kv"><span>名声</span><b>${fmt(K.renown)}${next ? ` / ${fmt(next.at)}（次の称号「${esc(next.name)}」）` : '（最高位）'}</b></div><div class="bar exp" style="margin:6px 0 2px"><i class="fill" style="width:${next ? Math.min(100, (K.renown - R.at) / (next.at - R.at) * 100) : 100}%"></i></div></div>`;
+    let body = '';
+    if (tab === 'bounty') {
+      const rows = ids.map((id) => {
+        const q = g.questDef(id), v = st(id), o = q.obj;
+        const prog = v === 'active' && o.n ? `<span style="color:var(--gold);font-weight:900">${s.quests[id].n || 0}/${o.n}</span>` : '';
+        const btn = v === 'ready' ? `<button class="btn" data-rreport="${id}">報告する</button>` : v === 'active' ? prog || '<span style="color:var(--sub)">進行中</span>' : v === 'done' ? '<span style="color:#8fdc8f;font-weight:900">達成済み</span>' : `<button class="btn sub" data-raccept="${id}">受注</button>`;
+        return this.questLine(id, btn);
+      });
+      body = `<div class="card"><h3>王国の手配書　<small style="color:var(--sub)">${esc(g.floorDef.name)}</small></h3>${rows.join('')}</div>`;
+    } else if (tab === 'codex') {
+      const seenOn = (k) => { const out = []; for (let n = 1; n <= Math.min(s.unlocked, 100) && out.length < 3; n++) { const f = getFloor(n); if (f.zones.some((z) => z.enemies.includes(k)) || (f.dungeon && f.dungeon.enemies.includes(k))) out.push(n); } return out; };
+      const known = CODEX_KINDS.filter((k) => (s.kills[k] || 0) > 0);
+      const rows = [...known, ...CODEX_KINDS.filter((k) => !known.includes(k))].map((k) => {
+        const n = s.kills[k] || 0, E = ENEMIES[k];
+        if (!n) return `<div class="li" style="opacity:0.5"><div class="d"><b>？？？</b><small>まだ記録がない</small></div></div>`;
+        const got = K.codex[k] || 0; const step = CODEX_STEPS[got];
+        const btn = step ? (n >= step.n ? `<button class="btn small" data-codex="${k}">謝礼を受け取る</button>` : `<span style="color:var(--sub);font-size:12px">次の謝礼 ${n}/${step.n}</span>`) : '<span style="color:#8fdc8f;font-weight:900">記録完了</span>';
+        const fl = seenOn(k);
+        return `<div class="li"><div class="d"><b>${esc(E.name)}　<span style="color:var(--gold)">討伐 ${fmt(n)}</span></b><small>落とす物：${(E.drops || []).map(([id]) => ITEMS[id] ? ITEMS[id].name : id).join('・') || 'なし'}${fl.length ? `　出現：${fl.map((x) => '第' + x + '層').join('・')}` : ''}</small></div>${btn}</div>`;
+      });
+      body = `<div class="card"><h3>魔物図鑑　<small style="color:var(--sub)">記録 ${known.length} / ${CODEX_KINDS.length}種</small></h3><div style="color:var(--sub);margin-bottom:8px">討伐数が ${CODEX_STEPS.map((x) => x.n + '体').join('・')} に達するごとに、王立書庫から謝礼（名声とクラウン）が出ます。</div><div class="list">${rows.join('')}</div></div>`;
+    } else {
+      body = `<div class="card"><h3>称号と特典</h3>${RENOWN_RANKS.map((r, i) => `<div class="qline" style="${i === rank ? 'border-left:calc(var(--u)*4) solid var(--gold)' : i > rank ? 'opacity:0.6' : ''}"><div class="d"><b>${esc(r.name)}　<small style="display:inline;color:var(--sub)">名声 ${fmt(r.at)}〜</small></b><small>${esc(r.perk)}${r.reward ? `　（授与時の褒賞：${fmt(r.reward.cr)}クラウン${Object.keys(r.reward.items).map((k) => '・' + ITEMS[k].name + '×' + r.reward.items[k]).join('')}）` : ''}</small></div>${i <= rank ? '<span style="color:#8fdc8f;font-weight:900">授与済み</span>' : ''}</div>`).join('')}</div>`;
+    }
+    const head = `<div class="npchead"><img src="${this.ui.portrait('player')}" style="visibility:hidden;width:0;border:0"><div class="say">${say}</div></div>`;
+    this.frame('王城 書記官', [['bounty', '手配書'], ['codex', '魔物図鑑'], ['renown', '称号と特典']], tab, head + bar + body, (t) => this.openRoyal(t));
+    this.bind('[data-raccept]', (d) => { g.startQuest(d.raccept); this.openRoyal('bounty'); });
+    this.bind('[data-rreport]', (d) => { g.completeQuest(d.rreport); this.openRoyal('bounty'); });
+    this.bind('[data-codex]', (d) => { const k = d.codex; const got = K.codex[k] || 0; const step = CODEX_STEPS[got]; if (!step || (s.kills[k] || 0) < step.n) return; K.codex[k] = got + 1; s.cr += step.cr; this.ui.audio.play('coin'); this.ui.toast(`王立書庫から謝礼：${step.cr}クラウン`, 'good'); g.addRenown(step.renown); g.saveGame(); this.openRoyal('codex'); });
+    this.ui.audio.play('ui_open', { vol: 0.4 });
+  }
+  openFood(vendor = 'cook') {
+    this.mode = 'food'; const g = this.game, s = this.s, p = this.p; const rank = g.renownRank();
+    const list = Object.keys(MEALS).filter((id) => MEALS[id].vendor === vendor);
+    const cur = p.buffs.meal && p.buffs.meal.t > 0 ? p.buffs.meal : null;
+    const dur = MEAL_TIME * (rank >= 3 ? 1.5 : 1);
+    const say = vendor === 'cook' ? 'へいらっしゃい！ 腹が減っては塔は登れねえ。焼きたてを食っていきな！' : 'いらっしゃいませ！ 走り回る冒険者さんには、ふわふわの蜂蜜パンがおすすめですよ。';
+    const rows = list.map((id) => {
+      const m = MEALS[id], price = g.priceOf(m.price), locked = m.rank && rank < m.rank;
+      return `<div class="li"><img src="${mealIcon(id, m.color)}"><div class="d"><b>${esc(m.name)}</b><small>${esc(m.desc)}（${Math.round(dur / 60)}分）${locked ? `<br><span style="color:#ff9a8a">称号「${esc(RENOWN_RANKS[m.rank].name)}」から注文できる</span>` : ''}</small></div><div style="display:flex;flex-direction:column;gap:4px;align-items:flex-end"><span style="color:var(--gold);font-weight:900">${fmt(price)}</span><button class="btn small" data-eat="${id}" ${!locked && s.cr >= price ? '' : 'disabled'}>注文する</button></div></div>`;
+    });
+    const body = `<div class="npchead"><img src="${this.ui.portrait('player')}" style="visibility:hidden;width:0;border:0"><div class="say">${say}</div></div>
+      <div class="card"><h3>いま食べている料理</h3>${cur ? `<div class="kv"><span>${esc(cur.name)}</span><b>残り ${Math.ceil(cur.t / 60)}分</b></div>` : '<div style="color:var(--sub)">なし（料理の効果は一度にひとつ。新しく食べると入れ替わる）</div>'}</div>
+      <div class="card"><h3>メニュー</h3><div class="list">${rows.join('')}</div></div>`;
+    this.frame(vendor === 'cook' ? '市場の屋台' : 'パン屋の屋台', [], '', body, () => {});
+    this.bind('[data-eat]', (d) => { const m = MEALS[d.eat], price = g.priceOf(m.price); if (s.cr < price || (m.rank && rank < m.rank)) return; s.cr -= price; p.eat(d.eat, m, dur); this.ui.audio.play('coin'); this.ui.toast(`${m.name}を食べた！（${m.desc}・${Math.round(dur / 60)}分）`, 'good'); g.saveGame(); this.openFood(vendor); });
+    this.ui.audio.play('ui_open', { vol: 0.4 });
+  }
+  openCoach(from = 0) {
+    this.mode = 'coach'; const g = this.game, s = this.s; const A = g.area; const sts = A.stations || [];
+    const fare = g.coachFare();
+    const rows = sts.map((st, i) => {
+      if (i === from) return `<div class="li sel"><div class="d"><b>${esc(st.name)}</b><small>現在地</small></div></div>`;
+      const d = Math.round(Math.hypot(st.cart[0] - sts[from].cart[0], st.cart[1] - sts[from].cart[1]));
+      return `<div class="li"><div class="d"><b>${esc(st.name)}</b><small>約${d}m</small></div><button class="btn small" data-coach="${i}" ${s.cr >= fare ? '' : 'disabled'}>乗る（${fare ? fare + 'クラウン' : '無料'}）</button></div>`;
+    });
+    const say = fare ? `どちらまで？ 国内のどの停留所へも${fare}クラウンでお運びしますよ。` : '名声高き剣士さまからお代はいただけません。どちらまでお送りしましょう？';
+    const body = `<div class="npchead"><img src="${this.ui.portrait('player')}" style="visibility:hidden;width:0;border:0"><div class="say">${say}</div></div><div class="card"><h3>停留所</h3><div class="list">${rows.join('')}</div></div>`;
+    this.frame('乗合馬車', [], '', body, () => {});
+    this.bind('[data-coach]', (d) => { this.close(); g.coachTo(Number(d.coach)); });
+    this.ui.audio.play('ui_open', { vol: 0.4 });
+  }
   // ================================================================ inn & gate
   openInn() {
     this.mode = 'inn';
     this.frame('宿屋', [], '', `<div class="npchead"><img src="${this.ui.portrait('player')}" style="visibility:hidden;width:0;border:0"><div class="say">いらっしゃい。剣士さんはお代はいらないよ。ゆっくり休んでいきな。</div></div><div style="text-align:center"><button class="btn" data-rest>休む（HP全回復・セーブ）</button></div>`, () => {});
-    this.bind('[data-rest]', () => { this.close(); this.ui.fade(1, () => { const p = this.p; p.hp = p.stats.maxHp; for (const k in p.cd) p.cd[k] = 0; this.game.saveGame(); this.ui.audio.play('heal'); setTimeout(() => { this.ui.fade(0); this.ui.toast('ぐっすり眠った。HPが全回復した。', 'good'); }, 500); }); });
+    this.bind('[data-rest]', () => { this.close(); this.ui.fade(1, () => { const p = this.p; p.hp = p.stats.maxHp; p.sta = p.stats.maxSta; for (const k in p.cd) p.cd[k] = 0; this.game.saveGame(); this.ui.audio.play('heal'); setTimeout(() => { this.ui.fade(0); this.ui.toast('ぐっすり眠った。HPが全回復した。', 'good'); }, 500); }); });
   }
   openGate() {
     this.mode = 'gate'; const s = this.s, g = this.game;

@@ -9,15 +9,18 @@ export const STAT_DEFS = [
   { id: 'aspd', label: '攻撃速度', desc: '攻撃・ソードスキルの速度 +3%', icon: 'bolt', cap: 20 },
   { id: 'mspd', label: '移動速度', desc: '移動速度 +2.5%', icon: 'boot', cap: 16 },
   { id: 'hp', label: '最大体力', desc: '最大HP +16', icon: 'heart' },
+  { id: 'sta', label: 'スタミナ', desc: '最大スタミナ +6', icon: 'sta', cap: 25 },
 ];
+// stamina (v2.9): dodging, jumping, sprinting and blocking hits use it; it comes back after a short pause
+export const STA = { base: 100, per: 6, regen: 30, dodge: 25, jump: 10, sprint: 12, delay: 0.8 };
 
 export function newSave(name, app) {
   const gear = starterGear(app.weapon || 'sword');
   return {
     v: 3, name: name || 'カイ', app, level: 1, exp: 0, cr: 120,
-    statPoints: 0, stats: { atk: 0, aspd: 0, mspd: 0, hp: 0 }, skillPoints: 1, skills: baseSkills(), skillSet: [null, null, null, null],
+    statPoints: 0, stats: { atk: 0, aspd: 0, mspd: 0, hp: 0, sta: 0 }, skillPoints: 1, skills: baseSkills(), skillSet: [null, null, null, null],
     inv: { potion_s: 5, feather: 1 }, gear, equipped: { weapon: gear[0].uid, body: gear[1].uid, legs: gear[2].uid, shield: null, head: null, arms: null, hands: null },
-    floor: 1, unlocked: 1, cleared: [], quests: {}, flags: {}, kills: {}, playTime: 0, chests: {}, beacons: {}, explored: {}, towers: {}, party: [], duelWins: 0, messages: [],
+    floor: 1, unlocked: 1, cleared: [], quests: {}, flags: {}, kills: {}, playTime: 0, chests: {}, beacons: {}, explored: {}, towers: {}, party: [], duelWins: 0, messages: [], kingdom: { renown: 0, codex: {} },
     settings: null, created: Date.now(),
   };
 }
@@ -46,6 +49,9 @@ export function migrateSave(s) {
   s.explored = s.explored || {}; for (const k of Object.keys(s.explored)) if (/^[fw]\d+$/.test(k)) delete s.explored[k];
   s.towers = s.towers || {}; s.party = s.party || []; s.messages = s.messages || []; s.skillSet = s.skillSet || [null, null, null, null]; s.duelWins = s.duelWins || 0;
   if (!s.skills.core) s.skills.core = 1;
+  // v2.9: stamina became an allocatable stat; the kingdom keeps a record of the player's renown
+  s.stats = s.stats || {}; if (s.stats.sta == null) s.stats.sta = 0;
+  s.kingdom = s.kingdom || { renown: 0, codex: {} }; s.kingdom.codex = s.kingdom.codex || {};
   // v2.7: the level cap went from 200 to 99 -> higher saves are set to Lv99 (allocated points and skills are kept)
   if (s.level > MAX_LEVEL) { s.level = MAX_LEVEL; s.exp = 0; }
   if (s.level >= MAX_LEVEL) s.exp = 0;
@@ -76,7 +82,7 @@ export function computeStats(save, buffs = {}, hpRatio = 1) {
   }
   const valor = pas.valor && hpRatio < 0.4 ? 0.2 : 0;
   const atkMul = 1 + pas.atkP + aff.atkP + (buffs.atk || 0) + valor;
-  const hpMul = 1 + pas.hpP + aff.hpP;
+  const hpMul = 1 + pas.hpP + aff.hpP + (buffs.hpP || 0);
   const aspd = Math.min(2.4, (1 + P.aspd * 0.03 + pas.aspd + aff.aspd + (buffs.aspd || 0)) * wt.speed);
   const mspd = Math.min(1.6, 1 + P.mspd * 0.025 + pas.mspd + aff.mspd);
   return {
@@ -88,6 +94,7 @@ export function computeStats(save, buffs = {}, hpRatio = 1) {
     parryWin: 0.22 * (1 + pas.parryWin), guard: Math.min(0.94, 0.7 + pas.guard + shieldGuard), parryHeal: pas.parryHeal, parryDmg: pas.parryDmg,
     lastStand: pas.lastStand > 0, combo: pas.combo4 > 0 ? 4 : 3, dodgeCrit: pas.dodgeCrit > 0, iframe: 0.24 + pas.iframe,
     potion: 1 + pas.potion, regen: pas.regen, valor: pas.valor > 0,
+    maxSta: Math.round(STA.base + (P.sta || 0) * STA.per + (buffs.staMax || 0)), staRegen: STA.regen * (1 + (buffs.staRegen || 0)),
   };
 }
 

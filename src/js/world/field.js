@@ -337,6 +337,37 @@ export function buildField(floor, quality = 'high') {
   const seaM = new THREE.Mesh(new THREE.PlaneGeometry(7200, 7200), new THREE.MeshBasicMaterial({ map: sea, color: theme.sea, fog: true })); seaM.rotation.x = -Math.PI / 2; seaM.position.set(MID[0], -110, MID[1]); group.add(seaM);
   for (let i = 0; i < 48; i++) { const a = rng.range(0, Math.PI * 2), r = rng.range(1080, 1650), y = rng.range(-80, 90); const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: T.cloudSprite(1 + (i % 4)), color: theme.cloud, fog: true, depthWrite: false, transparent: true })); const sc = rng.range(80, 180); s.scale.set(sc, sc * 0.5, 1); s.position.set(MID[0] + Math.cos(a) * r, y, MID[1] + Math.sin(a) * r); group.add(s); }
   for (let i = 0; i < 8; i++) { const a = rng.range(0, Math.PI * 2), r = rng.range(1150, 1500), y = rng.range(-40, 60), s = rng.range(18, 36); const isl = new THREE.Group(); const top = new THREE.Mesh(new THREE.CylinderGeometry(s, s * 0.85, 4, 12), toonMat({ color: theme.ground[0] })); isl.add(top); const bot = new THREE.Mesh(new THREE.ConeGeometry(s * 0.85, s * 1.8, 12), toonMat({ color: theme.cliffDark })); bot.rotation.x = Math.PI; bot.position.y = -2 - s * 0.9; isl.add(bot); isl.position.set(MID[0] + Math.cos(a) * r, y, MID[1] + Math.sin(a) * r); group.add(isl); }
+  // ---------------- kingdom services (v2.9): coach stations, the royal notice board, the market's food stalls
+  // a spot is usable when nothing stands there and the ground is level (relief floors have terraces)
+  const flatFree = (x, z, r) => {
+    if (!inCountry(x, z, 16)) return false;
+    const [rx, rz] = col.resolve(x, z, r); if (Math.hypot(rx - x, rz - z) > 0.05) return false;
+    let lo = 1e9, hi = -1e9; for (let k = 0; k < 9; k++) { const a = k * Math.PI / 4, rr = k === 8 ? 0 : r; const y = H(x + Math.cos(a) * rr, z + Math.sin(a) * rr); lo = Math.min(lo, y); hi = Math.max(hi, y); }
+    return hi - lo < 0.3;
+  };
+  const BS = new Builder(theme, rng);
+  // the wagon runs north-south; the horse faces `dir` (+1 south / -1 north). The driver stands on the open side.
+  const stationDefs = [
+    { name: '北門広場', cands: [[16 * mx, WALL_Z + 26, 1], [-16 * mx, WALL_Z + 26, 1], [26 * mx, WALL_Z + 30, 1], [-26 * mx, WALL_Z + 30, 1]] },
+    { name: '中央市場', cands: [[MK[0] + 27, MK[1] - 6, 1], [MK[0] - 27, MK[1] - 6, 1], [MK[0] + 27, MK[1] + 12, -1], [MK[0] - 27, MK[1] + 12, -1], [MK[0] + 12, MK[1] - 30, 1], [MK[0] - 12, MK[1] - 30, 1]] },
+    { name: '王城前', cands: [[castle.gate[0] + 22, castle.gate[1] - 10, -1], [castle.gate[0] - 22, castle.gate[1] - 10, -1], [castle.gate[0] + 22, castle.gate[1] - 24, -1], [castle.gate[0] - 22, castle.gate[1] - 24, -1]] },
+    { name: '鏡の湖公園', cands: [-0.5, -0.25, -0.75, 0, 1, 0.25, 0.75, 0.5].map((k) => [L.lake[0] + Math.cos(k * Math.PI) * (lakeR + 12), L.lake[1] + Math.sin(k * Math.PI) * (lakeR + 12), 1]) },
+  ];
+  const stations = [];
+  for (const st of stationDefs) {
+    const side = (x) => (x >= 0 ? -1 : 1); // the driver stands on the side nearer the middle
+    const c = st.cands.find(([x, z, d]) => flatFree(x, z + 1.3 * d, 3.6) && flatFree(x + side(x) * 2.6, z - 0.4 * d, 1.0)) || st.cands.find(([x, z, d]) => flatFree(x, z + 1.3 * d, 3.2)) || st.cands[0];
+    const [x, z, dir] = c; const ry = dir > 0 ? 0 : Math.PI; const sd = side(x);
+    BS.coach(x, cy(x, z), z, ry, [0xf2e6c8, 0xd8e4f0, 0xf0d8c8, 0xd8f0d8][stations.length % 4]);
+    stations.push({ name: st.name, cart: [x, z + 1.3 * dir], pos: [x + sd * 2.6, z - 0.4 * dir], drop: [x + sd * 2.6, z - 3.2 * dir], face: [x + sd * 12, z] });
+  }
+  // royal notice board and clerk beside the castle gate (east side)
+  const royalBoard = [castle.gate[0] + 12, castle.gate[1] + 1.5]; const clerkPos = [castle.gate[0] + 15.5, castle.gate[1] - 0.5];
+  BS.board(royalBoard[0], cy(royalBoard[0], royalBoard[1]), royalBoard[1], Math.PI);
+  for (const c of BS.colliders) { const gy = relief ? H(c.x, c.z) : 0; if (c.t === 'b') { const o = c.opts || {}; col.addBox(c.x, c.z, c.hx, c.hz, c.a, gy ? { ...o, y0: (o.y0 ?? -5) + gy } : o); } else col.addCircle(c.x, c.z, c.r, null, c.h && gy ? Math.max(0.1, c.h + gy) : c.h || 0); }
+  BS.colliders.length = 0; group.add(BS.batch());
+  // the market's food stalls: the two that face the avenue as one walks in from the north
+  const stallAt = (k, r) => { const a = (k / 8) * Math.PI * 2 + Math.PI / 8; return [MK[0] + Math.cos(a) * r, MK[1] + Math.sin(a) * r]; };
   // ---------------- interactables, NPC spots, chests
   const npcSpots = {
     mira: { pos: T2(-14, -4), face: TC }, garrd: { pos: smith.npc, face: smith.npcFace, work: true }, elna: { pos: T2(10.6, 11.6), face: TC },
@@ -344,12 +375,16 @@ export function buildField(floor, quality = 'high') {
     guardN: { pos: [-4.8, WALL_Z + 7], face: [0, WALL_Z - 40] }, guardN2: { pos: [4.8, WALL_Z + 7], face: [0, WALL_Z - 40] },
     guardE: { pos: [TC[0] + 50 * mx, TC[1] - 4], face: [TC[0] + 80 * mx, TC[1]] }, guardW: { pos: [TC[0] - 50 * mx, TC[1] + 4], face: [TC[0] - 80 * mx, TC[1]] },
     castleL: { pos: [castle.gate[0] - 7, castle.gate[1]], face: [castle.gate[0] - 7, castle.gate[1] - 30] }, castleR: { pos: [castle.gate[0] + 7, castle.gate[1]], face: [castle.gate[0] + 7, castle.gate[1] - 30] },
+    clerk: { pos: clerkPos, face: [clerkPos[0], clerkPos[1] - 30] },
+    cook: { pos: stallAt(6, 16.4), face: MK }, baker: { pos: stallAt(5, 16.4), face: MK },
   };
   const interact = [
     { id: 'gate', type: 'gate', pos: tgPos, r: 3.6, label: '天輪門' },
     { id: 'board', type: 'board', pos: boardPos, r: 2.4, label: '掲示板' },
     { id: 'entrance', type: 'dungeon', pos: entrance, r: 7, label: '迷宮塔' },
     { id: 'arena', type: 'arena', pos: arPos, r: 6, label: '訓練場（決闘）' },
+    { id: 'royalboard', type: 'royal', pos: royalBoard, r: 2.4, label: '王国の手配書' },
+    ...stations.map((st, i) => ({ id: 'coach' + i, type: 'coach', station: i, pos: st.cart, r: 3.6, label: '乗合馬車（' + st.name + '）' })),
   ];
   // wandering townsfolk keep to open areas they can walk between in straight lines
   const wanderSets = [[], [], []];
@@ -368,12 +403,14 @@ export function buildField(floor, quality = 'high') {
     { x: CASTLE[0], z: CASTLE[1] + 4, t: '王城', col: '#fff6dc', size: 22 },
     { x: MK[0], z: MK[1] + 4, t: '中央市場', col: '#fff6dc', size: 18 },
     { x: 0, z: WALL_Z + 26, t: '北門', col: '#fff6dc', size: 18 },
+    ...stations.map((st) => ({ x: st.cart[0], z: st.cart[1] + 9, t: '乗合馬車', col: '#ffd9a0', size: 14 })),
+    { x: royalBoard[0] + 4, z: royalBoard[1] - 9, t: '王国の手配書', col: '#ffd9a0', size: 14 },
   ];
   const isTown = (x, z) => z > WALL_Z + 1 && x * x + z * z < R * R;
   return {
     kind: 'field', floor, theme, group, terrain, col, heightAt: H, spawn: T2(0, -9), spawnFace: Math.PI, townCenter: TC, townR, entrance, tower, path: roads[1], zones, npcSpots, interact, wander, wanderSets, chestSpots, landmarks,
     minimap, anims: [...B.anims, ...BT.anims, ...BC.anims], sea, fogKey: 'r' + floor.id, fogWorld: MAP.w, fogOrigin: [MAP.ox, MAP.oz], fogN: 256, beaconSpots: [L.camp, L.ruins, L.stones],
-    countryName: country, wallZ: WALL_Z, gate: GATE, lod, towerGroup, towerDoor: sp.door, towerY, mapLabels, relief: !!relief, terraces: terr3 ? { STEP: terr3.STEP, Lc: terr3.Lc, Lk: terr3.Lk, notches: terr3.notches.length, stairs: terr3.stairs.length, walls: wallLines.length, plan: terr3 } : null,
+    countryName: country, wallZ: WALL_Z, gate: GATE, stations, lod, towerGroup, towerDoor: sp.door, towerY, mapLabels, relief: !!relief, terraces: terr3 ? { STEP: terr3.STEP, Lc: terr3.Lc, Lk: terr3.Lk, notches: terr3.notches.length, stairs: terr3.stairs.length, walls: wallLines.length, plan: terr3 } : null,
     isTown, onIsland: (x, z) => islandEdge(x, z) < 0, drawOutline: islandPath, islandCenter: MID, islandR: ISLAND_R, countryEdge,
     // keep monsters out of the country (they stop at the outer wall)
     townClamp: (x, z, pad = 3) => {

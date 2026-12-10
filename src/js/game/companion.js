@@ -58,7 +58,7 @@ export class Companion extends Actor {
       // follow formation behind the player
       const a = p.face + Math.PI + (this.slot ? 0.75 : -0.75); const fx = p.x + Math.sin(a) * 2.6, fz = p.z + Math.cos(a) * 2.6;
       const dx = fx - this.x, dz = fz - this.z, d = Math.hypot(dx, dz);
-      if (d > 1.2 && !this.anim.acting) { this.turnTo(Math.atan2(dx, dz), 8, dt); speed = Math.min(p.stats.moveSpeed * 1.15, d * 2.4); this.moveBy(this.dirX() * speed * dt, this.dirZ() * speed * dt); }
+      if (d > 1.2 && !this.anim.acting) { this.turnTo(Math.atan2(dx, dz), 8, dt); speed = Math.min(p.stats.moveSpeed * (p.sprinting ? 1.6 : 1.15), d * 2.4); this.moveBy(this.dirX() * speed * dt, this.dirZ() * speed * dt); }
       else this.turnTo(p.face, 3, dt);
     }
     this.barkT -= dt;

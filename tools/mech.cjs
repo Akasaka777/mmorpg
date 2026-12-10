@@ -1,7 +1,8 @@
 // Mechanics verification (v2): node tools/mech.cjs <outdir>
 // combat defence, results popup, stats, sword-skill set, weapon types, smith, shop, potion, gear, guild,
 // jump / dodge / camera look-up, minimap orientation, wall push-back, fog of war, party, duel, ring menu,
-// developer mode, save & continue, level cap / EXP table (v2.7), field relief and the terraced country (v2.8).
+// developer mode, save & continue, level cap / EXP table (v2.7), field relief and the terraced country (v2.8),
+// stamina and the kingdom's services (v2.9).
 const { chromium } = require('playwright');
 const out = process.argv[2] || '.';
 (async () => {
@@ -450,6 +451,66 @@ const out = process.argv[2] || '.';
   const wl = ww[ww.length - 1], pen = (n8.vert ? wl[0] - n8.e : wl[1] - n8.e) * n8.sgn;
   await p.screenshot({ path: out + '/m_v28_wall.png' });
   ok('v2.8 park stairs lead up onto a raised park; its retaining wall beside them stops you', Math.abs(wn[wn.length - 1][2] - n8.top) < 0.1 && pen < 0.3 && Math.abs(wl[2] - n8.b) < 0.1, JSON.stringify({ n8, park: wn[wn.length - 1], wall: wl, pen: +pen.toFixed(2) }));
+  // --- v2.9 stamina: dodge / jump / sprint / blocking use it; it comes back after a pause; not enough -> no dodge, guard break
+  await ev(() => { const g = window.__AG.game; g.loadFloor(1, 'town'); });
+  await settle();
+  const st0 = await ev(() => { const g = window.__AG.game, P = g.player, A = g.area; for (const e of g.enemies) e.x += 5000; const d = A.stations[0].drop; P.x = d[0]; P.z = d[1] - 4; P.face = Math.PI; g.cam.yaw = 0; g.cam.inited = false; P.sta = P.stats.maxSta; P.state = 'move'; P.anim.stop(); return { max: P.stats.maxSta, bar: !!document.querySelector('#hStaBar'), keys: document.querySelector('#hKeys').textContent.includes('ダッシュ') }; });
+  await p.keyboard.down('KeyS'); await p.waitForTimeout(150); await p.keyboard.down('ShiftLeft'); await p.waitForTimeout(150);
+  const stD = await ev(() => { const P = window.__AG.game.player; return { state: P.state, sta: +P.sta.toFixed(1) }; });
+  await fast(2500, 6);
+  const stS = await ev(() => { const P = window.__AG.game.player; return { state: P.state, spr: P.sprinting, sta: +P.sta.toFixed(1), v: +Math.hypot(P.vx, P.vz).toFixed(2), ms: P.stats.moveSpeed, run: document.querySelector('#hStaBar').classList.contains('run') }; });
+  await p.keyboard.up('ShiftLeft'); await p.keyboard.up('KeyS'); await p.waitForTimeout(150);
+  await fast(2500, 6);
+  const stR = await ev(() => { const P = window.__AG.game.player; return { spr: P.sprinting, sta: +P.sta.toFixed(1) }; });
+  ok('v2.9 stamina: Shift dodges for 25, holding it sprints (faster, drains), it comes back afterwards', st0.max === 100 && st0.bar && st0.keys && stD.state === 'dodge' && stD.sta <= 75.5 && stS.spr && stS.v > stS.ms * 1.3 && stS.sta < stD.sta && stS.run && !stR.spr && stR.sta > stS.sta, JSON.stringify({ st0, stD, stS, stR }));
+  await ev(() => { const P = window.__AG.game.player; P.sta = 10; P.staDelay = 5; P.state = 'move'; P.dodgeCd = 0; });
+  await p.keyboard.down('ShiftLeft'); await p.waitForTimeout(120); await p.keyboard.up('ShiftLeft'); await p.waitForTimeout(60);
+  const stN = await ev(() => { const P = window.__AG.game.player; return { state: P.state, sta: +P.sta.toFixed(1), flash: P.staFlash > 0, deny: document.querySelector('#hStaBar').classList.contains('deny') }; });
+  await ev(() => { const P = window.__AG.game.player; P.sta = 5; });
+  await p.keyboard.down('Space'); await p.waitForTimeout(120); await p.keyboard.up('Space'); await p.waitForTimeout(60);
+  const stJ = await ev(() => { const P = window.__AG.game.player; const r = { lift: P.lift, sta: +P.sta.toFixed(1) }; P.sta = P.stats.maxSta; return r; });
+  await p.keyboard.down('Space'); await p.waitForTimeout(120); await p.keyboard.up('Space'); await p.waitForTimeout(60);
+  const stJ2 = await ev(() => { const P = window.__AG.game.player; return { lift: +P.lift.toFixed(2), sta: +P.sta.toFixed(1), max: P.stats.maxSta }; });
+  ok('v2.9 stamina: too little stamina -> no dodge, no jump (the bar flashes); a jump costs 10', stN.state !== 'dodge' && stN.sta === 10 && stN.flash && stN.deny && stJ.lift === 0 && stJ2.lift > 0 && stJ2.sta <= stJ2.max - 9.5, JSON.stringify({ stN, stJ, stJ2 }));
+  await fast(800);
+  const gb = await ev(() => { const g = window.__AG.game, P = g.player; const z = g.zones.find((z) => z.def.enemies.includes('wolf')); g.activateZone(z, true); const e = g.enemies.find((e) => e.kindId === 'wolf' && !e.dead); e.x = P.x; e.z = P.z + 2; P.face = P.angleTo(e);
+    const res = {}; P.invuln = 0; P.parryT = 0; P.iframe = 0; P.state = 'guard'; P.anim.stop(); P.sta = 100; P.exhausted = false; const h0 = P.hp; res.g = P.takeHit({ dmg: 30, src: e }); res.gd = h0 - P.hp; res.cost = +(100 - P.sta).toFixed(1); res.need = +P.guardCost({ dmg: 30 }, e.lv).toFixed(1);
+    P.invuln = 0; P.state = 'guard'; P.anim.stop(); P.sta = 4; const h1 = P.hp; res.b = P.takeHit({ dmg: 30, src: e }); res.bd = h1 - P.hp; res.bs = P.state; res.ex = P.exhausted;
+    P.invuln = 0; P.state = 'move'; P.anim.stop(); const h2 = P.hp; P.takeHit({ dmg: 30, src: e }); res.hd = h2 - P.hp;
+    P.hp = P.stats.maxHp; P.sta = P.stats.maxSta; P.exhausted = false; P.state = 'move'; P.invuln = 1; e.x += 5000; return res; });
+  ok('v2.9 blocking costs stamina; without enough the guard breaks (more damage, staggered)', gb.g === 'guarded' && gb.cost > 5 && Math.abs(gb.cost - gb.need) < 0.2 && gb.b === 'guardbreak' && gb.bs === 'hurt' && gb.ex && gb.bd > gb.gd && gb.bd < gb.hd, JSON.stringify(gb));
+  const sa = await ev(() => { const g = window.__AG.game, P = g.player, s = g.save; const m0 = P.stats.maxSta; s.statPoints++; window.__AG.ui.menus.openPopup('player', true); document.querySelector('[data-alloc="sta"]').click(); const m1 = P.stats.maxSta; window.__AG.ui.menus.close();
+    const mig = window.__dbg.lvl.migrateSave({ v: 3, level: 5, exp: 0, stats: { atk: 1, aspd: 0, mspd: 0, hp: 0 }, skills: { core: 1 }, gear: [], equipped: {}, inv: {}, flags: {} }); return { m0, m1, sta: s.stats.sta, mig: [mig.stats.sta, mig.kingdom && mig.kingdom.renown] }; });
+  ok('v2.9 スタミナ is a stat to allocate (+6 max per point); old saves get it at 0', sa.m1 === sa.m0 + 6 && sa.sta === 1 && sa.mig[0] === 0 && sa.mig[1] === 0, JSON.stringify(sa));
+  // --- v2.9 kingdom roles: the royal clerk (bounties, renown, monster records), food stalls, the coach line
+  const kn = await ev(() => { const g = window.__AG.game, A = g.area, H = A.heightAt; const spread = (x, z, r) => { let lo = 1e9, hi = -1e9; for (let k = 0; k < 9; k++) { const a = k * Math.PI / 4, rr = k === 8 ? 0 : r; const y = H(x + Math.cos(a) * rr, z + Math.sin(a) * rr); lo = Math.min(lo, y); hi = Math.max(hi, y); } return hi - lo; };
+    const roles = {}; for (const n of g.npcs) roles[n.role] = (roles[n.role] || 0) + 1;
+    const stuck = g.npcs.filter((n) => ['royal', 'food', 'coach'].includes(n.role)).filter((n) => { const [rx, rz] = A.col.resolve(n.home[0], n.home[1], 0.45); return Math.hypot(rx - n.home[0], rz - n.home[1]) > 0.05; }).length;
+    return { st: A.stations.map((s) => s.name), flat: A.stations.every((s) => spread(s.cart[0], s.cart[1], 3.2) < 0.3), royal: roles.royal, food: roles.food, coach: roles.coach, stuck, board: !!A.interact.find((i) => i.type === 'royal') }; });
+  ok('v2.9 the country has a royal clerk + notice board, two food stalls and four coach stations', kn.st.length === 4 && kn.flat && kn.royal === 1 && kn.food === 2 && kn.coach === 4 && kn.stuck === 0 && kn.board, JSON.stringify(kn));
+  await ev(() => { const g = window.__AG.game; const n = g.npcs.find((n) => n.role === 'royal'); g.player.x = n.x; g.player.z = n.z - 1.8; g.save.flags.royalIntro = false; g.interact({ obj: n }); });
+  await settle(); await p.waitForTimeout(500);
+  const ry = await ev(() => ({ title: (document.querySelector('.win h2') || {}).textContent, acc: [...document.querySelectorAll('[data-raccept]')].map((b) => b.dataset.raccept) }));
+  for (const id of ry.acc) { await p.click(`[data-raccept="${id}"]`); await p.waitForTimeout(250); }
+  const rb = await ev(() => { const g = window.__AG.game, s = g.save; const ids = g.royalBountyIds(); const kill = ids.find((id) => g.questDef(id).obj.type === 'kill'), col = ids.find((id) => g.questDef(id).obj.type === 'collect');
+    const k = g.questDef(kill).obj; for (let i = 0; i < k.n; i++) g.questKill({ kindId: k.targets[0], isElite: false }); const c = g.questDef(col).obj; s.inv[c.item] = (s.inv[c.item] || 0) + c.n; g.questCheckCollect();
+    window.__AG.ui.menus.openGuild('guild'); const inGuild = !!document.querySelector(`[data-report="${kill}"]`); window.__AG.ui.menus.openRoyal('bounty');
+    return { ids, kill, col, st: [s.quests[kill].state, s.quests[col].state], inGuild, ren0: s.kingdom.renown, cr0: s.cr }; });
+  await p.click(`[data-rreport="${rb.kill}"]`); await p.waitForTimeout(250); await p.click(`[data-rreport="${rb.col}"]`); await p.waitForTimeout(250);
+  await p.screenshot({ path: out + '/m_v29_royal.png' });
+  const rb2 = await ev(([kill, col]) => { const g = window.__AG.game, s = g.save; return { st: [s.quests[kill].state, s.quests[col].state], ren: s.kingdom.renown, cr: s.cr, rank: g.renownRank() }; }, [rb.kill, rb.col]);
+  ok('v2.9 royal bounties: taken from the clerk, reported to him (not to the guild) for crowns and renown', ry.title === '王城 書記官' && ry.acc.length === 3 && rb.st.join() === 'ready,ready' && !rb.inGuild && rb2.st.join() === 'done,done' && rb2.ren === rb.ren0 + 45 && rb2.cr > rb.cr0 && rb2.rank === 0, JSON.stringify({ ry, rb, rb2 }));
+  const cx = await ev(() => { const g = window.__AG.game, s = g.save; s.kills.slime = Math.max(10, s.kills.slime || 0); window.__AG.ui.menus.openRoyal('codex'); const r0 = s.kingdom.renown; document.querySelector('[data-codex="slime"]').click(); return { r0, r1: s.kingdom.renown, lvl: s.kingdom.codex.slime, again: !!document.querySelector('[data-codex="slime"]') && s.kills.slime < 50 }; });
+  ok('v2.9 monster records: 10 kills of a kind pay renown once', cx.r1 === cx.r0 + 5 && cx.lvl === 1 && !cx.again, JSON.stringify(cx));
+  const fd = await ev(() => { const g = window.__AG.game, s = g.save, P = g.player, m = window.__AG.ui.menus; s.cr += 2000; const before = P.stats.maxSta; m.openFood('baker'); const cr0 = s.cr; document.querySelector('[data-eat="soup"]').click(); const soup = P.stats.maxSta; const paid = cr0 - s.cr;
+    m.openFood('cook'); const stewLocked = document.querySelector('[data-eat="stew"]').disabled; const hp0 = P.stats.maxHp; document.querySelector('[data-eat="skewer"]').click(); m.close(); return { before, soup, paid, stewLocked, hp0, hp1: P.stats.maxHp, staAfter: P.stats.maxSta, meal: P.buffs.meal.name }; });
+  await p.waitForTimeout(600); fd.hud = await ev(() => document.querySelector('#hBuffs').textContent.includes('串焼き'));
+  ok('v2.9 food stalls: a meal gives a timed buff (soup: +30 max stamina); one meal at a time; the knights\' stew needs renown', fd.soup === fd.before + 30 && fd.paid === 60 && fd.stewLocked && fd.hp1 > fd.hp0 && fd.staAfter === fd.before && fd.meal === '炭火の串焼き' && fd.hud, JSON.stringify(fd));
+  await ev(() => { const g = window.__AG.game, P = g.player, d = g.area.stations[0].drop; P.x = d[0]; P.z = d[1]; window.__AG.ui.menus.openCoach(0); });
+  const cr2 = await ev(() => window.__AG.game.save.cr); await p.click('[data-coach="2"]'); await ev(() => { window.__dbg.steps = 10; }); await p.waitForTimeout(2500); await ev(() => { window.__dbg.steps = 1; });
+  const co = await ev(() => { const g = window.__AG.game, P = g.player, st = g.area.stations[2]; const r = { d: +Math.hypot(P.x - st.drop[0], P.z - st.drop[1]).toFixed(2), area: g.area.areaName(P.x, P.z), cr: g.save.cr }; g.addRenown(200); r.rank = g.renownRank(); r.fare = g.coachFare(); r.price = g.priceOf(100); window.__AG.ui.menus.openShop('buy'); r.shopNote = document.querySelector('.win').textContent.includes('5%引き'); window.__AG.ui.menus.close(); return r; });
+  await p.screenshot({ path: out + '/m_v29_coach.png' });
+  ok('v2.9 coach: rides to another station for 15 crowns; renown ranks make it free and give shop discounts', co.d < 1 && co.area.includes('王城') && cr2 - co.cr === 15 && co.rank === 2 && co.fare === 0 && co.price === 95 && co.shopNote, JSON.stringify({ cr2, co }));
   console.log(errs.join('\n') || 'no errors');
   console.log(fails ? `${fails} FAILED` : 'ALL PASSED');
   await b.close();

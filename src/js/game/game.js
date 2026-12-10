@@ -15,6 +15,7 @@ import { THEMES } from '../data/themes.js';
 import { ENEMIES, eliteOf } from '../data/enemies.js';
 import { ITEMS, genEquipment, rollRarity, MAT_BY_TIER, tierOfFloor, SLOTS, WEAPON_TYPES } from '../data/items.js';
 import { QUESTS, genQuests } from '../data/quests.js';
+import { royalBounties, renownRank, RENOWN_RANKS, COACH_FARE } from '../data/kingdom.js';
 import { SCENES, CREDITS } from './story.js';
 import { addExp, computeStats, migrateSave, equippedItem } from './stats.js';
 import { MAX_LEVEL, defK, mitigate } from '../data/levels.js';
@@ -70,6 +71,7 @@ export class Game {
     this.player = new Player(this, save);
     this.ensureQuests();
     this.loadFloor(save.floor || 1, 'town');
+    if (!save.flags.kingdomNews) { save.flags.kingdomNews = true; this.msg('system', '王国の各地に新しい施設ができた。王城の書記官（王国の手配書・魔物図鑑）、中央市場の屋台（料理）、国内を結ぶ乗合馬車。また、回避・ジャンプ・ダッシュ・ガードにはスタミナを使うようになった。'); }
     if (isNew) { await this.runScene('prologue'); await this.runScene('opening'); }
     else this.ui.toast(`おかえりなさい、${save.name}さん`);
     if (save.flags.skillRefund) {
@@ -254,11 +256,16 @@ export class Game {
     mk({ id: 'mira', cast: 'mira', name: 'ミラ', role: 'guild', pos: S.mira.pos, face: S.mira.face });
     mk({ id: 'garrd', cast: 'garrd', name: 'ガルド', role: 'smith', pos: S.garrd.pos, face: S.garrd.face, work: 'hammer', talkR: 3.4 });
     mk({ id: 'elna', cast: 'elna', name: 'エルナ', role: 'shop', pos: S.elna.pos, face: S.elna.face });
-    mk({ id: 'inn', cast: 'folk', seed: 777, name: '宿屋のマーサ', role: 'inn', pos: S.inn.pos, face: S.inn.face });
-    mk({ id: 'priest', cast: 'folk', seed: 4242, name: '修道士セオ', role: 'priest', pos: S.priest.pos, face: S.priest.face });
+    mk({ id: 'inn', cast: 'folk', seed: 777, staff: true, name: '宿屋のマーサ', role: 'inn', pos: S.inn.pos, face: S.inn.face });
+    mk({ id: 'priest', cast: 'folk', seed: 4242, staff: true, name: '修道士セオ', role: 'priest', pos: S.priest.pos, face: S.priest.face });
     mk({ id: 'trainer', cast: 'guard', name: '教官ブラム', role: 'trainer', pos: S.trainer.pos, face: S.trainer.face });
     for (const k of ['guardN', 'guardN2', 'guardE', 'guardW']) mk({ id: k, cast: 'guard', name: '門番', role: 'guard', pos: S[k].pos, face: S[k].face });
     for (const k of ['castleL', 'castleR']) if (S[k]) mk({ id: k, cast: 'guard', name: '王城の衛兵', role: 'castle', pos: S[k].pos, face: S[k].face });
+    // kingdom services (v2.9): the royal clerk, two food stalls in the market, a driver at every coach station
+    if (S.clerk) mk({ id: 'clerk', cast: 'folk', seed: 9091, staff: true, civ: 'clerk', name: '王国書記官 ユリウス', role: 'royal', pos: S.clerk.pos, face: S.clerk.face });
+    if (S.cook) mk({ id: 'cook', cast: 'folk', seed: 5150, staff: true, civ: 'cook', name: '屋台の料理人 ロッコ', role: 'food', vendor: 'cook', pos: S.cook.pos, face: S.cook.face, talkR: 3.8 });
+    if (S.baker) mk({ id: 'baker', cast: 'folk', seed: 6262, staff: true, civ: 'baker', name: 'パン屋のフィナ', role: 'food', vendor: 'baker', pos: S.baker.pos, face: S.baker.face, talkR: 3.8 });
+    (A.stations || []).forEach((st, i) => mk({ id: 'driver' + i, cast: 'folk', seed: 7300 + i * 31, staff: true, civ: 'driver', name: '御者', role: 'coach', station: i, pos: st.pos, face: st.face, talkR: 3 }));
     const nFolk = this.settings.quality === 'low' ? 9 : 16; const sets = A.wanderSets || [A.wander];
     for (let i = 0; i < nFolk; i++) { const w = sets[i % sets.length]; mk({ id: 'folk' + i, cast: 'folk', seed: this.floorN * 100 + i * 17 + 3, role: 'folk', pos: pick(w), wander: w }); }
   }
@@ -400,19 +407,24 @@ export class Game {
       if (!s.cleared.includes(n) && (s.cleared.includes(n - 1) || n === 4) && !s.quests[sid] && !s.quests[bid]) s.quests[sid] = { state: 'active', n: 0 };
     }
   }
-  questDef(id) { if (!QUESTS[id] && /^g(\d+)_/.test(id)) { const n = Number(id.match(/^g(\d+)_/)[1]); Object.assign(QUESTS, genQuests(n, getFloor(n))); } return QUESTS[id]; }
+  questDef(id) {
+    if (!QUESTS[id] && /^g(\d+)_/.test(id)) { const n = Number(id.match(/^g(\d+)_/)[1]); Object.assign(QUESTS, genQuests(n, getFloor(n))); }
+    if (!QUESTS[id] && /^k(\d+)_/.test(id)) { const n = Number(id.match(/^k(\d+)_/)[1]); Object.assign(QUESTS, royalBounties(n, getFloor(n))); }
+    return QUESTS[id];
+  }
+  royalBountyIds(n = this.floorN) { const ids = ['a', 'b', 'c'].map((k) => 'k' + n + '_' + k); return ids.filter((id) => this.questDef(id)); }
   startQuest(id) { const q = this.questDef(id); if (!q || this.save.quests[id]) return; this.save.quests[id] = { state: 'active', n: 0 }; this.ui.toast(`クエスト受注：${q.title}`, 'quest'); if (q.obj.type === 'boss' && q.floor === this.floorN && this.area && this.area.kind === 'field') { this.updateTowerSeal(); setTimeout(() => { this.ui.toast('迷宮塔の封印が解けた！', 'good'); this.msg('system', `${this.floorDef.name}の迷宮塔の封印が解けた。`); }, 1600); } this.msg('quest', `クエスト「${q.title}」を受注した。`); this.audio.play('quest'); if (q.hint) setTimeout(() => this.ui.hint(q.hint), 1200); this.ui.refreshQuest(); this.questCheckCollect(); }
   activeQuests() { return Object.entries(this.save.quests).filter(([, v]) => v.state === 'active' || v.state === 'ready').map(([id, v]) => ({ id, ...v, def: this.questDef(id) })).filter((q) => q.def); }
   questKill(e) {
     for (const q of this.activeQuests()) {
       if (q.state !== 'active') continue; const o = q.def.obj;
-      if (o.type === 'kill' && o.targets.includes(e.kindId) && (q.def.floor === this.floorN || (this.floorN > 3 && !q.def.main))) { this.save.quests[q.id].n = Math.min(o.n, (this.save.quests[q.id].n || 0) + 1); if (this.save.quests[q.id].n >= o.n) this.questReady(q.id); }
+      if (o.type === 'kill' && o.targets.includes(e.kindId) && (q.def.floor === this.floorN || (this.floorN > 3 && !q.def.main && !q.def.royal))) { this.save.quests[q.id].n = Math.min(o.n, (this.save.quests[q.id].n || 0) + 1); if (this.save.quests[q.id].n >= o.n) this.questReady(q.id); }
       if (o.type === 'elite' && e.isElite && q.def.floor === this.floorN) { this.save.quests[q.id].n = 1; this.questReady(q.id); if (q.id === 'm2_2') this.runScene('volkDown'); }
     }
     this.questCheckCollect(); this.ui.refreshQuest();
   }
   questCheckCollect() { for (const q of this.activeQuests()) { const o = q.def.obj; if (o.type === 'collect') { const have = this.save.inv[o.item] || 0; this.save.quests[q.id].n = Math.min(o.n, have); if (have >= o.n && q.state === 'active') this.questReady(q.id); else if (have < o.n && q.state === 'ready') this.save.quests[q.id].state = 'active'; } } }
-  questReady(id) { const st = this.save.quests[id]; if (st.state === 'ready') return; st.state = 'ready'; const q = this.questDef(id); this.ui.toast(`目標達成：${q.title}　ギルドに報告しよう`, 'good'); this.audio.play('quest'); }
+  questReady(id) { const st = this.save.quests[id]; if (st.state === 'ready') return; st.state = 'ready'; const q = this.questDef(id); const who = { royal: '王城の書記官', garrd: '鍛冶屋のガルド', elna: 'よろず屋のエルナ' }[q.def ? q.def.giver : q.giver] || 'ギルド'; this.ui.toast(`目標達成：${q.title}　${who}に報告しよう`, 'good'); this.audio.play('quest'); }
   completeQuest(id) {
     const q = this.questDef(id), st = this.save.quests[id]; if (!q || !st) return;
     if (q.obj.type === 'collect') { this.save.inv[q.obj.item] -= q.obj.n; if (this.save.inv[q.obj.item] <= 0) delete this.save.inv[q.obj.item]; }
@@ -420,6 +432,7 @@ export class Game {
     const r = q.reward; const s = this.save; const lvBefore = s.level;
     s.cr += r.cr || 0; const up = addExp(s, r.exp || 0);
     for (const k in r.items || {}) s.inv[k] = (s.inv[k] || 0) + r.items[k];
+    if (r.renown) this.addRenown(r.renown);
     this.ui.questComplete(q, r); this.audio.play('fanfare'); this.msg('quest', `クエスト「${q.title}」を達成した。（EXP+${r.exp || 0} / ${r.cr || 0}クラウン）`);
     if (up) this.onLevelUp(lvBefore, s.level);
     if (q.next) this.startQuest(q.next);
@@ -543,6 +556,9 @@ export class Game {
         case 'castle': return o.say(pick([`ここは${this.area.countryName || '王国'}の王城だ。許可なき者は通せない。`, '北門の外は魔物の領域だ。国の中にいる限りは安全だぞ。', '陛下は塔を登る冒険者たちに期待しておられる。']), 3.8);
         case 'priest': return this.bless(o);
         case 'trainer': return this.ui.openDuel();
+        case 'royal': if (!s.flags.royalIntro) { s.flags.royalIntro = true; return this.runScene('royalIntro').then(() => this.ui.menus.openRoyal()); } return this.ui.menus.openRoyal();
+        case 'food': return this.ui.menus.openFood(o.vendor);
+        case 'coach': return this.ui.menus.openCoach(o.station);
         default: return o.say(pick(['こんにちは！', 'がんばろうね！', 'あなたも攻略組？', 'パリィのコツ、教えてほしいな', '塔の上、早く見てみたい！']), 3);
       }
     }
@@ -554,11 +570,40 @@ export class Game {
       case 'up': return this.enterDungeon(this.area.level + 1, 'bottom');
       case 'down': return this.enterDungeon(this.area.level - 1, 'top');
       case 'arena': return this.ui.openDuel();
+      case 'royal': return this.ui.menus.openRoyal();
+      case 'coach': return this.ui.menus.openCoach(o.station);
       case 'crystal': { const p = this.player; p.hp = p.stats.maxHp; this.fx.heal(new THREE.Vector3(p.x, p.y, p.z)); this.audio.play('heal'); this.saveGame(); this.ui.toast('安息の結晶に触れた。HPが全回復し、記録された。', 'good'); return; }
       case 'stairs': return this.nextFloor();
     }
     if (o.lid) return this.openChest(o);
     if (o.fire) return this.lightBeacon(o);
+  }
+  // ---------------------------------------------------------------- the kingdom (v2.9): renown, coach line
+  renownRank() { return renownRank(this.save.kingdom.renown); }
+  addRenown(n) {
+    const k = this.save.kingdom; const before = renownRank(k.renown); k.renown += n; const after = renownRank(k.renown);
+    this.ui.toast(`王国の名声 +${n}（${k.renown}）`, 'good');
+    for (let r = before + 1; r <= after; r++) {
+      const R = RENOWN_RANKS[r], rw = R.reward || {};
+      this.save.cr += rw.cr || 0; for (const id in rw.items || {}) this.save.inv[id] = (this.save.inv[id] || 0) + rw.items[id];
+      setTimeout(() => { this.ui.toast(`名声の称号「${R.name}」を授かった！　${R.perk}`, 'quest'); this.audio.play('fanfare'); }, 900);
+      this.msg('system', `王国より称号「${R.name}」を授かった。${R.perk}${rw.cr ? `（褒賞 ${rw.cr}クラウン）` : ''}`);
+    }
+  }
+  shopDiscount() { return [0, 0, 0.05, 0.1, 0.15, 0.2][this.renownRank()] || 0; }
+  priceOf(base) { return Math.max(1, Math.round(base * (1 - this.shopDiscount()))); }
+  coachFare() { return this.renownRank() >= 1 ? 0 : COACH_FARE; }
+  coachTo(i) {
+    const st = (this.area.stations || [])[i]; if (!st) return;
+    const fare = this.coachFare(); if (this.save.cr < fare) { this.ui.toast('クラウンが足りません', 'warn'); return; }
+    this.save.cr -= fare;
+    this.ui.fade(1, () => {
+      const p = this.player; const [x, z] = this.area.col.resolve(st.drop[0], st.drop[1], p.radius);
+      p.x = x; p.z = z; p.vx = p.vz = 0; p.face = Math.atan2(st.face[0] - st.pos[0], st.face[1] - st.pos[1]); p.state = 'move'; p.sprinting = false;
+      for (const m of this.party) { const a = p.face + Math.PI + (m.slot ? 0.75 : -0.75); const [mx, mz] = this.area.col.resolve(x + Math.sin(a) * 2.4, z + Math.cos(a) * 2.4, m.radius); m.x = mx; m.z = mz; m.target = null; }
+      this.cam.yaw = p.face + Math.PI; this.cam.inited = false; this.audio.play('step', { vol: 0.5, rate: 0.7 });
+      setTimeout(() => { this.ui.fade(0); this.ui.toast(`乗合馬車で「${st.name}」に着いた${fare ? `（運賃 ${fare}クラウン）` : ''}`); }, 350);
+    });
   }
   bless(o) {
     const p = this.player; p.hp = p.stats.maxHp;
@@ -763,7 +808,7 @@ export class Game {
     const q = qs.find((x) => x.def.main && (x.def.floor === this.floorN || this.floorN > 3)) || qs.find((x) => x.def.floor === this.floorN) || null; if (!q) return null;
     const A = this.area, o = q.def.obj, D = A.kind === 'dungeon', p = this.player;
     const leave = () => (A.level > 0 ? { x: A.downPos[0], z: A.downPos[1], label: '下り階段' } : { x: A.exitPos[0], z: A.exitPos[1], label: '出口' });
-    if (q.state === 'ready') { if (D) return leave(); const m = this.npcs.find((n) => n.role === (q.def.giver === 'garrd' ? 'smith' : q.def.giver === 'elna' ? 'shop' : 'guild')); return m ? { x: m.x, z: m.z, label: '報告' } : null; }
+    if (q.state === 'ready') { if (D) return leave(); const m = this.npcs.find((n) => n.role === (q.def.giver === 'garrd' ? 'smith' : q.def.giver === 'elna' ? 'shop' : q.def.giver === 'royal' ? 'royal' : 'guild')); return m ? { x: m.x, z: m.z, label: '報告' } : null; }
     if (o.type === 'boss') {
       if (!D) { if (this.towerFound()) return { x: A.entrance[0], z: A.entrance[1], label: '迷宮塔' }; const c = this.towerSearch(); return { x: c[0], z: c[1], label: `迷宮塔を探す（${dirName(A.tower[0] - A.townCenter[0], A.tower[1] - A.townCenter[1])}）`, area: 80 }; }
       if (!A.top) return { x: A.upPos[0], z: A.upPos[1], label: `上り階段（${A.level + 2}階へ）` };

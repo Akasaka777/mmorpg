@@ -258,6 +258,38 @@ export class Builder {
     this.piece(g, new THREE.ConeGeometry(0.45, 0.35, 4), m, 0, 3.85, 0, Math.PI / 4, { ot: 0.025 });
     this.place(g, x, y, z); this.collideCircle(x, z, 0.25);
   }
+  // coach station (v2.9): a covered wagon with its horse, a hitching post and a lantern sign. Local +z = the horse's end.
+  coach(x, y, z, ry, cloth = 0xf2e6c8) {
+    const g = new THREE.Group(); const woodM = toonMat({ map: T.woodPlanks('#8a5a3a') }); const darkM = toonMat({ color: 0x5a3a26 }); const clothM = toonMat({ color: cloth }); const ironM = toonMat({ color: 0x4a4a50 });
+    for (const [wx, wz] of [[-1.15, -1.1], [1.15, -1.1], [-1.15, 1.0], [1.15, 1.0]]) { this.piece(g, new THREE.CylinderGeometry(0.62, 0.62, 0.14, 14), darkM, wx, 0.62, wz, 0, { rz: Math.PI / 2, ot: 0.025 }); this.piece(g, new THREE.CylinderGeometry(0.16, 0.16, 0.2, 8), ironM, wx, 0.62, wz, 0, { rz: Math.PI / 2, ot: 0.02 }); }
+    this.piece(g, box(0.12, 0.12, 2.8, 1), darkM, 0, 0.62, -0.05, 0, { ot: 0.02 });
+    this.piece(g, box(2.0, 0.7, 3.4, 1), woodM, 0, 1.25, 0, 0, { ot: 0.03 });
+    this.piece(g, box(2.1, 0.1, 3.5, 1), darkM, 0, 1.62, 0, 0, { ot: 0.02 });
+    const canopy = new THREE.CylinderGeometry(1.05, 1.05, 2.9, 12, 1, false, Math.PI / 2, Math.PI); canopy.rotateX(Math.PI / 2);
+    this.piece(g, canopy, clothM, 0, 1.66, -0.15, 0, { ot: 0.03 });
+    for (const hz of [-1.5, -0.15, 1.2]) this.piece(g, new THREE.TorusGeometry(1.07, 0.05, 4, 12, Math.PI), darkM, 0, 1.66, hz, 0, { ot: 0.015 });
+    this.piece(g, box(1.8, 0.12, 0.5, 1), woodM, 0, 1.9, 1.85, 0, { ot: 0.02 }); // driver's bench
+    for (const sx of [-0.55, 0.55]) this.piece(g, box(0.09, 0.09, 2.6, 1), darkM, sx, 1.05, 2.9, 0, { rx: 0.06, ot: 0.015 }); // shafts
+    // the horse (stands between the shafts)
+    const coat = toonMat({ color: 0x8a5a38 }), mane = toonMat({ color: 0x3a2618 });
+    const H0 = 3.4;
+    this.piece(g, box(0.62, 0.7, 1.7, 1), coat, 0, 1.45, H0, 0, { ot: 0.03 });
+    for (const [lx, lz] of [[-0.2, -0.6], [0.2, -0.6], [-0.2, 0.6], [0.2, 0.6]]) { this.piece(g, new THREE.CylinderGeometry(0.09, 0.07, 1.15, 6), coat, lx, 0.62, H0 + lz, 0, { ot: 0.02 }); this.piece(g, box(0.16, 0.12, 0.2, 1), mane, lx, 0.06, H0 + lz + 0.02, 0, { ot: 0.015 }); }
+    this.piece(g, box(0.34, 0.85, 0.42, 1), coat, 0, 2.0, H0 + 0.95, 0, { rx: 0.55, ot: 0.03 }); // neck
+    this.piece(g, box(0.3, 0.32, 0.72, 1), coat, 0, 2.38, H0 + 1.42, 0, { rx: 0.35, ot: 0.03 }); // head
+    this.piece(g, box(0.08, 0.5, 0.5, 1), mane, 0, 2.15, H0 + 0.82, 0, { rx: 0.55, ot: 0.015 });
+    for (const ex of [-0.1, 0.1]) this.piece(g, new THREE.ConeGeometry(0.06, 0.18, 4), coat, ex, 2.6, H0 + 1.18, 0, { ot: 0.01 });
+    this.piece(g, box(0.1, 0.7, 0.12, 1), mane, 0, 1.25, H0 - 0.9, 0, { rx: -0.35, ot: 0.015 }); // tail
+    // hitching post with a lantern sign
+    this.piece(g, box(0.16, 2.8, 0.16, 1), darkM, -1.9, 1.4, 2.2, 0, { ot: 0.02 });
+    this.piece(g, box(0.9, 0.08, 0.08, 1), darkM, -1.55, 2.7, 2.2, 0, { ot: 0.015 });
+    this.piece(g, box(0.7, 0.45, 0.06, 1), toonMat({ color: 0x2a5a8a }), -1.4, 2.35, 2.2, 0, { ot: 0.02 });
+    this.piece(g, box(0.28, 0.34, 0.28, 1), toonMat({ color: 0xffe7a8, emissive: 0xffc860, emissiveIntensity: 0.9 }), -1.9, 3.0, 2.2, 0, { ot: 0.02 });
+    this.place(g, x, y, z, ry);
+    const c = Math.cos(ry), sn = Math.sin(ry); const at = (lz) => [x + lz * sn, z + lz * c];
+    const [ax, az] = at(1.3); this.collideBox(ax, az, 1.15, 3.1, ry, { h: 2.8 });
+    this.collideCircle(x - 1.9 * c + 2.2 * sn, z + 1.9 * sn + 2.2 * c, 0.2);
+  }
   barrel(x, y, z) { const g = new THREE.Group(); this.piece(g, cyl(0.45, 0.45, 1.0, 10, 1), toonMat({ map: T.woodPlanks('#9a6a45') }), 0, 0.5, 0, 0, { ot: 0.03 }); this.piece(g, new THREE.TorusGeometry(0.46, 0.05, 4, 12), toonMat({ color: 0x4a4a50 }), 0, 0.75, 0, 0, { rx: Math.PI / 2, outline: false }); this.place(g, x, y, z); this.collideCircle(x, z, 0.5); }
   crate(x, y, z, ry = 0, s = 1) { const g = new THREE.Group(); this.piece(g, box(1 * s, 1 * s, 1 * s, 1), toonMat({ map: T.woodPlanks('#b07a4a') }), 0, 0.5 * s, 0, 0, { ot: 0.03 }); this.place(g, x, y, z, ry); this.collideBox(x, z, 0.55 * s, 0.55 * s, ry, { h: s, camera: false }); }
   board(x, y, z, ry) { const g = new THREE.Group(); const w = toonMat({ map: T.woodPlanks('#8a5a3a') }); for (const s of [-1, 1]) this.piece(g, box(0.18, 2.6, 0.18, 1), w, s * 1.1, 1.3, 0); this.piece(g, box(2.6, 1.6, 0.14, 2), w, 0, 1.75, 0); const p = toonMat({ color: 0xf6efdc }); for (let i = 0; i < 4; i++) this.piece(g, new THREE.PlaneGeometry(0.5, 0.6), p, -0.8 + i * 0.55, 1.75 + (i % 2) * 0.15, 0.09, (i - 1.5) * 0.08, { outline: false, shadow: false }); this.place(g, x, y, z, ry); this.collideBox(x, z, 1.3, 0.2, ry, { h: 3, camera: false }); }

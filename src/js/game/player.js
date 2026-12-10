@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { Actor } from './actor.js';
 import { playerType } from '../data/cast.js';
-import { computeStats, equippedItem } from './stats.js';
+import { computeStats, equippedItem, STA } from './stats.js';
 import { SKILL_BY_ID, artUsable, artBlockReason } from '../data/skills.js';
 import { ITEMS, WEAPON_TYPES, SLOTS } from '../data/items.js';
 import { clamp, wrapAngle, rand, damp } from '../core/util.js';
@@ -12,6 +12,7 @@ import { Projectile } from './enemy.js';
 import { mitigate } from '../data/levels.js';
 
 const STEP = { slash1: { mul: 1.0, lunge: 0.9, knock: 0.5, poise: 1, stop: 0.05 }, slash2: { mul: 1.1, lunge: 0.8, knock: 0.5, poise: 1, stop: 0.05 }, slash3: { mul: 1.3, lunge: 1.4, knock: 1.0, poise: 2, stop: 0.07 }, slash4: { mul: 1.8, lunge: 1.6, knock: 2.0, poise: 3, stop: 0.1, aoe: 1.2 } };
+const SPRINT = 1.45; // sprint speed multiplier
 const RARITY_TRAIL = [0xbfe8ff, 0x9ef0a0, 0x8fd0ff, 0xd59bff, 0xffd36b];
 const SKILL_ANIM = { thrust: 'arts_thrust', spin: 'arts_spin', flurry: 'arts_flurry', smash: 'arts_smash', cross: 'arts_cross', twin: 'arts_twin', breaker: 'slash4', iai: 'arts_iai', meteor: 'arts_meteor', shadow: 'slash1', bash: 'arts_bash', fortress: 'guard_hold', warcry: 'victory', wave: 'slash1', nova: 'arts_smash', cyclone: 'arts_spin', ultimate: 'arts_flurry' };
 
@@ -24,11 +25,27 @@ export class Player extends Actor {
     this.cd = {}; this.counterT = 0; this.lastStandCd = 0; this.hurtT = 0; this.dashT = 0; this.hitSet = new Set();
     this.moveDir = [0, 0]; this.ghostT = 0; this.invuln = 0; this.fortressT = 0; this.combatT = 99;
     this.calmT = 0; this.pendAct = null; // seconds without attacking (5 s: the weapon is put away), action waiting for the draw
+    this.sta = this.stats.maxSta; this.staDelay = 0; this.staFlash = 0; this.exhausted = false; this.sprinting = false; // stamina (v2.9)
     this.refreshTrail();
   }
   static gearOf(save) { const o = {}; for (const s of SLOTS) o[s] = equippedItem(save, s); return o; }
-  buffValues() { const o = {}; for (const k in this.buffs) if (this.buffs[k].t > 0) o[k] = (o[k] || 0) + this.buffs[k].amount; return o; }
-  recompute() { const ratio = this.stats ? this.hp / this.stats.maxHp : 1; this.stats = computeStats(this.save, this.buffValues(), ratio); if (this.game.devFlag && this.game.devFlag('fast')) this.stats.moveSpeed *= 2; if (this.hp !== undefined) this.hp = Math.min(this.stats.maxHp, Math.max(1, Math.round(this.stats.maxHp * ratio))); }
+  buffValues() { const o = {}; for (const k in this.buffs) { const b = this.buffs[k]; if (!(b.t > 0)) continue; if (b.fx) { for (const f in b.fx) o[f] = (o[f] || 0) + b.fx[f]; } else o[k] = (o[k] || 0) + b.amount; } return o; }
+  // a meal from the market stalls (one at a time; a new one replaces the old)
+  eat(id, meal, dur) { const hadSta = this.stats.maxSta; this.buffs.meal = { t: dur, name: meal.name, fx: { ...meal.fx }, id }; this.recompute(); if (this.stats.maxSta > hadSta) this.sta += this.stats.maxSta - hadSta; this.game.fx.heal(new THREE.Vector3(this.x, this.y, this.z)); this.game.audio.play('potion', { rate: 0.7 }); }
+  recompute() { const ratio = this.stats ? this.hp / this.stats.maxHp : 1; this.stats = computeStats(this.save, this.buffValues(), ratio); if (this.game.devFlag && this.game.devFlag('fast')) this.stats.moveSpeed *= 2; if (this.hp !== undefined) this.hp = Math.min(this.stats.maxHp, Math.max(1, Math.round(this.stats.maxHp * ratio))); if (this.sta !== undefined) this.sta = Math.min(this.sta, this.stats.maxSta); }
+  // ---- stamina: dodging, jumping, sprinting and blocking use it; it returns after a short pause (slower while guarding)
+  canSpend(n) { return this.game.godMode || this.sta >= n; }
+  useSta(n, delay = STA.delay) {
+    if (this.game.godMode || n <= 0) return;
+    this.sta = Math.max(0, this.sta - n); this.staDelay = Math.max(this.staDelay, delay);
+    if (this.sta <= 0 && !this.exhausted) { this.exhausted = true; this.sprinting = false; if (!this.save.flags.staHint) { this.save.flags.staHint = true; this.game.ui.toast('スタミナ切れ！ 少し動きを止めると回復する', 'warn'); } }
+  }
+  staDeny() { this.staFlash = 0.45; this.game.audio.play('deny', { vol: 0.35 }); }
+  updateStamina(dt) {
+    const S = this.stats; this.staDelay = Math.max(0, this.staDelay - dt); this.staFlash = Math.max(0, this.staFlash - dt);
+    if (this.staDelay <= 0 && !this.sprinting && this.sta < S.maxSta) this.sta = Math.min(S.maxSta, this.sta + S.staRegen * (this.state === 'guard' ? 0.35 : 1) * dt);
+    if (this.exhausted && this.sta >= S.maxSta * 0.3) this.exhausted = false;
+  }
   refreshTrail() { const w = this.stats.weapon; if (this.trail) this.trail.setColor(RARITY_TRAIL[w ? w.rarity : 0]); }
   refreshLook() {
     const g = this.game; const type = playerType(this.save.app, Player.gearOf(this.save));
@@ -54,6 +71,7 @@ export class Player extends Actor {
     this.comboWindow = Math.max(0, this.comboWindow - dt); this.invuln = Math.max(0, this.invuln - dt); this.fortressT = Math.max(0, this.fortressT - dt); this.combatT += dt; this.calmT += dt;
     if (S.valor && ((this.hp / S.maxHp < 0.4) !== this._valorOn)) { this._valorOn = this.hp / S.maxHp < 0.4; this.recompute(); }
     if (S.regen && this.combatT > 4 && !this.dead && this.hp < S.maxHp) this.heal(S.maxHp * S.regen * dt);
+    this.updateStamina(dt);
     // vertical motion (jump / gravity)
     if (this.lift > 0 || this.vy > 0) { this.vy -= 24 * dt; this.lift += this.vy * dt; if (this.lift <= 0) { this.lift = 0; this.vy = 0; g.fx.dust(new THREE.Vector3(this.x, this.y + 0.05, this.z), 5); g.audio.play('step', { vol: 0.35, rate: 0.8 }); } }
     if (this.dead) { this.syncPuppet(dt, { speed: 0 }); return; }
@@ -64,7 +82,7 @@ export class Player extends Actor {
     this.moveDir = has ? [wx, wz] : [0, 0];
     const I = input && input.enabled ? input : null; this._input = input;
     const atkPressed = I && I.mouse.leftPressed, guardHeld = I && I.mouse.right;
-    const dodgePressed = I && I.hit('shiftleft', 'shiftright'), jumpPressed = I && I.hit('space');
+    const dodgePressed = I && I.hit('shiftleft', 'shiftright'), jumpPressed = I && I.hit('space'), shiftHeld = I && I.down('shiftleft', 'shiftright');
     let targetSpeed = 0, allowTurn = true;
     switch (this.state) {
       case 'move': case 'draw': {
@@ -73,14 +91,17 @@ export class Player extends Actor {
         const drawing = this.state === 'draw';
         if (drawing && !this.anim.drawing) { this.state = 'move'; this.runPending(); break; } // the draw finished (or was cut short)
         if (atkPressed) { if (this.needDraw()) this.startDraw({ kind: 'attack' }); else this.startAttack(this.comboWindow > 0 ? this.combo : 0); break; }
-        if (dodgePressed) { this.pendAct = null; this.startDodge(); break; }
-        if (jumpPressed && !this.airborne) this.jump();
+        if (dodgePressed) { this.pendAct = null; if (this.startDodge()) break; }
+        if (jumpPressed && !this.airborne) { if (this.canSpend(STA.jump)) { this.useSta(STA.jump); this.jump(); } else this.staDeny(); }
         if (guardHeld && !this.airborne) { if (this.needDraw()) this.startDraw({ kind: 'guard' }); else { this.state = 'guard'; break; } }
         const sk = I && this.skillKey(I); if (sk) { if (this.needDraw()) this.startDraw({ kind: 'skill', s: sk }); else { this.startSkill(sk); break; } }
         if (!drawing && I && I.hit('keyq')) { this.drinkBest(); break; }
         // put the weapon away after 5 s without attacking (each weapon type has its own motion; the legs keep walking)
         if (!drawing && this.calmT > 5 && this.anim.canSheathe && this.anim.armed && !this.anim.acting && !this.airborne) this.anim.sheathe();
-        targetSpeed = has ? S.moveSpeed * (this.airborne ? 0.9 : 1) : 0;
+        // sprint: keep Shift held after a dodge (stamina drains; half as fast inside the country)
+        if (this.sprinting && (!shiftHeld || !has || this.exhausted || drawing)) this.sprinting = false;
+        if (this.sprinting) this.useSta(STA.sprint * (g.inTownNow() ? 0.5 : 1) * dt, 0.5);
+        targetSpeed = has ? S.moveSpeed * (this.sprinting ? SPRINT : this.airborne ? 0.9 : 1) : 0;
         break;
       }
       case 'guard': {
@@ -112,12 +133,13 @@ export class Player extends Actor {
         this.dodgeT -= dt; const k = clamp(this.dodgeT / 0.3, 0, 1); const sp = 15 * (0.35 + k * 0.9);
         this.moveBy(this.dodgeDir[0] * sp * dt, this.dodgeDir[1] * sp * dt);
         this.ghostT -= dt; if (this.ghostT <= 0) { this.ghostT = 0.06; g.addGhost(afterimage3D(g.world, this.model, 0x7fd8ff, 0.3)); }
-        if (this.dodgeT <= 0) { this.state = 'move'; this.anim.stop(); }
+        if (this.dodgeT <= 0) { this.state = 'move'; this.anim.stop(); this.sprinting = !!(shiftHeld && has && !this.exhausted); }
         allowTurn = false; break;
       }
       case 'drink': { targetSpeed = has ? S.moveSpeed * 0.45 : 0; if (!this.anim.act.cur) this.state = 'move'; break; }
       case 'hurt': { this.hurtT -= dt; if (this.hurtT <= 0) this.state = guardHeld ? 'guard' : 'move'; allowTurn = false; break; }
     }
+    if (this.state !== 'move') this.sprinting = false;
     const tvx = this.moveDir[0] * targetSpeed, tvz = this.moveDir[1] * targetSpeed;
     this.vx = damp(this.vx, tvx, this.airborne ? 6 : 16, dt); this.vz = damp(this.vz, tvz, this.airborne ? 6 : 16, dt);
     const free = this.state === 'move' || this.state === 'guard' || this.state === 'drink' || this.state === 'draw';
@@ -173,11 +195,14 @@ export class Player extends Actor {
     this.game.audio.play(i >= 2 || S.wtype === 'great' ? 'swing_heavy' : 'swing', { rate: rand(0.95, 1.1) * Math.min(1.25, S.aspd) });
   }
   startDodge() {
-    if (this.dodgeCd > 0) return;
+    if (this.dodgeCd > 0) return false;
+    if (!this.canSpend(STA.dodge)) { this.staDeny(); return false; }
+    this.useSta(STA.dodge);
     const d = Math.hypot(this.moveDir[0], this.moveDir[1]) > 0 ? this.moveDir : [-this.dirX(), -this.dirZ()];
     this.dodgeDir = [d[0], d[1]]; if (Math.hypot(this.moveDir[0], this.moveDir[1]) > 0) this.face = Math.atan2(d[0], d[1]);
     this.state = 'dodge'; this.dodgeT = 0.3; this.iframe = this.stats.iframe; this.dodgeCd = 0.42; this.ghostT = 0;
     this.anim.play('dodge', { speed: 1 }); this.game.audio.play('dodge', { rate: rand(0.95, 1.1) });
+    return true;
   }
   startSkill(s) {
     this.calmT = 0;
@@ -287,16 +312,26 @@ export class Player extends Actor {
     const facingSrc = src ? Math.abs(wrapAngle(Math.atan2(src.x - this.x, src.z - this.z) - this.face)) < 1.9 : true;
     if (this.iframe > 0) { g.popText(this, '回避', 'dodge'); if (S.dodgeCrit) this.counterT = 1.2; return 'dodged'; }
     if ((this.parryT > 0 || this.fortressT > 0) && info.parryable !== false && !info.unblockable && facingSrc) { this.parrySuccess(info); if (this.fortressT > 0 && src && src.takeDamage && !src.dead) this.dealDamage(src, { mul: this.skill ? this.skill.mul : 1.6, knock: 1.5, poise: 5, stop: 0.08 }); return 'parried'; }
-    let dmg = info.dmg; let guarded = false;
-    if (this.state === 'guard' && !info.unblockable && facingSrc && !this.anim.acting) { dmg *= (1 - S.guard); guarded = true; }
-    dmg = Math.max(1, Math.round(mitigate(dmg, S.def, src && src.lv ? src.lv : S.level)));
+    let dmg = info.dmg; let guarded = false, broke = false;
+    const atkLv = src && src.lv ? src.lv : S.level;
+    if (this.state === 'guard' && !info.unblockable && facingSrc && !this.anim.acting) {
+      // blocking costs stamina by how hard the hit is (better guard = cheaper); without enough stamina the guard breaks
+      const cost = this.guardCost(info, atkLv);
+      if (this.canSpend(cost)) { this.useSta(cost, 1.0); dmg *= (1 - S.guard); guarded = true; }
+      else { this.sta = 0; this.exhausted = true; this.staDelay = 1.3; this.staFlash = 0.6; dmg *= 1 - S.guard * 0.5; broke = true; }
+    }
+    dmg = Math.max(1, Math.round(mitigate(dmg, S.def, atkLv)));
     this.hp -= dmg; this.combatT = 0; this.calmT = Math.min(this.calmT, 2);
     const kd = info.dir || (src ? [this.x - src.x, this.z - src.z] : [0, 0]); const l = Math.hypot(kd[0], kd[1]) || 1;
     const kb = (info.knock || 0.6) * (guarded ? 0.4 : 1);
     this.moveBy(kd[0] / l * kb, kd[1] / l * kb);
     const p = new THREE.Vector3(this.x, this.y + 1.1 + this.lift, this.z);
     if (guarded) { g.fx.guardSpark(p); g.audio.play('guard', { rate: rand(0.95, 1.08) }); this.anim.hurt(0.35); g.popText(this, String(dmg), 'guard'); }
-    else {
+    else if (broke) {
+      g.fx.guardSpark(p); g.fx.hitSpark(p, '#ffb06a', true); g.audio.play('guard', { rate: 0.7 }); g.audio.play('hurt', { vol: 0.8 }); this.flash(0.2, '#ffb06a');
+      g.popText(this, 'ガードブレイク ' + dmg, 'hurt'); g.shake(0.25); g.ui.hurtFlash();
+      this.anim.stop(); this.anim.hurt(1); this.state = 'hurt'; this.hurtT = 0.85; this.pendAct = null;
+    } else {
       g.fx.hitSpark(p, '#ff7a6a'); g.audio.play('hurt', { rate: rand(0.95, 1.05) }); this.flash(0.14, '#ff5a5a'); this.anim.hurt(1);
       g.popText(this, String(dmg), 'hurt'); g.shake(info.heavy ? 0.3 : 0.12); g.ui.hurtFlash();
       const armor = this.state === 'skill' && this.skill && ['smash', 'nova', 'flurry', 'ultimate', 'meteor'].includes(this.skill.kind);
@@ -307,19 +342,20 @@ export class Player extends Actor {
       else if (g.duel) { this.hp = 1; g.endDuel(false); }
       else { this.hp = 0; this.die(); }
     }
-    return guarded ? 'guarded' : 'hit';
+    return guarded ? 'guarded' : broke ? 'guardbreak' : 'hit';
   }
+  guardCost(info, atkLv) { const S = this.stats; const full = mitigate(info.dmg, S.def, atkLv || S.level); return clamp(10 + 70 * full / S.maxHp, 10, 60) * (1.7 - S.guard) * (info.heavy ? 1.3 : 1); }
   parrySuccess(info) {
     const g = this.game, S = this.stats, src = info.src;
     const p = new THREE.Vector3(this.x + this.dirX() * 0.6, this.y + 1.2, this.z + this.dirZ() * 0.6);
     g.fx.parryFlash(p); g.audio.play('parry'); g.slowmo(0.4, 0.22); g.popText(this, 'PARRY!', 'parry'); g.shake(0.2);
-    this.counterT = 2.0; this.parryT = 0; this.parryCd = 0.15; this.invuln = 0.3;
+    this.counterT = 2.0; this.parryT = 0; this.parryCd = 0.15; this.invuln = 0.3; this.sta = Math.min(S.maxSta, this.sta + 15);
     if (S.parryHeal) { const h = this.heal(S.maxHp * S.parryHeal); if (h > 0) g.popText(this, '+' + Math.round(h), 'heal'); }
     if (info.projectile) info.projectile.reflect(this);
     else if (src && src.onParried) { src.onParried(); if (S.parryDmg) this.dealDamage(src, { mul: 1.5, knock: 1.5, poise: 4, stop: 0.08 }); }
     g.stats.parries = (g.stats.parries || 0) + 1;
   }
   die() { this.dead = true; this.state = 'dead'; this.anim.die(); this.game.audio.play('down'); this.game.onPlayerDeath(); }
-  revive() { this.dead = false; this.state = 'move'; this.hp = this.stats.maxHp; this.model.resetPose(); this.anim = new (this.anim.constructor)(this.model); this.cd = {}; this.invuln = 2; this.lift = 0; this.vy = 0; }
+  revive() { this.dead = false; this.state = 'move'; this.hp = this.stats.maxHp; this.sta = this.stats.maxSta; this.exhausted = false; this.model.resetPose(); this.anim = new (this.anim.constructor)(this.model); this.cd = {}; this.invuln = 2; this.lift = 0; this.vy = 0; }
 }
 const BIP_HITS = { flurry: 5, ultimate: 5, meteor: 6, twin: 2, cross: 2 };
