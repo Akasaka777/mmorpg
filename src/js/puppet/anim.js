@@ -202,12 +202,90 @@ export const BIPED_ACTIONS = {
     upperArmF: [[0, 0.2], [1, 0.6], [1.3, 2.0, 1], [2.5, 1.9], [3, 0.2]], upperArmB: [[0, -0.08], [1, 0.4], [1.3, 1.8, 1], [2.5, 1.7], [3, -0.08]],
     foreArmF: [[0, 0.75], [1.3, 0.6], [3, 0.75]], foreArmB: [[0, 0.3], [1.3, 0.6], [3, 0.3]], rootY: [[0, 0], [1, -0.08], [1.3, 0.02], [3, 0]] } },
 };
+// ---------------- spear: both hands on the shaft, the rear (right) hand by the right hip and the left hand ahead. The
+// butt reaches 0.6 m behind the rear hand, so every spear swing works in a plane along the right side of the body
+// (thrusts, rising and falling cuts) or keeps the butt out to the right (the spin): the shaft never crosses the body.
+// The left foot leads, the chest stays turned side-on and the hips drive the thrust. swAbs: hand keys are final.
+const SP_REST = [[0.136, 0.14, 0.085], [-0.625, 0.715, 0.313]];
+const spK = (u) => [u, ...SP_REST];
+const SP_THRUST = (c, h, e) => [ // chamber u, strike u, strike ease
+  [c, [0.2, -0.1, 0.12], [-0.1, 0.98, 0.15], 0, [0.4, -0.8, -0.4], [1, 0, 0]],
+  [h, [0.18, 0.12, 0.16], [-0.18, 0.98, 0.08], e, [0.4, -0.7, -0.6], [1, 0, 0]],
+  [0.72, [0.18, 0.11, 0.15], [-0.18, 0.98, 0.06], 0, [0.4, -0.7, -0.6], [1, 0, 0]],
+  [0.88, [0.16, 0.1, 0.11], [-0.38, 0.88, 0.25]]];
+const SP_LARM = (a, b) => ({ upperArmB: [[0, -0.08], [a, 0.9], [b, 1.3], [0.72, 1.25], [1, -0.08]], foreArmB: [[0, 0.3], [a, 1.1], [b, 0.5], [1, 0.3]] });
+// overhead: the spear raised upright along the right side, then brought down forward (keys: raise, top, turn, hit, follow, settle)
+const SP_OVER = (k) => [spK(0),
+  [k[0], [0.2, -0.02, 0.4], [-0.15, -0.25, 0.96], 0, [0.8, -0.2, -0.3]],
+  [k[1], [0.2, -0.02, 0.45], [-0.15, -0.05, 0.99], 1, [0.8, -0.1, -0.3]],
+  [k[2], [0.2, 0.06, 0.42], [-0.12, 0.6, 0.79], 3, [0.7, -0.3, -0.5]],
+  [k[3], [0.2, 0.1, 0.32], [-0.1, 0.9, -0.42], 2, [0.6, -0.4, -0.6]],
+  [k[4], [0.2, 0.08, 0.3], [-0.1, 0.8, -0.6], 1, [0.6, -0.4, -0.6]],
+  [k[5], [0.17, 0.1, 0.2], [-0.35, 0.85, -0.2]], spK(1)];
+const SPEAR = {
+  // thrust from the hip: chamber at the right hip, the left foot steps in and the hips turn the thrust forward
+  slash3: { dur: 0.5, events: { hit: 0.42 }, trail: [0.34, 0.6], swAbs: true, tracks: {
+    hipTurn: [[0, 0], [0.3, -0.42], [0.44, -0.28, 4], [0.72, -0.28], [1, 0]],
+    twist: [[0, 0], [0.3, -0.38], [0.44, -0.22, 4], [0.72, -0.22], [1, 0]],
+    torso: [[0, -0.03], [0.3, 0.08], [0.44, -0.28, 4], [0.72, -0.26], [1, -0.03]],
+    head: [[0, 0.03], [0.3, 0.02], [0.44, 0.18], [1, 0.03]],
+    rootX: [[0, 0], [0.3, -0.05], [0.46, 0.2, 1], [0.75, 0.17], [1, 0]], rootY: [[0, 0], [0.3, -0.06], [0.46, -0.1], [0.75, -0.09], [1, 0]],
+    footB: [[0, -0.06], [0.3, -0.05], [0.46, 0.34, 1], [0.75, 0.31], [1, -0.06]], liftB: [[0, 0], [0.3, 0], [0.38, 0.07], [0.46, 0], [1, 0]], pitchB: [[0, 0], [0.38, 0.2], [0.47, 0], [1, 0]],
+    footF: [[0, 0.06], [0.3, 0.04], [0.46, -0.12], [0.75, -0.1], [1, 0.06]], pitchF: [[0, 0], [0.3, 0], [0.46, -0.22], [0.75, -0.2], [1, 0]],
+    ...SP_LARM(0.3, 0.44) },
+    sw: [spK(0), ...SP_THRUST(0.3, 0.44, 1), spK(1)] },
+  // rising cut: from a low guard (tip down in front, hand at the shoulder) the blade sweeps up the right side
+  slash2: { dur: 0.4, events: { hit: 0.44 }, trail: [0.3, 0.6], swAbs: true, tracks: {
+    hipTurn: [[0, 0], [0.26, -0.35], [0.44, -0.1, 1], [0.64, -0.08], [1, 0]],
+    twist: [[0, 0], [0.26, -0.3], [0.46, 0.1, 1], [0.64, 0.1], [1, 0]],
+    torso: [[0, -0.03], [0.26, -0.15], [0.46, 0.1, 1], [0.64, 0.08], [1, -0.03]],
+    head: [[0, 0.03], [0.26, 0.1], [0.46, -0.02], [1, 0.03]],
+    rootX: [[0, 0], [0.26, 0.02], [0.46, 0.08, 1], [1, 0]], rootY: [[0, 0], [0.26, -0.08], [0.46, -0.01], [0.64, -0.02], [1, 0]],
+    footB: [[0, -0.06], [0.26, 0], [0.42, 0.2, 1], [1, -0.06]], liftB: [[0, 0], [0.28, 0], [0.35, 0.04], [0.42, 0], [1, 0]],
+    footF: [[0, 0.06], [0.42, -0.04], [1, 0.06]], pitchF: [[0, 0], [0.3, -0.12], [0.46, 0], [1, 0]],
+    ...SP_LARM(0.26, 0.44) },
+    sw: [spK(0),
+      [0.26, [0.22, 0.04, 0.42], [-0.12, 0.75, -0.65], 0, [0.6, -0.4, -0.6]],
+      [0.36, [0.22, 0.04, 0.3], [-0.12, 0.98, -0.1], 3, [0.6, -0.5, -0.6]],
+      [0.44, [0.2, 0.12, 0.22], [-0.12, 0.8, 0.58], 2, [0.5, -0.6, -0.6]],
+      [0.54, [0.19, 0.08, 0.26], [-0.14, 0.55, 0.82], 2, [0.5, -0.6, -0.6]],
+      [0.66, [0.18, 0.06, 0.3], [-0.15, 0.45, 0.88], 1, [0.5, -0.6, -0.6]],
+      [0.84, [0.16, 0.1, 0.18], [-0.4, 0.75, 0.5]], spK(1)] },
+  // falling cut: raised upright at the right side, brought down in front
+  slash1: { dur: 0.42, events: { hit: 0.45 }, trail: [0.34, 0.62], swAbs: true, tracks: {
+    hipTurn: [[0, 0], [0.3, -0.3], [0.45, -0.05, 1], [0.66, -0.05], [1, 0]],
+    twist: [[0, 0], [0.3, -0.3], [0.47, 0.05, 1], [0.66, 0.05], [1, 0]],
+    torso: [[0, -0.03], [0.3, 0.15], [0.47, -0.32, 1], [0.66, -0.3], [1, -0.03]],
+    head: [[0, 0.03], [0.3, -0.05], [0.47, 0.18], [0.7, 0.16], [1, 0.03]],
+    rootX: [[0, 0], [0.3, -0.03], [0.46, 0.1, 1], [0.7, 0.09], [1, 0]], rootY: [[0, 0], [0.3, 0], [0.47, -0.08, 1], [0.7, -0.07], [1, 0]],
+    footB: [[0, -0.06], [0.3, -0.04], [0.44, 0.22, 1], [1, -0.06]], liftB: [[0, 0], [0.3, 0], [0.37, 0.045], [0.44, 0], [1, 0]],
+    footF: [[0, 0.06], [0.46, -0.04], [1, 0.06]], pitchF: [[0, 0], [0.32, 0], [0.48, -0.25, 1], [0.72, -0.2], [1, 0]],
+    ...SP_LARM(0.3, 0.45) },
+    sw: SP_OVER([0.24, 0.3, 0.38, 0.45, 0.6, 0.84]) },
+  slash4: { ...BIPED_ACTIONS.slash4, swAbs: true, sw: SP_OVER([0.18, 0.38, 0.48, 0.56, 0.68, 0.84]) },
+  arts_smash: { ...BIPED_ACTIONS.arts_smash, swAbs: true, sw: SP_OVER([0.16, 0.4, 0.5, 0.57, 0.7, 0.86]) },
+  arts_thrust: { dur: 0.64, events: { dash: 0.3, hit: 0.34 }, trail: [0.3, 0.72], blendOut: 0.2, swAbs: true, tracks: {
+    hipTurn: [[0, 0], [0.26, -0.45], [0.34, -0.25, 4], [0.72, -0.26], [1, 0]], twist: [[0, 0], [0.26, -0.4], [0.34, -0.2, 4], [0.72, -0.2], [1, 0]],
+    torso: [[0, -0.03], [0.26, 0.12], [0.34, -0.32, 4], [0.72, -0.3], [1, -0.03]], head: [[0, 0.03], [0.26, 0], [0.34, 0.2], [0.72, 0.18], [1, 0.03]],
+    rootY: [[0, 0], [0.26, -0.14], [0.35, -0.12], [0.72, -0.11], [1, 0]], rootX: [[0, 0], [0.26, -0.05], [0.35, 0.16, 4], [0.72, 0.13], [1, 0]],
+    footB: [[0, -0.06], [0.26, -0.08], [0.35, 0.45, 4], [0.72, 0.42], [1, -0.06]], liftB: [[0, 0], [0.26, 0], [0.3, 0.06], [0.35, 0], [1, 0]],
+    footF: [[0, 0.06], [0.35, -0.28], [0.72, -0.26], [1, 0.06]], pitchF: [[0, 0], [0.26, 0], [0.35, -0.3], [0.72, -0.25], [1, 0]],
+    ...SP_LARM(0.26, 0.34) },
+    sw: [spK(0), ...SP_THRUST(0.26, 0.34, 4), spK(1)] },
+  // spin: the spear points ahead-left (the butt out to the right) and the whole body turns with it, tip leading
+  arts_spin: { dur: 0.72, events: { hit: [0.3, 0.58] }, trail: [0.18, 0.8], spin: [0.18, 0.8, 4], swAbs: true, tracks: {
+    torso: [[0, -0.03], [0.15, 0.05], [0.25, -0.15], [0.8, -0.15], [1, -0.03]], twist: [[0, 0], [0.15, -0.4], [0.25, 0.25, 1], [0.8, 0.25], [1, 0]], hipTurn: [[0, 0], [0.15, -0.25], [0.25, 0.1], [0.8, 0.1], [1, 0]],
+    rootY: [[0, 0], [0.15, -0.1], [0.3, 0.06], [0.8, -0.04], [1, 0]], ...SP_LARM(0.15, 0.25) },
+    sw: [spK(0), [0.15, [0.2, 0, 0.18], [-0.15, 0.98, 0.12], 0, [0.5, -0.7, -0.5]], [0.25, [0.15, 0.15, 0.22], [-0.75, 0.65, 0.02], 3, [0.6, -0.3, -0.7]],
+      [0.8, [0.15, 0.15, 0.22], [-0.78, 0.62, 0], 0, [0.6, -0.3, -0.7]], spK(1)] },
+};
+for (const k in SPEAR) { SPEAR[k].swSym = true; (BIPED_ACTIONS[k].alt || (BIPED_ACTIONS[k].alt = {})).spear = SPEAR[k]; }
 // chained skills built from the basic slashes (flurry 5 hits, cross / twin 2 hits, meteor 6 thrusts): each slash keeps
 // its wind-up .. follow-through window (the first one starts from rest, the last one settles back), body and blade alike
 const CHAIN_WIN = { slash1: [0.24, 0.66], slash2: [0.22, 0.64], slash3: [0.26, 0.72] };
-function chain(seq, dur) {
+function chain(seq, dur, set) {
   const n = seq.length, tracks = {}, hits = [], sw = [], chans = new Set();
-  const defs = seq.map((nm) => BIPED_ACTIONS[nm]);
+  const defs = seq.map((nm) => { const d = BIPED_ACTIONS[nm]; return (set && d.alt && d.alt[set]) || d; });
   defs.forEach((d) => { for (const k in d.tracks) chans.add(k); });
   const rest = {}; chans.forEach((k) => { const d = defs.find((x) => x.tracks[k]); rest[k] = d.tracks[k][0][1]; });
   seq.forEach((nm, i) => {
@@ -227,12 +305,18 @@ function chain(seq, dur) {
   });
   // a key exactly on a boundary appears twice (end of one slash, start of the next): keep the later one
   for (const k in tracks) tracks[k] = tracks[k].filter((key, j, arr) => j === arr.length - 1 || arr[j + 1][0] - key[0] > 1e-6);
-  return { dur, events: { hit: hits }, trail: [0.04, 0.98], tracks, sw };
+  const out = { dur, events: { hit: hits }, trail: [0.04, 0.98], tracks, sw };
+  if (defs.every((d) => d.swAbs)) out.swAbs = true;
+  if (defs.every((d) => d.swSym)) out.swSym = true;
+  // weapon sets with their own swings get their own chain
+  if (!set) { const sets = new Set(); defs.forEach((d) => Object.keys(d.alt || {}).forEach((k) => sets.add(k))); if (sets.size) { out.alt = {}; sets.forEach((k) => { out.alt[k] = chain(seq, dur, k); }); } }
+  return out;
 }
 BIPED_ACTIONS.arts_flurry = chain(['slash1', 'slash2', 'slash1', 'slash2', 'slash3'], 1.2);
 BIPED_ACTIONS.arts_cross = chain(['slash1', 'slash2'], 0.62);
 BIPED_ACTIONS.arts_twin = chain(['slash2', 'slash1'], 0.52);
 BIPED_ACTIONS.arts_meteor = chain(['slash3', 'slash3', 'slash3', 'slash3', 'slash3', 'slash3'], 1.15);
+BIPED_ACTIONS.arts_flurry.alt.spear = chain(['slash3', 'slash3', 'slash3', 'slash3', 'slash3'], 1.2, 'spear'); // the spear's ultimate: five thrusts
 BIPED_ACTIONS.arts_iai = { dur: 0.95, events: { hit: 0.62 }, trail: [0.56, 0.8], tracks: {
   hipTurn: [[0, 0], [0.45, 0.3], [0.52, 0.3], [0.62, -0.3, 4], [0.85, -0.28], [1, 0]], twist: [[0, 0], [0.45, 0.65], [0.54, 0.62], [0.64, -0.7, 4], [0.85, -0.65], [1, 0]],
   torso: [[0, -0.03], [0.45, -0.25], [0.54, -0.25], [0.64, -0.1, 4], [0.85, -0.1], [1, -0.03]], head: [[0, 0.03], [0.45, 0.15], [0.64, 0.05], [1, 0.03]],

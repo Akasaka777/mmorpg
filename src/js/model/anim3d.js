@@ -91,6 +91,10 @@ function swKeys(D) {
   return (D._sw = K);
 }
 const _sh = new THREE.Vector3(), _sq = new THREE.Quaternion(), _sp = new THREE.Vector3();
+// a weapon that looks the same rolled half a turn about its blade (a spear: swSym) starts its swing from whichever of
+// the two equal orientations is nearer the first key, so the tip never swings round the long way
+const FLIP_Y = new THREE.Quaternion(0, 1, 0, 0);
+const edgeDot = (a, b) => _v8.set(1, 0, 0).applyQuaternion(a).dot(_v9.set(1, 0, 0).applyQuaternion(b));
 function catmull(out, p0, p1, p2, p3, t) {
   const t2 = t * t, t3 = t2 * t;
   return out.set(0, 0, 0).addScaledVector(p0, -0.5 * t3 + t2 - 0.5 * t).addScaledVector(p1, 1.5 * t3 - 2.5 * t2 + 1).addScaledVector(p2, -1.5 * t3 + 2 * t2 + 0.5 * t).addScaledVector(p3, 0.5 * t3 - 0.5 * t2);
@@ -119,17 +123,20 @@ export class HumanoidAnimator {
     const sh = this.meta.sheath; this.sh = sh && model.b.sheath ? { ...sh, q: new THREE.Quaternion(...sh.q) } : null;
     this.motionSet = MOTION_SET[this.meta.weaponType] || 'sword';
     this.armed = !!this.meta.hasWeapon; this.armW = this.armed ? 1 : 0; this.wb = null; this.pend = null; this.ikTarget = new THREE.Vector3(); this.lastCh = null;
-    this.swW = 0; this.swH = new THREE.Vector3(); this.swQ = new THREE.Quaternion(); this.swP = new THREE.Vector3(); this.swNow = null;
+    this.swW = 0; this.swH = new THREE.Vector3(); this.swQ = new THREE.Quaternion(); this.swP = new THREE.Vector3(); this.swNow = null; this.swBase = null;
     this.twoGrip = this.meta.hasWeapon ? TWO_HAND[this.meta.weaponType] : undefined; this.twoW = 0;
     this.stance = STANCE[this.twoGrip !== undefined ? this.motionSet : 'default'] || STANCE.default;
+    this.altSet = this.twoGrip !== undefined ? this.motionSet : null; // two-handed weapons may have their own swings (def.alt[set])
     const b = this.b; if (b.weapon && b.handR && b.weapon.parent !== b.handR) { b.handR.add(b.weapon); b.weapon.position.copy(b.weapon.userData.rest); b.weapon.scale.set(1, 1, 1); }
   }
   play(name, o = {}) {
-    const d = BIPED_ACTIONS[name]; if (!d) return null;
+    let d = BIPED_ACTIONS[name]; if (!d) return null;
+    if (this.altSet && d.alt && d.alt[this.altSet]) d = d.alt[this.altSet];
     const user = o.onEvent; let c = null;
     c = this.act.start(d, { ...o, onEvent: (ev, i) => { if (c) this.actEvent(c, ev); if (user) user(ev, i); } });
     c.name = name; c.from = !d.keep && !c.loop && this.lastCh ? { ...this.lastCh } : null;
     c.swFrom = d.sw && this.swNow ? { h: this.swNow.h.clone(), q: this.swNow.q.clone() } : null;
+    if (c.swFrom && d.swSym) { const K = swKeys(d); if (edgeDot(c.swFrom.q, K[1].q) < 0) c.swFrom.q.multiply(FLIP_Y); }
     return c;
   }
   actEvent(c, ev) {
@@ -304,7 +311,7 @@ export class HumanoidAnimator {
     }
     // weapon (in hand / sheathed / moving between), then the arm IK: the hand onto the hilt while sheathing / drawing,
     // the off hand on the scabbard's mouth or on a two-handed grip
-    this.stanceW = ST.q ? aw * (1 - ww) * (1 - this.guardW) * (1 - this.airW) * (c ? 1 - this.act.weight(c) : 1) : 0;
+    this.stanceW = ST.q ? aw * (1 - ww) * (1 - this.guardW) * (1 - this.airW) * (c ? 1 - (c.def.sw ? this.swW : this.act.weight(c)) : 1) : 0; // a swing hands the blade back to the guard as it fades
     this.placeWeapon(dt, ch);
     if (this.swW > 0.001) this.applySwing();
     if (ikR > 0.001 && this.sh) {
@@ -397,8 +404,9 @@ HumanoidAnimator.prototype.evalSwing = function (c, D, u, wg) {
   const K = swKeys(D), n = K.length; let i = 0; while (i < n - 2 && u > K[i + 1].u) i++;
   const a = K[i], b = K[i + 1], f = c.swFrom;
   const k = EASE[b.e](clamp((u - a.u) / Math.max(1e-6, b.u - a.u), 0, 1));
-  const two = this.twoGrip !== undefined;
-  const H = (j) => (j === 0 && f ? f.h : two ? K[j].h2 : K[j].h), Q = (j) => (j === 0 && f ? f.q : K[j].q);
+  const two = this.twoGrip !== undefined && !D.swAbs; // swAbs: keys already placed for both hands
+  const e = K[n - 1].u >= 1 - 1e-6 ? this.swBase : null; // the swing settles into this weapon's own guard
+  const H = (j) => (j === 0 && f ? f.h : j === n - 1 && e ? e.h : two ? K[j].h2 : K[j].h), Q = (j) => (j === 0 && f ? f.q : j === n - 1 && e ? e.q : K[j].q);
   catmull(this.swH, H(i - 1 < 0 ? 0 : i - 1), H(i), H(i + 1), H(i + 2 > n - 1 ? n - 1 : i + 2), k);
   this.swQ.slerpQuaternions(Q(i), Q(i + 1), k);
   this.swP.lerpVectors(a.p, b.p, k);
@@ -409,11 +417,25 @@ HumanoidAnimator.prototype.applySwing = function () {
   const b = this.b, w = this.swW;
   b.root.updateWorldMatrix(true, false);
   _sh.copy(this.swH).multiplyScalar(this.s).add(b.hips.position); b.root.localToWorld(_sh);
+  if (this.twoGrip !== undefined && this.armed && !this.wb) this.fitTwoHands(_sh);
   _sp.copy(this.swP);
   this.ik2(b.armR, b.foreR, _sh, [_sp.x, _sp.y, _sp.z], w, 0);
   const wpn = b.weapon; if (!wpn || wpn.parent !== b.handR || this.wb) return;
   b.handR.updateWorldMatrix(true, false); b.handR.getWorldQuaternion(_qa).invert(); b.root.getWorldQuaternion(_qb).multiply(this.swQ);
   wpn.quaternion.slerp(_qa.multiply(_qb), w);
+};
+// two-handed weapons: the off hand holds the grip twoGrip along the blade's line from the wrist. Where that point is out
+// of the off arm's reach (a spear's front hand, a thrust's full extension), the swing is drawn in toward the body until
+// both hands fit, so the weapon never leaves the off hand; the blade keeps its direction
+HumanoidAnimator.prototype.fitTwoHands = function (T) {
+  const b = this.b, M = this.meta;
+  const ws = _v5.setFromMatrixScale(b.root.matrixWorld).x, reach = (M.armU + M.armF) * ws * 0.96, g = this.twoGrip * ws;
+  const SR = b.armR.getWorldPosition(_v2), SL = b.armL.getWorldPosition(_v3);
+  const d = _v4.set(0, 1, 0).applyQuaternion(b.root.getWorldQuaternion(_sq).multiply(this.swQ));
+  for (let i = 0; i < 4; i++) {
+    const L = _v6.copy(T).addScaledVector(d, g).sub(SL), eL = L.length() - reach; if (eL > 0) T.addScaledVector(L, -eL / L.length());
+    const R = _v7.copy(T).sub(SR), eR = R.length() - reach; if (eR > 0) T.addScaledVector(R, -eR / R.length());
+  }
 };
 // where the wrist and the blade are now (the next swing starts from here)
 HumanoidAnimator.prototype.measureSwing = function () {
@@ -421,6 +443,10 @@ HumanoidAnimator.prototype.measureSwing = function () {
   const S = this.swNow || (this.swNow = { h: new THREE.Vector3(), q: new THREE.Quaternion() });
   b.handR.updateWorldMatrix(true, false); b.handR.getWorldPosition(S.h); b.root.worldToLocal(S.h).sub(b.hips.position).divideScalar(this.s);
   if (b.weapon.parent === b.handR) { b.weapon.updateWorldMatrix(true, false); b.root.getWorldQuaternion(_sq).invert(); b.weapon.getWorldQuaternion(S.q).premultiply(_sq); }
+  // the guard held when standing still with the weapon in hand: where a swing ends
+  if (!this.act.cur && this.armW > 0.99 && !this.wb && this.walkW < 0.05 && this.guardW < 0.05 && this.airW < 0.05 && this.hurtT <= 0) {
+    const G = this.swBase || (this.swBase = { h: new THREE.Vector3(), q: new THREE.Quaternion() }); G.h.copy(S.h); G.q.copy(S.q);
+  }
 };
 
 export class QuadAnimator3D {

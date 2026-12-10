@@ -327,6 +327,27 @@ const out = process.argv[2] || '.';
   const calm3 = await ev(() => { const P = window.__AG.game.player, an = P.anim; const r = { armed: an.armed, parent: P.model.b.weapon.parent.name }; P.startDraw({ kind: 'attack' }); r.state = P.state; return r; });
   let calm4 = null; for (let i = 0; i < 30; i++) { calm4 = await ev(() => { const P = window.__AG.game.player; return { state: P.state, armed: P.anim.armed, act: P.anim.act.cur && P.anim.act.cur.name }; }); if (calm4.state === 'attack') break; await p.waitForTimeout(100); }
   ok('v2.6 idle for 5 s puts the weapon away; attacking draws it first, then attacks', calm && calm2.sheathing && !calm3.armed && calm3.parent === 'sheath' && calm3.state === 'draw' && calm4.state === 'attack' && calm4.armed, JSON.stringify({ calm2, calm3, calm4 }));
+  // --- v2.6.1 spear: both hands stay on the shaft in every attack, and the butt (0.6 m behind the rear hand) never
+  // passes through the body (the spear has its own swings along the right side)
+  const sp = await ev(() => {
+    const g = window.__AG.game, s = g.save, P = g.player, prev = s.equipped.weapon;
+    window.__dbg.gear(3, 3, 'spear'); const an = P.anim, m = P.model, B = m.b; const V = m.root.position.constructor;
+    const segD = (pt, a, c) => { const ab = c.clone().sub(a); const t = Math.max(0, Math.min(1, pt.clone().sub(a).dot(ab) / ab.lengthSq())); return pt.distanceTo(a.clone().addScaledVector(ab, t)); };
+    const res = { set: an.altSet, gap: 0, clear: 1, frames: 0 };
+    an.stop(); an.setArmed(true); for (let i = 0; i < 30; i++) an.update(1 / 60, {});
+    const run = (names) => { let k = 0; an.play(names[0], {}); for (let i = 0; i < 900 && an.acting; i++) {
+      const c = an.act.cur; if (c && c.u > 0.6 && k < names.length - 1 && c.name === names[k]) an.play(names[++k], {});
+      an.update(1 / 120, {}); m.root.updateMatrixWorld(true); res.frames++;
+      const gp = new V(0, an.twoGrip, 0); B.weapon.localToWorld(gp); const l = new V(); B.handL.getWorldPosition(l); res.gap = Math.max(res.gap, l.distanceTo(gp));
+      const h = new V(), n = new V(), hd = new V(); B.hips.getWorldPosition(h); B.neck.getWorldPosition(n); B.head.getWorldPosition(hd); hd.y += 0.08;
+      for (let q = 1; q <= 8; q++) { const z = new V(0, -0.6 * q / 8, 0); B.weapon.localToWorld(z); res.clear = Math.min(res.clear, segD(z, h, n) - 0.12, z.distanceTo(hd) - 0.13); }
+    } for (let i = 0; i < 40; i++) an.update(1 / 60, {}); };
+    run(['slash3', 'slash3', 'slash2', 'slash4']); for (const a of ['arts_thrust', 'arts_spin', 'arts_meteor', 'arts_flurry', 'slash1']) run([a]);
+    res.gap = +res.gap.toFixed(3); res.clear = +res.clear.toFixed(3);
+    s.equipped.weapon = prev; P.recompute(); P.refreshLook();
+    return res;
+  });
+  ok('v2.6.1 spear: both hands stay on the shaft and the butt never passes through the body', sp.set === 'spear' && sp.frames > 200 && sp.gap < 0.06 && sp.clear > 0, JSON.stringify(sp));
   // --- v2.2 duel: party members only watch from outside the arena; victory pose ends; the arena can be left
   const dw = await ev(() => { const g = window.__AG.game, s = g.save; s.party = ['yukito']; g.spawnParty(); g.startDuel({ id: 'bram', name: 'テスト', cast: 'guard' }); return !!g.duel; });
   await fast(2500, 4);
