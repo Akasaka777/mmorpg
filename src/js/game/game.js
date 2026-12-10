@@ -109,7 +109,7 @@ export class Game {
     const locked = this.towerLocked();
     if (locked && !A.seal) {
       const dx = A.entrance[0] - A.tower[0], dz = A.entrance[1] - A.tower[1], l = Math.hypot(dx, dz), ea = Math.atan2(dz, dx);
-      const holder = new THREE.Group(); holder.position.set(A.tower[0] + dx / l * 15.6, 5.8, A.tower[1] + dz / l * 15.6); holder.rotation.y = -ea + Math.PI / 2;
+      const holder = new THREE.Group(); holder.position.set(A.tower[0] + dx / l * 15.6, (A.towerY || 0) + 5.8, A.tower[1] + dz / l * 15.6); holder.rotation.y = -ea + Math.PI / 2;
       const m = new THREE.Mesh(new THREE.PlaneGeometry(11, 11), new THREE.MeshBasicMaterial({ map: sealTex(), color: 0xff6a9a, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
       holder.add(m); A.towerGroup.add(holder); A.seal = holder; A.sealMesh = m;
     }

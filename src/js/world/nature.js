@@ -38,12 +38,40 @@ export class Terrain {
   rawHeight(x, z, pd) {
     const o = this.o;
     let h = this.noise.fbm(x * 0.012, z * 0.012, 4) * o.amp + this.noise2.noise(x * 0.004, z * 0.004) * o.amp * 1.4;
-    if (o.flatK) { const k = o.flatK(x, z); if (k > 0) h = lerp(h, 0, k); } // the walled country is level ground
-    for (const f of o.flatten) { const d = Math.hypot(x - f.x, z - f.z); const k = 1 - smoothstep(f.r, f.r + (f.soft || 12), d); if (k > 0) h = lerp(h, f.h ?? 0, k); }
-    if (o.paths) { const d = pd ?? this._pathD(x, z); const k = 1 - smoothstep(4, 14, d); if (k > 0) h = lerp(h, h * 0.3, k); }
+    if (o.relief) {
+      // v2.8: large-scale relief (o.relief) on top of the small undulation; roads only flatten the small part, so they
+      // climb with the hills instead of cutting trenches through them
+      const d = o.paths ? (pd ?? this._pathD(x, z)) : 1e9;
+      if (o.paths) { const k = 1 - smoothstep(4, 14, d); if (k > 0) h = lerp(h, h * 0.3, k); }
+      h += o.relief(x, z, d);
+      if (o.flatK) { const k = o.flatK(x, z); if (k > 0) h = lerp(h, 0, k); }
+      for (const f of o.flatten) { const fd = Math.hypot(x - f.x, z - f.z); const k = 1 - smoothstep(f.r, f.r + (f.soft || 12), fd); if (k > 0) h = lerp(h, f.h ?? 0, k); }
+    } else {
+      if (o.flatK) { const k = o.flatK(x, z); if (k > 0) h = lerp(h, 0, k); } // the walled country is level ground
+      for (const f of o.flatten) { const d = Math.hypot(x - f.x, z - f.z); const k = 1 - smoothstep(f.r, f.r + (f.soft || 12), d); if (k > 0) h = lerp(h, f.h ?? 0, k); }
+      if (o.paths) { const d = pd ?? this._pathD(x, z); const k = 1 - smoothstep(4, 14, d); if (k > 0) h = lerp(h, h * 0.3, k); }
+    }
     const e = this.edge(x, z);
     if (e > 0) h -= Math.pow(e, 1.35) * 2.2;
+    if (o.sink) { const k = o.sink(x, z); if (k > 0) h = lerp(h, o.sinkH, k); } // hidden below a ground mesh of its own (the terraced country)
     return h;
+  }
+  // slope (rise per metre) of the heightfield
+  slopeAt(x, z) { return Math.hypot(this.heightAt(x + 1, z) - this.heightAt(x - 1, z), this.heightAt(x, z + 1) - this.heightAt(x, z - 1)) / 2; }
+  // ground colour at a point (y = height, pd = distance to the nearest path, ny = up component of the normal)
+  colorAt(x, z, y, pd, ny, out) {
+    const o = this.o, th = o.theme, c = this._cols || (this._cols = { g0: new THREE.Color(th.ground[0]), g1: new THREE.Color(th.ground[1]), g2: new THREE.Color(th.ground[2]), pc: new THREE.Color(th.path), cl: new THREE.Color(th.cliff), cd: new THREE.Color(th.cliffDark), paint: (o.paint || []).map((p) => new THREE.Color(p.color)) });
+    const tmp = out || new THREE.Color(); const nzs = this.noise2;
+    if (y < -30 && (!o.relief || this.edge(x, z) > -1)) return tmp.copy(c.cd); // deep cliff below the island (not a deep valley)
+    const k1 = clamp(nzs.fbm(x * 0.02 + 5, z * 0.02, 3) * 2 + 0.5, 0, 1), k2 = clamp(nzs.noise(x * 0.05, z * 0.05 + 7) * 2 + 0.3, 0, 1);
+    tmp.copy(c.g0).lerp(c.g1, k1).lerp(c.g2, k2 * 0.6);
+    if (o.rockSlope && ny < 0.9) { const kk = smoothstep(0.9, 0.74, ny); if (kk > 0) tmp.lerp(c.cl, kk * 0.85); } // steep hillsides show bare rock
+    if (pd < o.pathW + 4) { const wob = nzs.noise(x * 0.15, z * 0.15) * 1.6; const kk = 1 - smoothstep(o.pathW - 1 + wob, o.pathW + 1.2 + wob, pd); if (kk > 0) tmp.lerp(c.pc, kk * 0.92); }
+    if (o.cityK) { const kk = o.cityK(x, z); if (kk > 0) tmp.lerp(o.cityCol, kk * (0.55 + k1 * 0.15)); }
+    (o.paint || []).forEach((pz, i) => { const d = Math.hypot(x - pz.x, z - pz.z); const kk = 1 - smoothstep(pz.r, pz.r + 3, d); if (kk > 0) tmp.lerp(c.paint[i], kk); });
+    const e = this.edge(x, z);
+    if (e > -1) { const kk = smoothstep(-1, 3, e); tmp.lerp(c.cl, kk); if (y < -6) tmp.lerp(c.cd, smoothstep(-6, -30, y)); }
+    return tmp;
   }
   _pathD(x, z) { let d = 1e9; for (const p of this.o.paths) d = Math.min(d, distToPath(p, x, z)); return d; }
   heightAt(x, z) {
@@ -58,26 +86,17 @@ export class Terrain {
     const o = this.o, th = o.theme, b = this.box, nx = this.nx, nz = this.nz, H = this.h;
     // colours and normals for the whole grid
     const COL = new Float32Array(nx * nz * 3), NOR = new Float32Array(nx * nz * 3);
-    const g0 = new THREE.Color(th.ground[0]), g1 = new THREE.Color(th.ground[1]), g2 = new THREE.Color(th.ground[2]);
-    const pc = new THREE.Color(th.path), cl = new THREE.Color(th.cliff), cd = new THREE.Color(th.cliffDark);
-    const tmp = new THREE.Color(); const nzs = this.noise2;
+    const tmp = new THREE.Color();
     for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
       const k = j * nx + i, x = b.x0 + i * this.rx, z = b.z0 + j * this.rz, y = H[k];
       const hl = H[j * nx + Math.max(0, i - 1)], hr = H[j * nx + Math.min(nx - 1, i + 1)], hu = H[Math.max(0, j - 1) * nx + i], hd = H[Math.min(nz - 1, j + 1) * nx + i];
       const ddx = (hr - hl) / (2 * this.rx), ddz = (hd - hu) / (2 * this.rz), nl = Math.hypot(ddx, 1, ddz);
       NOR[k * 3] = -ddx / nl; NOR[k * 3 + 1] = 1 / nl; NOR[k * 3 + 2] = -ddz / nl;
-      if (y < -30) { COL[k * 3] = cd.r; COL[k * 3 + 1] = cd.g; COL[k * 3 + 2] = cd.b; continue; } // deep cliff
-      const k1 = clamp(nzs.fbm(x * 0.02 + 5, z * 0.02, 3) * 2 + 0.5, 0, 1), k2 = clamp(nzs.noise(x * 0.05, z * 0.05 + 7) * 2 + 0.3, 0, 1);
-      tmp.copy(g0).lerp(g1, k1).lerp(g2, k2 * 0.6);
-      if (this.pd) { const d = this.pd[k]; if (d < o.pathW + 4) { const wob = nzs.noise(x * 0.15, z * 0.15) * 1.6; const kk = 1 - smoothstep(o.pathW - 1 + wob, o.pathW + 1.2 + wob, d); if (kk > 0) tmp.lerp(pc, kk * 0.92); } }
-      if (o.cityK) { const kk = o.cityK(x, z); if (kk > 0) tmp.lerp(o.cityCol, kk * (0.55 + k1 * 0.15)); }
-      for (const pz of o.paint || []) { const d = Math.hypot(x - pz.x, z - pz.z); const kk = 1 - smoothstep(pz.r, pz.r + 3, d); if (kk > 0) tmp.lerp(new THREE.Color(pz.color), kk); }
-      const e = this.edge(x, z);
-      if (e > -1) { const kk = smoothstep(-1, 3, e); tmp.lerp(cl, kk); if (y < -6) tmp.lerp(cd, smoothstep(-6, -30, y)); }
+      this.colorAt(x, z, y, this.pd ? this.pd[k] : 1e9, 1 / nl, tmp);
       COL[k * 3] = tmp.r; COL[k * 3 + 1] = tmp.g; COL[k * 3 + 2] = tmp.b;
     }
     const tex = groundDetail().clone(); tex.needsUpdate = true; tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.repeat.set(1, 1);
-    const mat = toonMat({ vertexColors: true, map: tex, noCache: true });
+    const mat = toonMat({ vertexColors: true, map: tex, noCache: true }); this.mat = mat;
     const group = new THREE.Group(); group.name = 'terrain';
     const T = o.tile || 64;
     for (let tj = 0; tj < nz - 1; tj += T) for (let ti = 0; ti < nx - 1; ti += T) {
@@ -86,6 +105,7 @@ export class Terrain {
       for (let j = tj; j < j1; j++) for (let i = ti; i < i1; i++) {
         const a = j * nx + i, b2 = a + 1, c = a + nx, d = c + 1;
         if (H[a] < -48 && H[b2] < -48 && H[c] < -48 && H[d] < -48) continue; // far below the rim
+        if (o.hide && o.hide(b.x0 + i * this.rx, b.z0 + j * this.rz) && o.hide(b.x0 + (i + 1) * this.rx, b.z0 + (j + 1) * this.rz) && o.hide(b.x0 + (i + 1) * this.rx, b.z0 + j * this.rz) && o.hide(b.x0 + i * this.rx, b.z0 + (j + 1) * this.rz)) continue; // covered by another ground mesh
         const la = (j - tj) * w + (i - ti), lb = la + 1, lc = la + w, ld = lc + 1;
         idx.push(la, lc, lb, lb, lc, ld);
       }

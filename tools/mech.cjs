@@ -1,7 +1,7 @@
 // Mechanics verification (v2): node tools/mech.cjs <outdir>
 // combat defence, results popup, stats, sword-skill set, weapon types, smith, shop, potion, gear, guild,
 // jump / dodge / camera look-up, minimap orientation, wall push-back, fog of war, party, duel, ring menu,
-// developer mode, save & continue.
+// developer mode, save & continue, level cap / EXP table (v2.7), field relief and the terraced country (v2.8).
 const { chromium } = require('playwright');
 const out = process.argv[2] || '.';
 (async () => {
@@ -397,10 +397,59 @@ const out = process.argv[2] || '.';
     await p.waitForTimeout(1500); await ev(() => { window.__dbg.steps = 10; });
     for (let i = 0; i < 60; i++) { const d = await ev(() => { const g = window.__AG.game, ui = window.__AG.ui; if (ui.narr.open) ui.advanceNarr(); if (ui.dlg.open) { ui.advanceDialog(); ui.advanceDialog(); } return !g.cutscene && !ui.narr.open && !ui.dlg.open; }); if (d && i > 2) break; await p.waitForTimeout(300); }
     await ev(() => { window.__dbg.steps = 1; });
-    const t0 = await ev(() => window.__AG.game.time); await p.waitForTimeout(1500); const t1 = await ev(() => window.__AG.game.time);
+    const t0 = await ev(() => window.__AG.game.time); await p.waitForTimeout(3000); const t1 = await ev(() => window.__AG.game.time); // (software rendering: a few frames)
     tick.push([await ev(() => window.__AG.game.floorN), +(t1 - t0).toFixed(2)]);
   }
   ok('developer mode: skipping to floor 3 and beyond keeps the game running', tick.every(([, dt]) => dt > 0.1) && tick[tick.length - 1][0] >= 4, JSON.stringify(tick));
+  // --- v2.8 relief: meadow (草原) floors keep a level country (the lake aside) and no hills; the other floors get random hills and valleys,
+  // and on some of them the country stands on terraces: retaining walls (that stop you), sloping streets and stairs (that you climb)
+  const settle = async () => { for (let i = 0; i < 40; i++) { const d = await ev(() => { const g = window.__AG.game, ui = window.__AG.ui; if (ui.narr.open) ui.advanceNarr(); if (ui.dlg.open) { ui.advanceDialog(); ui.advanceDialog(); } return !g.cutscene && !ui.narr.open && !ui.dlg.open; }); if (d && i > 2) break; await p.waitForTimeout(250); } };
+  const reliefOf = (n) => ev((n) => {
+    const g = window.__AG.game; g.loadFloor(n); const A = g.area; const hs = [];
+    for (let x = -800; x <= 800; x += 25) for (let z = -1500; z <= -200; z += 25) if (Math.hypot(x, z + 585) < 880) hs.push(A.heightAt(x, z));
+    hs.sort((a, b) => a - b); let cmax = 0, cmin = 0;
+    for (let x = -380; x <= 380; x += 9) for (let z = -158; z <= 395; z += 9) if (Math.hypot(x, z) < 395 && !A.areaName(x, z).includes('鏡の湖')) { const h = A.heightAt(x, z); cmax = Math.max(cmax, h); cmin = Math.min(cmin, h); }
+    const gate = [A.heightAt(0, A.wallZ - 1.5), A.heightAt(0, A.wallZ + 1.5)];
+    return { theme: A.floor.theme, relief: A.relief, ter: A.terraces && { walls: A.terraces.walls, stairs: A.terraces.stairs, notches: A.terraces.notches }, spread: +(hs[Math.floor(hs.length * 0.95)] - hs[Math.floor(hs.length * 0.05)]).toFixed(1), city: [+cmin.toFixed(2), +cmax.toFixed(2)], gate: gate.map((v) => +v.toFixed(2)), towerY: +A.towerY.toFixed(2), seal: A.seal ? +A.seal.position.y.toFixed(2) : null };
+  }, n);
+  const r1 = await reliefOf(1); await settle();
+  ok('v2.8 meadow floor: no relief, the country stays level', r1.relief === false && !r1.ter && r1.city[0] === 0 && r1.city[1] === 0 && r1.spread < 12, JSON.stringify(r1));
+  const r3 = await reliefOf(3); await settle();
+  ok('v2.8 the tower stands on its hill (seal and door follow it)', r3.relief === true && r3.spread > 10 && r3.seal !== null && Math.abs(r3.seal - (r3.towerY + 5.8)) < 0.02, JSON.stringify(r3));
+  const r2 = await reliefOf(2); await settle();
+  ok('v2.8 canyon floor: random hills and valleys, a terraced country, level at the north gate', r2.relief === true && r2.spread > 15 && r2.ter && r2.ter.walls > 20 && r2.ter.stairs + r2.ter.notches > 4 && r2.city[1] - r2.city[0] >= 3.4 && Math.abs(r2.gate[0] - r2.gate[1]) < 0.4, JSON.stringify(r2));
+  // the camera stops in front of a house standing on a raised block (its collider is measured from the block, not from 0)
+  const hs8 = await ev(() => { const A = window.__AG.game.area, col = A.col;
+    for (const o of col.camBoxes) { if (!(o.hx > 3 && o.hz > 3 && A.heightAt(o.x, o.z) >= 3.4 && Math.hypot(o.x, o.z) < 330)) continue;
+      for (const [ax, az, ext] of [[o.c, o.s, o.hx], [-o.c, -o.s, o.hx], [-o.s, o.c, o.hz], [o.s, -o.c, o.hz]]) {
+        const px = o.x + ax * (ext + 3), pz = o.z + az * (ext + 3); if (Math.abs(A.heightAt(px, pz) - A.heightAt(o.x, o.z)) > 0.05) continue;
+        const r = col.resolve(px, pz, 0.6); if (Math.hypot(r[0] - px, r[1] - pz) > 0.01) continue;
+        if (!(col.raycast(px, A.heightAt(px, pz) + 1.5, pz, -ax, 0, -az, 10) < 4)) continue;
+        const g = window.__AG.game; g.player.x = px; g.player.z = pz; g.player.face = Math.atan2(ax, az); g.cam.yaw = g.player.face + Math.PI; g.cam.pitch = 0.3; g.cam.distTarget = 7.8; g.cam.inited = false;
+        return { at: [+px.toFixed(1), +pz.toFixed(1), A.heightAt(px, pz)] };
+      } } return null; });
+  await p.waitForTimeout(1500);
+  const hc8 = await ev(() => { const g = window.__AG.game; g.cam.distTarget = 7.8; return +g.cam.curDist.toFixed(2); });
+  ok('v2.8 the camera stops in front of a house on a raised block', hs8 && hc8 < 4, JSON.stringify({ hs8, camDist: hc8 }));
+  // walk (W held, camera behind) and record the path
+  const walk = async (x, z, face, ms) => {
+    await ev(([x, z, face]) => { const g = window.__AG.game; for (const e of g.enemies) e.x += 5000; const P = g.player; P.x = x; P.z = z; P.vx = P.vz = 0; P.face = face; g.cam.yaw = face + Math.PI; g.cam.focus = null; g.cam.inited = false; }, [x, z, face]);
+    await p.waitForTimeout(250); await ev(() => { window.__dbg.steps = 6; }); await p.keyboard.down('KeyW');
+    const tr = []; const t0 = Date.now(); while (Date.now() - t0 < ms) { tr.push(await ev(() => { const P = window.__AG.game.player; return [+P.x.toFixed(2), +P.z.toFixed(2), +P.y.toFixed(2)]; })); await p.waitForTimeout(60); }
+    await p.keyboard.up('KeyW'); await ev(() => { window.__dbg.steps = 1; }); return tr;
+  };
+  const tp = await ev(() => { const T = window.__AG.game.area.terraces.plan; return { st: T.stairs.map((s) => ({ v: s.v, c: s.c, a: s.a, b: s.b, k0: s.k0, k1: s.k1 })), no: T.notches.map((n) => ({ vert: n.vert, e: n.e, m: n.m, sgn: n.sgn, b: n.b, top: n.top })) }; });
+  const s8 = tp.st.find((q) => Math.abs(q.b - q.a) >= 3.4); const up8 = s8.b > s8.a, u8 = up8 ? s8.k0 - 5 : s8.k1 + 5;
+  const ws = await walk(s8.v ? s8.c : u8, s8.v ? u8 : s8.c, s8.v ? (up8 ? 0 : Math.PI) : (up8 ? Math.PI / 2 : -Math.PI / 2), 6000);
+  await p.screenshot({ path: out + '/m_v28_stairs.png' });
+  const lo8 = Math.min(s8.a, s8.b), hi8 = Math.max(s8.a, s8.b);
+  ok('v2.8 street stairs: climbed from the lower street to the upper one', Math.abs(ws[0][2] - lo8) < 0.1 && Math.abs(ws[ws.length - 1][2] - hi8) < 0.1, JSON.stringify({ s8, y0: ws[0][2], y1: ws[ws.length - 1][2] }));
+  const n8 = tp.no.find((q) => q.top - q.b >= 3.4) || tp.no[0]; const nf = n8.vert ? (n8.sgn > 0 ? Math.PI / 2 : -Math.PI / 2) : (n8.sgn > 0 ? 0 : Math.PI);
+  const wn = await walk(n8.vert ? n8.e - n8.sgn * 5 : n8.m, n8.vert ? n8.m : n8.e - n8.sgn * 5, nf, 6000);
+  const ww = await walk(n8.vert ? n8.e - n8.sgn * 5 : n8.m + 12, n8.vert ? n8.m + 12 : n8.e - n8.sgn * 5, nf, 2500);
+  const wl = ww[ww.length - 1], pen = (n8.vert ? wl[0] - n8.e : wl[1] - n8.e) * n8.sgn;
+  await p.screenshot({ path: out + '/m_v28_wall.png' });
+  ok('v2.8 park stairs lead up onto a raised park; its retaining wall beside them stops you', Math.abs(wn[wn.length - 1][2] - n8.top) < 0.1 && pen < 0.3 && Math.abs(wl[2] - n8.b) < 0.1, JSON.stringify({ n8, park: wn[wn.length - 1], wall: wl, pen: +pen.toFixed(2) }));
   console.log(errs.join('\n') || 'no errors');
   console.log(fails ? `${fails} FAILED` : 'ALL PASSED');
   await b.close();

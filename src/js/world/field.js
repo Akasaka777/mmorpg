@@ -5,11 +5,13 @@
 // - Everything else is the wild: the hunting grounds, the landmarks and the hidden labyrinth tower.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { RNG, clamp } from '../core/util.js';
+import { RNG, clamp, smoothstep, lerp } from '../core/util.js';
 import { THEMES } from '../data/themes.js';
 import { Terrain, islandUnderside, Scatter, distToPath } from './nature.js';
 import { Builder } from './buildings.js';
 import { CollisionWorld } from './collision.js';
+import { makeRelief } from './relief.js';
+import { planTerraces } from './terraces.js';
 import { toonMat } from '../render/toon.js';
 import * as T from '../render/textures.js';
 
@@ -111,12 +113,36 @@ export function buildField(floor, quality = 'high') {
     if (zones.some((z) => Math.hypot(z.c[0] - c[0], z.c[1] - c[1]) < 105) || nearAny(c, [L.camp, L.stones, L.spring, L.watch, L.hunters, L.stonegate], 42)) continue;
     zones.push({ c, r, def: clamp(Math.floor((Math.hypot(c[0] - GATE[0], c[1] - GATE[1]) - 60) / 300), 0, 3) });
   }
+  // ---------------- relief (v2.8): random hills, valleys and terraces in the wild; none on meadow (草原) floors
+  const relief = makeRelief(floor.theme, floor.seed);
+  const pathD = (x, z) => { let d = 1e9; for (const p of allPaths) d = Math.min(d, distToPath(p, x, z)); return d; };
+  const wildRel = !relief ? null : (x, z, pd) => {
+    const fade = smoothstep(30, 170, countryEdge(x, z)); if (fade <= 0) return 0; // level ground along the outer wall
+    const coast = 1 - 0.6 * smoothstep(-160, -10, islandEdge(x, z)); // lower towards the coast
+    const hs = relief.smooth(x, z); let h = hs;
+    if (relief.terrace) { // terraces, but roads and hunting grounds keep the smooth slope
+      h = relief.terr(hs); let k = 1 - smoothstep(6, 22, pd);
+      for (const zn of zones) { const d = Math.hypot(x - zn.c[0], z - zn.c[1]); if (d < zn.r + 14) k = Math.max(k, 1 - smoothstep(zn.r * 0.5, zn.r + 14, d)); }
+      if (k > 0) h = lerp(h, hs, k);
+    }
+    return h * fade * coast;
+  };
+  const relAt = (x, z) => (wildRel ? wildRel(x, z, pathD(x, z)) : 0);
+  // the country: on some floors its blocks stand on terraces of their own (retaining walls, sloping streets, stairs)
+  let rel0 = 0; // the relief around the north gate, the old town and the market (they stay at level 0)
+  if (relief) { let n = 0; for (let x = -120; x <= 120; x += 20) for (let z = WALL_Z + 10; z <= MK[1] + 20; z += 20) { rel0 += relief.smooth(x, z); n++; } rel0 /= n; }
+  const plan3 = relief && relief.cityAmp > 0 ? planTerraces({ xs, zs, cellMap, inCountry, countryEdge, rel: (x, z) => (relief.smooth(x, z) - rel0) * 0.45 * relief.cityAmp, seed: floor.seed, TC, townR, MK, mkR, castleRect, lake: L.lake, lakeR, wallZ: WALL_Z, wallR: WALL_R }) : null;
+  const terr3 = plan3 && plan3.any ? plan3 : null;
   // ---------------- terrain
   const flatten = [{ x: tower[0], z: tower[1], r: 34, h: 0, soft: 18 }, { x: L.lake[0], z: L.lake[1], r: lakeR - 6, h: -3.6, soft: 14 }, { x: L.spring[0], z: L.spring[1], r: springR - 6, h: -3.6, soft: 14 }, { x: L.camp[0], z: L.camp[1], r: 18, h: 0.4, soft: 12 }, { x: L.ruins[0], z: L.ruins[1], r: 26, h: 0.2, soft: 12 }, { x: L.watch[0], z: L.watch[1], r: 18, h: 0.5, soft: 12 }, { x: L.hunters[0], z: L.hunters[1], r: 18, h: 0.4, soft: 12 }, { x: L.stonegate[0], z: L.stonegate[1], r: 22, h: 0.3, soft: 14 }];
+  if (relief) for (const f of flatten) f.h += relAt(f.x, f.z); // landmarks sit level at the height of their hill
   const cityCol = new THREE.Color(theme.stone).lerp(new THREE.Color('#ffffff'), 0.12);
   const tres = quality === 'low' ? 4.6 : quality === 'mid' ? 4 : 3.6;
-  const terrain = new Terrain({ box: BOX, edge: islandEdge, res: tres, tile: Math.round(256 / tres), seed: floor.seed, amp: floor.theme === 'canyon' ? 8 : floor.theme === 'snow' ? 6.5 : 5, theme, flatten, paths: allPaths, pathW: 3.2, paint: [], flatK, cityK, cityCol });
-  const H = (x, z) => terrain.heightAt(x, z);
+  const terrain = new Terrain({ box: BOX, edge: islandEdge, res: tres, tile: Math.round(256 / tres), seed: floor.seed, amp: floor.theme === 'canyon' ? 8 : floor.theme === 'snow' ? 6.5 : 5, theme, flatten, paths: allPaths, pathW: 3.2, paint: [], flatK, cityK, cityCol,
+    relief: wildRel, rockSlope: !!relief, ...(terr3 ? { sink: (x, z) => smoothstep(0.2, 1.2, -countryEdge(x, z)), sinkH: -0.3, hide: (x, z) => countryEdge(x, z) < -4 } : {}) });
+  // ground height: the terraced country has a ground of its own
+  const H = terr3 ? (x, z) => (countryEdge(x, z) < -0.05 ? terr3.G(x, z) : terrain.heightAt(x, z)) : (x, z) => terrain.heightAt(x, z);
+  const cy = terr3 ? H : () => 0; // height for things placed in the country
   const group = new THREE.Group(); group.name = 'field';
   group.add(terrain.mesh);
   group.add(islandUnderside(ISLAND_R, theme, floor.seed, 0, ISLAND_Z));
@@ -127,9 +153,9 @@ export function buildField(floor, quality = 'high') {
   // lake (a park in the west of the city)
   const wt = T.waterTex().clone(); wt.needsUpdate = true; wt.repeat.set(8, 8);
   const water = new THREE.Mesh(new THREE.CircleGeometry(lakeR + 2, 48), new THREE.MeshToonMaterial({ map: wt, color: floor.theme === 'volcano' ? 0xff7a3a : floor.theme === 'snow' ? 0xcfeaff : 0xffffff, transparent: true, opacity: 0.92 }));
-  water.rotation.x = -Math.PI / 2; water.position.set(L.lake[0], -1.3, L.lake[1]); group.add(water);
+  water.rotation.x = -Math.PI / 2; water.position.set(L.lake[0], terr3 ? terr3.Lk * terr3.STEP - 1.3 : -1.3, L.lake[1]); group.add(water);
   col.addCircle(L.lake[0], L.lake[1], lakeR - 4);
-  { const w2 = water.clone(); w2.geometry = new THREE.CircleGeometry(springR + 2, 40); w2.position.set(L.spring[0], -1.3, L.spring[1]); group.add(w2); col.addCircle(L.spring[0], L.spring[1], springR - 4); }
+  { const w2 = water.clone(); w2.geometry = new THREE.CircleGeometry(springR + 2, 40); w2.position.set(L.spring[0], relAt(L.spring[0], L.spring[1]) - 1.3, L.spring[1]); group.add(w2); col.addCircle(L.spring[0], L.spring[1], springR - 4); }
   // ---------------- old town (services)
   const cobT = (rep) => { const t = T.cobble(theme.stone).clone(); t.needsUpdate = true; t.repeat.set(rep, rep); return t; };
   const plaza = new THREE.Mesh(new THREE.CircleGeometry(16, 48), toonMat({ map: cobT(6), noCache: true })); plaza.rotation.x = -Math.PI / 2; plaza.position.set(TC[0], 0.08, TC[1]); plaza.receiveShadow = true; group.add(plaza);
@@ -173,9 +199,11 @@ export function buildField(floor, quality = 'high') {
   {
     const geos = [];
     for (const s of streets) {
-      const len = Math.hypot(s.x1 - s.x0, s.z1 - s.z0) + (s.w > 8 ? 0 : 8); const g = new THREE.PlaneGeometry(s.w, len);
+      const len = Math.hypot(s.x1 - s.x0, s.z1 - s.z0) + (s.w > 8 ? 0 : 8); const g = new THREE.PlaneGeometry(s.w, len, 1, terr3 ? Math.ceil(len) : 1);
       const uv = g.attributes.uv; for (let k = 0; k < uv.count; k++) uv.setXY(k, uv.getX(k) * s.w / 4, uv.getY(k) * len / 4);
-      g.rotateX(-Math.PI / 2); g.rotateY(Math.atan2(s.x1 - s.x0, s.z1 - s.z0)); g.translate((s.x0 + s.x1) / 2, s.y, (s.z0 + s.z1) / 2); geos.push(g);
+      g.rotateX(-Math.PI / 2); g.rotateY(Math.atan2(s.x1 - s.x0, s.z1 - s.z0)); g.translate((s.x0 + s.x1) / 2, s.y, (s.z0 + s.z1) / 2);
+      if (terr3) { const p = g.attributes.position; for (let k = 0; k < p.count; k++) { const x = p.getX(k), z = p.getZ(k); p.setY(k, terr3.G(x, z) + s.y - (terr3.onStairs(x, z) ? 0.6 : 0)); } g.computeVertexNormals(); } // slopes; hidden under stairs
+      geos.push(g);
     }
     const mkp = new THREE.CircleGeometry(mkR, 40); const muv = mkp.attributes.uv; for (let k = 0; k < muv.count; k++) muv.setXY(k, muv.getX(k) * mkR / 2, muv.getY(k) * mkR / 2);
     mkp.rotateX(-Math.PI / 2); mkp.translate(MK[0], 0.08, MK[1]); geos.push(mkp);
@@ -191,13 +219,13 @@ export function buildField(floor, quality = 'high') {
   BW.wallArc(0, 0, WALL_R, wa, Math.PI - wa, H); // round the east, the south (behind the castle) and the west
   // ---------------- royal castle, market square, avenue
   const BC = new Builder(theme, rng);
-  const castle = BC.castle(CASTLE[0], 0, CASTLE[1], Math.PI);
-  for (let k = 0; k < 8; k++) { const a = (k / 8) * Math.PI * 2 + Math.PI / 8; const x = MK[0] + Math.cos(a) * 14.5, z = MK[1] + Math.sin(a) * 14.5; B.stall(x, 0, z, -a - Math.PI / 2, [0xe8505a, 0x5aa0e8, 0x7ad06a, 0xf0c050][k % 4]); }
-  B.fountain(MK[0], 0, MK[1]);
-  for (const [dx, dz] of [[-8, 0], [8, 0], [0, 8], [0, -8]]) B.lamp(MK[0] + dx * 1.9, 0, MK[1] + dz * 1.9);
+  const castle = BC.castle(CASTLE[0], cy(CASTLE[0], CASTLE[1]), CASTLE[1], Math.PI);
+  for (let k = 0; k < 8; k++) { const a = (k / 8) * Math.PI * 2 + Math.PI / 8; const x = MK[0] + Math.cos(a) * 14.5, z = MK[1] + Math.sin(a) * 14.5; B.stall(x, cy(x, z), z, -a - Math.PI / 2, [0xe8505a, 0x5aa0e8, 0x7ad06a, 0xf0c050][k % 4]); }
+  B.fountain(MK[0], cy(MK[0], MK[1]), MK[1]);
+  for (const [dx, dz] of [[-8, 0], [8, 0], [0, 8], [0, -8]]) B.lamp(MK[0] + dx * 1.9, cy(MK[0] + dx * 1.9, MK[1] + dz * 1.9), MK[1] + dz * 1.9);
   for (let z = TC[1] + townR + 6; z < CASTLE[1] - 44; z += 18) {
     if (Math.abs(z - MK[1]) < mkR + 5) continue;
-    for (const sx of [-1, 1]) { tree(sx * 10.5, z, rng.range(0.9, 1.15)); if ((z | 0) % 36 < 18) B.lamp(sx * 7.2, 0, z + 9); }
+    for (const sx of [-1, 1]) { tree(sx * 10.5, z, rng.range(0.9, 1.15)); if ((z | 0) % 36 < 18) B.lamp(sx * 7.2, cy(sx * 7.2, z + 9), z + 9); }
   }
   for (const sx of [-1, 1]) for (const dz of [10, 26]) B.lamp(sx * 7.5, 0, WALL_Z + dz);
   for (const [x, z, a] of [[-18, WALL_Z + 14, 0], [18, WALL_Z + 14, Math.PI], [-26, WALL_Z + 30, 0.4], [26, WALL_Z + 30, -0.4]]) B.bench(x, 0, z, a);
@@ -211,8 +239,8 @@ export function buildField(floor, quality = 'high') {
     const hw = 5; const xa = c.xa + (c.xa === 0 ? 14 : hw), xb = c.xb - (c.xb === 0 ? 14 : hw), za = c.za + (c.j === 0 ? 7 : hw), zb = c.zb - hw;
     if (c.type === 'park' || c.type === 'lakepark') {
       const n = c.type === 'park' ? rng.int(7, 11) : rng.int(5, 8);
-      for (let k = 0; k < n * 3 && n > 0; k++) { const x = rng.range(xa + 3, xb - 3), z = rng.range(za + 3, zb - 3); if (!inCountry(x, z, 10) || Math.hypot(x - L.lake[0], z - L.lake[1]) < lakeR + 4) continue; tree(x, z, rng.range(0.9, 1.35)); if (rng.chance(0.4)) k += 2; }
-      if (c.type === 'park' && inCountry(c.cx, c.cz, 14)) { B.bench(c.cx - 3, 0, c.cz, Math.PI / 2); B.bench(c.cx + 3, 0, c.cz, -Math.PI / 2); B.lamp(c.cx, 0, c.cz + 4); }
+      for (let k = 0; k < n * 3 && n > 0; k++) { const x = rng.range(xa + 3, xb - 3), z = rng.range(za + 3, zb - 3); if (!inCountry(x, z, 10) || Math.hypot(x - L.lake[0], z - L.lake[1]) < lakeR + 4 || (terr3 && terr3.inNotch(x, z, 2))) continue; tree(x, z, rng.range(0.9, 1.35)); if (rng.chance(0.4)) k += 2; }
+      if (c.type === 'park' && inCountry(c.cx, c.cz, 14)) { B.bench(c.cx - 3, cy(c.cx, c.cz), c.cz, Math.PI / 2); B.bench(c.cx + 3, cy(c.cx, c.cz), c.cz, -Math.PI / 2); B.lamp(c.cx, cy(c.cx, c.cz), c.cz + 4); }
       blocks.push({ ...c, bx0: xa, bx1: xb, bz0: za, bz1: zb });
       continue;
     }
@@ -221,7 +249,7 @@ export function buildField(floor, quality = 'high') {
     const put = (x, z, ry, w, d) => {
       const cs = Math.cos(ry), sn = Math.sin(ry); const ok = [[-1, -1], [1, -1], [-1, 1], [1, 1]].every(([a, b]) => { const lx = a * w / 2, lz = b * d / 2; const px = x + lx * cs + lz * sn, pz = z - lx * sn + lz * cs; return inCountry(px, pz, 10) && Math.hypot(px - MK[0], pz - MK[1]) > mkR + 5; }); if (!ok) return;
       const fl = rng.chance(0.25) ? 3 : rng.chance(0.55) ? 2 : 1;
-      const hh = Bk.rowHouse(x, 0, z, ry, { w, d, floors: fl, wall: walls[rng.int(0, 1)], chimney: rng.chance(0.3) }); any = true;
+      const hh = Bk.rowHouse(x, cy(x, z), z, ry, { w, d, floors: fl, wall: walls[rng.int(0, 1)], chimney: rng.chance(0.3) }); any = true;
       Bk.collideBox(x, z, w / 2 + 0.1, d / 2 + 0.1, ry, { h: hh });
     };
     const row = (from, to, cb) => { let a = from; while (to - a > 7) { let w = rng.range(8, 13); if (to - a - w < 7) w = to - a; cb(a + w / 2, w - 0.15); a += w; } };
@@ -236,7 +264,8 @@ export function buildField(floor, quality = 'high') {
   // ---------------- the tower (its own batch so it can stay hidden until the player is near)
   const BT = new Builder(theme, rng);
   const eAng = Math.atan2(GATE[1] - tower[1], GATE[0] - tower[0]);
-  const sp = BT.spire(tower[0], 0, tower[1], eAng, { r: 13, h: 95, rings: 5 });
+  const towerY = H(tower[0], tower[1]);
+  const sp = BT.spire(tower[0], towerY, tower[1], eAng, { r: 13, h: 95, rings: 5 });
   const entrance = [tower[0] + Math.cos(eAng) * 17, tower[1] + Math.sin(eAng) * 17];
   // ---------------- wild landmarks
   for (let i = 0; i < 4; i++) { const a = rng.range(0, Math.PI * 2); B.tent(L.camp[0] + Math.cos(a) * 8, H(L.camp[0], L.camp[1]), L.camp[1] + Math.sin(a) * 8, a, [0xc8a070, 0x9a7a5a, 0xb08a60][i % 3]); }
@@ -257,11 +286,19 @@ export function buildField(floor, quality = 'high') {
   // ---------------- batching
   const statics = B.batch(); group.add(statics);
   const lod = [];
-  const addBatch = (Bx, box) => { const g = Bx.batch(); group.add(g); for (const c of Bx.colliders) { if (c.t === 'b') col.addBox(c.x, c.z, c.hx, c.hz, c.a, c.opts || {}); else col.addCircle(c.x, c.z, c.r, null, c.h || 0); } if (box) lod.push({ g, ...box }); return g; };
-  for (const c of B.colliders) { if (c.t === 'b') col.addBox(c.x, c.z, c.hx, c.hz, c.a, c.opts || {}); else col.addCircle(c.x, c.z, c.r, null, c.h || 0); }
+  // colliders: their heights (used to stop the camera) are measured from the ground they stand on
+  const addCols = (list) => { for (const c of list) { const gy = relief ? H(c.x, c.z) : 0; if (c.t === 'b') { const o = c.opts || {}; col.addBox(c.x, c.z, c.hx, c.hz, c.a, gy ? { ...o, y0: (o.y0 ?? -5) + gy } : o); } else col.addCircle(c.x, c.z, c.r, null, c.h && gy ? Math.max(0.1, c.h + gy) : c.h || 0); } };
+  const addBatch = (Bx, box) => { const g = Bx.batch(); group.add(g); addCols(Bx.colliders); if (box) lod.push({ g, ...box }); return g; };
+  addCols(B.colliders);
   addBatch(BW); addBatch(BC, { x0: -70, x1: 70, z0: 260, z1: 400, far: true });
   for (const ch of chunkB.values()) addBatch(ch.B, { x0: ch.x0, x1: ch.x1, z0: ch.z0, z1: ch.z1 });
   const towerGroup = addBatch(BT);
+  let wallLines = [];
+  if (terr3) {
+    const gnd = terr3.buildGround(terrain, quality); group.add(gnd.group); for (const t of gnd.tiles) lod.push({ ...t, d: 560 });
+    const tw = terr3.buildWalls(theme); group.add(tw.group); wallLines = tw.lines;
+    for (const c of tw.colliders) col.addBox(c.x, c.z, c.hx, c.hz, 0, { h: c.h, camera: false });
+  }
   // ---------------- vegetation (wild quarter + city parks)
   const nz = terrain.noise;
   const near = (p, x, z, r) => Math.hypot(x - p[0], z - p[1]) < r;
@@ -275,7 +312,7 @@ export function buildField(floor, quality = 'high') {
   const maxTrees = quality === 'low' ? 2600 : quality === 'mid' ? 3600 : 4800;
   let trees = 0;
   for (let i = 0; i < 140000 && trees < maxTrees; i++) {
-    const x = rng.range(BOX.x0, BOX.x1), z = rng.range(BOX.z0, BOX.z1); if (!okSpot(x, z, 2)) continue;
+    const x = rng.range(BOX.x0, BOX.x1), z = rng.range(BOX.z0, BOX.z1); if (!okSpot(x, z, 2) || (relief && terrain.slopeAt(x, z) > 0.8)) continue;
     const dens = nz.fbm(x * 0.012 + 30, z * 0.012, 3); const inZone = zones.some((zn) => near(zn.c, x, z, zn.r * 0.7));
     if (dens < (inZone ? 0.22 : -0.04)) continue;
     tree(x, z, rng.range(0.85, 1.4)); trees++;
@@ -289,10 +326,10 @@ export function buildField(floor, quality = 'high') {
   const grassN = quality === 'low' ? 15000 : quality === 'mid' ? 25000 : 36000;
   for (let i = 0; i < grassN * 4 && S.grass.length < grassN; i++) {
     const x = rng.range(BOX.x0, BOX.x1), z = rng.range(BOX.z0, BOX.z1); if (!inIsland(x, z, 4)) continue;
-    if (countryEdge(x, z) < 8) { if (!parkSpot(x, z)) continue; } else { if (near(tower, x, z, 30) || near(L.spring, x, z, springR)) continue; let onRoad = false; for (const p of roads) if (distToPath(p, x, z) < 3.5) onRoad = true; if (onRoad || nz.noise(x * 0.05, z * 0.05) < -0.1) continue; }
+    if (countryEdge(x, z) < 8) { if (!parkSpot(x, z) || (terr3 && terr3.inNotch(x, z, 0.5))) continue; } else { if (near(tower, x, z, 30) || near(L.spring, x, z, springR)) continue; let onRoad = false; for (const p of roads) if (distToPath(p, x, z) < 3.5) onRoad = true; if (onRoad || nz.noise(x * 0.05, z * 0.05) < -0.1 || (relief && terrain.slopeAt(x, z) > 0.65)) continue; }
     S.grassAt(x, H(x, z), z, rng.range(0.6, 1.1));
   }
-  for (let i = 0; i < 40000 && S.flowers.length < 7000; i++) { const x = rng.range(BOX.x0, BOX.x1), z = rng.range(BOX.z0, BOX.z1); if (!inIsland(x, z, 6) || near(L.spring, x, z, springR)) continue; if (countryEdge(x, z) < 8 ? !parkSpot(x, z) : nz.noise(x * 0.025 + 9, z * 0.025) < 0.15) continue; S.flowerAt(x, H(x, z), z, rng.range(0.6, 1.0)); }
+  for (let i = 0; i < 40000 && S.flowers.length < 7000; i++) { const x = rng.range(BOX.x0, BOX.x1), z = rng.range(BOX.z0, BOX.z1); if (!inIsland(x, z, 6) || near(L.spring, x, z, springR)) continue; if (countryEdge(x, z) < 8 ? (!parkSpot(x, z) || (terr3 && terr3.inNotch(x, z, 0.5))) : (nz.noise(x * 0.025 + 9, z * 0.025) < 0.15 || (relief && terrain.slopeAt(x, z) > 0.6))) continue; S.flowerAt(x, H(x, z), z, rng.range(0.6, 1.0)); }
   for (const t of S.build({ tile: 240 })) lod.push({ ...t, k: t.small ? 0.45 : 1.25 });
   for (const t of terrain.tiles) lod.push({ ...t, d: 560 }); // ground beyond the fog is not drawn
   // ---------------- sky dressing
@@ -325,7 +362,7 @@ export function buildField(floor, quality = 'high') {
   for (const lm of [L.camp, L.ruins, L.bigtree, L.rocks, L.watch, L.hunters, L.stonegate, [L.spring[0], L.spring[1] - springR - 8]]) { const [rx, rz] = col.resolve(lm[0] + 5, lm[1] + 5, 1.2); chestSpots.push([rx, rz]); }
   const landmarks = [{ name: '旅人の野営地', pos: L.camp }, { name: '古代の遺跡', pos: L.ruins }, { name: '鏡の湖', pos: L.lake }, { name: '巨岩群', pos: L.rocks }, { name: '千年樹', pos: L.bigtree }, { name: '環状列石', pos: L.stones }, { name: '翠の泉', pos: L.spring, r: springR + 36 }, { name: '見張り台の跡', pos: L.watch }, { name: '狩人の宿営地', pos: L.hunters }, { name: '北の石門', pos: L.stonegate }];
   const city = { streets, blocks, castle: castleRect, lake: L.lake, lakeR, MK, mkR, TC, townR };
-  const minimap = drawMap(theme, terrain, allPaths, B, S, L, lakeR, city, springR);
+  const minimap = drawMap(theme, terrain, allPaths, B, S, L, lakeR, city, springR, { H: relief ? H : null, walls: wallLines, lvAt: terr3 ? (x, z) => Math.round(terr3.levelAt(x, z) / terr3.STEP) : null });
   const mapLabels = [
     { x: 0, z: 150, t: country, col: '#ffe7a6', size: 30 },
     { x: CASTLE[0], z: CASTLE[1] + 4, t: '王城', col: '#fff6dc', size: 22 },
@@ -336,7 +373,7 @@ export function buildField(floor, quality = 'high') {
   return {
     kind: 'field', floor, theme, group, terrain, col, heightAt: H, spawn: T2(0, -9), spawnFace: Math.PI, townCenter: TC, townR, entrance, tower, path: roads[1], zones, npcSpots, interact, wander, wanderSets, chestSpots, landmarks,
     minimap, anims: [...B.anims, ...BT.anims, ...BC.anims], sea, fogKey: 'r' + floor.id, fogWorld: MAP.w, fogOrigin: [MAP.ox, MAP.oz], fogN: 256, beaconSpots: [L.camp, L.ruins, L.stones],
-    countryName: country, wallZ: WALL_Z, gate: GATE, lod, towerGroup, towerDoor: sp.door, mapLabels,
+    countryName: country, wallZ: WALL_Z, gate: GATE, lod, towerGroup, towerDoor: sp.door, towerY, mapLabels, relief: !!relief, terraces: terr3 ? { STEP: terr3.STEP, Lc: terr3.Lc, Lk: terr3.Lk, notches: terr3.notches.length, stairs: terr3.stairs.length, walls: wallLines.length, plan: terr3 } : null,
     isTown, onIsland: (x, z) => islandEdge(x, z) < 0, drawOutline: islandPath, islandCenter: MID, islandR: ISLAND_R, countryEdge,
     // keep monsters out of the country (they stop at the outer wall)
     townClamp: (x, z, pad = 3) => {
@@ -362,7 +399,7 @@ export function buildField(floor, quality = 'high') {
   };
 }
 
-function drawMap(theme, terrain, paths, B, S, L, lakeR, city, springR) {
+function drawMap(theme, terrain, paths, B, S, L, lakeR, city, springR, ex = {}) {
   const N = 2048, W = MAP.w; const c = document.createElement('canvas'); c.width = c.height = N; const g = c.getContext('2d');
   const t = (v) => (v - MAP.ox + W / 2) / W * N, tz = (v) => (v - MAP.oz + W / 2) / W * N; const u = (m) => m / W * N;
   g.fillStyle = theme.cliff; islandPath(g, t, tz, N / W, 3 * W / N); g.fill();
@@ -371,6 +408,22 @@ function drawMap(theme, terrain, paths, B, S, L, lakeR, city, springR) {
   g.save(); g.beginPath(); g.arc(t(0), tz(0), u(WALL_R), 0, 7); g.clip();
   g.fillStyle = 'rgba(214,204,186,0.55)'; g.fillRect(0, tz(WALL_Z), N, N);
   g.restore();
+  if (ex.H) { // v2.8: hill shading and contour lines (every 8 m)
+    const M = 400, sc = document.createElement('canvas'); sc.width = sc.height = M; const sg = sc.getContext('2d'); const img = sg.createImageData(M, M); const D = img.data;
+    const wx = (i) => MAP.ox - W / 2 + (i + 0.5) / M * W, wz = (j) => MAP.oz - W / 2 + (j + 0.5) / M * W; const hs = new Float32Array(M * M);
+    for (let j = 0; j < M; j++) for (let i = 0; i < M; i++) { const x = wx(i), z = wz(j); hs[j * M + i] = islandEdge(x, z) < 0 ? ex.H(x, z) : NaN; }
+    const px = W / M;
+    for (let j = 1; j < M - 1; j++) for (let i = 1; i < M - 1; i++) {
+      const k = j * M + i, h = hs[k]; if (Number.isNaN(h)) continue;
+      const hl = hs[k - 1], hr = hs[k + 1], hu = hs[k - M], hd = hs[k + M]; if ([hl, hr, hu, hd].some(Number.isNaN)) continue;
+      const dx = (hr - hl) / (2 * px), dz = (hd - hu) / (2 * px); const nl = Math.hypot(dx, 1, dz); const sh = ((dx + dz) * 0.7 + 1) / nl - 1; // light from the north-west
+      let r = 0, gg = 0, b = 0, a = 0;
+      if (sh < 0) { a = Math.min(0.55, -sh * 1.6); } else { r = gg = b = 255; a = Math.min(0.3, sh * 1.2); }
+      if (Math.floor(h / 8) !== Math.floor(hl / 8) || Math.floor(h / 8) !== Math.floor(hu / 8)) { r = 70; gg = 55; b = 40; a = Math.max(a, 0.28); }
+      D[k * 4] = r; D[k * 4 + 1] = gg; D[k * 4 + 2] = b; D[k * 4 + 3] = a * 255;
+    }
+    sg.putImageData(img, 0, 0); g.imageSmoothingEnabled = true; g.drawImage(sc, 0, 0, N, N);
+  }
   g.strokeStyle = theme.path; g.lineCap = 'round'; g.lineJoin = 'round'; g.lineWidth = 7;
   for (const p of paths) { g.beginPath(); p.forEach((q, i) => (i ? g.lineTo(t(q[0]), tz(q[1])) : g.moveTo(t(q[0]), tz(q[1])))); g.stroke(); }
   // parks, blocks, streets
@@ -378,9 +431,14 @@ function drawMap(theme, terrain, paths, B, S, L, lakeR, city, springR) {
     if (b.type === 'park' || b.type === 'lakepark') { g.fillStyle = 'rgba(120,180,100,0.55)'; g.fillRect(t(b.bx0), tz(b.bz0), u(b.bx1 - b.bx0), u(b.bz1 - b.bz0)); }
     else if (b.built) { g.fillStyle = '#9a7f72'; g.fillRect(t(b.bx0), tz(b.bz0), u(b.bx1 - b.bx0), u(b.bz1 - b.bz0)); g.fillStyle = 'rgba(214,204,186,0.9)'; g.fillRect(t(b.bx0 + 10), tz(b.bz0 + 10), Math.max(0, u(b.bx1 - b.bx0 - 20)), Math.max(0, u(b.bz1 - b.bz0 - 20))); }
   }
+  if (ex.lvAt) for (const b of city.blocks) { // terraces: higher blocks lighter, lower blocks darker
+    const v = ex.lvAt((b.bx0 + b.bx1) / 2, (b.bz0 + b.bz1) / 2); if (!v) continue;
+    g.fillStyle = v > 0 ? `rgba(255,248,230,${Math.min(0.5, 0.17 * v)})` : `rgba(50,35,25,${Math.min(0.5, 0.22 * -v)})`; g.fillRect(t(b.bx0), tz(b.bz0), u(b.bx1 - b.bx0), u(b.bz1 - b.bz0));
+  }
   g.strokeStyle = '#efe6d2'; g.lineCap = 'butt';
   for (const s of city.streets) { g.lineWidth = Math.max(3, u(s.w)); g.beginPath(); g.moveTo(t(s.x0), tz(s.z0)); g.lineTo(t(s.x1), tz(s.z1)); g.stroke(); }
   g.fillStyle = '#efe6d2'; g.beginPath(); g.arc(t(city.MK[0]), tz(city.MK[1]), u(city.mkR), 0, 7); g.fill();
+  if (ex.walls && ex.walls.length) { g.strokeStyle = '#4a3a32'; g.lineWidth = 4; g.lineCap = 'round'; for (const [x0, z0, x1, z1] of ex.walls) { g.beginPath(); g.moveTo(t(x0), tz(z0)); g.lineTo(t(x1), tz(z1)); g.stroke(); } g.lineCap = 'butt'; }
   g.fillStyle = '#6ec3e8'; g.beginPath(); g.arc(t(L.lake[0]), tz(L.lake[1]), u(lakeR), 0, 7); g.fill(); g.beginPath(); g.arc(t(L.spring[0]), tz(L.spring[1]), u(springR), 0, 7); g.fill();
   g.fillStyle = 'rgba(40,70,40,0.38)'; for (const tr of S.trees) { g.beginPath(); g.arc(t(tr.x), tz(tr.z), u(2.8 * tr.s), 0, 7); g.fill(); }
   g.fillStyle = 'rgba(90,80,80,0.5)'; for (const r of S.rocks) { g.beginPath(); g.arc(t(r.x), tz(r.z), u(1.4 * r.s), 0, 7); g.fill(); }
