@@ -268,6 +268,7 @@ export class Game {
     (A.stations || []).forEach((st, i) => mk({ id: 'driver' + i, cast: 'folk', seed: 7300 + i * 31, staff: true, civ: 'driver', name: '御者', role: 'coach', station: i, pos: st.pos, face: st.face, talkR: 3 }));
     const nFolk = this.settings.quality === 'low' ? 9 : 16; const sets = A.wanderSets || [A.wander];
     for (let i = 0; i < nFolk; i++) { const w = sets[i % sets.length]; mk({ id: 'folk' + i, cast: 'folk', seed: this.floorN * 100 + i * 17 + 3, role: 'folk', pos: pick(w), wander: w }); }
+    (A.patrons || []).forEach((pt, i) => mk({ id: 'patron' + i, cast: 'folk', seed: this.floorN * 131 + i * 29 + 7, role: 'folk', pos: pt.pos, face: pt.face })); // adventurers inside the guild, the store and the inn
   }
   initZones() {
     const f = this.floorDef; this.zones = [];
@@ -837,10 +838,12 @@ export class Game {
       const td = Math.hypot(p.x - A.tower[0], p.z - A.tower[1]);
       if (A.towerGroup) A.towerGroup.visible = this.devFlag('reveal') || (A.towerGroup.visible ? td < 175 : td < 155); // the tower only shows up close
       if (!this.towerFound() && td < 140) this.discoverTower();
+      if (A.rooms) this.updateRooms(dt);
       if (A.lod) { const vis = this.settings.quality === 'low' ? 210 : this.settings.quality === 'mid' ? 270 : 340; for (const c of A.lod) { const dx = Math.max(c.x0 - p.x, 0, p.x - c.x1), dz = Math.max(c.z0 - p.z, 0, p.z - c.z1); c.g.visible = Math.hypot(dx, dz) < (c.d || vis * (c.k || (c.far ? 1.8 : 1))); } }
       if (this.duel) { const D = this.duel; D.t += dt; if (Math.hypot(p.x - D.c[0], p.z - D.c[1]) > 15 && !this.cutscene) { this.ui.toast('訓練場の外に出たため、決闘は棄権となった', 'warn'); this.endDuel(false); } }
       const nm = A.areaName(p.x, p.z); if (nm !== this.lastArea) { this.lastArea = nm; this.ui.areaName(nm); }
     } else {
+      this.cam.maxD = 99; this.cam.minD = 1.6;
       const nm = A.areaName(p.x, p.z); if (nm !== this.lastArea) { this.lastArea = nm; this.ui.areaName(nm); }
       // pre-boss story at the sanctuary
       const sc = A.sanct; const inSanct = !!sc && Math.abs(p.x - sc.x) < sc.w / 2 && Math.abs(p.z - sc.z) < sc.d / 2;
@@ -854,6 +857,17 @@ export class Game {
       if (this.boss && !this.boss.dead && !this.bossFight && A.inBossRoom(p.x, p.z) && !this.cutscene) this.startBossFight();
       A.light.position.set(p.x, 4.5, p.z);
     }
+  }
+  // walk-in buildings (v2.10): hide a shell while the camera is inside it, bring the camera closer indoors, and keep the
+  // warm room light in the nearest building
+  updateRooms(dt) {
+    const A = this.area, p = this.player, C = this.cam, cp = C.camera.position, pr = A.roomAt(p.x, p.z, 0.2);
+    for (const r of A.rooms) { if (!r.shell) continue; const dx = cp.x - r.x, dz = cp.z - r.z, lx = dx * r.c - dz * r.s, lz = dx * r.s + dz * r.c; r.shell.visible = !(Math.abs(lx) < r.w / 2 + 0.25 && Math.abs(lz) < r.d / 2 + 0.25 && cp.y < r.top); }
+    C.maxD = damp(C.maxD, pr ? 5.4 : 14, 3, dt); C.minD = pr ? 0.8 : 1.6;
+    const L = A.inLight; if (!L) return;
+    let best = null, bd = 1e9; for (const r of A.rooms) { const d = Math.hypot(p.x - r.x, p.z - r.z); if (d < bd) { bd = d; best = r; } }
+    if (best !== this.litRoom) { this.litRoom = best; L.intensity = 0; L.color.set(best.lightC); L.position.set(best.light[0], best.light[2], best.light[1]); }
+    L.intensity = damp(L.intensity, bd < 45 ? 9 : 0, 2.5, dt);
   }
   updateHazards(dt) {
     const p = this.player;

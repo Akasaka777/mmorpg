@@ -548,6 +548,66 @@ const out = process.argv[2] || '.';
   ok('v2.9.1 parry beats the blade from left to right; a caught blow follows through, a block recoils, a failed parry leaves an opening, no stamina breaks the guard', gp.beat[0] < -0.5 && gp.beat[1] > 0.1 && gp.r.block === 'guarded' && gp.r.blockT > 0.9 && gp.r.parry === 'parried' && gp.r.ok === 'parry_ok' && gp.r.open === 'hit' && gp.r.brk === 'guardbreak' && gp.r.brkAct === 'guard_break', JSON.stringify({ beat: gp.beat, r: gp.r }));
   const eyes = await ev(() => window.__AG.game.save.app.eyes);
   ok('v2.9.1 character creation: black eyes can be chosen', eyeSw.length === 6 && eyeSw[5] === '#26222b' && eyes === '#26222b', JSON.stringify({ eyeSw, eyes }));
+  // --- v2.10 dodge: running free = a dash where the stick points; from the guard = a step forward / back / to either side
+  const dg = await ev(() => {
+    const g = window.__AG.game, P = g.player, TC = g.area.townCenter; window.__AG.ui.menus.close(); g.input.mouse.right = false;
+    const run = (state, mv) => {
+      P.x = TC[0]; P.z = TC[1] - 36; P.face = 0; P.state = state; P.dodgeCd = 0; P.sta = 100; P.exhausted = false; P.lift = 0; P.vy = 0; P.anim.stop(); P.moveDir = mv;
+      const x0 = P.x, z0 = P.z, started = P.startDodge(), kind = P.dodgeKind, anim = P.anim.act.cur && P.anim.act.cur.name;
+      let t = 0; while (P.state === 'dodge' && t < 2) { P.update(1 / 60, null); t += 1 / 60; }
+      const dx = P.x - x0, dz = P.z - z0, d = Math.hypot(dx, dz);
+      for (let i = 0; i < 6; i++) P.update(1 / 60, null);
+      return { started, kind, anim, t: +t.toFixed(2), dist: +d.toFixed(2), along: +((dx * mv[0] + dz * mv[1]) / (d || 1)).toFixed(2), face: +P.face.toFixed(2), rec: (P.anim.act.cur && P.anim.act.cur.name) || null, state: P.state };
+    };
+    const o = { dash: run('move', [1, 0]), back: run('guard', [0, -1]), left: run('guard', [1, 0]), right: run('guard', [-1, 0]), fwd: run('guard', [0, 1]) };
+    P.state = 'move'; P.anim.stop(); return o;
+  });
+  ok('v2.10 dodge: a free dash turns to the stick and travels ~3.6 m; from the guard it steps back / left / right / forward keeping the facing', dg.dash.started && dg.dash.kind === 'f' && dg.dash.anim === 'dodge' && dg.dash.dist > 3.1 && dg.dash.dist < 4.2 && dg.dash.along > 0.98 && Math.abs(dg.dash.face - Math.PI / 2) < 0.15
+    && dg.back.kind === 'b' && dg.back.anim === 'dodge_b' && dg.back.dist > 2.5 && dg.back.dist < 3.5 && dg.back.along > 0.98 && Math.abs(dg.back.face) < 0.05
+    && dg.left.kind === 'l' && dg.left.anim === 'dodge_l' && dg.left.dist > 2.7 && dg.left.along > 0.98 && Math.abs(dg.left.face) < 0.05 && dg.right.kind === 'r' && dg.right.anim === 'dodge_r' && dg.right.dist > 2.7 && dg.right.along > 0.98
+    && dg.fwd.kind === 'f' && dg.fwd.anim === 'dodge', JSON.stringify(dg));
+  ok('v2.10 dodge: the landing and recovery keep playing after the dash when standing still', ['dash', 'back', 'left'].every((k) => dg[k].state === 'move' && dg[k].rec && dg[k].rec.startsWith('dodge')), JSON.stringify(Object.fromEntries(Object.entries(dg).map(([k, v]) => [k, v.rec]))));
+  // --- v2.10 walk-in buildings: through the doorway into the room, up to the person at the counter; walls hold, the camera stays under the ceiling
+  const wi = await ev(() => {
+    const g = window.__AG.game, A = g.area, P = g.player, out = {};
+    const who = { '冒険者ギルド': 'guild', '鍛冶屋': 'smith', 'よろず屋': 'shop', '宿屋': 'inn' };
+    for (const r of A.rooms) {
+      const ux = r.doorIn[0] - r.doorOut[0], uz = r.doorIn[1] - r.doorOut[1], l = Math.hypot(ux, uz);
+      P.x = r.doorOut[0] - ux / l * 4; P.z = r.doorOut[1] - uz / l * 4; const outside = !A.roomAt(P.x, P.z);
+      const npc = g.npcs.find((n) => n.role === who[r.name]);
+      let inside = false; for (let i = 0; i < 120; i++) { const dx = npc.x - P.x, dz = npc.z - P.z, d = Math.hypot(dx, dz); if (d < 1.2) break; const tx = inside ? npc.x : r.doorIn[0], tz = inside ? npc.z : r.doorIn[1], ex = tx - P.x, ez = tz - P.z, e = Math.hypot(ex, ez) || 1; P.moveBy(ex / e * 0.15, ez / e * 0.15); if (A.roomAt(P.x, P.z)) inside = true; }
+      const t = g.findInteract();
+      // the side wall from outside: walking into it does not get through
+      const sx = r.x + r.c * (r.w / 2 + 2), sz = r.z - r.s * (r.w / 2 + 2); P.x = sx; P.z = sz; for (let i = 0; i < 60; i++) P.moveBy(-r.c * 0.15, r.s * 0.15);
+      const blocked = !A.roomAt(P.x, P.z);
+      // camera: from the middle of the room, a ray straight up stops under the ceiling; out through a wall it stops at the wall
+      const up = A.col.raycast(r.x, 1.5, r.z, 0, 1, 0, 30), side = A.col.raycast(r.x, 1.5, r.z, r.c, 0, -r.s, 30);
+      out[r.name] = { outside, inside, npc: npc && npc.name, inRoom: !!npc && A.roomAt(npc.x, npc.z) === r, talk: !!t && t.obj === npc, dist: +Math.hypot(npc.x - P.x, npc.z - P.z).toFixed(2), blocked, up: +up.toFixed(2), ceil: r.ceil, side: +side.toFixed(2), hw: +r.hw.toFixed(2) };
+      P.x = r.doorIn[0]; P.z = r.doorIn[1];
+    }
+    const b = A.interact.find((i) => i.type === 'board'); out.board = !!b && (A.roomAt(b.pos[0], b.pos[1]) || {}).name;
+    out.patrons = g.npcs.filter((n) => n.id.startsWith('patron')).map((n) => (A.roomAt(n.x, n.z) || {}).name || 'out');
+    return out;
+  });
+  const rn = ['冒険者ギルド', '鍛冶屋', 'よろず屋', '宿屋'];
+  ok('v2.10 the guild, the smithy, the store and the inn are walked into through the door; the clerk inside can be talked to', rn.every((k) => wi[k] && wi[k].outside && wi[k].inside && wi[k].inRoom && wi[k].talk), JSON.stringify(rn.map((k) => [k, wi[k] && wi[k].inside, wi[k] && wi[k].talk, wi[k] && wi[k].dist])));
+  ok('v2.10 walls hold from outside; the camera stops under the ceiling and at the walls', rn.every((k) => wi[k].blocked && wi[k].up < wi[k].ceil - 1.5 + 0.2 && wi[k].up > 1 && wi[k].side < wi[k].hw + 0.3), JSON.stringify(rn.map((k) => [k, wi[k].blocked, wi[k].up, wi[k].side])));
+  ok('v2.10 the request board hangs in the guild; adventurers stand inside the guild, the store and the inn', wi.board === '冒険者ギルド' && wi.patrons.length >= 5 && wi.patrons.every((n) => n !== 'out'), JSON.stringify({ board: wi.board, patrons: wi.patrons }));
+  const wv = await ev(() => {
+    const g = window.__AG.game, A = g.area, P = g.player, r = A.rooms[0], C = g.cam;
+    P.x = r.x; P.z = r.z; P.state = 'move'; C.snap(P.pos); for (let i = 0; i < 40; i++) { g.updateRooms(1 / 30); C.update(1 / 30, P.pos, A.col, A.heightAt); }
+    const cp = C.camera.position, inShell = !r.shell.visible, camIn = !!A.roomAt(cp.x, cp.z, 0.3), camY = +cp.y.toFixed(2), light = +A.inLight.intensity.toFixed(2), name = A.areaName(P.x, P.z);
+    // a companion left outside comes in through the door
+    g.save.party = ['yukito']; g.spawnParty(); const c = g.party[0]; const ux = r.doorIn[0] - r.doorOut[0], uz = r.doorIn[1] - r.doorOut[1], l = Math.hypot(ux, uz);
+    c.x = r.doorOut[0] - ux / l * 3 + uz / l * 3; c.z = r.doorOut[1] - uz / l * 3 - ux / l * 3; c.farT = 0; let tIn = null;
+    for (let i = 0; i < 300; i++) { c.update(1 / 30); if (A.roomAt(c.x, c.z) === r) { tIn = +(i / 30).toFixed(1); break; } }
+    P.x = r.doorOut[0] + 3 * -ux / l; P.z = r.doorOut[1] + 3 * -uz / l; for (let i = 0; i < 60; i++) { g.updateRooms(1 / 30); C.update(1 / 30, P.pos, A.col, A.heightAt); }
+    const out = { shell: r.shell.visible, maxD: +C.maxD.toFixed(1), name2: A.areaName(P.x, P.z) };
+    g.save.party = []; g.spawnParty();
+    return { inShell, camIn, camY, ceil: r.ceil, light, name, tIn, out };
+  });
+  ok('v2.10 inside: the shell is hidden, the camera stays in the room under the ceiling, the room is lit and named; outside again the shell is back', wv.inShell && wv.camIn && wv.camY < wv.ceil && wv.light > 3 && wv.name.includes('冒険者ギルド') && wv.out.shell && wv.out.maxD > 9 && !wv.out.name2.includes('ギルド'), JSON.stringify(wv));
+  ok('v2.10 a party member left outside follows the player in through the door', wv.tIn !== null && wv.tIn < 8, JSON.stringify({ tIn: wv.tIn }));
   console.log(errs.join('\n') || 'no errors');
   console.log(fails ? `${fails} FAILED` : 'ALL PASSED');
   await b.close();

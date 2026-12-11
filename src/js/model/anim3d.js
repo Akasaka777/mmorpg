@@ -26,10 +26,11 @@ class Runner {
     const ev = c.def.events;
     if (ev) for (const k in ev) { const evs = Array.isArray(ev[k]) ? ev[k] : [ev[k]]; evs.forEach((e, i) => { const eu = this.u2(c, e); const id = k + i; if (!c.fired.has(id) && prev <= eu && u >= eu) { c.fired.add(id); c.onEvent && c.onEvent(k, i); } }); }
     if (u >= 1) { if (c.loop) { c.t -= c.dur; c.fired.clear(); u = c.t / c.dur; } else { this.cur = null; c.onEvent && c.onEvent('end'); return null; } }
+    if (c.fade) { c.fadeT -= dt; if (c.fadeT <= 0) { this.cur = null; c.onEvent && c.onEvent('end'); return null; } }
     c.u = u; return c;
   }
   // an action that starts from the pose it interrupts (c.from) needs no blend-in: its first key is that pose
-  weight(c) { if (c.loop) return 1; const d = c.def; return clamp(Math.min(c.from ? 1 : c.u / (d.blendIn ?? 0.06), (1 - c.u) / (d.blendOut ?? 0.16)), 0, 1); }
+  weight(c) { if (c.loop) return 1; const d = c.def; return clamp(Math.min(c.from ? 1 : c.u / (d.blendIn ?? 0.06), (1 - c.u) / (d.blendOut ?? 0.16)), 0, 1) * (c.fade ? EASE[0](clamp(c.fadeT / c.fade, 0, 1)) : 1); }
   sample(c, tr) { return evalTrack(tr, c.map ? this.pt(c, c.u) : c.u); }
 }
 
@@ -44,7 +45,7 @@ function evalK(tr, u, v0, vN) {
   for (let i = 0; i < n - 1; i++) { const b = tr[i + 1]; if (u <= b[0]) { const a = tr[i]; const k = (u - a[0]) / Math.max(1e-6, b[0] - a[0]); const va = val(i); return va + (val(i + 1) - va) * EASE[b[2] || 0](k); } }
   return val(n - 1);
 }
-const SCALED = (k) => k === 'rootX' || k === 'rootY' || k.startsWith('foot') || k.startsWith('lift');
+const SCALED = (k) => k === 'rootX' || k === 'rootY' || k.startsWith('foot') || k.startsWith('lift') || k.startsWith('side');
 const SPECIAL = { aim: 1, ik: 1, ikL: 1, two: 1, shR: 1, shF: 1, shU: 1 };
 // sheathe / draw motion set per weapon type, the off hand's place on a two-handed grip (weapon-local y)
 const MOTION_SET = { sword: 'sword', katana: 'katana', rapier: 'rapier', dagger: 'dagger', mace: 'mace', hammer: 'mace', axe: 'mace', club: 'mace', great: 'great', cursed: 'great', spear: 'spear', staff: 'spear' };
@@ -194,6 +195,8 @@ export class HumanoidAnimator {
     w.scale.set(1, 1, 1);
   }
   stop() { this.act.cur = null; }
+  // let the current action go over t seconds (its pose blends into whatever the body does now)
+  fade(t = 0.12) { const c = this.act.cur; if (c && !c.fade) { c.fade = t; c.fadeT = t; } }
   get acting() { return !!this.act.cur; }
   hurt(k = 1) { this.hurtT = Math.min(1, k); }
   // a blow taken on the guard: the arms give a little and the body rocks back, then the guard settles again
@@ -223,6 +226,7 @@ export class HumanoidAnimator {
       weapon: 0, rootY: -0.008 * s + br * 0.002 * s, rootX: 0, pelvis: br * 0.006, handYaw: ST.yaw * aw,
       footF: 0.06 * s, footB: -0.06 * s, liftF: 0, liftB: 0, pitchF: 0, pitchB: 0, toeF: 0, toeB: 0,
       twist: 0, armZ: lerp(0.12, ST.z, aw) + Math.sin(w - 0.2) * 0.02, armLZ: 0.12 + Math.sin(w - 0.9) * 0.02, hipYaw: 0, hipRoll: 0, hipX: 0, hipTurn: 0, spinW: 0, spinY: 0,
+      sideF: 0, sideB: 0, lean: 0, // feet out to the side (+ = to the right), the upper body leaning sideways (+ = to the right)
     };
     ch.weapon = aimWeapon(ch, ST.W + Math.sin(w - 1.0) * 0.04);
     // ---- locomotion: a gait cycle that blends from a walk (long stance, heel strike, rolling over the foot) to a run
@@ -322,7 +326,7 @@ export class HumanoidAnimator {
       if (T.ik) ikR = evalK(T.ik, u) * wg; if (T.ikL) ikL = evalK(T.ikL, u) * wg; if (T.two) twoOv = evalK(T.two, u);
       // a shield's parry moves the raised shield (offsets to the guard's off-hand target, [right, forward, up])
       if (T.shF) this.offAdd.set(-evalK(T.shR, u), evalK(T.shU, u), evalK(T.shF, u)).multiplyScalar(wg); else this.offAdd.set(0, 0, 0);
-      if (D.sw) this.evalSwing(c, D, u, wg);
+      if (D.sw) this.evalSwing(c, D, u, D.swArm ? wg * this.armW : wg); // swArm: only with the weapon in hand (put away, the arms swing free)
       if (D.spin) { const [s0, s1, n] = D.spin; const uu = c.u; if (uu > s0 && uu < s1) yaw = ((uu - s0) / (s1 - s0)) * TAU * Math.ceil(n / 2); }
     }
     if (!c || !c.def.sw) this.swW = 0;
@@ -348,20 +352,23 @@ export class HumanoidAnimator {
     // the pelvis turns first in a swing (hipTurn) and the chest follows (twist = the shoulders' total turn)
     const hipYaw = walkTwist + ch.hipTurn, tw = ch.twist - ch.hipTurn;
     b.hips.rotation.set(-ch.pelvis, hipYaw, ch.hipRoll);
-    b.spine.rotation.set(-ch.torso * 0.55, -walkTwist * 1.5 + tw * 0.6, -ch.hipRoll * 0.6);
-    b.chest.rotation.set(-ch.torso * 0.45, -walkTwist * 0.25 + tw * 0.4, -ch.hipRoll * 0.3);
-    b.neck.rotation.set(-ch.head * 0.35, -ch.twist * 0.3 + this.look * 0.4 + walkTwist * 0.35, 0);
+    b.spine.rotation.set(-ch.torso * 0.55, -walkTwist * 1.5 + tw * 0.6, -ch.hipRoll * 0.6 + ch.lean * 0.55);
+    b.chest.rotation.set(-ch.torso * 0.45, -walkTwist * 0.25 + tw * 0.4, -ch.hipRoll * 0.3 + ch.lean * 0.4);
+    b.neck.rotation.set(-ch.head * 0.35, -ch.twist * 0.3 + this.look * 0.4 + walkTwist * 0.35, -ch.lean * 0.45);
     b.head.rotation.set(-ch.head * 0.65 + (1 - ww) * Math.sin(w * 0.5) * 0.02, -ch.twist * 0.3 + this.look * 0.6 + walkTwist * 0.4, Math.sin(w * 0.7 + 1) * 0.02 * (1 - ww));
     b.armR.rotation.set(-ch.upperArmF, 0, -ch.armZ); b.foreR.rotation.set(-ch.foreArmF, 0, 0); b.handR.rotation.set(0, ch.handYaw + ch.spinY, 0);
     b.armL.rotation.set(-ch.upperArmB, 0, ch.armLZ); b.foreL.rotation.set(-ch.foreArmB, 0, 0);
     // legs: 2-bone IK in the sagittal (z, y) plane; the foot pitches (heel strike / push-off) and the toes bend
     if (!M.longSkirt) {
       const hipH = R(b.hips).y + ch.rootY + (b.thighR.userData.rest.y);
-      for (const [side, f, lift, pitch, toe] of [['R', ch.footF, ch.liftF, ch.pitchF, ch.toeF], ['L', ch.footB, ch.liftB, ch.pitchB, ch.toeB]]) {
+      for (const [side, f, lift, pitch, toe, lat] of [['R', ch.footF, ch.liftF, ch.pitchF, ch.toeF, ch.sideF], ['L', ch.footB, ch.liftB, ch.pitchB, ch.toeB, ch.sideB]]) {
         const th = b['thigh' + side], sn = b['shin' + side], ft = b['foot' + side], tb = b['toe' + side];
         const L1 = M.thigh, L2 = M.shin;
         const sd = side === 'R' ? -1 : 1, hx = Math.abs(th.userData.rest.x);
         let dz = f - ch.rootX + sd * hx * Math.sin(hipYaw), dy = (lift + M.footH) - (hipH + sd * hx * Math.sin(ch.hipRoll)); // foot target relative to the (yawed, rolled) hip joint
+        // a foot placed out to the side (sideF / sideB, + = right; model +x is the left): the leg's plane swings out about
+        // the hip (abduction ab) and the sagittal IK below works within that plane
+        const dx = -(lat || 0), ab = dx ? Math.atan2(dx, -dy) : 0; if (dx) dy = -Math.hypot(dx, dy);
         let D = Math.hypot(dz, dy); const maxD = (L1 + L2) * 0.999; if (D > maxD) { dz *= maxD / D; dy *= maxD / D; D = maxD; } D = Math.max(D, Math.abs(L1 - L2) + 0.01);
         const ux = dz / D, uy = dy / D; const aa = (L1 * L1 - L2 * L2 + D * D) / (2 * D); const hh = Math.sqrt(Math.max(0, L1 * L1 - aa * aa));
         const kz = ux * aa - uy * hh, ky = uy * aa + ux * hh; // knee forward
@@ -369,9 +376,9 @@ export class HumanoidAnimator {
         const shinAng = Math.atan2(dz - kz, -(dy - ky)) - thighAng;
         const hipPitch = -ch.pelvis;
         const inward = (side === 'R' ? -1 : 1) * (0.02 - 0.05 * ra * ww); // running feet land closer to the midline
-        th.rotation.set(-thighAng - hipPitch, -hipYaw * 0.6, inward - ch.hipRoll);
+        th.rotation.order = 'ZXY'; th.rotation.set(-thighAng - hipPitch, -hipYaw * 0.6, inward - ch.hipRoll + ab);
         sn.rotation.set(-shinAng, 0, 0);
-        ft.rotation.set(thighAng + shinAng - pitch, 0, 0);
+        ft.rotation.set(thighAng + shinAng - pitch, 0, -ab);
         if (tb) tb.rotation.set(-toe, 0, 0);
         if (dead) { th.rotation.x -= 0.6 * dead; sn.rotation.x += 0.9 * dead; }
       }

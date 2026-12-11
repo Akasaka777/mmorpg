@@ -13,7 +13,7 @@ export function box(w, h, d, tile = 4) {
   for (let f = 0; f < 6; f++) for (let k = 0; k < 4; k++) { const i = f * 4 + k; uv.setXY(i, uv.getX(i) * dims[f][0] / tile, uv.getY(i) * dims[f][1] / tile); }
   return g;
 }
-function cyl(r0, r1, h, seg = 12, tile = 4) {
+export function cyl(r0, r1, h, seg = 12, tile = 4) {
   const g = new THREE.CylinderGeometry(r1, r0, h, seg, 1);
   const uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * (Math.PI * 2 * Math.max(r0, r1)) / tile, uv.getY(i) * h / tile);
   return g;
@@ -83,53 +83,8 @@ export class Builder {
     const s = this.piece(group, new THREE.BoxGeometry(2.6, 0.98, 0.12), [m, m, m, m, m, m].map((mm, i) => (i === 4 || i === 5 ? mm : toonMat({ color: 0x3a2a22 }))), x, y, z, ry, { ot: 0.03 });
     return s;
   }
-  guild(x, y, z, ry) {
-    const g = this.house(0, 0, 0, 0, { w: 12, d: 9, h: 4.4, floors: 2, roof: '#3d5a9a', roofH: 4.6 });
-    this.root.remove(g); this.colliders.pop();
-    const stoneM = toonMat({ map: T.stoneBlocks(this.theme.stone) });
-    // porch with pillars
-    for (const px of [-3.2, 3.2]) this.piece(g, cyl(0.35, 0.3, 3.6, 10, 2), stoneM, px, 2.8, 5.6);
-    const roofM = toonMat({ map: T.roofTiles('#3d5a9a') });
-    const pr = gableRoof(3.4, 8.4, 1.3, 0.3); this.piece(g, pr.roof, roofM, 0, 4.6, 5.4, 0);
-    this.sign(g, '冒険者ギルド', 'crest', '#2f4a8a', 0, 6.1, 4.62);
-    const banner = toonMat({ map: T.bannerTex('#2f4a8a'), side: THREE.DoubleSide, noCache: true });
-    for (const bx of [-5, 5]) this.piece(g, new THREE.PlaneGeometry(1.2, 3), banner, bx, 6.6, 4.56, 0, { outline: false });
-    this.place(g, x, y, z, ry);
-    this.collideBox(x, z, 6.3, 4.8, ry, { h: 14 });
-    return g;
-  }
   // local -> world helper for rotated buildings
   lw(x, z, ry, dx, dz) { const c = Math.cos(ry), s = Math.sin(ry); return [x + dx * c + dz * s, z - dx * s + dz * c]; }
-  smithy(x, y, z, ry) {
-    const th = this.theme; const g = new THREE.Group();
-    const stoneM = toonMat({ map: T.stoneBlocks(shadeOf(th.stone, 0.06), 'dark') });
-    const roofM = toonMat({ map: T.roofTiles('#7a4a3a') });
-    const woodM = toonMat({ map: T.woodPlanks('#8a5a3a') });
-    // back building (z -5..0), open workshop under a canopy in front (z 0..4.5)
-    this.piece(g, box(9, 4.8, 5, 3), stoneM, 0, 2.4, -2.5);
-    const r = gableRoof(5, 9, 2.6, 0.6); this.piece(g, r.roof, roofM, 0, 4.8, -2.5, Math.PI / 2, { ot: 0.06 }); this.piece(g, r.gable, stoneM, 0, 4.8, -2.5, Math.PI / 2, { outline: false });
-    this.piece(g, box(1.4, 5, 1.4, 2), stoneM, 3.0, 6.6, -3.5);
-    for (const px of [-4.2, 4.2]) this.piece(g, box(0.35, 3.6, 0.35, 2), woodM, px, 1.8, 4.3);
-    const cr = gableRoof(4.8, 9.2, 1.0, 0.3); this.piece(g, cr.roof, roofM, 0, 3.6, 2.15, 0);
-    this.piece(g, box(9.2, 0.2, 0.3, 2), woodM, 0, 3.55, 4.3);
-    // forge against the back wall (left), anvil in the middle, tool rack (right)
-    this.piece(g, box(2.4, 1.3, 1.6, 2), stoneM, -2.8, 0.65, 0.9);
-    this.piece(g, box(1.0, 2.6, 0.9, 2), stoneM, -2.8, 2.2, 0.4);
-    const fire = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.25, 1.0), new THREE.MeshBasicMaterial({ color: 0xff8a3a })); fire.position.set(-2.8, 1.35, 0.95); g.add(fire);
-    const anvilM = toonMat({ color: 0x4a4e58 });
-    this.piece(g, box(0.5, 0.6, 0.5, 1), woodM, 0.6, 0.3, 2.2); this.piece(g, box(1.1, 0.35, 0.5, 1), anvilM, 0.6, 0.78, 2.2);
-    this.piece(g, box(1.8, 1.8, 0.2, 1), woodM, 3.0, 1.2, 0.2);
-    for (let i = 0; i < 3; i++) this.piece(g, box(0.08, 0.9, 0.08, 1), anvilM, 2.4 + i * 0.5, 1.4, 0.35, 0, { ot: 0.02 });
-    this.sign(g, '鍛冶屋', 'hammer', '#7a3a2a', 0, 4.4, 4.5);
-    this.anims.push({ type: 'forge', pos: new THREE.Vector3(-2.8, 1.5, 0.95), group: g });
-    this.place(g, x, y, z, ry);
-    const [bx, bz] = this.lw(x, z, ry, 0, -2.5); this.collideBox(bx, bz, 4.6, 2.6, ry, { h: 12 });
-    const [fx, fz] = this.lw(x, z, ry, -2.8, 0.9); this.collideBox(fx, fz, 1.3, 0.9, ry, { h: 3, camera: false });
-    const [ax, az] = this.lw(x, z, ry, 0.6, 2.2); this.collideCircle(ax, az, 0.6);
-    const [rx2, rz2] = this.lw(x, z, ry, 3.0, 0.2); this.collideBox(rx2, rz2, 1.0, 0.2, ry, { h: 2, camera: false });
-    for (const px of [-4.2, 4.2]) { const [qx, qz] = this.lw(x, z, ry, px, 4.3); this.collideCircle(qx, qz, 0.3); }
-    return { group: g, npc: this.lw(x, z, ry, 0.6, 1.3), npcFace: this.lw(x, z, ry, 0.6, 6) };
-  }
   chapel(x, y, z, ry) {
     const th = this.theme; const g = new THREE.Group();
     const wallM = toonMat({ map: T.stoneBlocks(lightOf(th.stone, 0.08), 'chapel') }); const roofM = toonMat({ map: T.roofTiles('#4a5a8a') });
@@ -176,30 +131,6 @@ export class Builder {
   tent(x, y, z, ry, color = 0xc8a070) { const g = new THREE.Group(); const m = toonMat({ color }); const geo = new THREE.ConeGeometry(2.2, 2.6, 4); this.piece(g, geo, m, 0, 1.3, 0, Math.PI / 4); this.place(g, x, y, z, ry); this.collideCircle(x, z, 1.7); }
   campfire(x, y, z) { const g = new THREE.Group(); const st = toonMat({ color: 0x7a7a80 }); for (let i = 0; i < 7; i++) { const a = (i / 7) * Math.PI * 2; this.piece(g, new THREE.IcosahedronGeometry(0.22, 0), st, Math.cos(a) * 0.7, 0.12, Math.sin(a) * 0.7, 0, { ot: 0.02 }); } const logM = toonMat({ color: 0x6a4a32 }); for (let i = 0; i < 3; i++) this.piece(g, box(0.15, 0.15, 1.1, 1), logM, 0, 0.15, 0, i * 1.05, { ot: 0.02 }); this.anims.push({ type: 'forge', pos: new THREE.Vector3(0, 0.4, 0), group: g }); const f = new THREE.Mesh(new THREE.ConeGeometry(0.35, 0.8, 6), new THREE.MeshBasicMaterial({ color: 0xffa040 })); f.position.y = 0.55; g.add(f); this.place(g, x, y, z); this.collideCircle(x, z, 0.9); }
   arch(x, y, z, ry) { const g = new THREE.Group(); const m = toonMat({ map: T.stoneBlocks(this.theme.stone, 'ruin') }); for (const s of [-1, 1]) this.piece(g, box(1.2, 5, 1.2, 2), m, s * 2.2, 2.5, 0); this.piece(g, box(5.8, 1.0, 1.4, 2), m, 0, 5.4, 0, 0, { rz: 0.05 }); this.place(g, x, y, z, ry); for (const s of [-1, 1]) { const [qx, qz] = this.lw(x, z, ry, s * 2.2, 0); this.collideBox(qx, qz, 0.6, 0.6, ry, { h: 6 }); } }
-  shop(x, y, z, ry) {
-    const g = this.house(0, 0, 0, 0, { w: 8, d: 6.5, h: 4.2, roof: '#c87a3a', chimney: false });
-    this.root.remove(g); this.colliders.pop();
-    const woodM = toonMat({ map: T.woodPlanks('#9a6a45') });
-    const awnA = toonMat({ color: 0xe8505a }), awnB = toonMat({ color: 0xfff4e0 });
-    for (let i = 0; i < 6; i++) this.piece(g, box(1.33, 0.12, 2.4, 1), i % 2 ? awnB : awnA, -3.33 + i * 1.33, 3.5, 4.3, 0, { rx: 0.35, ot: 0.03 });
-    this.piece(g, box(6, 1.1, 1.2, 2), woodM, 0, 0.55, 4.2);
-    // goods on the counter
-    const colors = [0xe8505a, 0x5aa0e8, 0x7ad06a, 0xf0c050];
-    for (let i = 0; i < 6; i++) { const b = this.piece(g, new THREE.CylinderGeometry(0.16, 0.2, 0.42, 8), toonMat({ color: colors[i % 4] }), -2.3 + i * 0.9, 1.32, 4.1, 0, { ot: 0.02 }); b.castShadow = false; }
-    this.sign(g, 'よろず屋', 'potion', '#8a3a4a', 0, 5.6, 3.35);
-    this.place(g, x, y, z, ry);
-    this.collideBox(x, z, 4.2, 3.5, ry, { h: 10 });
-    this.collideBox(x + Math.sin(ry) * 4.2, z + Math.cos(ry) * 4.2, 3.1, 0.7, ry, { h: 2, camera: false });
-    return g;
-  }
-  inn(x, y, z, ry) {
-    const g = this.house(0, 0, 0, 0, { w: 10, d: 7, h: 4.2, floors: 2, roof: '#5a8a4a' });
-    this.root.remove(g); this.colliders.pop();
-    this.sign(g, '宿屋', 'bed', '#3a6a4a', 0, 4.4, 3.62);
-    this.place(g, x, y, z, ry);
-    this.collideBox(x, z, 5.2, 3.7, ry, { h: 14 });
-    return g;
-  }
   fountain(x, y, z) {
     const g = new THREE.Group(); const stoneM = toonMat({ map: T.stoneBlocks(this.theme.stone) });
     this.piece(g, cyl(3.4, 3.4, 0.8, 24, 2), stoneM, 0, 0.4, 0);

@@ -35,7 +35,9 @@ export class Companion extends Actor {
     let speed = 0;
     // stay with the player (teleport if left far behind, e.g. after a dash or warp)
     const dP = this.distTo(p);
-    if (dP > 40) { const a = p.face + Math.PI + (this.slot ? 0.7 : -0.7); this.x = p.x + Math.sin(a) * 2.5; this.z = p.z + Math.cos(a) * 2.5; [this.x, this.z] = g.area.col.resolve(this.x, this.z, this.radius); }
+    const pr = g.area.roomAt ? g.area.roomAt(p.x, p.z) : null; // the player is inside a walk-in building (v2.10)
+    this.farT = dP > 9 ? (this.farT || 0) + dt : 0; // stuck behind a wall for a while: catch up
+    if (dP > 40 || this.farT > 4) { this.farT = 0; const a = p.face + Math.PI + (this.slot ? 0.7 : -0.7); this.x = p.x + Math.sin(a) * 2.5; this.z = p.z + Math.cos(a) * 2.5; if (pr) [this.x, this.z] = g.area.clampIn(pr, this.x, this.z, 0.7); [this.x, this.z] = g.area.col.resolve(this.x, this.z, this.radius); }
     if (!this.target || this.target.dead || this.target.state === 'dormant' || Math.hypot(this.target.x - p.x, this.target.z - p.z) > 18) this.target = g.cutscene ? null : this.pickTarget();
     const t = this.target;
     // allies put their weapons away when nothing is around for 5 s and draw them again when a fight starts
@@ -56,9 +58,11 @@ export class Companion extends Actor {
       }
     } else {
       // follow formation behind the player
-      const a = p.face + Math.PI + (this.slot ? 0.75 : -0.75); const fx = p.x + Math.sin(a) * 2.6, fz = p.z + Math.cos(a) * 2.6;
+      const a = p.face + Math.PI + (this.slot ? 0.75 : -0.75); let fx = p.x + Math.sin(a) * 2.6, fz = p.z + Math.cos(a) * 2.6;
+      if (pr) [fx, fz] = g.area.clampIn(pr, fx, fz, 0.7);
+      let via = false; if (g.area.route) { const w = g.area.route(this.x, this.z, fx, fz); via = w[0] !== fx || w[1] !== fz; [fx, fz] = w; } // in and out through the doorway
       const dx = fx - this.x, dz = fz - this.z, d = Math.hypot(dx, dz);
-      if (d > 1.2 && !this.anim.acting) { this.turnTo(Math.atan2(dx, dz), 8, dt); speed = Math.min(p.stats.moveSpeed * (p.sprinting ? 1.6 : 1.15), d * 2.4); this.moveBy(this.dirX() * speed * dt, this.dirZ() * speed * dt); }
+      if (d > (via ? 0.3 : 1.2) && !this.anim.acting) { this.turnTo(Math.atan2(dx, dz), 8, dt); speed = Math.min(p.stats.moveSpeed * (p.sprinting ? 1.6 : 1.15), via ? Math.max(3, d * 2.4) : d * 2.4); this.moveBy(this.dirX() * speed * dt, this.dirZ() * speed * dt); }
       else this.turnTo(p.face, 3, dt);
     }
     this.barkT -= dt;

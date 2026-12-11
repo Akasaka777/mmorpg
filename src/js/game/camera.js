@@ -9,6 +9,7 @@ export class CameraRig {
     this.target = new THREE.Vector3(); this.smooth = new THREE.Vector3(); this.inited = false;
     this.sens = 1; this.invertY = false; this.shakeAmt = 0; this.shakeScale = 1;
     this.focus = null; // cutscene override {pos, dist, yaw, pitch}
+    this.minD = 1.6; this.maxD = 99; // indoors (v2.10) the camera comes closer
   }
   snap(pos, yaw) { this.smooth.copy(pos); if (yaw !== undefined) this.yaw = yaw; this.inited = true; this.curDist = this.dist; }
   input(input, dt) {
@@ -26,7 +27,7 @@ export class CameraRig {
     const k = f ? 3.2 : 11;
     this.smooth.x = damp(this.smooth.x, tgt.x, k, dt); this.smooth.z = damp(this.smooth.z, tgt.z, k, dt);
     this.smooth.y = damp(this.smooth.y, tgt.y, f ? 3 : 6, dt);
-    let yaw = this.yaw, pitch = this.pitch, dist = this.distTarget;
+    let yaw = this.yaw, pitch = this.pitch, dist = f ? this.distTarget : Math.min(this.distTarget, this.maxD);
     // looking up: below ~0 the camera stops descending, comes closer and tilts its view upward instead
     let tilt = 0;
     if (!f && pitch < 0.02) { tilt = 0.02 - pitch; pitch = 0.02; dist *= 1 - Math.min(0.4, tilt * 0.6); }
@@ -34,7 +35,7 @@ export class CameraRig {
     const head = new THREE.Vector3(this.smooth.x, this.smooth.y + (f && f.height !== undefined ? f.height : 1.35), this.smooth.z);
     const dir = new THREE.Vector3(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
     let want = dist;
-    if (col) { const hit = col.raycast(head.x, head.y, head.z, dir.x, dir.y, dir.z, dist + 0.4); want = Math.max(1.6, Math.min(dist, hit - 0.4)); }
+    if (col) { const hit = col.raycast(head.x, head.y, head.z, dir.x, dir.y, dir.z, dist + 0.4); want = Math.max(f ? 1.6 : this.minD, Math.min(dist, hit - 0.4)); }
     // never clip into walls: pull in instantly, ease out slowly
     this.curDist = want < this.curDist ? want : damp(this.curDist, want, 3, dt); // snap in front of walls at once, ease back out
     const pos = head.clone().addScaledVector(dir, this.curDist);

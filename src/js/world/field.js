@@ -9,6 +9,7 @@ import { RNG, clamp, smoothstep, lerp } from '../core/util.js';
 import { THEMES } from '../data/themes.js';
 import { Terrain, islandUnderside, Scatter, distToPath } from './nature.js';
 import { Builder } from './buildings.js';
+import { Halls } from './interiors.js';
 import { CollisionWorld } from './collision.js';
 import { makeRelief } from './relief.js';
 import { planTerraces } from './terraces.js';
@@ -162,11 +163,14 @@ export function buildField(floor, quality = 'high') {
   B.fountain(TC[0], 0, TC[1]);
   const T2 = (dx, dz) => [TC[0] + dx * mx, TC[1] + dz];
   const ang = (a) => (mx < 0 ? -a : a);
-  const gPos = T2(-19, -4), sPos = T2(20, -5), shPos = T2(14, 15), innPos = T2(-15, 16), tgPos = T2(0, 10), chPos = T2(-24, -27), arPos = T2(27, -24);
-  B.guild(gPos[0], 0, gPos[1], ang(Math.PI / 2));
-  const smith = B.smithy(sPos[0], 0, sPos[1], ang(-Math.PI / 2));
-  B.shop(shPos[0], 0, shPos[1], ang(-Math.PI * 0.78));
-  B.inn(innPos[0], 0, innPos[1], ang(Math.PI * 0.78));
+  const tgPos = T2(0, 10), chPos = T2(-24, -27), arPos = T2(27, -24);
+  // v2.10: the guild, the smithy, the general store and the inn are walk-in buildings (front facing the plaza)
+  const halls = new Halls(theme, rng);
+  const backOff = (p, a, k) => [p[0] - Math.sin(a) * k, p[1] - Math.cos(a) * k];
+  { const a = ang(Math.PI / 2), p = T2(-20.5, -4); halls.guild(p[0], p[1], a); }
+  { const a = ang(-Math.PI / 2), p = T2(20, -5); halls.smithy(p[0], p[1], a); }
+  { const a = ang(-Math.PI * 0.78), p = backOff(T2(14, 15), a, 1.25); halls.shop(p[0], p[1], a); }
+  { const a = ang(Math.PI * 0.78), p = backOff(T2(-15, 16), a, 1.5); halls.inn(p[0], p[1], a); }
   B.teleportGate(tgPos[0], 0, tgPos[1], 0);
   B.chapel(chPos[0], 0, chPos[1], ang(Math.PI / 2));
   B.arena(arPos[0], 0, arPos[1], 15, 13);
@@ -174,12 +178,11 @@ export function buildField(floor, quality = 'high') {
   const houses = [[-36, 6, 1.57], [36, 8, -1.57], [-30, 20, 2.0], [30, 22, -2.0], [-12, 33, 3.14], [12, 34, 3.14], [-25, 33, 2.6], [25, 34, -2.6], [-38, -10, 1.3], [38, -10, -1.3], [-12, -38, 0.2], [14, -38, -0.2], [-35, -26, 0.9], [37, 22, -1.9]];
   for (const [dx, dz, a] of houses) { const p = T2(dx, dz); B.house(p[0], 0, p[1], ang(a), { w: rng.range(6, 7.5), d: rng.range(5.5, 6.5), floors: rng.chance(0.45) ? 2 : 1 }); }
   B.wallRing(TC[0], TC[1], townR, [[-Math.PI / 2, 0.12], [0, 0.11], [Math.PI, 0.11], [Math.PI / 2, 0.12]], 0, H);
-  for (const [dx, dz] of [[-4, -16], [4, -16], [-4, -28], [4, -28], [-10, 6], [10, 6], [16, -4], [-16, -4], [18, 4], [-18, 4], [4.5, 24]]) { const p = T2(dx, dz); B.lamp(p[0], 0, p[1]); }
-  for (const [dx, dz] of [[-11, -9], [13, 9], [17, 2], [-26, 12], [26, 14]]) { const p = T2(dx, dz); B.barrel(p[0], 0, p[1]); }
-  for (const [dx, dz, a] of [[19, 3, 0.3], [-20, 9, 0.2], [20, 5.4, 0.8], [-27, 14, 0.5]]) { const p = T2(dx, dz); B.crate(p[0], 0, p[1], a); }
-  const boardPos = T2(-12, -8); B.board(boardPos[0], 0, boardPos[1], ang(Math.PI / 2));
-  for (const [dx, dz, a] of [[7, -6, 2.2], [-7, 6, -1.0], [9, 9, 0.6]]) { const p = T2(dx, dz); B.bench(p[0], 0, p[1], a); }
-  { const p = T2(-26, -6); B.well(p[0], 0, p[1]); }
+  for (const [dx, dz] of [[-4, -16], [4, -16], [-4, -28], [4, -28], [-10, 6], [10, 6], [12.6, -9.8], [-12.6, -9.8], [12.6, -0.2], [-12.6, 1.8], [4.5, 24]]) { const p = T2(dx, dz); B.lamp(p[0], 0, p[1]); }
+  for (const [dx, dz] of [[-11, -10.5], [13, 9], [16.4, 3.4], [-26, 12], [26, 14]]) { const p = T2(dx, dz); B.barrel(p[0], 0, p[1]); }
+  for (const [dx, dz, a] of [[19, 3.7, 0.3], [-20, 9, 0.2], [20, 5.4, 0.8], [-27, 14, 0.5]]) { const p = T2(dx, dz); B.crate(p[0], 0, p[1], a); }
+  for (const [dx, dz, a] of [[7, -6, 2.2], [-7, 6, -1.0], [6.5, 13.5, 0.6]]) { const p = T2(dx, dz); B.bench(p[0], 0, p[1], a); }
+  { const p = T2(-29.5, -8); B.well(p[0], 0, p[1]); }
   // ---------------- streets (merged cobble strips; UVs in metres so one texture tile = 4 m)
   const streets = [];
   const strip = (x0, z0, x1, z1, w, y) => { streets.push({ x0, z0, x1, z1, w, y }); };
@@ -291,6 +294,10 @@ export function buildField(floor, quality = 'high') {
   const addBatch = (Bx, box) => { const g = Bx.batch(); group.add(g); addCols(Bx.colliders); if (box) lod.push({ g, ...box }); return g; };
   addCols(B.colliders);
   addBatch(BW); addBatch(BC, { x0: -70, x1: 70, z0: 260, z1: 400, far: true });
+  // walk-in buildings: each shell on its own (hidden while the camera is inside it), all rooms in one batch
+  for (const hb of halls.list) hb.room.shell = addBatch(hb.BS);
+  addBatch(halls.inner, { x0: TC[0] - 50, x1: TC[0] + 50, z0: TC[1] - 50, z1: TC[1] + 50, d: 110 });
+  const inLight = new THREE.PointLight(0xffc890, 0, 15, 1.2); inLight.position.set(TC[0], 3.5, TC[1]); group.add(inLight);
   for (const ch of chunkB.values()) addBatch(ch.B, { x0: ch.x0, x1: ch.x1, z0: ch.z0, z1: ch.z1 });
   const towerGroup = addBatch(BT);
   let wallLines = [];
@@ -370,8 +377,8 @@ export function buildField(floor, quality = 'high') {
   const stallAt = (k, r) => { const a = (k / 8) * Math.PI * 2 + Math.PI / 8; return [MK[0] + Math.cos(a) * r, MK[1] + Math.sin(a) * r]; };
   // ---------------- interactables, NPC spots, chests
   const npcSpots = {
-    mira: { pos: T2(-14, -4), face: TC }, garrd: { pos: smith.npc, face: smith.npcFace, work: true }, elna: { pos: T2(10.6, 11.6), face: TC },
-    inn: { pos: T2(-11.6, 12.6), face: TC }, priest: { pos: T2(-24, -19.5), face: T2(-24, -5) }, trainer: { pos: T2(18.4, -15.6), face: T2(27, -24) },
+    mira: halls.spots.mira, garrd: halls.spots.garrd, elna: halls.spots.elna,
+    inn: halls.spots.inn, priest: { pos: T2(-24, -19.5), face: T2(-24, -5) }, trainer: { pos: T2(18.4, -15.6), face: T2(27, -24) },
     guardN: { pos: [-4.8, WALL_Z + 7], face: [0, WALL_Z - 40] }, guardN2: { pos: [4.8, WALL_Z + 7], face: [0, WALL_Z - 40] },
     guardE: { pos: [TC[0] + 50 * mx, TC[1] - 4], face: [TC[0] + 80 * mx, TC[1]] }, guardW: { pos: [TC[0] - 50 * mx, TC[1] + 4], face: [TC[0] - 80 * mx, TC[1]] },
     castleL: { pos: [castle.gate[0] - 7, castle.gate[1]], face: [castle.gate[0] - 7, castle.gate[1] - 30] }, castleR: { pos: [castle.gate[0] + 7, castle.gate[1]], face: [castle.gate[0] + 7, castle.gate[1] - 30] },
@@ -380,7 +387,7 @@ export function buildField(floor, quality = 'high') {
   };
   const interact = [
     { id: 'gate', type: 'gate', pos: tgPos, r: 3.6, label: '天輪門' },
-    { id: 'board', type: 'board', pos: boardPos, r: 2.4, label: '掲示板' },
+    ...halls.interact,
     { id: 'entrance', type: 'dungeon', pos: entrance, r: 7, label: '迷宮塔' },
     { id: 'arena', type: 'arena', pos: arPos, r: 6, label: '訓練場（決闘）' },
     { id: 'royalboard', type: 'royal', pos: royalBoard, r: 2.4, label: '王国の手配書' },
@@ -396,7 +403,7 @@ export function buildField(floor, quality = 'high') {
   for (const zn of zones) { const a = rng.range(0, Math.PI * 2); const [rx, rz] = col.resolve(zn.c[0] + Math.cos(a) * zn.r * 0.7, zn.c[1] + Math.sin(a) * zn.r * 0.7, 1.2); chestSpots.push([rx, rz]); }
   for (const lm of [L.camp, L.ruins, L.bigtree, L.rocks, L.watch, L.hunters, L.stonegate, [L.spring[0], L.spring[1] - springR - 8]]) { const [rx, rz] = col.resolve(lm[0] + 5, lm[1] + 5, 1.2); chestSpots.push([rx, rz]); }
   const landmarks = [{ name: '旅人の野営地', pos: L.camp }, { name: '古代の遺跡', pos: L.ruins }, { name: '鏡の湖', pos: L.lake }, { name: '巨岩群', pos: L.rocks }, { name: '千年樹', pos: L.bigtree }, { name: '環状列石', pos: L.stones }, { name: '翠の泉', pos: L.spring, r: springR + 36 }, { name: '見張り台の跡', pos: L.watch }, { name: '狩人の宿営地', pos: L.hunters }, { name: '北の石門', pos: L.stonegate }];
-  const city = { streets, blocks, castle: castleRect, lake: L.lake, lakeR, MK, mkR, TC, townR };
+  const city = { streets, blocks, castle: castleRect, lake: L.lake, lakeR, MK, mkR, TC, townR, foot: halls.foot };
   const minimap = drawMap(theme, terrain, allPaths, B, S, L, lakeR, city, springR, { H: relief ? H : null, walls: wallLines, lvAt: terr3 ? (x, z) => Math.round(terr3.levelAt(x, z) / terr3.STEP) : null });
   const mapLabels = [
     { x: 0, z: 150, t: country, col: '#ffe7a6', size: 30 },
@@ -407,9 +414,20 @@ export function buildField(floor, quality = 'high') {
     { x: royalBoard[0] + 4, z: royalBoard[1] - 9, t: '王国の手配書', col: '#ffd9a0', size: 14 },
   ];
   const isTown = (x, z) => z > WALL_Z + 1 && x * x + z * z < R * R;
+  // rooms of the walk-in buildings: lookup, a doorway waypoint for anyone walking in or out, and clamping into a room
+  const toLocal = (r, x, z) => { const dx = x - r.x, dz = z - r.z; return [dx * r.c - dz * r.s, dx * r.s + dz * r.c]; };
+  const roomAt = (x, z, pad = 0) => { for (const r of halls.rooms) { const [lx, lz] = toLocal(r, x, z); if (Math.abs(lx) < r.hw + pad && Math.abs(lz) < r.hd + pad) return r; } return null; };
+  const routeVia = (x, z, tx, tz) => {
+    const a = roomAt(x, z, 0.3), b = roomAt(tx, tz, 0.3); if (a === b) return [tx, tz];
+    const r = a || b, [lx, lz] = toLocal(r, x, z);
+    const inDoor = Math.abs(lx - r.dx) < r.dw / 2 - 0.3 && lz > r.hd - 1.6 && lz < r.d / 2 + 1.8;
+    if (a === r) return inDoor || Math.hypot(x - r.doorIn[0], z - r.doorIn[1]) < 1.3 ? r.doorOut : r.doorIn;
+    return inDoor || Math.hypot(x - r.doorOut[0], z - r.doorOut[1]) < 1.3 ? r.doorIn : r.doorOut;
+  };
+  const clampIn = (r, x, z, m = 0.6) => { const [lx, lz] = toLocal(r, x, z); const cx = Math.max(-r.hw + m, Math.min(r.hw - m, lx)), cz = Math.max(-r.hd + m, Math.min(r.hd - m, lz)); return [r.x + cx * r.c + cz * r.s, r.z - cx * r.s + cz * r.c]; };
   return {
     kind: 'field', floor, theme, group, terrain, col, heightAt: H, spawn: T2(0, -9), spawnFace: Math.PI, townCenter: TC, townR, entrance, tower, path: roads[1], zones, npcSpots, interact, wander, wanderSets, chestSpots, landmarks,
-    minimap, anims: [...B.anims, ...BT.anims, ...BC.anims], sea, fogKey: 'r' + floor.id, fogWorld: MAP.w, fogOrigin: [MAP.ox, MAP.oz], fogN: 256, beaconSpots: [L.camp, L.ruins, L.stones],
+    minimap, anims: [...B.anims, ...BT.anims, ...BC.anims, ...halls.inner.anims], flames: halls.flames, rooms: halls.rooms, patrons: halls.patrons, inLight, roomAt, route: routeVia, clampIn, sea, fogKey: 'r' + floor.id, fogWorld: MAP.w, fogOrigin: [MAP.ox, MAP.oz], fogN: 256, beaconSpots: [L.camp, L.ruins, L.stones],
     countryName: country, wallZ: WALL_Z, gate: GATE, stations, lod, towerGroup, towerDoor: sp.door, towerY, mapLabels, relief: !!relief, terraces: terr3 ? { STEP: terr3.STEP, Lc: terr3.Lc, Lk: terr3.Lk, notches: terr3.notches.length, stairs: terr3.stairs.length, walls: wallLines.length, plan: terr3 } : null,
     isTown, onIsland: (x, z) => islandEdge(x, z) < 0, drawOutline: islandPath, islandCenter: MID, islandR: ISLAND_R, countryEdge,
     // keep monsters out of the country (they stop at the outer wall)
@@ -420,6 +438,7 @@ export function buildField(floor, quality = 'high') {
     },
     revealCountry: (fog) => fog.revealWhere((x, z) => countryEdge(x, z) < 12),
     areaName(x, z) {
+      const rm = roomAt(x, z); if (rm) return `${floor.town}　${rm.name}`;
       if (Math.hypot(x - TC[0], z - TC[1]) < townR + 2) return floor.town;
       if (countryEdge(x, z) < 1) {
         if (inCastle(x, z)) return `${country}　王城`;
@@ -482,7 +501,7 @@ function drawMap(theme, terrain, paths, B, S, L, lakeR, city, springR, ex = {}) 
   // old town
   g.fillStyle = theme.stone; g.beginPath(); g.arc(t(city.TC[0]), tz(city.TC[1]), u(city.townR), 0, 7); g.fill(); g.strokeStyle = '#5a5060'; g.lineWidth = 3; g.stroke();
   g.fillStyle = '#7a6a60';
-  for (const c2 of B.colliders) if (c2.t === 'b' && Math.hypot(c2.x - city.TC[0], c2.z - city.TC[1]) < city.townR - 2) { g.save(); g.translate(t(c2.x), tz(c2.z)); g.rotate(c2.a); g.fillRect(-u(c2.hx), -u(c2.hz), u(c2.hx * 2), u(c2.hz * 2)); g.restore(); }
+  for (const c2 of [...B.colliders, ...(city.foot || [])]) if ((c2.t === 'b' || !c2.t) && Math.hypot(c2.x - city.TC[0], c2.z - city.TC[1]) < city.townR - 2) { g.save(); g.translate(t(c2.x), tz(c2.z)); g.rotate(c2.a); g.fillRect(-u(c2.hx), -u(c2.hz), u(c2.hx * 2), u(c2.hz * 2)); g.restore(); }
   // castle
   const K = city.castle; g.fillStyle = '#b8b0c4'; g.fillRect(t(-46), tz(286), u(92), u(72)); g.strokeStyle = '#5a5060'; g.lineWidth = 4; g.strokeRect(t(-46), tz(286), u(92), u(72)); g.fillStyle = '#8a7f96'; g.fillRect(t(-20), tz(317), u(40), u(26)); void K;
   // outer wall + gate

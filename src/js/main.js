@@ -130,6 +130,7 @@ function gallery(R) {
   R.applyTheme(THEMES.meadow);
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(80, 80), new THREE.MeshToonMaterial({ color: 0x9fbf86 }));
   ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
+  if (params.has('grid')) { const gh = new THREE.GridHelper(40, 80, 0x5d7a4c, 0x7f9c6b); gh.position.y = 0.003; scene.add(gh); } // (checking feet for sliding)
   const ids = (params.get('gallery') || CAST_IDS.join(',')).split(',').filter(Boolean);
   const list = []; const anim = params.get('anim') || 'idle';
   const cols = Math.min(ids.length, 8);
@@ -157,6 +158,7 @@ function gallery(R) {
 function fieldTest(R) {
   const f = getFloor(Number(params.get('field') || 1));
   const area = buildField(f, 'high'); R.applyTheme(THEMES[f.theme]); R.scene.add(area.group);
+  window.__area = area; if (params.has('noshell')) for (const r of area.rooms || []) if (r.shell) r.shell.visible = false; // dev: see into the walk-in buildings from above
   const cam = R.camera; const view = params.get('view') || 'town'; const tc = area.townCenter;
   if (view === 'town') { cam.position.set(tc[0] + 18, 14, tc[1] + 30); cam.lookAt(tc[0], 2, tc[1]); }
   else if (view === 'spire') { const T = area.tower; cam.position.set(T[0] + 40, 20, T[1] + 90); cam.lookAt(T[0], 30, T[1]); }
@@ -169,7 +171,7 @@ function fieldTest(R) {
   else if (view === 'gate') { cam.position.set(tc[0], 8, tc[1] - 60); cam.lookAt(tc[0], 3, tc[1] - 20); }
   R.followShadow(new THREE.Vector3(cam.position.x, 0, cam.position.z - 20)); R.render(); window.__ready = true;
 }
-window.AG_VERSION = '2.9.1';
+window.AG_VERSION = '2.10.0';
 // debug helpers exposed for automated testing
 window.__dbg = {
   steps: 1,

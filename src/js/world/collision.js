@@ -14,7 +14,7 @@ export class CollisionWorld {
   addBox(x, z, hx, hz, angle = 0, opts = {}) {
     const o = { type: 'b', x, z, hx, hz, c: Math.cos(angle), s: Math.sin(angle), tag: opts.tag, h: opts.h ?? 10, y0: opts.y0 ?? -5 };
     const r = Math.hypot(hx, hz);
-    this.boxes.push(o); this._insert(o, x - r, z - r, x + r, z + r);
+    if (opts.move !== false) { this.boxes.push(o); this._insert(o, x - r, z - r, x + r, z + r); } // move:false = camera only (lintels, ceilings)
     if (opts.camera !== false) this.camBoxes.push(o);
     return o;
   }

@@ -13,6 +13,15 @@ import { mitigate } from '../data/levels.js';
 
 const STEP = { slash1: { mul: 1.0, lunge: 0.9, knock: 0.5, poise: 1, stop: 0.05 }, slash2: { mul: 1.1, lunge: 0.8, knock: 0.5, poise: 1, stop: 0.05 }, slash3: { mul: 1.3, lunge: 1.4, knock: 1.0, poise: 2, stop: 0.07 }, slash4: { mul: 1.8, lunge: 1.6, knock: 2.0, poise: 3, stop: 0.1, aoe: 1.2 } };
 const SPRINT = 1.45; // sprint speed multiplier
+// dodges: t = how long the body travels (s), v = top speed, [a, b] = speeding up until a, full speed until b, then braking;
+// land = when the leading foot touches down (dust). anim = its motion (puppet/anim.js); its timing matches these keys.
+const DODGE = {
+  f: { anim: 'dodge', t: 0.32, v: 17.1, a: 0.12, b: 0.5, land: 0.72 },
+  b: { anim: 'dodge_b', t: 0.28, v: 17.3, a: 0.15, b: 0.45, land: 0.78 },
+  l: { anim: 'dodge_l', t: 0.3, v: 16.5, a: 0.12, b: 0.48, land: 0.74 },
+  r: { anim: 'dodge_r', t: 0.3, v: 16.5, a: 0.12, b: 0.48, land: 0.74 },
+};
+const dodgeSpeed = (P, x) => (x < P.a ? 0.3 + 0.7 * (x / P.a) : x < P.b ? 1 : Math.pow(Math.max(0, 1 - (x - P.b) / (1 - P.b)), 1.5));
 const RARITY_TRAIL = [0xbfe8ff, 0x9ef0a0, 0x8fd0ff, 0xd59bff, 0xffd36b];
 const SKILL_ANIM = { thrust: 'arts_thrust', spin: 'arts_spin', flurry: 'arts_flurry', smash: 'arts_smash', cross: 'arts_cross', twin: 'arts_twin', breaker: 'slash4', iai: 'arts_iai', meteor: 'arts_meteor', shadow: 'slash1', bash: 'arts_bash', fortress: 'guard_hold', warcry: 'victory', wave: 'slash1', nova: 'arts_smash', cyclone: 'arts_spin', ultimate: 'arts_flurry' };
 
@@ -88,6 +97,8 @@ export class Player extends Actor {
       case 'move': case 'draw': {
         // a victory pose (after a duel or a boss) ends as soon as the player moves
         if (has && this.anim.act.cur && this.anim.act.cur.name === 'victory') this.anim.stop();
+        // a dodge's recovery plays out when standing still; moving (or guarding) blends it away at once
+        if ((has || guardHeld) && this.anim.act.cur && this.anim.act.cur.name.startsWith('dodge')) this.anim.fade(0.12);
         const drawing = this.state === 'draw';
         if (drawing && !this.anim.drawing) { this.state = 'move'; this.runPending(); break; } // the draw finished (or was cut short)
         if (atkPressed) { if (this.needDraw()) this.startDraw({ kind: 'attack' }); else this.startAttack(this.comboWindow > 0 ? this.combo : 0); break; }
@@ -131,10 +142,15 @@ export class Player extends Actor {
         break;
       }
       case 'dodge': {
-        this.dodgeT -= dt; const k = clamp(this.dodgeT / 0.3, 0, 1); const sp = 15 * (0.35 + k * 0.9);
+        const P = DODGE[this.dodgeKind] || DODGE.f, x0 = this.dodgeT / P.t; this.dodgeT += dt; const x = Math.min(1, this.dodgeT / P.t);
+        const sp = P.v * dodgeSpeed(P, x);
         this.moveBy(this.dodgeDir[0] * sp * dt, this.dodgeDir[1] * sp * dt);
+        this.turnTo(this.dodgeFace, 22, dt);
         this.ghostT -= dt; if (this.ghostT <= 0) { this.ghostT = 0.06; g.addGhost(afterimage3D(g.world, this.model, 0x7fd8ff, 0.3)); }
-        if (this.dodgeT <= 0) { this.state = 'move'; this.anim.stop(); this.sprinting = !!(shiftHeld && has && !this.exhausted); }
+        // dust where the foot pushes off and where the leading foot lands and brakes
+        if (!this.airborne && x0 < 0.12 && x >= 0.12) g.fx.dust(new THREE.Vector3(this.x - this.dodgeDir[0] * 0.3, this.y + 0.05, this.z - this.dodgeDir[1] * 0.3), 3, g.area && g.area.theme ? g.area.theme.path : '#d8ccb0');
+        if (!this.airborne && x0 < P.land && x >= P.land) { g.fx.dust(new THREE.Vector3(this.x + this.dodgeDir[0] * 0.3, this.y + 0.05, this.z + this.dodgeDir[1] * 0.3), 5, g.area && g.area.theme ? g.area.theme.path : '#d8ccb0'); g.audio.play('step', { vol: 0.3, rate: 0.85 }); }
+        if (x >= 1) { this.state = 'move'; this.sprinting = !!(shiftHeld && has && !this.exhausted); if (this.sprinting) this.anim.fade(0.1); }
         allowTurn = false; break;
       }
       case 'drink': { targetSpeed = has ? S.moveSpeed * 0.45 : 0; if (!this.anim.act.cur) this.state = 'move'; break; }
@@ -199,10 +215,16 @@ export class Player extends Actor {
     if (this.dodgeCd > 0) return false;
     if (!this.canSpend(STA.dodge)) { this.staDeny(); return false; }
     this.useSta(STA.dodge);
-    const d = Math.hypot(this.moveDir[0], this.moveDir[1]) > 0 ? this.moveDir : [-this.dirX(), -this.dirZ()];
-    this.dodgeDir = [d[0], d[1]]; if (Math.hypot(this.moveDir[0], this.moveDir[1]) > 0) this.face = Math.atan2(d[0], d[1]);
-    this.state = 'dodge'; this.dodgeT = 0.3; this.iframe = this.stats.iframe; this.dodgeCd = 0.42; this.ghostT = 0;
-    this.anim.play('dodge', { speed: 1 }); this.game.audio.play('dodge', { rate: rand(0.95, 1.1) });
+    // running free: a dash where the stick points (turning to it). From the guard, out of a swing or standing still: a
+    // step that way keeping the eyes on the foe (forward, back, left or right; no direction = a hop back)
+    const has = Math.hypot(this.moveDir[0], this.moveDir[1]) > 0, keep = !has || this.state === 'guard' || this.state === 'attack';
+    const d = has ? this.moveDir : [-this.dirX(), -this.dirZ()];
+    let kind = 'f';
+    if (keep) { const a = wrapAngle(Math.atan2(d[0], d[1]) - this.face); kind = Math.abs(a) < Math.PI / 4 ? 'f' : Math.abs(a) > Math.PI * 0.75 ? 'b' : a > 0 ? 'l' : 'r'; }
+    this.dodgeKind = kind; this.dodgeFace = kind === 'f' ? Math.atan2(d[0], d[1]) : this.face;
+    this.dodgeDir = [d[0], d[1]];
+    this.state = 'dodge'; this.dodgeT = 0; this.iframe = this.stats.iframe; this.dodgeCd = 0.42; this.ghostT = 0;
+    this.anim.play(DODGE[kind].anim, { speed: 1 }); this.game.audio.play('dodge', { rate: rand(0.95, 1.1) });
     return true;
   }
   startSkill(s) {
