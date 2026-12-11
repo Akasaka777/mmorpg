@@ -548,7 +548,7 @@ export class Menus {
     else body = `<div class="card"><h3>セーブ</h3><p style="color:var(--sub)">街に入る・クエスト報告・ボス撃破・宿屋・安息の結晶・階の移動で自動セーブされます。</p><button class="btn" data-save>今すぐセーブ</button></div>
       <div class="card"><h3>書き出し・読み込み</h3><p style="color:var(--sub)">新しいバージョンを別のフォルダに展開したときなど、進行状況を引き継ぐためにセーブデータをファイルに書き出せます。</p><div class="acts"><button class="btn sub" data-export>ファイルに書き出す</button> <button class="btn sub" data-import>ファイルから読み込む</button></div><input type="file" id="svFile" accept=".json,application/json" style="display:none"></div>
       <div class="card"><h3>セーブデータの削除</h3><p style="color:var(--sub)">セーブデータを削除してタイトルに戻ります。元に戻せません。</p><button class="btn red" data-delsave>セーブデータを削除する</button></div>
-      <div class="card"><h3>保存場所</h3><p style="color:var(--sub)">${window.agNative ? 'デスクトップ版では、ゲームを展開したフォルダ内の <b>userdata</b> フォルダに保存されます。フォルダごと削除するとセーブデータも消えます。' : 'ブラウザ版では、このブラウザのサイトデータ（localStorage）に保存されます。'}</p><p>Ars Gladii v${window.AG_VERSION || '2.10.0'}</p></div>`;
+      <div class="card"><h3>保存場所</h3><p style="color:var(--sub)">${window.agNative ? 'デスクトップ版では、ゲームを展開したフォルダ内の <b>userdata</b> フォルダに保存されます。フォルダごと削除するとセーブデータも消えます。' : 'ブラウザ版では、このブラウザのサイトデータ（localStorage）に保存されます。'}</p><p>Ars Gladii v${window.AG_VERSION || '2.10.1'}</p></div>`;
     void st;
     return { title: 'System　システム', tabs: [['settings', '設定'], ['controls', '操作'], ['dev', '開発者モード'], ['data', 'データ']], cur: t, onTab: (k) => { this.sysTab = k; }, body };
   }
@@ -839,9 +839,11 @@ export class Menus {
   // ================================================================ inn & gate
   openInn() {
     this.mode = 'inn';
-    this.frame('宿屋', [], '', `<div class="npchead"><img src="${this.ui.portrait('player')}" style="visibility:hidden;width:0;border:0"><div class="say">いらっしゃい。剣士さんはお代はいらないよ。ゆっくり休んでいきな。</div></div><div style="text-align:center"><button class="btn" data-rest>休む（HP全回復・セーブ）</button></div>`, () => {});
-    this.bind('[data-rest]', () => { this.close(); this.ui.fade(1, () => { const p = this.p; p.hp = p.stats.maxHp; p.sta = p.stats.maxSta; for (const k in p.cd) p.cd[k] = 0; this.game.saveGame(); this.ui.audio.play('heal'); setTimeout(() => { this.ui.fade(0); this.ui.toast('ぐっすり眠った。HPが全回復した。', 'good'); }, 500); }); });
+    this.frame('宿屋', [], '', `<div class="npchead"><img src="${this.ui.portrait('player')}" style="visibility:hidden;width:0;border:0"><div class="say">いらっしゃい。剣士さんはお代はいらないよ。ここで休んでもいいし、2階の空き部屋のベッドを使ってもいい。ゆっくりしていきな。</div></div><div style="text-align:center"><button class="btn" data-rest>休む（HP全回復・セーブ）</button></div>`, () => {});
+    this.bind('[data-rest]', () => { this.close(); this.rest(); });
   }
+  // a night's sleep: full HP and stamina, skills ready, saved (the innkeeper or the bed upstairs)
+  rest() { this.ui.fade(1, () => { const p = this.p; p.hp = p.stats.maxHp; p.sta = p.stats.maxSta; for (const k in p.cd) p.cd[k] = 0; this.game.saveGame(); this.ui.audio.play('heal'); setTimeout(() => { this.ui.fade(0); this.ui.toast('ぐっすり眠った。HPが全回復した。', 'good'); }, 500); }); }
   openGate() {
     this.mode = 'gate'; const s = this.s, g = this.game;
     const n = s.unlocked; const rows = [];

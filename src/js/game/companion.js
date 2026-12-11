@@ -36,8 +36,9 @@ export class Companion extends Actor {
     // stay with the player (teleport if left far behind, e.g. after a dash or warp)
     const dP = this.distTo(p);
     const pr = g.area.roomAt ? g.area.roomAt(p.x, p.z) : null; // the player is inside a walk-in building (v2.10)
-    this.farT = dP > 9 ? (this.farT || 0) + dt : 0; // stuck behind a wall for a while: catch up
-    if (dP > 40 || this.farT > 4) { this.farT = 0; const a = p.face + Math.PI + (this.slot ? 0.7 : -0.7); this.x = p.x + Math.sin(a) * 2.5; this.z = p.z + Math.cos(a) * 2.5; if (pr) [this.x, this.z] = g.area.clampIn(pr, this.x, this.z, 0.7); [this.x, this.z] = g.area.col.resolve(this.x, this.z, this.radius); }
+    const dY = Math.abs(p.y - this.y); // another storey (v2.10.1): give the stairs a little longer before catching up
+    this.farT = dP > 9 || dY > 2 ? (this.farT || 0) + dt : 0; // stuck behind a wall for a while: catch up
+    if (dP > 40 || this.farT > (dP > 9 ? 4 : 7)) { this.farT = 0; const a = p.face + Math.PI + (this.slot ? 0.7 : -0.7), k = pr ? 1.2 : 2.5; this.x = p.x + Math.sin(a) * k; this.z = p.z + Math.cos(a) * k; this.y = p.y; if (pr) [this.x, this.z] = g.area.clampIn(pr, this.x, this.z, 0.7, p.y, [p.x, p.z]); [this.x, this.z] = g.area.col.resolve(this.x, this.z, this.radius, this.y); }
     if (!this.target || this.target.dead || this.target.state === 'dormant' || Math.hypot(this.target.x - p.x, this.target.z - p.z) > 18) this.target = g.cutscene ? null : this.pickTarget();
     const t = this.target;
     // allies put their weapons away when nothing is around for 5 s and draw them again when a fight starts
@@ -59,8 +60,8 @@ export class Companion extends Actor {
     } else {
       // follow formation behind the player
       const a = p.face + Math.PI + (this.slot ? 0.75 : -0.75); let fx = p.x + Math.sin(a) * 2.6, fz = p.z + Math.cos(a) * 2.6;
-      if (pr) [fx, fz] = g.area.clampIn(pr, fx, fz, 0.7);
-      let via = false; if (g.area.route) { const w = g.area.route(this.x, this.z, fx, fz); via = w[0] !== fx || w[1] !== fz; [fx, fz] = w; } // in and out through the doorway
+      if (pr) [fx, fz] = g.area.clampIn(pr, fx, fz, 0.7, p.y, [p.x, p.z]);
+      let via = false; if (g.area.route) { const w = g.area.route(this.x, this.z, fx, fz, this.y, p.y); via = w[0] !== fx || w[1] !== fz; [fx, fz] = w; } // in and out through the doorway, up and down the stairs
       const dx = fx - this.x, dz = fz - this.z, d = Math.hypot(dx, dz);
       if (d > (via ? 0.3 : 1.2) && !this.anim.acting) { this.turnTo(Math.atan2(dx, dz), 8, dt); speed = Math.min(p.stats.moveSpeed * (p.sprinting ? 1.6 : 1.15), via ? Math.max(3, d * 2.4) : d * 2.4); this.moveBy(this.dirX() * speed * dt, this.dirZ() * speed * dt); }
       else this.turnTo(p.face, 3, dt);
@@ -75,7 +76,7 @@ export class Companion extends Actor {
     const g = this.game; const [tx, tz] = Companion.watchSpot(D.c, this.slot); let speed = 0;
     this.target = null;
     const dx = tx - this.x, dz = tz - this.z, d = Math.hypot(dx, dz);
-    if (d > 30) { [this.x, this.z] = g.area.col.resolve(tx, tz, this.radius); }
+    if (d > 30) { [this.x, this.z] = g.area.col.resolve(tx, tz, this.radius, this.y); }
     else if (d > 0.8 && !this.anim.acting) { this.turnTo(Math.atan2(dx, dz), 8, dt); speed = Math.min(5.5, d * 2.4); this.moveBy(this.dirX() * speed * dt, this.dirZ() * speed * dt); }
     else this.turnTo(Math.atan2(D.c[0] - this.x, D.c[1] - this.z), 5, dt);
     this.barkT -= dt;

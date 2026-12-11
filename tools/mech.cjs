@@ -2,7 +2,8 @@
 // combat defence, results popup, stats, sword-skill set, weapon types, smith, shop, potion, gear, guild,
 // jump / dodge / camera look-up, minimap orientation, wall push-back, fog of war, party, duel, ring menu,
 // developer mode, save & continue, level cap / EXP table (v2.7), field relief and the terraced country (v2.8),
-// stamina and the kingdom's services (v2.9), guard / parry motions per weapon and black eyes (v2.9.1).
+// stamina and the kingdom's services (v2.9), guard / parry motions per weapon and black eyes (v2.9.1),
+// dodge kinds and the walk-in buildings (v2.10), the inn's upper storey (v2.10.1).
 const { chromium } = require('playwright');
 const out = process.argv[2] || '.';
 (async () => {
@@ -608,6 +609,42 @@ const out = process.argv[2] || '.';
   });
   ok('v2.10 inside: the shell is hidden, the camera stays in the room under the ceiling, the room is lit and named; outside again the shell is back', wv.inShell && wv.camIn && wv.camY < wv.ceil && wv.light > 3 && wv.name.includes('冒険者ギルド') && wv.out.shell && wv.out.maxD > 9 && !wv.out.name2.includes('ギルド'), JSON.stringify(wv));
   ok('v2.10 a party member left outside follows the player in through the door', wv.tIn !== null && wv.tIn < 8, JSON.stringify({ tIn: wv.tIn }));
+  // --- v2.10.1 the inn's upper storey: up the stairs into a guest room; inner walls and the railing hold; the storeys keep apart
+  const us = await ev(() => {
+    const g = window.__AG.game, A = g.area, P = g.player, C = g.cam, r = A.rooms.find((q) => q.name === '宿屋'), L = r.levels, out = {};
+    const W = (lx, lz) => [r.x + lx * r.c + lz * r.s, r.z - lx * r.s + lz * r.c], toL = (x, z) => { const dx = x - r.x, dz = z - r.z; return [+(dx * r.c - dz * r.s).toFixed(2), +(dx * r.s + dz * r.c).toFixed(2)]; };
+    const go = (lx, lz, n = 200, sp = 0.12) => { const [tx, tz] = W(lx, lz); for (let i = 0; i < n; i++) { const ex = tx - P.x, ez = tz - P.z, e = Math.hypot(ex, ez); if (e < 0.15) break; P.moveBy(ex / e * Math.min(sp, e), ez / e * Math.min(sp, e)); P.y = P.groundY(); } return { at: toL(P.x, P.z), y: +P.y.toFixed(2) }; };
+    [P.x, P.z] = W(0, 3.6); P.y = 0; P.state = 'move';
+    go(...L.foot); go(...L.colBot); const mid = go(...L.colTop), land = go(...L.landing); out.climb = { mid: mid.y, land: land.y, up: L.up };
+    go(0.5, -0.7); go(-0.6, -0.4); go(-0.6, 1.2); go(-0.55, 3.2);
+    const it = g.findInteract(); out.bed = it && it.obj && it.obj.type; out.name = A.areaName(P.x, P.z, P.y);
+    go(-0.6, 1.0); go(-0.6, -0.6); go(3.0, -0.7); out.wallD = go(3.0, 2.0, 60);
+    go(-4.4, -0.7); go(-4.4, 1.0); out.rail = go(-6.2, 1.0, 60);
+    go(-4.4, -0.7); go(-3.0, -0.7); go(-3.0, -2.6); out.overCounter = go(-3.8, -2.3);
+    const t2 = g.findInteract(); out.talkDown = !!t2 && !!t2.obj && t2.obj.role === 'inn';
+    const [cx, cz] = W(0.5, -0.7); out.rayUp = +A.col.raycast(cx, L.up + 1.5, cz, 0, 1, 0, 30).toFixed(2); out.rayDn = +A.col.raycast(cx, L.up + 1.5, cz, 0, -1, 0, 30).toFixed(2);
+    C.snap(P.pos); for (let i = 0; i < 30; i++) { g.updateRooms(1 / 30); C.update(1 / 30, P.pos, A.col, A.heightAt); }
+    out.shell = r.shell.visible; out.lightY = +A.inLight.position.y.toFixed(2);
+    // a party member left on the ground floor follows up the stairs into room C, and back down again
+    go(-3.0, -2.6); go(-3.0, -0.7); go(-0.6, -0.5); go(-0.6, 1.0); go(-1.6, 2.6);
+    g.save.party = ['yukito']; g.spawnParty(); const c = g.party[0]; [c.x, c.z] = W(1.5, 2.8); c.y = 0; c.farT = 0; out.tUp = null; out.tDown = null;
+    for (let i = 0; i < 450; i++) { c.update(1 / 30); const [lx, lz] = toL(c.x, c.z); if (c.y > L.up - 0.05 && lx > -3 && lx < 2.3 && lz > 0.2) { out.tUp = +(i / 30).toFixed(1); break; } }
+    go(-0.6, 1.0); go(-0.6, -0.5); go(-4.0, -0.9); go(...L.landing); go(...L.colTop); go(...L.colBot); out.down = go(...L.foot).y; go(2.0, 1.0);
+    for (let i = 0; i < 450; i++) { c.update(1 / 30); if (c.y < 0.05) { out.tDown = +(i / 30).toFixed(1); break; } }
+    g.save.party = []; g.spawnParty();
+    [P.x, P.z] = W(-3.5, 1.5); P.y = 0; out.side = go(-6.0, 1.5, 60);
+    out.guestsUp = g.npcs.filter((n) => n.id.startsWith('patron') && n.y > 4).length;
+    // one long step into a wall (a dodge at a low frame rate) stays indoors, upstairs and down
+    [P.x, P.z] = W(-6.05, -1.03); P.y = L.up; { const [bx, bz] = W(-7.05, -1.03), [ax, az] = W(-6.05, -1.03); P.moveBy(bx - ax, bz - az); P.moveBy((bx - ax) * 0.9, (bz - az) * 0.9); } out.dodgeUp = { at: toL(P.x, P.z), y: +P.y.toFixed(2) };
+    [P.x, P.z] = W(5.0, 3.8); P.y = 0; { const [bx, bz] = W(5.0, 5.0), [ax, az] = W(5.0, 3.8); P.moveBy(bx - ax, bz - az); } out.dodgeDn = { at: toL(P.x, P.z), y: +P.y.toFixed(2) };
+    return out;
+  });
+  ok('v2.10.1 the inn\'s stairs climb to the upper storey; the bed in the guest room can be slept in; the place is named 2階', us.climb.mid > 3 && us.climb.land > us.climb.up - 0.02 && us.bed === 'bed' && us.name.includes('2階'), JSON.stringify({ climb: us.climb, bed: us.bed, name: us.name }));
+  ok('v2.10.1 upstairs: the inner walls and the stairwell railing hold; the counter below stops no one and its clerk is not reached through the floor', us.wallD.at[1] < 0.2 && us.rail.at[0] > -5.25 && us.rail.y > 4.5 && Math.hypot(us.overCounter.at[0] + 3.8, us.overCounter.at[1] + 2.3) < 0.3 && !us.talkDown, JSON.stringify({ wallD: us.wallD, rail: us.rail, over: us.overCounter, talkDown: us.talkDown }));
+  ok('v2.10.1 upstairs: the camera stays between the floor and the upper ceiling; the shell is hidden and the upper lamp is lit', us.rayUp > 1 && us.rayUp < 2 && us.rayDn < 1.6 && !us.shell && us.lightY > us.climb.up, JSON.stringify({ rayUp: us.rayUp, rayDn: us.rayDn, shell: us.shell, lightY: us.lightY }));
+  ok('v2.10.1 a party member follows up the stairs into the guest room and back down to the ground floor', us.tUp !== null && us.tUp < 12 && us.down < 0.1 && us.tDown !== null && us.tDown < 12, JSON.stringify({ tUp: us.tUp, down: us.down, tDown: us.tDown }));
+  ok('v2.10.1 downstairs the side of the flight holds; guests stand on the upper floor', us.side.at[0] > -5.3 && us.side.y < 0.1 && us.guestsUp >= 2, JSON.stringify({ side: us.side, guestsUp: us.guestsUp }));
+  ok('v2.10.1 a long dodge step into a wall (low frame rate) stays inside the inn, upstairs and on the ground floor', us.dodgeUp.at[0] > -6.64 && us.dodgeUp.y > us.climb.up - 0.05 && us.dodgeDn.at[1] < 4.64, JSON.stringify({ up: us.dodgeUp, dn: us.dodgeDn }));
   console.log(errs.join('\n') || 'no errors');
   console.log(fails ? `${fails} FAILED` : 'ALL PASSED');
   await b.close();

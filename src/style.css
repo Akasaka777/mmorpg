@@ -59,7 +59,8 @@ html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
 .mm canvas { width: 100%; height: 100%; display: block; }
 .mm .n { position: absolute; left: 50%; top: calc(var(--u) * -2); transform: translateX(-50%); font-family: 'AGTitle'; font-weight: 900; color: var(--gold); font-size: calc(var(--u) * 13); text-shadow: 0 calc(var(--u) * 2) 0 #000; }
 .mm .fl { margin-top: calc(var(--u) * 6); font-weight: 800; font-size: calc(var(--u) * 13); text-shadow: 0 calc(var(--u) * 2) 0 #000; }
-.mm .ar { font-size: calc(var(--u) * 12); color: var(--sub); text-shadow: 0 calc(var(--u) * 2) 0 #000; }
+.mm .ar { font-size: calc(var(--u) * 12); color: var(--sub); white-space: nowrap; text-shadow: 0 calc(var(--u) * 2) 0 #000; }
+.mm .ar.long { font-size: calc(var(--u) * 10.5); }
 .qt { position: absolute; right: calc(var(--u) * 18); top: calc(var(--u) * 262); width: calc(var(--u) * 250); padding: calc(var(--u) * 9) calc(var(--u) * 12); font-size: calc(var(--u) * 12.5); }
 .qt h4 { margin: 0 0 calc(var(--u) * 4); font-size: calc(var(--u) * 12); color: var(--gold); letter-spacing: calc(var(--u) * 1); }
 .qt .q { margin: calc(var(--u) * 4) 0; line-height: 1.35; }

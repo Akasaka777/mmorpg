@@ -92,7 +92,7 @@ export class UI {
   artName(n) { const el = $('#hArt'); el.textContent = '《' + n + '》'; el.classList.remove('on'); void el.offsetWidth; el.classList.add('on'); }
   floorBanner(a, b) { const el = $('#hBanner'); el.innerHTML = `<div class="t1">${esc(a)}</div><div class="ln"></div><div class="t2">${esc(b)}</div><div class="ln"></div>`; el.classList.remove('on'); void el.offsetWidth; el.classList.add('on'); }
   bossIntro(name, title, floor) { const el = $('#hBanner'); el.innerHTML = `<div class="t1">${esc(floor)} BOSS</div><div class="ln"></div><div class="t2">${esc(name)}</div><div class="t1" style="font-family:AGRound;letter-spacing:4px">― ${esc(title)} ―</div>`; el.classList.remove('on'); void el.offsetWidth; el.classList.add('on'); }
-  areaName(n) { const el = $('#hAreaN'); el.textContent = n; el.classList.remove('on'); void el.offsetWidth; el.classList.add('on'); $('#hArea').textContent = n; }
+  areaName(n) { const el = $('#hAreaN'); el.textContent = n; el.classList.remove('on'); void el.offsetWidth; el.classList.add('on'); const ar = $('#hArea'); ar.textContent = n; ar.classList.toggle('long', (n || '').length > 17); }
   saveIcon() { const el = $('#hSave'); el.classList.remove('on'); void el.offsetWidth; el.classList.add('on'); }
   hurtFlash() { const v = document.getElementById('vignette'); v.classList.add('hurt'); clearTimeout(this._hv); this._hv = setTimeout(() => v.classList.remove('hurt'), 120); }
   flash(color, t = 0.4) { const f = document.getElementById('flash'); f.style.transition = 'none'; f.style.background = color; f.style.opacity = 0.8; requestAnimationFrame(() => { f.style.transition = `opacity ${t}s`; f.style.opacity = 0; }); }

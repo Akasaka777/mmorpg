@@ -10,7 +10,7 @@ import { THEMES } from '../data/themes.js';
 import { Terrain, islandUnderside, Scatter, distToPath } from './nature.js';
 import { Builder } from './buildings.js';
 import { Halls } from './interiors.js';
-import { CollisionWorld } from './collision.js';
+import { CollisionWorld, STEP_UP } from './collision.js';
 import { makeRelief } from './relief.js';
 import { planTerraces } from './terraces.js';
 import { toonMat } from '../render/toon.js';
@@ -290,7 +290,7 @@ export function buildField(floor, quality = 'high') {
   const statics = B.batch(); group.add(statics);
   const lod = [];
   // colliders: their heights (used to stop the camera) are measured from the ground they stand on
-  const addCols = (list) => { for (const c of list) { const gy = relief ? H(c.x, c.z) : 0; if (c.t === 'b') { const o = c.opts || {}; col.addBox(c.x, c.z, c.hx, c.hz, c.a, gy ? { ...o, y0: (o.y0 ?? -5) + gy } : o); } else col.addCircle(c.x, c.z, c.r, null, c.h && gy ? Math.max(0.1, c.h + gy) : c.h || 0); } };
+  const addCols = (list) => { for (const c of list) { const gy = relief ? H(c.x, c.z) : 0; if (c.t === 'b') { const o = c.opts || {}; col.addBox(c.x, c.z, c.hx, c.hz, c.a, gy ? { ...o, y0: (o.y0 ?? -5) + gy } : o); } else col.addCircle(c.x, c.z, c.r, null, c.h && gy ? Math.max(0.1, c.h + gy) : c.h || 0, c.ly); } };
   const addBatch = (Bx, box) => { const g = Bx.batch(); group.add(g); addCols(Bx.colliders); if (box) lod.push({ g, ...box }); return g; };
   addCols(B.colliders);
   addBatch(BW); addBatch(BC, { x0: -70, x1: 70, z0: 260, z1: 400, far: true });
@@ -417,16 +417,69 @@ export function buildField(floor, quality = 'high') {
   // rooms of the walk-in buildings: lookup, a doorway waypoint for anyone walking in or out, and clamping into a room
   const toLocal = (r, x, z) => { const dx = x - r.x, dz = z - r.z; return [dx * r.c - dz * r.s, dx * r.s + dz * r.c]; };
   const roomAt = (x, z, pad = 0) => { for (const r of halls.rooms) { const [lx, lz] = toLocal(r, x, z); if (Math.abs(lx) < r.hw + pad && Math.abs(lz) < r.hd + pad) return r; } return null; };
-  const routeVia = (x, z, tx, tz) => {
-    const a = roomAt(x, z, 0.3), b = roomAt(tx, tz, 0.3); if (a === b) return [tx, tz];
+  // storeys (v2.10.1): the inn has an upper floor over a staircase; an actor's ground is the highest floor it can step onto
+  const toWorld = (r, lx, lz) => [r.x + lx * r.c + lz * r.s, r.z - lx * r.s + lz * r.c];
+  const layered = halls.rooms.filter((r) => r.levels);
+  const upstairs = (r, y) => !!r.levels && y > r.levels.up - 0.8;
+  const heightAt = (x, z, y) => {
+    const b = H(x, z); if (y === undefined) return b;
+    for (const r of layered) {
+      const [lx, lz] = toLocal(r, x, z); if (Math.abs(lx) > r.hw || Math.abs(lz) > r.hd) continue;
+      const L = r.levels, lim = y + STEP_UP; let h = b;
+      const rh = L.rampH(lx, lz); if (rh !== null && rh <= lim && rh > h) h = rh;
+      if (L.up <= lim && !L.inHole(lx, lz)) h = Math.max(h, L.up);
+      return h;
+    }
+    return b;
+  };
+  const zoneOf = (L, lx, lz) => L.zones.findIndex((Z) => lx > Z.r[0] && lx < Z.r[1] && lz > Z.r[2] && lz < Z.r[3]);
+  const nearL = (lx, lz, p, d) => Math.hypot(lx - p[0], lz - p[1]) < d;
+  // upstairs: from one room to another through their doorways (null = straight there)
+  const upRoute = (L, lx, lz, tlx, tlz) => {
+    const zb = zoneOf(L, tlx, tlz);
+    for (let i = 0; i < L.zones.length; i++) { // standing in a doorway: carry on through it (in, or out to the corridor)
+      const Z = L.zones[i], z0 = Math.min(Z.inP[1], Z.outP[1]), z1 = Math.max(Z.inP[1], Z.outP[1]);
+      if (Math.abs(lx - Z.inP[0]) > 0.6 || lz < z0 || lz > z1) continue;
+      if (zb === i) return nearL(lx, lz, Z.inP, 0.45) ? null : Z.inP;
+      if (!nearL(lx, lz, Z.outP, 0.45)) return Z.outP;
+      break;
+    }
+    const za = zoneOf(L, lx, lz); if (za === zb) return null;
+    if (za >= 0) { const Z = L.zones[za]; return nearL(lx, lz, Z.inP, 0.7) ? Z.outP : Z.inP; }
+    const Z = L.zones[zb]; return nearL(lx, lz, Z.outP, 0.7) ? Z.inP : Z.outP;
+  };
+  // the next point on the way up or down the staircase
+  const stairStep = (L, lx, lz, y, goUp) => {
+    const inCol = lx < L.sx1 + 0.05 && lz > L.zTop - 0.15 && lz < L.zBot + 0.2;
+    if (goUp) return inCol ? L.landing : nearL(lx, lz, L.foot, 0.7) ? L.colBot : L.foot;
+    if (inCol) return lz > L.zBot - 0.55 || nearL(lx, lz, L.colBot, 0.5) ? L.foot : L.colBot;
+    if (y > L.up - 0.8) { const w = upRoute(L, lx, lz, ...L.landing); if (w) return w; return nearL(lx, lz, L.landing, 0.7) ? L.colTop : L.landing; }
+    return L.foot;
+  };
+  const routeVia = (x, z, tx, tz, y = 0, ty = y) => {
+    const a = roomAt(x, z, 0.3), b = roomAt(tx, tz, 0.3);
+    if (a && a.levels) { // inside a storeyed hall: change floors first, then through the upstairs doorways
+      const L = a.levels, [lx, lz] = toLocal(a, x, z), upA = upstairs(a, y), upB = b === a && upstairs(a, ty);
+      const onStairs = L.rampH(lx, lz) !== null && y > 0.45 && y < L.up - 0.15;
+      if (upA !== upB || onStairs) return toWorld(a, ...stairStep(L, lx, lz, y, upB));
+      if (upA) { const w = upRoute(L, lx, lz, ...toLocal(a, tx, tz)); return w ? toWorld(a, ...w) : [tx, tz]; }
+    }
+    if (a === b) return [tx, tz];
     const r = a || b, [lx, lz] = toLocal(r, x, z);
     const inDoor = Math.abs(lx - r.dx) < r.dw / 2 - 0.3 && lz > r.hd - 1.6 && lz < r.d / 2 + 1.8;
     if (a === r) return inDoor || Math.hypot(x - r.doorIn[0], z - r.doorIn[1]) < 1.3 ? r.doorOut : r.doorIn;
     return inDoor || Math.hypot(x - r.doorOut[0], z - r.doorOut[1]) < 1.3 ? r.doorIn : r.doorOut;
   };
-  const clampIn = (r, x, z, m = 0.6) => { const [lx, lz] = toLocal(r, x, z); const cx = Math.max(-r.hw + m, Math.min(r.hw - m, lx)), cz = Math.max(-r.hd + m, Math.min(r.hd - m, lz)); return [r.x + cx * r.c + cz * r.s, r.z - cx * r.s + cz * r.c]; };
+  // keep a point inside a room (upstairs: inside the same guest room / corridor as `ref`, never over the stairwell)
+  const clampIn = (r, x, z, m = 0.6, y = 0, ref = null) => {
+    const [lx, lz] = toLocal(r, x, z); let box = [-r.hw, r.hw, -r.hd, r.hd];
+    if (upstairs(r, y)) { const L = r.levels, [rx, rz] = ref ? toLocal(r, ref[0], ref[1]) : [lx, lz], zi = zoneOf(L, rx, rz); box = zi >= 0 ? L.zones[zi].r : L.hall.find((h) => rx >= h[0] && rx <= h[1] && rz >= h[2] && rz <= h[3]) || L.hall[0]; }
+    let cx = Math.max(box[0] + m, Math.min(box[1] - m, lx)), cz = Math.max(box[2] + m, Math.min(box[3] - m, lz));
+    if (upstairs(r, y) && r.levels.inHole(cx, cz)) cx = r.levels.hole[1] + m;
+    return toWorld(r, cx, cz);
+  };
   return {
-    kind: 'field', floor, theme, group, terrain, col, heightAt: H, spawn: T2(0, -9), spawnFace: Math.PI, townCenter: TC, townR, entrance, tower, path: roads[1], zones, npcSpots, interact, wander, wanderSets, chestSpots, landmarks,
+    kind: 'field', floor, theme, group, terrain, col, heightAt, spawn: T2(0, -9), spawnFace: Math.PI, townCenter: TC, townR, entrance, tower, path: roads[1], zones, npcSpots, interact, wander, wanderSets, chestSpots, landmarks,
     minimap, anims: [...B.anims, ...BT.anims, ...BC.anims, ...halls.inner.anims], flames: halls.flames, rooms: halls.rooms, patrons: halls.patrons, inLight, roomAt, route: routeVia, clampIn, sea, fogKey: 'r' + floor.id, fogWorld: MAP.w, fogOrigin: [MAP.ox, MAP.oz], fogN: 256, beaconSpots: [L.camp, L.ruins, L.stones],
     countryName: country, wallZ: WALL_Z, gate: GATE, stations, lod, towerGroup, towerDoor: sp.door, towerY, mapLabels, relief: !!relief, terraces: terr3 ? { STEP: terr3.STEP, Lc: terr3.Lc, Lk: terr3.Lk, notches: terr3.notches.length, stairs: terr3.stairs.length, walls: wallLines.length, plan: terr3 } : null,
     isTown, onIsland: (x, z) => islandEdge(x, z) < 0, drawOutline: islandPath, islandCenter: MID, islandR: ISLAND_R, countryEdge,
@@ -437,8 +490,8 @@ export function buildField(floor, quality = 'high') {
       return dN <= dR || r < 1e-3 ? [x, WALL_Z - pad] : [x / r * (WALL_R + pad), z / r * (WALL_R + pad)];
     },
     revealCountry: (fog) => fog.revealWhere((x, z) => countryEdge(x, z) < 12),
-    areaName(x, z) {
-      const rm = roomAt(x, z); if (rm) return `${floor.town}　${rm.name}`;
+    areaName(x, z, y = 0) {
+      const rm = roomAt(x, z); if (rm) return `${floor.town}　${rm.name}${upstairs(rm, y) ? '　2階' : ''}`;
       if (Math.hypot(x - TC[0], z - TC[1]) < townR + 2) return floor.town;
       if (countryEdge(x, z) < 1) {
         if (inCastle(x, z)) return `${country}　王城`;

@@ -40,9 +40,13 @@ export class Overlay {
       if (e.alertT > 0) { g.font = `900 ${Math.round(26 * k)}px AGRound`; g.fillStyle = '#ffdd44'; g.strokeText('!', s[0], y - 28 * k); g.fillText('!', s[0], y - 28 * k); }
     }
     // npcs / allies
+    const pRoom = p && game.area.roomAt ? game.area.roomAt(p.x, p.z) : null;
     for (const n of [...game.npcs, ...game.allies, ...(game.party || []), ...Object.values(game.storyActors)]) {
       if (n.giant || n.hidden) continue;
       const d = p ? Math.hypot(n.x - p.x, n.z - p.z) : 99; if (d > 24) continue;
+      if (pRoom) { // indoors: no names through the floor, the outer walls or the walls between rooms
+        if (Math.abs(n.y - p.y) > 2.4 || game.area.roomAt(n.x, n.z) !== pRoom || !game.canSee(n.x, n.y, n.z)) continue;
+      }
       const s = this.project(cam, n.x, n.y + n.height + 0.25, n.z); if (!s) continue;
       if (this.hudBlocked(s[0], s[1])) continue;
       if (n.name && !game.cutscene) {

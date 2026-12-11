@@ -2,6 +2,8 @@
 // open doorway and a furnished room inside, so the player walks straight in from the plaza with no loading screen.
 // Each shell is batched on its own (it is hidden while the camera is inside it); all rooms share one batch.
 // Local frame of a building: x = width, z = depth, +z = the front with the door; the floor is at ground level.
+// v2.10.1: a hall may have an upper storey (`o.upper`) reached by stairs through an opening in the ceiling; colliders of each
+// storey only stop the actors standing on it (see CollisionWorld `ly` / `ramp`).
 import * as THREE from 'three';
 import { Builder, box, cyl, gableRoof } from './buildings.js';
 import { toonMat } from '../render/toon.js';
@@ -11,11 +13,13 @@ import { shadeOf, lightOf } from '../core/util.js';
 const T_WALL = 0.36; // wall thickness
 const glowMat = (c) => new THREE.MeshBasicMaterial({ color: c });
 const lampM = () => toonMat({ color: 0xffe7a8, emissive: 0xffc860, emissiveIntensity: 0.95 });
+export const GROUND = [-5, 3.0], UPPER = [3.0, 40]; // height bands of the two storeys (an actor's feet)
 
 export class Halls {
   constructor(theme, rng) {
     this.theme = theme; this.rng = rng; this.inner = new Builder(theme, rng);
     this.list = []; this.rooms = []; this.flames = []; this.patrons = []; this.spots = {}; this.interact = []; this.foot = [];
+    this.y0 = 0; this.ly = null; this.top = null; // furniture: floor height, storey band, ceiling (for hanging lamps)
   }
   // ------------------------------------------------------------------ the hollow shell + the room's walls, floor and ceiling
   hall(name, x, z, ry, o) {
@@ -62,7 +66,7 @@ export class Halls {
       const g = new THREE.Group(); g.position.set(px, y, pz); g.rotation.y = r; gs.add(g);
       S(g, new THREE.PlaneGeometry(ww, wh), winM, 0, 0, 0, 0, { outline: false, shadow: false });
       S(g, box(ww + 0.3, 0.12, 0.24, 1), frameM, 0, -wh / 2 - 0.06, 0.1, 0, { ot: 0.02 });
-      if (upper) continue;
+      if (upper && !o.upper) continue;
       const [qx, qz, q] = inAt(side, u, 0.075);
       const gw = new THREE.Group(); gw.position.set(qx, y, qz); gw.rotation.y = q; gi.add(gw);
       BI.piece(gw, new THREE.PlaneGeometry(ww, wh), paneM, 0, 0, 0, 0, { outline: false, shadow: false });
@@ -78,17 +82,31 @@ export class Halls {
     const wy = o.wainscot === 0 ? 0 : 1.15;
     const segs = [[-iw, iw, 'x', -id, 1], [-id + 0.1, id - 0.1, 'z', -iw, 1], [-id + 0.1, id - 0.1, 'z', iw, -1], [-iw + 0.1, dx - dw / 2, 'x', id, -1], [dx + dw / 2, iw - 0.1, 'x', id, -1]];
     const lining = (a, b, ax, at, n, y0, y1, thk, m, op) => { const L = b - a, c = (a + b) / 2, off = at + n * thk / 2, hh = y1 - y0; if (L <= 0.01 || hh <= 0.01) return; if (ax === 'x') I(box(L, hh, thk, 3), m, c, (y0 + y1) / 2, off, 0, op); else I(box(thk, hh, L, 3), m, off, (y0 + y1) / 2, c, 0, op); };
+    const wTop = o.upper ? ceil + 0.18 : ceil; // with an upper storey the linings meet its floor (no gap over the stairwell)
+    // plaster and wainscot run right into the corners (no slit to the outside); the rails keep their inset (no overlapping tops)
+    const full = (a, b, ax) => { const lim = ax === 'x' ? iw : id; return [a <= -lim + 0.1001 ? -lim : a, b >= lim - 0.1001 ? lim : b]; };
     for (const [a, b, ax, at, n] of segs) {
-      lining(a, b, ax, at, n, wy, ceil, 0.06, inWallM, { outline: false });
-      if (wy) { lining(a, b, ax, at, n, 0, wy, 0.1, wainM, { outline: false }); lining(a, b, ax, at, n, wy - 0.03, wy + 0.07, 0.14, beamM, { ot: 0.015 }); }
+      const [fa, fb] = full(a, b, ax);
+      lining(fa, fb, ax, at, n, wy, wTop, 0.06, inWallM, { outline: false });
+      if (wy) { lining(fa, fb, ax, at, n, 0, wy, 0.1, wainM, { outline: false }); lining(a, b, ax, at, n, wy - 0.03, wy + 0.07, 0.14, beamM, { ot: 0.015 }); }
     }
     lining(dx - dw / 2, dx + dw / 2, 'x', id, -1, dh, ceil, 0.06, inWallM, { outline: false });
     const hole = o.hole; // [x0, x1, z0, z1]: a stairwell opening in the ceiling
-    const ceilBox = (x0, x1, z0, z1) => { if (x1 - x0 > 0.01 && z1 - z0 > 0.01) I(box(x1 - x0, 0.14, z1 - z0, 2.5), ceilM, (x0 + x1) / 2, ceil + 0.07, (z0 + z1) / 2, 0, { outline: false }); };
-    if (hole) { ceilBox(-iw, hole[0], -id, id); ceilBox(hole[1], iw, -id, id); ceilBox(hole[0], hole[1], -id, hole[2]); ceilBox(hole[0], hole[1], hole[3], id); I(box(hole[1] - hole[0] + 0.4, 0.1, hole[3] - hole[2] + 0.4, 2), toonMat({ color: 0x1c1612 }), (hole[0] + hole[1]) / 2, ceil + 1.9, (hole[2] + hole[3]) / 2, 0, { outline: false }); }
-    else ceilBox(-iw, iw, -id, id);
+    const slab = (y, thk, m, x0, x1, z0, z1) => { if (x1 - x0 > 0.01 && z1 - z0 > 0.01) I(box(x1 - x0, thk, z1 - z0, 2.5), m, (x0 + x1) / 2, y + thk / 2, (z0 + z1) / 2, 0, { outline: false }); };
+    const around = (fn) => { if (!hole) return fn(-iw, iw, -id, id); fn(-iw, hole[0], -id, id); fn(hole[1], iw, -id, id); fn(hole[0], hole[1], -id, hole[2]); fn(hole[0], hole[1], hole[3], id); };
+    around((x0, x1, z0, z1) => slab(ceil, 0.14, ceilM, x0, x1, z0, z1));
+    if (hole && !o.upper) I(box(hole[1] - hole[0] + 0.4, 0.1, hole[3] - hole[2] + 0.4, 2), toonMat({ color: 0x1c1612 }), (hole[0] + hole[1]) / 2, ceil + 1.9, (hole[2] + hole[3]) / 2, 0, { outline: false });
     const nb = Math.max(2, Math.round(w / 2.6));
     for (let i = 1; i < nb; i++) { const bx = -iw + (2 * iw) * i / nb; if (hole && bx > hole[0] - 0.2 && bx < hole[1] + 0.2) continue; I(box(0.24, 0.3, 2 * id, 1), beamM, bx, ceil - 0.15, 0, 0, { ot: 0.02 }); }
+    // --- upper storey: plank floor on the ceiling, wainscot + plaster all round, its own beamed ceiling
+    const up = o.upper ? ceil + 0.18 : 0, uc = o.upper ? o.upper.ceil : 0;
+    if (o.upper) {
+      around((x0, x1, z0, z1) => slab(ceil + 0.14, 0.04, floorM, x0, x1, z0, z1));
+      const segs2 = [[-iw, iw, 'x', -id, 1], [-id + 0.1, id - 0.1, 'z', -iw, 1], [-id + 0.1, id - 0.1, 'z', iw, -1], [-iw + 0.1, iw - 0.1, 'x', id, -1]];
+      for (const [a, b, ax, at, n] of segs2) { const [fa, fb] = full(a, b, ax); lining(fa, fb, ax, at, n, up + 1.0, uc, 0.06, inWallM, { outline: false }); lining(fa, fb, ax, at, n, up, up + 1.0, 0.1, wainM, { outline: false }); lining(a, b, ax, at, n, up + 0.97, up + 1.07, 0.14, beamM, { ot: 0.015 }); }
+      slab(uc, 0.14, ceilM, -iw, iw, -id, id);
+      for (let i = 1; i < nb; i++) { const bx = -iw + (2 * iw) * i / nb; I(box(0.24, 0.3, 2 * id, 1), beamM, bx, uc - 0.15, 0, 0, { ot: 0.02 }); }
+    }
     // --- colliders: walls (movement + camera), the lintel and the ceiling (camera only)
     const C = (lx, lz, hx, hz, op) => { const [cx, cz] = BS.lw(x, z, ry, lx, lz); BS.collideBox(cx, cz, hx, hz, ry, op); };
     const k = 0.14;
@@ -97,23 +115,29 @@ export class Halls {
     C(-w / 2 + fl / 2, d / 2 - t / 2, fl / 2, t / 2 + k, { h: top });
     C(w / 2 - fr / 2, d / 2 - t / 2, fr / 2, t / 2 + k, { h: top });
     C(dx, d / 2 - t / 2, dw / 2, t / 2 + k, { y0: dh - 0.1, h: top - dh + 0.1, move: false });
-    C(0, 0, iw, id, { y0: ceil - 0.3, h: 40, move: false });
+    if (!o.upper) C(0, 0, iw, id, { y0: ceil - 0.3, h: 40, move: false });
+    else { // the floor between the storeys stops the camera (except over the stairwell); so does the upper ceiling
+      around((x0, x1, z0, z1) => { if (x1 - x0 > 0.01 && z1 - z0 > 0.01) C((x0 + x1) / 2, (z0 + z1) / 2, (x1 - x0) / 2, (z1 - z0) / 2, { y0: ceil - 0.3, h: 0.3 + 0.18 + 0.25, move: false }); });
+      C(0, 0, iw, id, { y0: uc - 0.3, h: 40, move: false });
+    }
     BS.place(gs, x, 0, z, ry);
     const L = (lx, lz) => BS.lw(x, z, ry, lx, lz);
     const room = { name, x, z, ry, c: Math.cos(ry), s: Math.sin(ry), hw: iw, hd: id, w, d, ceil, top, dx, dw, door: L(dx, d / 2), doorIn: L(dx, id - 1.2), doorOut: L(dx, d / 2 + 1.6), light: [...L(o.lightAt ? o.lightAt[0] : 0, o.lightAt ? o.lightAt[1] : 0), ceil - 0.7], lightC: o.lightC || 0xffc890, shell: null };
-    const hb = { name, BS, gs, gi, room, x, z, ry, w, d, iw, id, ceil, L };
+    if (o.upper) room.light2 = [...L(o.upper.lightAt[0], o.upper.lightAt[1]), uc - 0.8];
+    const hb = { name, BS, gs, gi, room, x, z, ry, w, d, iw, id, ceil, up, uc, L, mats: { inWallM, wainM, beamM, frameM, floorM, doorM } };
     this.list.push(hb); this.rooms.push(room); this.foot.push({ x, z, hx: w / 2, hz: d / 2, a: -ry });
     return hb;
   }
   finish(hb) { this.inner.place(hb.gi, hb.x, 0, hb.z, hb.ry); }
   // ------------------------------------------------------------------ furniture (local coords of the hall `hb`)
   P(hb, geo, m, lx, ly, lz, r = 0, op = {}) { return this.inner.piece(hb.gi, geo, m, lx, ly, lz, r, { shadow: false, ...op }); }
-  col(hb, lx, lz, hx, hz, rr = 0, h = 2.2) { const [cx, cz] = hb.L(lx, lz); this.inner.collideBox(cx, cz, hx, hz, hb.ry + rr, { h, camera: false }); }
-  colC(hb, lx, lz, r) { const [cx, cz] = hb.L(lx, lz); this.inner.collideCircle(cx, cz, r); }
+  col(hb, lx, lz, hx, hz, rr = 0, h = 2.2) { const [cx, cz] = hb.L(lx, lz); this.inner.collideBox(cx, cz, hx, hz, hb.ry + rr, { h, camera: false, ly: this.ly || undefined }); }
+  colC(hb, lx, lz, r) { const [cx, cz] = hb.L(lx, lz); this.inner.collideCircle(cx, cz, r, 0, this.ly || undefined); }
+  tagNew(n0) { if (!this.ly) return; const cs = this.inner.colliders; for (let i = n0; i < cs.length; i++) { const c = cs[i]; if (c.t === 'b') c.opts = { ...(c.opts || {}), ly: this.ly }; else c.ly = this.ly; } }
   sub(hb, lx, ly, lz, rr = 0) { const g = new THREE.Group(); g.position.set(lx, ly, lz); g.rotation.y = rr; hb.gi.add(g); return g; }
   Q(g, geo, m, x, y, z, r = 0, op = {}) { return this.inner.piece(g, geo, m, x, y, z, r, { shadow: false, ...op }); }
   counter(hb, lx, lz, len, rr = 0, dep = 0.85) {
-    const g = this.sub(hb, lx, 0, lz, rr);
+    const g = this.sub(hb, lx, this.y0, lz, rr);
     this.Q(g, box(len, 1.0, dep, 1.5), toonMat({ map: T.woodPlanks('#7a5236') }), 0, 0.5, 0);
     this.Q(g, box(len + 0.14, 0.09, dep + 0.16, 1.5), toonMat({ map: T.woodPlanks('#c0905e') }), 0, 1.04, 0, 0, { ot: 0.025 });
     for (let i = 0; i <= Math.floor(len / 1.4); i++) this.Q(g, box(0.1, 0.86, 0.04, 1), toonMat({ map: T.woodPlanks('#5a3c2a') }), -len / 2 + 0.2 + i * (len - 0.4) / Math.max(1, Math.floor(len / 1.4)), 0.47, dep / 2 + 0.02, 0, { outline: false });
@@ -122,7 +146,7 @@ export class Halls {
   }
   // wall shelf with rows of goods; front faces local +z of the shelf (rotate with rr)
   shelf(hb, lx, lz, len, hgt, rr = 0, kind = 'bottles') {
-    const g = this.sub(hb, lx, 0, lz, rr), wd = toonMat({ map: T.woodPlanks('#6e4a30') }), rng = this.rng;
+    const g = this.sub(hb, lx, this.y0, lz, rr), wd = toonMat({ map: T.woodPlanks('#6e4a30') }), rng = this.rng;
     this.Q(g, box(len, hgt, 0.06, 2), wd, 0, hgt / 2, -0.2);
     for (const s of [-1, 1]) this.Q(g, box(0.08, hgt, 0.46, 1), wd, s * (len / 2 - 0.04), hgt / 2, 0);
     const rows = Math.max(2, Math.round(hgt / 0.62));
@@ -143,7 +167,7 @@ export class Halls {
     return g;
   }
   table(hb, lx, lz, len = 1.9, dep = 0.95, rr = 0, benches = true, items = 'mugs') {
-    const g = this.sub(hb, lx, 0, lz, rr), wd = toonMat({ map: T.woodPlanks('#9a6a45') }), dk = toonMat({ map: T.woodPlanks('#6e4a30') });
+    const g = this.sub(hb, lx, this.y0, lz, rr), wd = toonMat({ map: T.woodPlanks('#9a6a45') }), dk = toonMat({ map: T.woodPlanks('#6e4a30') });
     this.Q(g, box(len, 0.1, dep, 1.5), wd, 0, 0.8, 0, 0, { ot: 0.025 });
     for (const sx of [-1, 1]) for (const sz of [-1, 1]) this.Q(g, box(0.1, 0.76, 0.1, 1), dk, sx * (len / 2 - 0.12), 0.38, sz * (dep / 2 - 0.12), 0, { ot: 0.015 });
     if (benches) for (const sz of [-1, 1]) { this.Q(g, box(len, 0.08, 0.34, 1.5), wd, 0, 0.46, sz * (dep / 2 + 0.32), 0, { ot: 0.02 }); for (const sx of [-1, 1]) this.Q(g, box(0.08, 0.42, 0.28, 1), dk, sx * (len / 2 - 0.15), 0.21, sz * (dep / 2 + 0.32), 0, { outline: false }); }
@@ -156,10 +180,10 @@ export class Halls {
     this.col(hb, lx, lz, len / 2 + 0.02, benches ? dep / 2 + 0.5 : dep / 2 + 0.05, rr, 1);
     return g;
   }
-  roundTable(hb, lx, lz, r = 0.75) {
-    const g = this.sub(hb, lx, 0, lz), wd = toonMat({ map: T.woodPlanks('#9a6a45') }), dk = toonMat({ map: T.woodPlanks('#6e4a30') });
+  roundTable(hb, lx, lz, r = 0.75, stools = true) {
+    const g = this.sub(hb, lx, this.y0, lz), wd = toonMat({ map: T.woodPlanks('#9a6a45') }), dk = toonMat({ map: T.woodPlanks('#6e4a30') });
     this.Q(g, cyl(r, r, 0.1, 18, 1.5), wd, 0, 0.8, 0, 0, { ot: 0.025 }); this.Q(g, cyl(0.1, 0.14, 0.76, 8, 1), dk, 0, 0.38, 0); this.Q(g, cyl(0.4, 0.45, 0.06, 12, 1), dk, 0, 0.03, 0, 0, { outline: false });
-    for (let i = 0; i < 3; i++) { const a = i * 2.1 + 0.4, sx = Math.cos(a) * (r + 0.45), sz = Math.sin(a) * (r + 0.45); this.Q(g, cyl(0.2, 0.2, 0.08, 10, 1), wd, sx, 0.46, sz, 0, { ot: 0.02 }); this.Q(g, cyl(0.05, 0.07, 0.42, 6, 1), dk, sx, 0.21, sz, 0, { outline: false }); }
+    for (let i = 0; i < (stools ? 3 : 0); i++) { const a = i * 2.1 + 0.4, sx = Math.cos(a) * (r + 0.45), sz = Math.sin(a) * (r + 0.45); this.Q(g, cyl(0.2, 0.2, 0.08, 10, 1), wd, sx, 0.46, sz, 0, { ot: 0.02 }); this.Q(g, cyl(0.05, 0.07, 0.42, 6, 1), dk, sx, 0.21, sz, 0, { outline: false }); }
     const mug = toonMat({ color: 0xb08a5a }); this.Q(g, cyl(0.07, 0.07, 0.16, 8, 1), mug, 0.2, 0.93, 0.1, 0, { ot: 0.012 }); this.Q(g, cyl(0.07, 0.07, 0.16, 8, 1), mug, -0.25, 0.93, -0.05, 0, { ot: 0.012 });
     this.colC(hb, lx, lz, r + 0.1);
     return g;
@@ -167,7 +191,7 @@ export class Halls {
   chandelier(hb, lx, lz, y, r = 0.7) {
     const g = this.sub(hb, lx, y, lz), iron = toonMat({ color: 0x3a3440 }), lm = lampM();
     const ring = this.Q(g, new THREE.TorusGeometry(r, 0.05, 6, 20), iron, 0, 0, 0, 0, { rx: Math.PI / 2, ot: 0.015 }); void ring;
-    this.Q(g, new THREE.CylinderGeometry(0.025, 0.025, hb.ceil - y, 4), iron, 0, (hb.ceil - y) / 2, 0, 0, { outline: false });
+    const top = this.top ?? hb.ceil; this.Q(g, new THREE.CylinderGeometry(0.025, 0.025, top - y, 4), iron, 0, (top - y) / 2, 0, 0, { outline: false });
     for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2; this.Q(g, cyl(0.045, 0.045, 0.16, 6, 1), toonMat({ color: 0xf6efdc }), Math.cos(a) * r, 0.1, Math.sin(a) * r, 0, { outline: false }); this.Q(g, new THREE.SphereGeometry(0.06, 6, 4), lm, Math.cos(a) * r, 0.22, Math.sin(a) * r, 0, { outline: false }); }
   }
   // wall sconce at a wall position (side + u along that wall)
@@ -177,13 +201,13 @@ export class Halls {
     this.Q(g, box(0.16, 0.3, 0.06, 1), iron, 0, 0, 0.03, 0, { outline: false }); this.Q(g, box(0.06, 0.06, 0.3, 1), iron, 0, -0.08, 0.18, 0, { outline: false });
     this.Q(g, box(0.2, 0.26, 0.2, 1), lampM(), 0, 0.06, 0.34, 0, { ot: 0.015 });
   }
-  rug(hb, lx, lz, w, d, color, rr = 0) { this.P(hb, box(w, 0.02, d, 1), toonMat({ color }), lx, 0.11, lz, rr, { outline: false }); this.P(hb, box(w - 0.3, 0.022, d - 0.3, 1), toonMat({ color: lightOf('#' + color.toString(16).padStart(6, '0'), 0.12) }), lx, 0.112, lz, rr, { outline: false }); }
+  rug(hb, lx, lz, w, d, color, rr = 0) { const y = this.y0 ? this.y0 + 0.01 : 0.11; this.P(hb, box(w, 0.02, d, 1), toonMat({ color }), lx, y, lz, rr, { outline: false }); this.P(hb, box(w - 0.3, 0.022, d - 0.3, 1), toonMat({ color: lightOf('#' + color.toString(16).padStart(6, '0'), 0.12) }), lx, y + 0.002, lz, rr, { outline: false }); }
   banner(hb, lx, ly, lz, rr, color, bw = 1.2, bh = 2.8) { this.P(hb, new THREE.PlaneGeometry(bw, bh), toonMat({ map: T.bannerTex(color), side: THREE.DoubleSide, noCache: true }), lx, ly, lz, rr, { outline: false }); }
-  barrel(hb, lx, lz) { const [cx, cz] = hb.L(lx, lz); this.inner.barrel(cx, 0.05, cz); }
-  crate(hb, lx, lz, rr = 0, s = 1) { const [cx, cz] = hb.L(lx, lz); this.inner.crate(cx, 0.05, cz, hb.ry + rr, s); }
+  barrel(hb, lx, lz) { const [cx, cz] = hb.L(lx, lz), n0 = this.inner.colliders.length; this.inner.barrel(cx, 0.05 + this.y0, cz); this.tagNew(n0); }
+  crate(hb, lx, lz, rr = 0, s = 1) { const [cx, cz] = hb.L(lx, lz), n0 = this.inner.colliders.length; this.inner.crate(cx, 0.05 + this.y0, cz, hb.ry + rr, s); this.tagNew(n0); }
   // stone hearth against a wall: opening faces local +z of the group
   hearth(hb, lx, lz, rr, wide = 2.4, flue = true) {
-    const g = this.sub(hb, lx, 0, lz, rr), st = toonMat({ map: T.stoneBlocks(shadeOf(this.theme.stone, 0.04), 'hearth') }), dark = toonMat({ color: 0x1e1612 });
+    const g = this.sub(hb, lx, this.y0, lz, rr), st = toonMat({ map: T.stoneBlocks(shadeOf(this.theme.stone, 0.04), 'hearth') }), dark = toonMat({ color: 0x1e1612 });
     this.Q(g, box(wide, 1.7, 0.9, 2), st, 0, 0.85, 0); this.Q(g, box(wide * 0.6, 1.0, 0.2, 1), dark, 0, 0.62, 0.38, 0, { outline: false });
     this.Q(g, box(wide + 0.3, 0.16, 1.1, 1), toonMat({ map: T.woodPlanks('#5a3c2a') }), 0, 1.78, 0.08, 0, { ot: 0.02 });
     if (flue) this.Q(g, box(wide * 0.62, hb.ceil - 1.86, 0.7, 2), st, 0, 1.86 + (hb.ceil - 1.86) / 2, -0.1);
@@ -195,7 +219,7 @@ export class Halls {
     return g;
   }
   stand(hb, lx, lz, rr) { // armour on a stand
-    const g = this.sub(hb, lx, 0, lz, rr), wd = toonMat({ map: T.woodPlanks('#6e4a30') }), steel = toonMat({ color: 0xaeb6c4 }), dk = toonMat({ color: 0x6a7280 });
+    const g = this.sub(hb, lx, this.y0, lz, rr), wd = toonMat({ map: T.woodPlanks('#6e4a30') }), steel = toonMat({ color: 0xaeb6c4 }), dk = toonMat({ color: 0x6a7280 });
     this.Q(g, cyl(0.3, 0.34, 0.08, 10, 1), wd, 0, 0.04, 0); this.Q(g, cyl(0.04, 0.04, 1.2, 6, 1), wd, 0, 0.64, 0, 0, { outline: false });
     this.Q(g, cyl(0.26, 0.2, 0.62, 10, 1), steel, 0, 1.32, 0, 0, { ot: 0.02 }); for (const s of [-1, 1]) this.Q(g, new THREE.SphereGeometry(0.15, 8, 6), dk, s * 0.3, 1.58, 0, 0, { ot: 0.015 });
     this.Q(g, new THREE.SphereGeometry(0.16, 10, 8), steel, 0, 1.86, 0, 0, { ot: 0.015 });
@@ -203,7 +227,7 @@ export class Halls {
   }
   // weapons hung on a wall rack (front faces +z of the group)
   rack(hb, lx, lz, rr, len = 2.4, kinds = ['sword', 'sword', 'spear', 'axe', 'sword']) {
-    const g = this.sub(hb, lx, 0, lz, rr), wd = toonMat({ map: T.woodPlanks('#5a3c2a') }), steel = toonMat({ color: 0xd8dee8 }), grip = toonMat({ color: 0x5a3a2a }), gold = toonMat({ color: 0xd9b24c });
+    const g = this.sub(hb, lx, this.y0, lz, rr), wd = toonMat({ map: T.woodPlanks('#5a3c2a') }), steel = toonMat({ color: 0xd8dee8 }), grip = toonMat({ color: 0x5a3a2a }), gold = toonMat({ color: 0xd9b24c });
     for (const y of [1.1, 2.1]) this.Q(g, box(len, 0.12, 0.1, 1), wd, 0, y, -0.12, 0, { ot: 0.015 });
     kinds.forEach((k, i) => {
       const u = -len / 2 + 0.3 + i * (len - 0.6) / Math.max(1, kinds.length - 1);
@@ -320,19 +344,100 @@ export class Halls {
     this.patrons.push({ pos: hb.L(-4.3, -0.4), face: hb.L(-iw, -0.6) });
     this.finish(hb); return hb;
   }
+  // ------------------------------------------------------------------ upstairs furniture (v2.10.1)
+  // bed with its headboard at local -z of the group (against a wall); `dbl` = a double bed
+  bed(hb, lx, lz, rr, color = 0x6a8ac8, dbl = false) {
+    const W = dbl ? 1.6 : 1.0, Lb = dbl ? 2.1 : 2.0, g = this.sub(hb, lx, this.y0, lz, rr);
+    const wd = toonMat({ map: T.woodPlanks('#7a5236') }), sheet = toonMat({ color: 0xf4efe4 }), quilt = toonMat({ color }), quilt2 = toonMat({ color: shadeOf('#' + color.toString(16).padStart(6, '0'), 0.12) });
+    this.Q(g, box(W + 0.1, 0.22, Lb, 1.5), wd, 0, 0.33, 0, 0, { ot: 0.02 });
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) this.Q(g, box(0.1, 0.24, 0.1, 1), wd, sx * (W / 2 - 0.02), 0.12, sz * (Lb / 2 - 0.06), 0, { outline: false });
+    this.Q(g, box(W - 0.02, 0.18, Lb - 0.12, 1.5), sheet, 0, 0.53, 0.02, 0, { ot: 0.015 });
+    this.Q(g, box(W + 0.04, 0.1, Lb * 0.64, 1.5), quilt, 0, 0.64, Lb * 0.17, 0, { ot: 0.018 });
+    this.Q(g, box(W + 0.06, 0.04, 0.16, 1), quilt2, 0, 0.7, Lb * 0.17 - Lb * 0.32 + 0.08, 0, { outline: false });
+    for (let i = 0; i < (dbl ? 2 : 1); i++) this.Q(g, box(dbl ? 0.6 : 0.62, 0.13, 0.36, 1), sheet, dbl ? (i ? 0.38 : -0.38) : 0, 0.69, -Lb / 2 + 0.3, 0, { ot: 0.015 });
+    this.Q(g, box(W + 0.16, 1.15, 0.1, 1.5), wd, 0, 0.58, -Lb / 2 - 0.02, 0, { ot: 0.02 });
+    this.Q(g, box(W + 0.24, 0.08, 0.16, 1), toonMat({ map: T.woodPlanks('#5a3c2a') }), 0, 1.19, -Lb / 2 - 0.02, 0, { ot: 0.015 });
+    this.Q(g, box(W + 0.16, 0.62, 0.08, 1.5), wd, 0, 0.31, Lb / 2 + 0.01, 0, { ot: 0.02 });
+    this.col(hb, lx, lz, (W + 0.16) / 2, Lb / 2 + 0.06, rr, 1.2);
+    return g;
+  }
+  nightstand(hb, lx, lz, rr = 0) {
+    const g = this.sub(hb, lx, this.y0, lz, rr), wd = toonMat({ map: T.woodPlanks('#8a5a3a') });
+    this.Q(g, box(0.5, 0.56, 0.42, 1), wd, 0, 0.28, 0, 0, { ot: 0.02 }); this.Q(g, box(0.4, 0.04, 0.02, 1), toonMat({ color: 0x5a3c2a }), 0, 0.4, 0.215, 0, { outline: false });
+    this.Q(g, cyl(0.07, 0.08, 0.04, 8, 1), toonMat({ color: 0xc0a060 }), 0.06, 0.58, 0, 0, { outline: false }); this.Q(g, cyl(0.03, 0.03, 0.14, 6, 1), toonMat({ color: 0xf6efdc }), 0.06, 0.67, 0, 0, { outline: false }); this.Q(g, new THREE.SphereGeometry(0.035, 6, 4), lampM(), 0.06, 0.77, 0, 0, { outline: false });
+    this.col(hb, lx, lz, 0.27, 0.23, rr, 0.7);
+  }
+  wardrobe(hb, lx, lz, rr = 0) { // front faces local +z
+    const g = this.sub(hb, lx, this.y0, lz, rr), wd = toonMat({ map: T.woodPlanks('#6e4a30') }), dk = toonMat({ map: T.woodPlanks('#4a3222') });
+    this.Q(g, box(1.2, 2.0, 0.58, 2), wd, 0, 1.0, 0, 0, { ot: 0.025 }); this.Q(g, box(1.3, 0.1, 0.66, 1), dk, 0, 2.05, 0, 0, { ot: 0.02 });
+    this.Q(g, box(0.03, 1.8, 0.02, 1), dk, 0, 1.0, 0.3, 0, { outline: false });
+    for (const s of [-1, 1]) this.Q(g, box(0.05, 0.16, 0.05, 1), toonMat({ color: 0xd9b24c }), s * 0.09, 1.05, 0.31, 0, { outline: false });
+    this.col(hb, lx, lz, 0.62, 0.32, rr, 2.1);
+  }
+  chest(hb, lx, lz, rr = 0) {
+    const g = this.sub(hb, lx, this.y0, lz, rr), wd = toonMat({ map: T.woodPlanks('#9a6a45') }), iron = toonMat({ color: 0x4a4e58 });
+    this.Q(g, box(0.9, 0.42, 0.5, 1), wd, 0, 0.21, 0, 0, { ot: 0.02 }); this.Q(g, box(0.94, 0.12, 0.54, 1), wd, 0, 0.47, 0, 0, { ot: 0.02 });
+    for (const s of [-1, 1]) this.Q(g, box(0.06, 0.55, 0.56, 1), iron, s * 0.3, 0.27, 0, 0, { outline: false });
+    this.Q(g, box(0.1, 0.12, 0.04, 1), toonMat({ color: 0xd9b24c }), 0, 0.4, 0.27, 0, { outline: false });
+    this.col(hb, lx, lz, 0.48, 0.28, rr, 0.6);
+  }
+  armchair(hb, lx, lz, rr = 0, color = 0x8a3a3a) { // seat faces local +z
+    const g = this.sub(hb, lx, this.y0, lz, rr), fab = toonMat({ color }), wd = toonMat({ map: T.woodPlanks('#5a3c2a') });
+    this.Q(g, box(0.8, 0.2, 0.72, 1), fab, 0, 0.42, 0.02, 0, { ot: 0.02 }); this.Q(g, box(0.8, 0.75, 0.18, 1), fab, 0, 0.78, -0.3, 0, { ot: 0.02 });
+    for (const s of [-1, 1]) { this.Q(g, box(0.14, 0.32, 0.7, 1), fab, s * 0.4, 0.6, 0.02, 0, { ot: 0.02 }); this.Q(g, box(0.07, 0.32, 0.07, 1), wd, s * 0.34, 0.16, 0.28, 0, { outline: false }); this.Q(g, box(0.07, 0.32, 0.07, 1), wd, s * 0.34, 0.16, -0.3, 0, { outline: false }); }
+    this.col(hb, lx, lz, 0.46, 0.42, rr, 1.1);
+  }
+  plant(hb, lx, lz) {
+    const g = this.sub(hb, lx, this.y0, lz), leaf = toonMat({ color: 0x5f9a48 }), leaf2 = toonMat({ color: 0x7ab85a });
+    this.Q(g, cyl(0.24, 0.18, 0.42, 10, 1), toonMat({ color: 0xb8653e }), 0, 0.21, 0, 0, { ot: 0.02 });
+    this.Q(g, new THREE.IcosahedronGeometry(0.38, 0), leaf, 0, 0.82, 0, 0, { ot: 0.02 }); this.Q(g, new THREE.IcosahedronGeometry(0.26, 0), leaf2, 0.12, 1.12, 0.06, 0.5, { ot: 0.018 });
+    this.colC(hb, lx, lz, 0.3);
+  }
+  sconceAt(hb, lx, lz, rr, y) { // on any wall: the lamp sticks out along local +z of the group
+    const g = this.sub(hb, lx, y, lz, rr), iron = toonMat({ color: 0x3a3440 });
+    this.Q(g, box(0.16, 0.3, 0.06, 1), iron, 0, 0, 0.03, 0, { outline: false }); this.Q(g, box(0.06, 0.06, 0.3, 1), iron, 0, -0.08, 0.18, 0, { outline: false });
+    this.Q(g, box(0.2, 0.26, 0.2, 1), lampM(), 0, 0.06, 0.34, 0, { ot: 0.015 });
+  }
+  // an inner wall of the upper storey along local x (ax 'x', at z) or z (ax 'z', at x) from a0 to a1, with open doorways
+  // doors: [[centre, side the leaf opens to (+1/-1)], ...]; the open leaf rests against the wall inside the room
+  partition(hb, ax, at, a0, a1, doors = []) {
+    const { inWallM, wainM, beamM, frameM, doorM } = hb.mats, y0 = hb.up, H2 = hb.uc - hb.up, T2 = 0.14, dw = 1.3, dh = 2.3;
+    const put = (geo, m, a, y, n, op) => ax === 'x' ? this.P(hb, geo, m, a, y, at + n, 0, op) : this.P(hb, geo, m, at + n, y, a, Math.PI / 2, op);
+    const cut = [a0]; for (const [c] of doors) cut.push(c - dw / 2, c + dw / 2); cut.push(a1);
+    const colW = (c0, c1, yb, hh, move) => { const c = (c0 + c1) / 2, hl = (c1 - c0) / 2; const [px, pz] = ax === 'x' ? hb.L(c, at) : hb.L(at, c); this.inner.collideBox(px, pz, ax === 'x' ? hl : T2 / 2 + 0.05, ax === 'x' ? T2 / 2 + 0.05 : hl, hb.ry, move ? { y0: yb, h: hh, ly: UPPER } : { y0: yb, h: hh, move: false }); };
+    for (let i = 0; i < cut.length; i += 2) {
+      const c0 = cut[i], c1 = cut[i + 1], L = c1 - c0; if (L <= 0.02) continue;
+      put(box(L, H2, T2, 3), inWallM, (c0 + c1) / 2, y0 + H2 / 2, 0, { outline: false });
+      put(box(L, 1.0, T2 + 0.08, 2), wainM, (c0 + c1) / 2, y0 + 0.5, 0, { outline: false });
+      put(box(L, 0.08, T2 + 0.14, 1), beamM, (c0 + c1) / 2, y0 + 1.02, 0, { ot: 0.012 });
+      colW(c0, c1, y0, H2, true);
+    }
+    for (const [c, side] of doors) {
+      put(box(dw, H2 - dh, T2, 2), inWallM, c, y0 + dh + (H2 - dh) / 2, 0, { outline: false });
+      for (const s of [-1, 1]) put(box(0.12, dh, T2 + 0.1, 1), frameM, c + s * (dw / 2 + 0.06), y0 + dh / 2, 0, { ot: 0.015 });
+      put(box(dw + 0.36, 0.14, T2 + 0.1, 1), frameM, c, y0 + dh + 0.07, 0, { ot: 0.015 });
+      put(box(dw - 0.1, dh - 0.08, 0.06, 1), doorM, c - dw + 0.02, y0 + (dh - 0.08) / 2, side * (T2 / 2 + 0.06), { ot: 0.015 });
+      colW(c - dw / 2, c + dw / 2, y0 + dh - 0.05, H2 - dh + 0.05, false);
+    }
+  }
   inn(x, z, ry) {
     const th = this.theme, w = 14, d = 10;
-    const iw0 = w / 2 - T_WALL;
-    const hb = this.hall('宿屋', x, z, ry, { w, d, h: 4.4, H: 8.6, roofH: 5.0, roof: '#5a8a4a', door: { w: 2.2, h: 3.0 }, chimney: [w / 2 - 0.85, -0.6], lightAt: [1.0, 0], hole: [-iw0, -iw0 + 1.3, -0.5, 1.7],
+    const iw0 = w / 2 - T_WALL, id0 = d / 2 - T_WALL;
+    // stairs along the left wall, rising from the front (+z) to the back; the stairwell opens the ceiling above them
+    const sx0 = -iw0, sx1 = -iw0 + 1.4, sxC = (sx0 + sx1) / 2, nSt = 15, run = 0.3, zBot = 3.95, zTop = zBot - nSt * run;
+    const hole = [-iw0, sx1 + 0.04, zTop, id0]; // open over the whole flight (head room, and room for the camera)
+    const hb = this.hall('宿屋', x, z, ry, { w, d, h: 4.4, H: 8.6, roofH: 5.0, roof: '#5a8a4a', door: { w: 2.2, h: 3.0 }, chimney: [w / 2 - 0.85, -0.6], lightAt: [1.0, 0], hole, upper: { ceil: 7.9, lightAt: [0.5, -0.7] },
       win: [['f', -4.4, 2.2, 1.3, 1.5], ['f', 4.4, 2.2, 1.3, 1.5], ['r', 2.7, 2.3, 1.1, 1.3], ['b', 2.0, 2.4, 1.2, 1.4], ['b', 5.0, 2.4, 1.2, 1.4],
         ...[-4.4, -1.6, 1.6, 4.4].map((u) => ['f', u, 6.5, 1.1, 1.3, true]), ...[-2.4, 2.4].flatMap((u) => [['l', u, 6.5, 1.1, 1.3, true], ['r', u, 6.5, 1.1, 1.3, true]]), ['b', -3, 6.5, 1.1, 1.3, true], ['b', 3, 6.5, 1.1, 1.3, true]] });
-    const BS = hb.BS, gs = hb.gs;
+    const BS = hb.BS, gs = hb.gs, UP = hb.up, UC = hb.uc, rise = (UP - 0.1) / nSt;
     BS.sign(gs, '宿屋', 'bed', '#3a6a4a', 0, 3.8, d / 2 + 0.1);
     for (const s of [-1, 1]) { BS.piece(gs, box(0.08, 0.08, 0.4, 1), toonMat({ color: 0x3a3440 }), s * 1.8, 2.9, d / 2 + 0.2, 0, { outline: false }); BS.piece(gs, box(0.22, 0.3, 0.22, 1), lampM(), s * 1.8, 2.7, d / 2 + 0.36, 0, { ot: 0.02 }); }
     const green = toonMat({ color: 0x6aa84a }), pink = toonMat({ color: 0xf08aa8 });
     for (const s of [-1, 1]) { BS.piece(gs, box(1.5, 0.26, 0.32, 1), toonMat({ map: T.woodPlanks('#8a5a3a') }), s * 4.4, 1.35, d / 2 + 0.2, 0, { ot: 0.02 }); for (let i = 0; i < 4; i++) BS.piece(gs, new THREE.SphereGeometry(0.17, 6, 5), i % 2 ? pink : green, s * 4.4 - 0.55 + i * 0.37, 1.55, d / 2 + 0.22, 0, { ot: 0.015 }); }
     void th;
     const iw = hb.iw, id = hb.id;
+    // ---------------- ground floor (its colliders only stop actors downstairs)
+    this.ly = GROUND;
     this.counter(hb, -3.8, -2.0, 4.0);
     this.spots.inn = { pos: hb.L(-3.8, -3.0), face: hb.L(-3.8, 3) };
     this.shelf(hb, -3.8, -id + 0.26, 3.6, 2.4, 0, 'bottles');
@@ -340,17 +445,82 @@ export class Halls {
     this.hearth(hb, iw - 0.45, -0.6, -Math.PI / 2, 2.4);
     this.rug(hb, 4.5, -0.6, 1.6, 2.6, 0x8a3a3a, 0);
     this.table(hb, 2.9, 1.7, 2.0); this.table(hb, 2.6, -2.6, 2.0); // an aisle stays clear from the door to the counter
-    this.roundTable(hb, -3.0, 2.6, 0.7);
-    { // stairs up along the left wall to the guest rooms
-      const g = this.sub(hb, -iw + 0.62, 0, 0), wd = toonMat({ map: T.woodPlanks('#7a5236') }), dk = toonMat({ map: T.woodPlanks('#5a3c2a') });
-      for (let i = 0; i < 12; i++) { const hh = (i + 1) * 0.3, zz = 3.4 - i * 0.32; this.Q(g, box(1.2, hh, 0.32, 1.5), wd, 0, hh / 2, zz, 0, { ot: 0.015 }); }
-      for (let i = 0; i < 4; i++) { const zz = 3.4 - i * 1.15, hh = 1.0 + (i * 1.15 / 0.32) * 0.3; this.Q(g, box(0.08, hh, 0.08, 1), dk, 0.62, hh / 2, zz, 0, { outline: false }); }
-      const rl = Math.hypot(3.6, 3.4); this.Q(g, box(0.08, 0.08, rl, 1), dk, 0.62, 1.0 + 1.75, 1.6, 0, { rx: Math.atan2(3.4, 3.6), outline: false });
-      this.col(hb, -iw + 0.62, 1.6, 0.68, 2.0, 0, 4);
-    }
+    this.roundTable(hb, -2.9, 2.5, 0.7);
     this.chandelier(hb, 2.9, 1.7, 3.3, 0.6); this.chandelier(hb, 2.6, -2.6, 3.3, 0.5);
     for (const [s, u] of [['f', -2.6], ['f', 2.6], ['b', 3.5], ['r', 3.4]]) this.sconce(hb, s, u, 2.5);
-    this.patrons.push({ pos: hb.L(4.2, 0.7), face: hb.L(iw, -0.6) }, { pos: hb.L(4.5, 2.1), face: hb.L(2.9, 1.7) });
+    this.ly = null;
+    // ---------------- the staircase: solid steps, a handrail on the open side, a railing round the stairwell upstairs
+    {
+      const g = this.sub(hb, sxC, 0, 0), wd = toonMat({ map: T.woodPlanks('#7a5236') }), tread = toonMat({ map: T.woodPlanks('#a47a50') }), dk = toonMat({ map: T.woodPlanks('#5a3c2a') }), sw = sx1 - sx0;
+      for (let i = 0; i < nSt; i++) { const yt = 0.1 + (i + 1) * rise, zc = zBot - (i + 0.5) * run; this.Q(g, box(sw, yt - 0.05, run, 1.5), wd, 0, (yt - 0.05) / 2, zc, 0, { ot: 0.012 }); this.Q(g, box(sw + 0.02, 0.05, run + 0.04, 1.5), tread, 0, yt - 0.025, zc + 0.02, 0, { ot: 0.015 }); }
+      const rx = sw / 2 - 0.07, railH = 0.95;
+      for (let i = 1; i < nSt; i += 2) { const yt = 0.1 + (i + 1) * rise, zc = zBot - (i + 0.5) * run; this.Q(g, box(0.06, railH, 0.06, 1), dk, rx, yt + railH / 2, zc, 0, { outline: false }); }
+      const zA = zBot - 1.5 * run, yA = 0.1 + 2 * rise + railH, zB = zTop, yB = UP + railH, rl = Math.hypot(zA - zB, yB - yA);
+      this.Q(g, box(0.09, 0.08, rl, 1), dk, rx, (yA + yB) / 2, (zA + zB) / 2, 0, { rx: Math.atan2(yB - yA, zA - zB), ot: 0.012 });
+      this.Q(g, box(0.14, railH + 0.75, 0.14, 1), dk, rx, (0.1 + 2 * rise + railH + 0.1) / 2, zA, 0, { ot: 0.015 });
+    }
+    { // railing round the stairwell upstairs (on the edge of the floor)
+      const dk = toonMat({ map: T.woodPlanks('#5a3c2a') }), y = UP, hx = hole[1] + 0.03, hz = hole[3] + 0.03;
+      const run2 = (x0, z0, x1, z1) => { const L = Math.hypot(x1 - x0, z1 - z0), n = Math.max(1, Math.round(L / 0.42)), a = Math.atan2(x1 - x0, z1 - z0); this.P(hb, box(0.08, 0.07, L, 1), dk, (x0 + x1) / 2, y + 0.95, (z0 + z1) / 2, a, { ot: 0.012 }); this.P(hb, box(0.06, 0.06, L, 1), dk, (x0 + x1) / 2, y + 0.12, (z0 + z1) / 2, a, { outline: false }); for (let i = 1; i < n; i++) { const u = i / n; this.P(hb, box(0.05, 0.84, 0.05, 1), dk, x0 + (x1 - x0) * u, y + 0.53, z0 + (z1 - z0) * u, 0, { outline: false }); } };
+      run2(hx, zTop, hx, id - 0.04);
+      for (const [px, pz] of [[hx, zTop], [hx, id - 0.08], [hx, 1.6]]) this.P(hb, box(0.13, 1.1, 0.13, 1), dk, px, y + 0.55, pz, 0, { ot: 0.015 });
+      void hz;
+    }
+    { // stair colliders: the flight (only stops those too low to step on), the open side, the stairwell railing
+      const L = this.inner, bc = hb.L(sxC, (zTop + zBot) / 2), hzR = (zBot - zTop) / 2, zc = (zTop + zBot) / 2;
+      const rampH = (lz) => Math.min(UP, Math.max(0.1, 0.1 + ((zBot - lz) / run + 0.5) * rise));
+      L.collideBox(bc[0], bc[1], (sx1 - sx0) / 2, hzR, hb.ry, { camera: false, ramp: (cx, cz) => rampH(zc + cz) });
+      const railX = sx1 + 0.02, rb = (z0, z1, ly) => { const p = hb.L(railX, (z0 + z1) / 2); L.collideBox(p[0], p[1], 0.06, (z1 - z0) / 2, hb.ry, { camera: false, h: 6, ly }); };
+      rb(zTop, zBot - 0.45); rb(zBot - 0.45, id + 0.1, UPPER); // the foot of the flight stays open downstairs
+      { const p = hb.L(railX, (zTop + id) / 2); L.collideBox(p[0], p[1], 0.08, (id - zTop) / 2, hb.ry, { y0: UP - 0.2, h: 1.25, move: false }); } // the railing upstairs stops the camera
+      for (let k = 0; k < 5; k++) { const p = hb.L(sxC, zBot - (3 * k + 1.5) * run); L.collideBox(p[0], p[1], (sx1 - sx0) / 2, 1.5 * run, hb.ry, { y0: 0, h: 0.1 + (3 * k + 1) * rise - 0.05, move: false }); } // the flight stops the camera
+      hb.room.levels = {
+        up: UP, ceil2: UC, sx0, sx1, zTop, zBot, hole,
+        rampH: (lx, lz) => (lx >= sx0 - 0.05 && lx <= sx1 && lz >= zTop && lz <= zBot ? rampH(lz) : null),
+        inHole: (lx, lz) => lx < hole[1] && lz > hole[2] && lz < hole[3],
+        foot: [sx1 + 0.8, 3.75], colBot: [sxC, zBot - 0.25], colTop: [sxC, zTop + 0.4], landing: [sxC + 0.3, zTop - 0.6],
+        // upstairs rooms: [x0, x1, z0, z1], a point inside the doorway and one outside it in the corridor
+        zones: [{ r: [-iw, 0, -id, -1.6], inP: [-3.0, -2.35], outP: [-3.0, -0.75] }, { r: [0, iw, -id, -1.6], inP: [3.4, -2.35], outP: [3.4, -0.75] },
+          { r: [-3.0, 2.3, 0.2, id], inP: [-0.6, 0.95], outP: [-0.6, -0.65] }, { r: [2.3, iw, 0.2, id], inP: [4.2, 0.95], outP: [4.2, -0.65] }],
+        hall: [[-iw, iw, -1.6, 0.2], [-iw, -3.0, 0.2, id]],
+      };
+    }
+    // ---------------- upper storey: a corridor, four guest rooms and a reading corner by the stairwell
+    this.y0 = UP; this.ly = UPPER; this.top = UC;
+    this.partition(hb, 'x', -1.6, -iw, iw, [[-3.0, -1], [3.4, -1]]);
+    this.partition(hb, 'z', 0, -id, -1.6);
+    this.partition(hb, 'x', 0.2, -3.0, iw, [[-0.6, 1], [4.2, 1]]);
+    this.partition(hb, 'z', 2.3, 0.2, id);
+    this.partition(hb, 'z', -3.0, 0.2, id);
+    { // the chimney breast rises through the upper floor
+      const st = toonMat({ map: T.stoneBlocks(shadeOf(this.theme.stone, 0.04), 'hearth') }), H2 = UC - UP;
+      this.P(hb, box(0.7, H2, 1.5, 2), st, iw - 0.35, UP + H2 / 2, -0.6); const p = hb.L(iw - 0.35, -0.6); this.inner.collideBox(p[0], p[1], 0.4, 0.78, hb.ry, { y0: UP, h: H2, ly: UPPER });
+    }
+    // corridor: runner, lamps, a side table
+    this.rug(hb, 0.3, -0.7, 10.6, 0.95, 0x3a6a4a);
+    this.chandelier(hb, -1.6, -0.7, UC - 0.85, 0.42); this.chandelier(hb, 3.0, -0.7, UC - 0.85, 0.42);
+    this.table(hb, 5.3, -0.45, 0.7, 0.5, Math.PI / 2, false, 'none'); this.plant(hb, 5.45, -1.2);
+    this.sconceAt(hb, 1.2, -1.6 + 0.08, 0, UP + 2.2); this.sconceAt(hb, 1.0, 0.2 - 0.08, Math.PI, UP + 2.2);
+    // room A (back left): two beds
+    this.bed(hb, -5.3, -id + 1.05, 0, 0x6a8ac8); this.bed(hb, -1.3, -id + 1.05, 0, 0xc86a6a); this.nightstand(hb, -3.4, -id + 0.3);
+    this.chest(hb, -5.3, -2.25); this.rug(hb, -3.3, -3.0, 1.6, 1.0, 0x5a7aa8); this.sconceAt(hb, -0.08, -3.1, -Math.PI / 2, UP + 2.2);
+    // room B (back right): two beds and a wardrobe
+    this.bed(hb, 1.45, -id + 1.05, 0, 0x7ab07a); this.bed(hb, 5.35, -id + 1.05, 0, 0xd8b45a); this.nightstand(hb, 3.0, -id + 0.3);
+    this.wardrobe(hb, 0.4, -2.35, Math.PI / 2); this.rug(hb, 3.4, -3.0, 1.6, 1.0, 0xa86a3a); this.sconceAt(hb, iw - 0.08, -3.4, -Math.PI / 2, UP + 2.2);
+    // room C (front middle): the player's room with a double bed
+    this.bed(hb, 0.6, id - 1.1, Math.PI, 0x4a6ab0, true); this.nightstand(hb, -0.65, id - 0.3, Math.PI); this.chest(hb, 0.6, 1.95);
+    this.table(hb, -2.55, 3.3, 1.3, 0.62, Math.PI / 2, false, 'none'); this.armchair(hb, -1.75, 3.3, -Math.PI / 2, 0x6a5a8a);
+    this.wardrobe(hb, 1.92, 1.15, -Math.PI / 2); this.rug(hb, 0.2, 2.2, 2.6, 1.6, 0x8a5a9a); this.chandelier(hb, -0.6, 2.6, UC - 0.9, 0.45);
+    this.interact.push({ id: 'bed', type: 'bed', pos: hb.L(-0.55, id - 1.4), y: UP, r: 1.9, label: 'ベッド' });
+    // room D (front right): a single bed, a small table, a traveller at the window
+    this.bed(hb, 5.65, id - 1.05, Math.PI, 0xb0704a); this.nightstand(hb, 4.75, id - 0.3, Math.PI); this.chest(hb, 5.65, 2.0);
+    this.table(hb, 2.85, 2.4, 1.0, 0.6, Math.PI / 2, false, 'mugs'); this.sconceAt(hb, 2.38, 1.2, Math.PI / 2, UP + 2.2);
+    // reading corner by the stairwell
+    this.shelf(hb, -3.33, 1.6, 1.8, 2.1, -Math.PI / 2, 'books'); this.armchair(hb, -4.55, 3.7, Math.PI / 2, 0x8a3a3a);
+    this.roundTable(hb, -3.65, 3.7, 0.38, false); this.plant(hb, -4.75, 0.6); this.sconceAt(hb, -3.4, id - 0.08, Math.PI, UP + 2.2);
+    this.y0 = 0; this.ly = null; this.top = null;
+    this.patrons.push({ pos: hb.L(4.2, 0.7), face: hb.L(iw, -0.6) }, { pos: hb.L(4.5, 2.1), face: hb.L(2.9, 1.7) },
+      { pos: hb.L(5.9, 1.15), face: hb.L(iw, 2.4), y: UP }, { pos: hb.L(-4.25, 1.3), face: hb.L(-3.0, 1.6), y: UP });
     this.finish(hb); return hb;
   }
 }

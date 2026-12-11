@@ -1,5 +1,8 @@
 // Static collision world: circles + oriented boxes in the XZ plane, bucketed in a uniform grid.
+// Storeys (v2.10.1): a collider may belong to a height band (`ly: [y0, y1]`) and only stops actors standing in it, and a
+// stair collider (`ramp(lx, lz)` = tread height under a box-local point) only stops actors too low to step onto it.
 const CELL = 8;
+export const STEP_UP = 0.62; // the highest step an actor walks up without jumping
 export class CollisionWorld {
   constructor() { this.grid = new Map(); this.boxes = []; this.circles = []; this.bounds = null; this.camBoxes = []; this.camCircles = []; }
   _key(ix, iz) { return ix * 73856093 ^ iz * 19349663; }
@@ -9,10 +12,12 @@ export class CollisionWorld {
         const k = this._key(ix, iz); let a = this.grid.get(k); if (!a) { a = []; this.grid.set(k, a); } a.push(obj);
       }
   }
-  addCircle(x, z, r, tag, camH = 0) { const o = { type: 'c', x, z, r, tag, h: camH }; this.circles.push(o); this._insert(o, x - r, z - r, x + r, z + r); if (camH > 0) this.camCircles.push(o); return o; }
+  addCircle(x, z, r, tag, camH = 0, ly) { const o = { type: 'c', x, z, r, tag, h: camH }; if (ly) { o.ly0 = ly[0]; o.ly1 = ly[1]; } this.circles.push(o); this._insert(o, x - r, z - r, x + r, z + r); if (camH > 0) this.camCircles.push(o); return o; }
   // box centred at (x,z) with half extents hx,hz rotated by angle (radians, around Y)
   addBox(x, z, hx, hz, angle = 0, opts = {}) {
     const o = { type: 'b', x, z, hx, hz, c: Math.cos(angle), s: Math.sin(angle), tag: opts.tag, h: opts.h ?? 10, y0: opts.y0 ?? -5 };
+    if (opts.ly) { o.ly0 = opts.ly[0]; o.ly1 = opts.ly[1]; }
+    if (opts.ramp) o.ramp = opts.ramp;
     const r = Math.hypot(hx, hz);
     if (opts.move !== false) { this.boxes.push(o); this._insert(o, x - r, z - r, x + r, z + r); } // move:false = camera only (lintels, ceilings)
     if (opts.camera !== false) this.camBoxes.push(o);
@@ -24,11 +29,13 @@ export class CollisionWorld {
       for (let iz = Math.floor((z - r) / CELL); iz <= Math.floor((z + r) / CELL); iz++) { const a = this.grid.get(this._key(ix, iz)); if (a) for (const o of a) out.add(o); }
     return out;
   }
-  // push a circle (x,z,r) out of all static colliders; returns [x,z]
-  resolve(x, z, r) {
+  // push a circle (x,z,r) out of all static colliders; returns [x,z]. `y` = the height the actor stands at (default: ground)
+  resolve(x, z, r, y) {
+    const yy = y ?? 0;
     for (let iter = 0; iter < 3; iter++) {
       let moved = false;
       for (const o of this.query(x, z, r + 1)) {
+        if (o.ly0 !== undefined && (yy < o.ly0 || yy > o.ly1)) continue; // another storey
         if (o.type === 'c') {
           const dx = x - o.x, dz = z - o.z, d = Math.hypot(dx, dz), m = o.r + r;
           if (d < m && d > 1e-5) { x = o.x + dx / d * m; z = o.z + dz / d * m; moved = true; }
@@ -37,12 +44,13 @@ export class CollisionWorld {
           const dx = x - o.x, dz = z - o.z;
           const lx = dx * o.c + dz * o.s, lz = -dx * o.s + dz * o.c;
           const cx = Math.max(-o.hx, Math.min(o.hx, lx)), cz = Math.max(-o.hz, Math.min(o.hz, lz));
+          if (o.ramp && o.ramp(cx, cz) <= yy + STEP_UP) continue; // a stair low enough here to step onto (or already on it)
           let px = lx - cx, pz = lz - cz; let d = Math.hypot(px, pz);
           if (d < r) {
             let nlx, nlz;
-            if (d < 1e-5) { // centre inside box: push along smallest axis
+            if (d < 1e-5) { // centre inside box: push along smallest axis (out of a stair flight: off its foot, local +z)
               const ox = o.hx - Math.abs(lx), oz = o.hz - Math.abs(lz);
-              if (ox < oz) { nlx = Math.sign(lx || 1) * (o.hx + r); nlz = lz; } else { nlx = lx; nlz = Math.sign(lz || 1) * (o.hz + r); }
+              if (o.ramp) { nlx = lx; nlz = o.hz + r; } else if (ox < oz) { nlx = Math.sign(lx || 1) * (o.hx + r); nlz = lz; } else { nlx = lx; nlz = Math.sign(lz || 1) * (o.hz + r); }
             } else { nlx = cx + px / d * r; nlz = cz + pz / d * r; }
             x = o.x + nlx * o.c - nlz * o.s; z = o.z + nlx * o.s + nlz * o.c; moved = true;
           }

@@ -51,7 +51,7 @@ export class Builder {
   }
   place(group, x, y, z, ry = 0) { group.position.set(x, y, z); group.rotation.y = ry; this.root.add(group); return group; }
   collideBox(x, z, hx, hz, ry, opts) { this.colliders.push({ t: 'b', x, z, hx, hz, a: -ry, opts }); }
-  collideCircle(x, z, r, camH = 0) { this.colliders.push({ t: 'c', x, z, r, h: camH }); }
+  collideCircle(x, z, r, camH = 0, ly) { this.colliders.push({ t: 'c', x, z, r, h: camH, ly }); }
 
   house(x, y, z, ry, o = {}) {
     const th = this.theme; const g = new THREE.Group();

@@ -27,12 +27,16 @@ export class Actor {
   angleTo(o) { return Math.atan2(o.x - this.x, o.z - this.z); }
   turnTo(a, k, dt) { this.face = this.face + wrapAngle(a - this.face) * (1 - Math.exp(-k * dt)); }
   flash(t = 0.12, color = '#ffffff') { this.flashT = t; this.flashTotal = t; this.flashColor = color; }
-  groundY() { return this.game.area ? this.game.area.heightAt(this.x, this.z) : 0; }
+  groundY() { return this.game.area ? this.game.area.heightAt(this.x, this.z, this.y) : 0; } // the floor under the actor's own storey
   moveBy(dx, dz) {
     const col = this.game.area && this.game.area.col;
-    let nx = this.x + dx, nz = this.z + dz;
-    if (col) [nx, nz] = col.resolve(nx, nz, this.radius);
-    this.x = nx; this.z = nz;
+    if (!col) { this.x += dx; this.z += dz; return; }
+    // sub-step fast moves (dodges, knock-backs, low frame rates) so no step reaches past the middle of a thin wall
+    const n = Math.min(12, Math.ceil(Math.hypot(dx, dz) / Math.max(0.08, Math.min(0.25, this.radius * 0.5))) || 1);
+    for (let i = 0; i < n; i++) {
+      [this.x, this.z] = col.resolve(this.x + dx / n, this.z + dz / n, this.radius, this.y);
+      if (n > 1 && this.game.area.heightAt) this.y = this.groundY(); // keep the storey band right on stairs
+    }
   }
   syncPuppet(dt, st = {}) {
     this.y = this.groundY();

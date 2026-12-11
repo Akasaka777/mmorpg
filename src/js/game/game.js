@@ -268,7 +268,7 @@ export class Game {
     (A.stations || []).forEach((st, i) => mk({ id: 'driver' + i, cast: 'folk', seed: 7300 + i * 31, staff: true, civ: 'driver', name: '御者', role: 'coach', station: i, pos: st.pos, face: st.face, talkR: 3 }));
     const nFolk = this.settings.quality === 'low' ? 9 : 16; const sets = A.wanderSets || [A.wander];
     for (let i = 0; i < nFolk; i++) { const w = sets[i % sets.length]; mk({ id: 'folk' + i, cast: 'folk', seed: this.floorN * 100 + i * 17 + 3, role: 'folk', pos: pick(w), wander: w }); }
-    (A.patrons || []).forEach((pt, i) => mk({ id: 'patron' + i, cast: 'folk', seed: this.floorN * 131 + i * 29 + 7, role: 'folk', pos: pt.pos, face: pt.face })); // adventurers inside the guild, the store and the inn
+    (A.patrons || []).forEach((pt, i) => { const n = mk({ id: 'patron' + i, cast: 'folk', seed: this.floorN * 131 + i * 29 + 7, role: 'folk', pos: pt.pos, face: pt.face }); if (pt.y) n.y = pt.y; }); // adventurers inside the guild, the store and the inn (some upstairs)
   }
   initZones() {
     const f = this.floorDef; this.zones = [];
@@ -530,14 +530,20 @@ export class Game {
     }, 2200);
   }
   // ======================================================================= interaction
+  // indoors: can the player see a point at standing height (y = its floor)? Walls, floors and tall furniture block; outdoors always true
+  canSee(x, y, z) {
+    const p = this.player, A = this.area; if (!p || !A || !A.col || !A.roomAt || !A.roomAt(p.x, p.z)) return true;
+    const ey = p.y + 1.4, dx = x - p.x, dy = y - p.y, dz = z - p.z, L = Math.hypot(dx, dy, dz);
+    return L < 0.6 || A.col.raycast(p.x, ey, p.z, dx / L, dy / L, dz / L, L) >= L - 0.4;
+  }
   findInteract() {
     const p = this.player; if (!p || p.dead || this.cutscene) return null;
     let best = null, bd = 1e9;
-    const cand = (obj, pos, r, label, prompt, bias = 0) => { const d = Math.hypot(pos[0] - p.x, pos[1] - p.z); if (d < r && d + bias < bd) { bd = d + bias; best = { obj, label, prompt }; } };
+    const cand = (obj, pos, r, label, prompt, bias = 0, y) => { if (y !== undefined && Math.abs(y - p.y) > 2.4) return; const d = Math.hypot(pos[0] - p.x, pos[1] - p.z); if (d < r && d + bias < bd) { bd = d + bias; best = { obj, label, prompt }; } }; // y: not through a floor
     // service NPCs (guild, smith, shop...) win over wandering adventurers standing nearby
-    for (const n of this.npcs) if (n.interactable) cand(n, [n.x, n.z], n.talkR, n.name, '話す', n.role === 'folk' ? 2 : 0);
-    const verb = { dungeon: '入る', exit: '出る', crystal: '触れる', up: '上る', down: '下りる', arena: '決闘する' };
-    for (const it of this.area.interact || []) { if (it.type === 'arena' && this.duel) continue; cand(it, it.pos, it.r, it.label, verb[it.type] || '調べる'); }
+    for (const n of this.npcs) if (n.interactable && this.canSee(n.x, n.y, n.z)) cand(n, [n.x, n.z], n.talkR, n.name, '話す', n.role === 'folk' ? 2 : 0, n.y);
+    const verb = { dungeon: '入る', exit: '出る', crystal: '触れる', up: '上る', down: '下りる', arena: '決闘する', bed: '休む' };
+    for (const it of this.area.interact || []) { if (it.type === 'arena' && this.duel) continue; cand(it, it.pos, it.r, it.label, verb[it.type] || '調べる', 0, it.y); }
     for (const c of this.chests) if (!c.opened) cand(c, c.pos, 2.2, '宝箱', '開ける');
     for (const b of this.beacons) if (!b.lit) cand(b, b.pos, 2.8, '古い篝火', '火を灯す');
     if (this.stairs) cand({ type: 'stairs' }, this.stairs.pos, 3, this.floorN < MAX_FLOOR ? `第${this.floorN + 1}層への階段` : '頂の扉', '進む');
@@ -566,6 +572,7 @@ export class Game {
     switch (o.type) {
       case 'gate': return this.ui.openGate();
       case 'board': return this.ui.openGuild('board');
+      case 'bed': return this.ui.choice('宿屋の客室', 'ふかふかのベッドだ。ひと眠りしていこうか？', ['休む（HP全回復・セーブ）', 'やめる']).then((k) => { if (k === 0) this.ui.menus.rest(); });
       case 'dungeon': return this.towerGate();
       case 'exit': return this.exitDungeon();
       case 'up': return this.enterDungeon(this.area.level + 1, 'bottom');
@@ -841,7 +848,7 @@ export class Game {
       if (A.rooms) this.updateRooms(dt);
       if (A.lod) { const vis = this.settings.quality === 'low' ? 210 : this.settings.quality === 'mid' ? 270 : 340; for (const c of A.lod) { const dx = Math.max(c.x0 - p.x, 0, p.x - c.x1), dz = Math.max(c.z0 - p.z, 0, p.z - c.z1); c.g.visible = Math.hypot(dx, dz) < (c.d || vis * (c.k || (c.far ? 1.8 : 1))); } }
       if (this.duel) { const D = this.duel; D.t += dt; if (Math.hypot(p.x - D.c[0], p.z - D.c[1]) > 15 && !this.cutscene) { this.ui.toast('訓練場の外に出たため、決闘は棄権となった', 'warn'); this.endDuel(false); } }
-      const nm = A.areaName(p.x, p.z); if (nm !== this.lastArea) { this.lastArea = nm; this.ui.areaName(nm); }
+      const nm = A.areaName(p.x, p.z, p.y); if (nm !== this.lastArea) { this.lastArea = nm; this.ui.areaName(nm); }
     } else {
       this.cam.maxD = 99; this.cam.minD = 1.6;
       const nm = A.areaName(p.x, p.z); if (nm !== this.lastArea) { this.lastArea = nm; this.ui.areaName(nm); }
@@ -866,7 +873,8 @@ export class Game {
     C.maxD = damp(C.maxD, pr ? 5.4 : 14, 3, dt); C.minD = pr ? 0.8 : 1.6;
     const L = A.inLight; if (!L) return;
     let best = null, bd = 1e9; for (const r of A.rooms) { const d = Math.hypot(p.x - r.x, p.z - r.z); if (d < bd) { bd = d; best = r; } }
-    if (best !== this.litRoom) { this.litRoom = best; L.intensity = 0; L.color.set(best.lightC); L.position.set(best.light[0], best.light[2], best.light[1]); }
+    if (best !== this.litRoom) { this.litRoom = best; L.intensity = 0; L.color.set(best.lightC); }
+    const lp = best.light2 && p.y > best.ceil - 1.2 ? best.light2 : best.light; L.position.set(lp[0], lp[2], lp[1]); // upstairs: the lamp of the upper storey
     L.intensity = damp(L.intensity, bd < 45 ? 9 : 0, 2.5, dt);
   }
   updateHazards(dt) {
