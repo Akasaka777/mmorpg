@@ -4,7 +4,7 @@
 // developer mode, save & continue, level cap / EXP table (v2.7), field relief and the terraced country (v2.8),
 // stamina and the kingdom's services (v2.9), guard / parry motions per weapon and black eyes (v2.9.1),
 // dodge kinds and the walk-in buildings (v2.10), the inn's upper storey (v2.10.1), the guild's upper storey and the building
-// styles of each floor (v2.11).
+// styles of each floor (v2.11), the one-handed grip (v2.11.1).
 const { chromium } = require('playwright');
 const out = process.argv[2] || '.';
 (async () => {
@@ -692,6 +692,36 @@ const out = process.argv[2] || '.';
   ok('v2.11 each of floors 1-6 builds in its own style (walls, roofs, pitch, lamps, ornaments); floors 7 and 13 keep floor 1\'s way of building in other colours', new Set(keys6).size === 6 && new Set([1, 2, 3, 4, 5, 6].map((n) => sty[n].lamp)).size === 6 && new Set([1, 2, 3, 4, 5, 6].map((n) => sty[n].decor)).size === 6 && sty[7].key === sty[1].key && sty[7].roof !== sty[1].roof && sty[13].roof !== sty[7].roof && sty[9].key === sty[3].key && sty[9].roof !== sty[3].roof, JSON.stringify(sty));
   const tb = await ev(() => { const A = window.__AG.game.area, r = A.rooms.find((q) => q.name === '冒険者ギルド'); return { style: A.theme.style && A.theme.style.key, light: r.lightC.toString(16) }; });
   ok('v2.11 the town of floor 1 is built in its style (timber framing) and its halls are lit with that style\'s light', tb.style === 'timber' && tb.light === 'ffc890', JSON.stringify(tb));
+  // --- v2.11.1 one-handed weapons: the handle runs through the fist (out on the thumb side, the edge toward the knuckles)
+  // and the hand turns on the wrist to aim it; standing, walking, running and guarding hold it without slipping; in swings
+  // the handle slips little and the hand never jumps; two-handed weapons keep their own grip
+  const gr = await ev(() => {
+    const g = window.__AG.game, P = g.player, out = {}; g.save.equipped.shield = null;
+    // (the most the handle slips: the whole turn in the fist; the rapier, held lightly, by the blade's line alone)
+    const run = (A, n, o) => { let mx = 0; for (let i = 0; i < n; i++) { A.update(1 / 60, o); mx = Math.max(mx, A.hold.ew < 0.5 ? A.slipB : A.slip); } return +mx.toFixed(3); };
+    for (const wt of ['sword', 'dagger', 'rapier', 'mace', 'great', 'spear']) {
+      window.__dbg.gear(1, 1, wt); const A = P.anim; A.setArmed(true); P.state = 'move'; A.stop(); for (let i = 0; i < 60; i++) A.update(1 / 60, {});
+      if (!A.oneGrip) { out[wt] = { one: false }; continue; }
+      const r = out[wt] = { one: true, idle: run(A, 120, {}) };
+      const V = A.b.weapon.position.constructor, q = A.b.weapon.quaternion;
+      const bl = new V(0, 1, 0).applyQuaternion(q), ed = new V(1, 0, 0).applyQuaternion(q); r.thumb = +bl.z.toFixed(2); r.knuckle = +(-ed.y).toFixed(2);
+      r.walk = run(A, 120, { speed: 2 }); r.run = run(A, 120, { speed: 6 }); run(A, 30, {}); r.guard = run(A, 120, { guard: true }); run(A, 60, {});
+      if (wt !== 'sword') continue;
+      // the swings: how far the blade's line slips in the fist on average, and the hand never turning much faster than the weapon in one frame
+      const Q = q.constructor, ph = new Q(), pw = new Q(); let sum = 0, n = 0, pop = 0;
+      for (const nm of ['slash1', 'slash2', 'slash3', 'slash4', 'arts_thrust', 'arts_spin']) {
+        run(A, 30, {}); if (!A.play(nm, { windup: 0.4, active: 0.15, recover: 0.4 })) { r.none = nm; continue; }
+        ph.copy(A.b.handR.quaternion); pw.copy(A.b.handR.quaternion).multiply(q);
+        for (let i = 0; i < 400 && A.acting; i++) { A.update(1 / 60, {}); sum += A.slipB; n++; const hq = A.b.handR.quaternion, wq = hq.clone().multiply(q); pop = Math.max(pop, hq.angleTo(ph) - wq.angleTo(pw)); ph.copy(hq); pw.copy(wq); }
+      }
+      r.swing = +(sum / Math.max(1, n)).toFixed(2); r.pop = +pop.toFixed(2); run(A, 30, {});
+      // put away and drawn again: back in the fist the same way
+      if (A.canSheathe) { A.sheathe(); for (let i = 0; i < 300 && (A.acting || A.wb); i++) A.update(1 / 60, {}); r.away = A.b.weapon.parent !== A.b.handR; run(A, 30, {}); A.draw(); for (let i = 0; i < 300 && (A.acting || A.wb); i++) A.update(1 / 60, {}); r.back = run(A, 60, {}); }
+    }
+    window.__dbg.gear(1, 1, 'sword'); P.state = 'move'; P.anim.stop(); return out;
+  });
+  ok('v2.11.1 one-handed weapons are held through the fist: the blade comes out on the thumb side, the edge toward the knuckles; standing, walking, running and guarding hold it without slipping', ['sword', 'dagger', 'rapier', 'mace'].every((k) => gr[k].one && gr[k].idle < 0.02 && gr[k].walk < 0.02 && gr[k].run < 0.02 && gr[k].guard < (k === 'rapier' ? 0.2 : 0.1)) && gr.sword.thumb > 0.75 && gr.sword.knuckle > 0.75 && gr.dagger.thumb > 0.75, JSON.stringify({ sword: gr.sword, dagger: gr.dagger, rapier: gr.rapier, mace: gr.mace }));
+  ok('v2.11.1 in the swings the wrist turns the hand (the handle slips little, the hand never jumps); sheathed and drawn it is back in the fist; two-handed weapons keep their grip', !gr.sword.none && gr.sword.swing < 0.35 && gr.sword.pop < 1.0 && gr.sword.away === true && gr.sword.back < 0.02 && gr.great.one === false && gr.spear.one === false, JSON.stringify({ sword: gr.sword, great: gr.great, spear: gr.spear }));
   console.log(errs.join('\n') || 'no errors');
   console.log(fails ? `${fails} FAILED` : 'ALL PASSED');
   await b.close();
