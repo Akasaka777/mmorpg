@@ -12,6 +12,7 @@ import { Model3D } from './model/builder.js';
 import { makeAnimator3D } from './model/anim3d.js';
 import { buildField } from './world/field.js';
 import { getFloor } from './data/floors.js';
+import { styleOf } from './world/styles.js';
 import { SKILL_BY_ID } from './data/skills.js';
 import { QUESTS } from './data/quests.js';
 import { THEMES } from './data/themes.js';
@@ -171,7 +172,7 @@ function fieldTest(R) {
   else if (view === 'gate') { cam.position.set(tc[0], 8, tc[1] - 60); cam.lookAt(tc[0], 3, tc[1] - 20); }
   R.followShadow(new THREE.Vector3(cam.position.x, 0, cam.position.z - 20)); R.render(); window.__ready = true;
 }
-window.AG_VERSION = '2.10.1';
+window.AG_VERSION = '2.11.0';
 // debug helpers exposed for automated testing
 window.__dbg = {
   steps: 1,
@@ -181,6 +182,7 @@ window.__dbg = {
   gearSlot(slot, rarity = 3, floor = 3) { const g = window.__AG.game; const it = genEquipment(floor, slot, rarity); g.save.gear.push(it); g.save.equipped[slot] = it.uid; g.player.recompute(); g.player.refreshLook(); return it; },
   items() { const g = window.__AG.game; for (const k in ITEMS) g.save.inv[k] = (g.save.inv[k] || 0) + 5; },
   lvl: { MAX_LEVEL, expToNext, addExp, migrateSave, getFloor },
+  styleOf: (n) => styleOf(getFloor(n)), // v2.11: the building style of floor n
 };
 
 boot().catch((e) => { console.error(e); const m = document.getElementById('bootmsg'); if (m) m.textContent = '起動に失敗しました: ' + e.message; });

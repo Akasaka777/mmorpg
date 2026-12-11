@@ -3,7 +3,8 @@
 // jump / dodge / camera look-up, minimap orientation, wall push-back, fog of war, party, duel, ring menu,
 // developer mode, save & continue, level cap / EXP table (v2.7), field relief and the terraced country (v2.8),
 // stamina and the kingdom's services (v2.9), guard / parry motions per weapon and black eyes (v2.9.1),
-// dodge kinds and the walk-in buildings (v2.10), the inn's upper storey (v2.10.1).
+// dodge kinds and the walk-in buildings (v2.10), the inn's upper storey (v2.10.1), the guild's upper storey and the building
+// styles of each floor (v2.11).
 const { chromium } = require('playwright');
 const out = process.argv[2] || '.';
 (async () => {
@@ -645,6 +646,52 @@ const out = process.argv[2] || '.';
   ok('v2.10.1 a party member follows up the stairs into the guest room and back down to the ground floor', us.tUp !== null && us.tUp < 12 && us.down < 0.1 && us.tDown !== null && us.tDown < 12, JSON.stringify({ tUp: us.tUp, down: us.down, tDown: us.tDown }));
   ok('v2.10.1 downstairs the side of the flight holds; guests stand on the upper floor', us.side.at[0] > -5.3 && us.side.y < 0.1 && us.guestsUp >= 2, JSON.stringify({ side: us.side, guestsUp: us.guestsUp }));
   ok('v2.10.1 a long dodge step into a wall (low frame rate) stays inside the inn, upstairs and on the ground floor', us.dodgeUp.at[0] > -6.64 && us.dodgeUp.y > us.climb.up - 0.05 && us.dodgeDn.at[1] < 4.64, JSON.stringify({ up: us.dodgeUp, dn: us.dodgeDn }));
+  // --- v2.11 the guild's upper storey: stairs along the right wall to a lounge, the archive (the guild's chronicle) and the office (the campaign map)
+  const gu = await ev(() => {
+    const g = window.__AG.game, A = g.area, P = g.player, C = g.cam, r = A.rooms.find((q) => q.name === '冒険者ギルド'), L = r.levels, out = {};
+    const W = (lx, lz) => [r.x + lx * r.c + lz * r.s, r.z - lx * r.s + lz * r.c], toL = (x, z) => { const dx = x - r.x, dz = z - r.z; return [+(dx * r.c - dz * r.s).toFixed(2), +(dx * r.s + dz * r.c).toFixed(2)]; };
+    const go = (lx, lz, n = 200, sp = 0.12) => { const [tx, tz] = W(lx, lz); for (let i = 0; i < n; i++) { const ex = tx - P.x, ez = tz - P.z, e = Math.hypot(ex, ez); if (e < 0.15) break; P.moveBy(ex / e * Math.min(sp, e), ez / e * Math.min(sp, e)); P.y = P.groundY(); } return { at: toL(P.x, P.z), y: +P.y.toFixed(2) }; };
+    const it = () => { const q = g.findInteract(); return q && q.obj ? q.obj.type || q.obj.role : null; };
+    [P.x, P.z] = W(0, 3.6); P.y = 0; P.state = 'move'; out.side = L.side;
+    go(...L.foot); go(...L.colBot); const mid = go(...L.colTop), land = go(...L.landing); out.climb = { mid: mid.y, land: land.y, up: L.up }; out.name = A.areaName(P.x, P.z, P.y);
+    go(1.2, -0.85); go(1.2, -2.35); go(0.6, -3.2); out.map = it();
+    out.overMira = go(0.0, -2.4); out.talkDown = it() === 'guild';
+    out.wallOA = go(-2.0, -3.0, 80);
+    go(1.2, -2.35); go(1.2, -0.85); go(-2.8, -0.85); go(-2.8, -2.35); go(-5.9, -2.4); out.books = it();
+    go(-2.8, -2.35); go(-2.8, -0.85); go(4.0, -0.6); out.wallLO = go(4.0, -3.0, 80);
+    go(4.6, 2.2); out.rail = go(7.2, 2.2, 80);
+    const [cx, cz] = W(0, 1.0); out.rayUp = +A.col.raycast(cx, L.up + 1.5, cz, 0, 1, 0, 30).toFixed(2); out.rayDn = +A.col.raycast(cx, L.up + 1.5, cz, 0, -1, 0, 30).toFixed(2);
+    C.snap(P.pos); for (let i = 0; i < 30; i++) { g.updateRooms(1 / 30); C.update(1 / 30, P.pos, A.col, A.heightAt); } out.shell = r.shell.visible; out.lightY = +A.inLight.position.y.toFixed(2);
+    // a party member left by the front door follows up into the archive, then back down
+    go(4.6, -0.5); go(-2.8, -0.85); go(-2.8, -2.35); go(-4.5, -2.4);
+    g.save.party = ['yukito']; g.spawnParty(); const c = g.party[0]; [c.x, c.z] = W(-1.0, 4.6); c.y = 0; c.farT = 0; out.tUp = null; out.tDown = null;
+    for (let i = 0; i < 450; i++) { c.update(1 / 30); const [lx, lz] = toL(c.x, c.z); if (c.y > L.up - 0.05 && lx < -0.8 && lz < -1.6) { out.tUp = +(i / 30).toFixed(1); break; } }
+    go(-2.8, -2.35); go(-2.8, -0.85); go(...L.landing); go(...L.colTop); go(...L.colBot); out.down = go(...L.foot).y; go(-2.0, 2.0);
+    for (let i = 0; i < 450; i++) { c.update(1 / 30); if (c.y < 0.05) { out.tDown = +(i / 30).toFixed(1); break; } }
+    g.save.party = []; g.spawnParty();
+    out.sideBlock = (go(4.8, 2.4), go(7.2, 2.4, 60)); out.patronsUp = g.npcs.filter((n) => n.id.startsWith('patron') && n.y > 4 && A.roomAt(n.x, n.z) === r).length;
+    return out;
+  });
+  ok('v2.11 the guild\'s stairs (right wall) climb to the upper storey, named 2階; the campaign map in the office and the chronicle in the archive can be used', gu.side === 1 && gu.climb.mid > 3 && gu.climb.land > gu.climb.up - 0.02 && gu.name.includes('冒険者ギルド') && gu.name.includes('2階') && gu.map === 'warmap' && gu.books === 'books', JSON.stringify({ climb: gu.climb, name: gu.name, map: gu.map, books: gu.books }));
+  ok('v2.11 guild upstairs: the partitions and the stairwell railing hold; Mira below is not reached through the floor; the camera stays between the floors', gu.wallOA.at[0] > -0.6 && gu.wallLO.at[1] > -1.4 && gu.rail.at[0] < 6.0 && gu.rail.y > 4.5 && !gu.talkDown && gu.rayUp > 1 && gu.rayUp < 2.5 && gu.rayDn < 1.6 && !gu.shell && gu.lightY > gu.climb.up, JSON.stringify({ wallOA: gu.wallOA, wallLO: gu.wallLO, rail: gu.rail, talkDown: gu.talkDown, rayUp: gu.rayUp, rayDn: gu.rayDn, shell: gu.shell, lightY: gu.lightY }));
+  ok('v2.11 a party member follows up the guild\'s stairs into the archive and back down; the side of the flight holds downstairs; adventurers stand upstairs', gu.tUp !== null && gu.tUp < 12 && gu.down < 0.1 && gu.tDown !== null && gu.tDown < 12 && gu.sideBlock.at[0] < 6.0 && gu.sideBlock.y < 0.1 && gu.patronsUp >= 3, JSON.stringify({ tUp: gu.tUp, tDown: gu.tDown, down: gu.down, side: gu.sideBlock, patronsUp: gu.patronsUp }));
+  // the chronicle reads page by page (its 4th page tells how this floor's town is built); the campaign map opens the map
+  await ev(() => { window.__AG.game.readChronicle(); });
+  await p.waitForTimeout(300);
+  const pages = [];
+  for (let i = 0; i < 5; i++) { pages.push(await p.evaluate(() => { const h = document.querySelector('.choice h2'), t = document.querySelector('.choice p'); return h ? [h.textContent, t.textContent] : null; })); await p.click('[data-ch="0"]'); await p.waitForTimeout(200); }
+  const again = await p.evaluate(() => (document.querySelector('.choice h2') || {}).textContent || null);
+  await p.click('[data-ch="1"]'); await p.waitForTimeout(200);
+  const town = await ev(() => window.__AG.game.floorDef.town);
+  await ev(() => { const g = window.__AG.game; g.interact({ obj: { type: 'warmap' } }); }); await p.waitForTimeout(400);
+  const mapOpen = await ev(() => { const m = window.__AG.ui.menus; const r = { mode: m.mode, pop: m.pop }; m.close(); return r; });
+  ok('v2.11 the guild\'s chronicle: five pages, the 4th about how this town is built; after the last it starts again; the campaign map opens the map', pages.every(Boolean) && pages.length === 5 && pages[3][1].includes(town.split(' ').pop()) && again && again.includes('其の一') && mapOpen.pop === 'map', JSON.stringify({ heads: pages.map((q) => q && q[0]), p4: pages[3] && pages[3][1].slice(0, 30), again, map: mapOpen }));
+  // --- v2.11 building styles: six ways of building, one per floor theme; a theme coming round again keeps its way in other colours
+  const sty = await ev(() => { const S = window.__dbg.styleOf, o = {}; for (const n of [1, 2, 3, 4, 5, 6, 7, 9, 13]) { const s = S(n); o[n] = { key: s.key, label: s.label, roof: s.roofs[0], wall: s.walls[0], k: s.roofK, light: s.in.light, lamp: s.in.lamp, decor: s.in.decor }; } return o; });
+  const keys6 = [1, 2, 3, 4, 5, 6].map((n) => sty[n].key);
+  ok('v2.11 each of floors 1-6 builds in its own style (walls, roofs, pitch, lamps, ornaments); floors 7 and 13 keep floor 1\'s way of building in other colours', new Set(keys6).size === 6 && new Set([1, 2, 3, 4, 5, 6].map((n) => sty[n].lamp)).size === 6 && new Set([1, 2, 3, 4, 5, 6].map((n) => sty[n].decor)).size === 6 && sty[7].key === sty[1].key && sty[7].roof !== sty[1].roof && sty[13].roof !== sty[7].roof && sty[9].key === sty[3].key && sty[9].roof !== sty[3].roof, JSON.stringify(sty));
+  const tb = await ev(() => { const A = window.__AG.game.area, r = A.rooms.find((q) => q.name === '冒険者ギルド'); return { style: A.theme.style && A.theme.style.key, light: r.lightC.toString(16) }; });
+  ok('v2.11 the town of floor 1 is built in its style (timber framing) and its halls are lit with that style\'s light', tb.style === 'timber' && tb.light === 'ffc890', JSON.stringify(tb));
   console.log(errs.join('\n') || 'no errors');
   console.log(fails ? `${fails} FAILED` : 'ALL PASSED');
   await b.close();

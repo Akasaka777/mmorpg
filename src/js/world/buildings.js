@@ -41,6 +41,49 @@ export function gableRoof(w, d, h, over = 0.5, tile = 2.5) {
   return { roof, gable };
 }
 
+// v2.11: the cheap outside details of a building style, on a box building (walls from y = base to base + H, front = +z, a gable
+// roof of height rh over the width d with overhang `over`): log ends under the eaves (adobe), icicles (log), lacquered corner
+// posts (lacquer), iron corner straps (basalt), and a light beside the door (a blue lantern, a paper lantern, an ember basket)
+const trimMats = new Map();
+function tm(key, fn) { if (!trimMats.has(key)) trimMats.set(key, fn()); return trimMats.get(key); }
+export function styleTrim(B, g, st, o) {
+  const { w, d, H, base, rh, over, doorX = 0, doorW = 1.4, seed = 0, light = true, skip = 0, flames, cheap = false } = o, ex = st.extras || [], top = base + H;
+  const P = (geo, m, px, py, pz, r = 0, op = {}) => B.piece(g, geo, m, px, py, pz, r, op);
+  const hs = (i) => { const v = Math.sin(seed * 12.9898 + i * 78.233) * 43758.5453; return v - Math.floor(v); };
+  if (ex.includes('vigas')) { // log ends of the roof beams poke out under the eaves, front and back
+    const m = tm('viga', () => toonMat({ map: T.barkTex('#7a5236') })), n = Math.max(3, Math.round(w / (cheap ? 2.2 : 1.5)));
+    for (const s of [-1, 1]) for (let i = 0; i < n; i++) { const u = -w / 2 + (i + 0.5) * (w / n); if (s > 0 && skip && Math.abs(u - doorX) < skip) continue; P(cheap ? box(0.24, 0.24, 0.7, 1) : cyl(0.13, 0.13, 0.7, 7, 1), m, u, top - 0.32, s * (d / 2 + 0.22), 0, cheap ? { outline: false, shadow: false } : { rx: Math.PI / 2, ot: 0.02 }); }
+  }
+  if (ex.includes('icicles')) { // icicles hang from the eaves
+    const m = tm('ice', () => toonMat({ color: 0xdff2ff, emissive: 0x4a6a8a, emissiveIntensity: 0.25 })), u = over - 0.12, ey = top + 0.02 - u * rh / (d / 2), n = Math.round(w / (cheap ? 1.3 : 0.8));
+    for (const s of [-1, 1]) for (let i = 0; i < n; i++) { if (hs(i + s * 50) < 0.3) continue; const len = 0.25 + hs(i * 3 + s) * 0.55; P(new THREE.ConeGeometry(0.07, len, 5), m, -w / 2 + (i + 0.5) * (w / n), ey - len / 2, s * (d / 2 + u), 0, { rx: Math.PI, outline: false, shadow: false }); }
+  }
+  if (ex.includes('posts')) { const m = tm('lac' + st.beam, () => toonMat({ color: st.beam })); for (const sx of [-1, 1]) for (const sz of [-1, 1]) P(box(0.34, H + 0.1, 0.34, 1), m, sx * w / 2, base + H / 2, sz * d / 2, 0, { ot: 0.025 }); P(box(w + 0.2, 0.22, 0.12, 1), m, 0, top - 0.11, d / 2 + 0.04, 0, { ot: 0.02 }); }
+  if (ex.includes('iron')) {
+    const m = tm('strap', () => toonMat({ color: 0x2a2628 })), rv = tm('rivet', () => toonMat({ color: 0x6a5a50 }));
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) { P(box(0.1, H, 0.5, 1), m, sx * (w / 2 + 0.03), base + H / 2, sz * (d / 2 - 0.22), 0, { ot: 0.015 }); P(box(0.5, H, 0.1, 1), m, sx * (w / 2 - 0.22), base + H / 2, sz * (d / 2 + 0.03), 0, { ot: 0.015 }); }
+    for (const sz of [-1, 1]) { P(box(w + 0.08, 0.14, 0.08, 1), m, 0, base + Math.min(H - 0.3, 3.5), sz * (d / 2 + 0.04), 0, { ot: 0.012 }); if (!cheap) for (let i = 0; i < Math.round(w / 1.2); i++) P(new THREE.SphereGeometry(0.05, 5, 4), rv, -w / 2 + 0.6 + i * 1.2, base + Math.min(H - 0.3, 3.5), sz * (d / 2 + 0.09), 0, { outline: false, shadow: false }); }
+  }
+  if (!light) return;
+  for (const s of [-1, 1]) {
+    const lx = doorX + s * (doorW / 2 + 0.55), ly = base + 2.2, lz = d / 2 + 0.06, iron = tm('liron', () => toonMat({ color: 0x3a3440 }));
+    if (ex.includes('lanterns')) { // blue lanterns on brackets: they show the way home through the mist
+      P(box(0.06, 0.06, 0.42, 1), iron, lx, ly + 0.42, lz + 0.18, 0, { outline: false }); P(box(0.04, 0.2, 0.04, 1), iron, lx, ly + 0.3, lz + 0.36, 0, { outline: false });
+      P(box(0.24, 0.32, 0.24, 1), tm('blue', () => toonMat({ color: 0xcfe0ff, emissive: 0x6a9aff, emissiveIntensity: 0.9 })), lx, ly, lz + 0.36, 0, { ot: 0.015 }); P(new THREE.ConeGeometry(0.2, 0.16, 4), iron, lx, ly + 0.24, lz + 0.36, Math.PI / 4, { outline: false });
+    } else if (ex.includes('paper')) { // red paper lanterns under the eaves of the door
+      P(box(0.05, 0.3, 0.05, 1), iron, lx, ly + 0.5, lz + 0.3, 0, { outline: false });
+      const lm = tm('paperL', () => toonMat({ color: 0xf0603a, emissive: 0xd83a20, emissiveIntensity: 0.7 })), cap = tm('paperC', () => toonMat({ color: 0x2a2222 }));
+      P(new THREE.SphereGeometry(0.24, 10, 8), lm, lx, ly + 0.12, lz + 0.3, 0, { ot: 0.015 }); for (const k of [-1, 1]) P(cyl(0.12, 0.12, 0.06, 8, 1), cap, lx, ly + 0.12 + k * 0.27, lz + 0.3, 0, { outline: false });
+    } else if (ex.includes('braziers')) { // an iron basket of glowing coals on each side of the door
+      P(box(0.06, 0.06, 0.4, 1), iron, lx, ly - 0.1, lz + 0.17, 0, { outline: false });
+      P(cyl(0.14, 0.26, 0.26, 8, 1), iron, lx, ly, lz + 0.4, 0, { ot: 0.015 }); P(new THREE.CylinderGeometry(0.24, 0.24, 0.04, 8), tm('coal', () => toonMat({ color: 0xff7a2a, emissive: 0xff5a10, emissiveIntensity: 1 })), lx, ly + 0.13, lz + 0.4, 0, { outline: false, shadow: false });
+      // a flickering flame only where someone animates it (the walk-in halls); on the many town houses it stays batched
+      if (flames) { const f = new THREE.Mesh(new THREE.ConeGeometry(0.15, 0.42, 6), tm('flame', () => new THREE.MeshBasicMaterial({ color: 0xffb050 }))); f.position.set(lx, ly + 0.36, lz + 0.4); g.add(f); flames.push(f); }
+      else P(new THREE.ConeGeometry(0.15, 0.42, 6), tm('flameT', () => toonMat({ color: 0xffb050, emissive: 0xff9a30, emissiveIntensity: 1 })), lx, ly + 0.36, lz + 0.4, 0, { outline: false, shadow: false });
+    }
+  }
+}
+
 export class Builder {
   constructor(theme, rng) { this.theme = theme; this.rng = rng || new RNG(1); this.root = new THREE.Group(); this.items = []; this.colliders = []; this.lights = []; this.anims = []; }
   // add a mesh piece (geometry in local coords of the building) with material key
@@ -54,28 +97,35 @@ export class Builder {
   collideCircle(x, z, r, camH = 0, ly) { this.colliders.push({ t: 'c', x, z, r, h: camH, ly }); }
 
   house(x, y, z, ry, o = {}) {
-    const th = this.theme; const g = new THREE.Group();
+    const th = this.theme, st = th.style; const g = new THREE.Group();
     const w = o.w || 7, d = o.d || 6, h = o.h || 4.2, floors = o.floors || 1;
     const H = h * floors;
-    const wallM = toonMat({ map: T.plasterTimber(o.wall || th.wall, th.beam) });
+    const { wallM, roofM, winM, roofK } = this.facade(o, x, z);
     const stoneM = toonMat({ map: T.stoneBlocks(th.stone) });
-    const roofCol = o.roof || th.roofs[this.rng.int(0, th.roofs.length - 1)];
-    const roofM = toonMat({ map: T.roofTiles(roofCol) });
     this.piece(g, box(w + 0.3, 1.0, d + 0.3, 3), stoneM, 0, 0.5, 0);
     this.piece(g, box(w, H, d, 4.2), wallM, 0, 1 + H / 2 - 0.02, 0);
-    const rh = o.roofH || w * 0.42;
+    const rh = (o.roofH || w * 0.42) * roofK;
     const { roof, gable } = gableRoof(d, w, rh, 0.6);
     this.piece(g, roof, roofM, 0, 1 + H, 0, Math.PI / 2, { ot: 0.06 });
     this.piece(g, gable, wallM, 0, 1 + H, 0, Math.PI / 2, { outline: false });
     const doorM = toonMat({ map: T.doorTex(), noCache: false });
-    const winM = toonMat({ map: T.windowTex(), emissive: 0x2a1a00 });
     this.piece(g, new THREE.PlaneGeometry(1.5, 2.3), doorM, o.doorX || 0, 1 + 1.15, d / 2 + 0.03, 0, { outline: false, shadow: false });
     for (let f = 0; f < floors; f++) for (const wx of [-w * 0.3, w * 0.3]) { if (f === 0 && Math.abs(wx - (o.doorX || 0)) < 1.3) continue; this.piece(g, new THREE.PlaneGeometry(1.1, 1.3), winM, wx, 1 + f * h + 2.2, d / 2 + 0.03, 0, { outline: false, shadow: false }); }
     for (let f = 0; f < floors; f++) for (const s of [-1, 1]) this.piece(g, new THREE.PlaneGeometry(1.1, 1.3), winM, s * (w / 2 + 0.03), 1 + f * h + 2.2, 0, s * Math.PI / 2, { outline: false, shadow: false });
     if (o.chimney !== false) { this.piece(g, box(0.9, rh + 1.4, 0.9, 2), stoneM, w * 0.25, 1 + H + rh * 0.5 + 0.2, -d * 0.2); }
+    if (st) styleTrim(this, g, st, { w, d, H, base: 1, rh, over: 0.6, doorX: o.doorX || 0, doorW: 1.5, seed: x * 7 + z * 13 });
     this.place(g, x, y, z, ry);
-    this.collideBox(x, z, (w + 0.4) / 2, (d + 0.4) / 2, ry, { h: H + rh + 2 });
+    this.collideBox(x, z, (w + 0.4) / 2, (d + 0.4) / 2, ry, { h: 1 + H + rh + 5 }); // from y = -5 (the default) up to the ridge
     return g;
+  }
+  // v2.11: walls, roof and windows of a town house in the floor's building style (world/styles.js); without a style
+  // (dungeons, older callers) the timber-framed plaster and clay tiles of before. The wall colour is picked from the
+  // position (not the shared rng), so the layout of a town does not change with its style.
+  facade(o, x, z) {
+    const th = this.theme, st = th.style, k = Math.abs(Math.round(x * 7 + z * 13));
+    if (!st) { const roofCol = o.roof || th.roofs[this.rng.int(0, th.roofs.length - 1)]; return { wallM: toonMat({ map: T.plasterTimber(o.wall || th.wall, th.beam) }), roofM: toonMat({ map: T.roofTiles(roofCol) }), winM: toonMat({ map: T.windowTex(), emissive: 0x2a1a00 }), roofK: 1 }; }
+    const wall = o.wall || st.walls[k % st.walls.length], roofCol = o.roof || st.roofs[this.rng.int(0, st.roofs.length - 1)];
+    return { wallM: toonMat({ map: st.wallTex(wall, st) }), roofM: toonMat({ map: st.roofTex(roofCol, st) }), winM: toonMat({ map: T.windowTex(), emissive: st.winGlow }), roofK: st.roofK };
   }
   sign(group, text, icon, color, x, y, z, ry = 0) {
     const tex = T.signTex(text, icon, color);
@@ -271,15 +321,14 @@ export class Builder {
   // ---------------- the country (v2.2): row houses, the outer wall and the royal castle
   // simplified town house for the city blocks (no collider of its own: each block gets one box); front = local +z
   rowHouse(x, y, z, ry, o = {}) {
-    const th = this.theme; const g = new THREE.Group();
+    const th = this.theme, st = th.style; const g = new THREE.Group();
     const w = o.w || 10, d = o.d || 8, h = 4, floors = o.floors || 2, H = h * floors;
-    const wallM = toonMat({ map: T.plasterTimber(o.wall || th.wall, th.beam) });
+    const { wallM, roofM, winM, roofK } = this.facade(o, x, z);
     const stoneM = toonMat({ map: T.stoneBlocks(th.stone) });
-    const roofM = toonMat({ map: T.roofTiles(o.roof || th.roofs[this.rng.int(0, th.roofs.length - 1)]) });
-    const winM = toonMat({ map: T.windowTex(), emissive: 0x2a1a00 }); const doorM = toonMat({ map: T.doorTex() });
+    const doorM = toonMat({ map: T.doorTex() });
     this.piece(g, box(w + 0.2, 0.8, d + 0.2, 3), stoneM, 0, 0.4, 0, 0, { ot: 0.03 });
     this.piece(g, box(w, H, d, 4.2), wallM, 0, 0.8 + H / 2, 0);
-    const rh = o.roofH || d * 0.42; const { roof, gable } = gableRoof(d, w, rh, 0.5);
+    const rh = (o.roofH || d * 0.42) * roofK; const { roof, gable } = gableRoof(d, w, rh, 0.5);
     this.piece(g, roof, roofM, 0, 0.8 + H, 0, Math.PI / 2, { ot: 0.06 });
     this.piece(g, gable, wallM, 0, 0.8 + H, 0, Math.PI / 2, { outline: false });
     const n = Math.max(2, Math.round(w / 3.4)); const doorAt = this.rng.int(0, n - 1);
@@ -289,6 +338,7 @@ export class Builder {
       else this.piece(g, new THREE.PlaneGeometry(1.1, 1.3), winM, wx, 0.8 + f * h + 2.2, d / 2 + 0.03, 0, { outline: false, shadow: false });
     }
     if (o.chimney) this.piece(g, box(0.9, rh + 1.2, 0.9, 2), stoneM, w * 0.3, 0.8 + H + rh * 0.5, -d * 0.15);
+    if (st) styleTrim(this, g, st, { w, d, H, base: 0.8, rh, over: 0.5, doorX: -w / 2 + (doorAt + 0.5) * (w / n), doorW: 1.4, seed: x * 7 + z * 13, light: false, cheap: true });
     this.place(g, x, y, z, ry);
     return 0.8 + H + rh;
   }

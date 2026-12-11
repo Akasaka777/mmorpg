@@ -1,0 +1,70 @@
+// Building styles per floor (v2.11). Each floor theme builds its towns its own way: the walls, roofs and trims outside,
+// and the linings, floors, lamps, rugs and odd ornaments inside. Floors that share a theme rotate the palettes, so no two
+// neighbouring towns of the same kind look alike. Used by the town houses (buildings.js) and the walk-in halls (interiors.js).
+import * as T from '../render/textures.js';
+import { lightOf, mixHex, hueShift } from '../core/util.js';
+
+const same = (c) => c;
+export const STYLES = {
+  meadow: {
+    key: 'timber', label: '木組みの漆喰',
+    walls: ['#f2e8d5', '#e6dccb', '#f4e2c8'], beam: '#6b4a35', roofs: ['#c8553d', '#3d6fa8', '#d98b3a', '#5a8a4a'], roofK: 1, trim: '#6a4a32', winGlow: 0x2a1a00,
+    wallTex: (c, s) => T.plasterTimber(c, s.beam), roofTex: (c) => T.roofTiles(c), hallRoof: same, extras: ['flowers'],
+    in: { wallTex: (s) => T.plasterTimber(lightOf(s.walls[0], 0.03), s.beam), wain: '#7a5236', floor: () => T.woodPlanks('#a47a50'), ceil: '#8a6242', beams: '#5a3c2a', light: 0xffc890, flame: [0xffe7a8, 0xffc860], lamp: 'iron', rugs: null, wood: same, decor: 'plant' },
+    chronicle: (town) => `${town}の家々は、白い漆喰の壁に焦げ茶の木組みを見せた造りだ。屋根は赤や青の瓦で葺かれ、窓辺には花が飾られる。草原を渡る風が強いので、どの家も石の土台を深く据えている。`,
+  },
+  canyon: {
+    key: 'adobe', label: '日干し煉瓦',
+    walls: ['#dcb486', '#e4c29a', '#d0a070'], beam: '#6e4a32', roofs: ['#b5603a', '#c8743f', '#a8502e'], roofK: 0.55, trim: '#7a5236', winGlow: 0x3a2000,
+    wallTex: (c) => T.adobeTex(c), roofTex: (c) => T.roofTiles(c), hallRoof: (c) => mixHex(c, '#b8603a', 0.7), extras: ['vigas'],
+    in: { wallTex: (s) => T.adobeTex(lightOf(s.walls[0], 0.06)), wain: '#a8583a', wainTex: (c) => T.adobeTex(c), floor: () => T.tileFloor('#c07a50'), ceil: '#9a6a45', beams: '#6e4a32', light: 0xffc078, flame: [0xffe2a0, 0xffb050], lamp: 'tin', rugs: [0xb8502e, 0x3a8a8a, 0xd8a040, 0x8a3a2a], wood: (c) => mixHex(c, '#b07a4a', 0.25), decor: 'pot' },
+    chronicle: (town) => `${town}の建物は、峡谷の赤土をこねて干した煉瓦を積み、上から土を塗って仕上げる。分厚い壁は昼の熱を防ぎ、夜には蓄えた温もりを返す。壁から突き出た丸太は、平たい屋根を支える梁の頭だ。`,
+  },
+  mistwood: {
+    key: 'boards', label: '黒い板張り',
+    walls: ['#4a4652', '#3e3a48', '#54505e'], beam: '#2e2a34', roofs: ['#4a5a7a', '#5a4a6a', '#3a5a5a'], roofK: 1.35, trim: '#2a2630', winGlow: 0x18243a,
+    wallTex: (c) => T.boardTex(c), roofTex: (c) => T.shingleTex(c), hallRoof: (c) => mixHex(c, '#3a3a4a', 0.55), extras: ['lanterns'],
+    in: { wallTex: (s) => T.boardTex(mixHex(s.walls[0], '#6a5a50', 0.55)), wain: '#3a3036', floor: () => T.stoneBlocks('#7a7680', 'mistFloor'), ceil: '#4a4048', beams: '#2e2a34', light: 0xdcd8ff, flame: [0xeef4ff, 0x9ab8ff], lamp: 'candle', rugs: [0x4a3a6a, 0x2f5a5a, 0x6a3a4a], wood: (c) => mixHex(c, '#36323a', 0.5), decor: 'candelabra' },
+    chronicle: (town) => `霧の深い${town}では、家の壁を黒く焼いた板で張る。焼いた板は湿気に強く、何十年も腐らない。急な屋根は、森に降り積もる落ち葉と夜露を流すためのものだ。軒先の青い灯は、霧の中で迷った者を家へ導く。`,
+  },
+  snow: {
+    key: 'log', label: '丸太組み',
+    walls: ['#8a5a3a', '#9a6a45', '#7a4e34'], beam: '#5a3a28', roofs: ['#f4f8fc'], roofK: 1.2, trim: '#5a3a28', winGlow: 0x3a2000,
+    wallTex: (c) => T.logTex(c), roofTex: () => T.snowRoofTex(), hallRoof: () => '#f4f8fc', extras: ['icicles'],
+    in: { wallTex: (s) => T.logTex(lightOf(s.walls[0], 0.08)), wain: 0, floor: () => T.woodPlanks('#b08a60'), ceil: '#8a5a3a', beams: '#5a3a28', light: 0xffb070, flame: [0xffe0a0, 0xffa040], lamp: 'antler', rugs: [0xe8e4dc, 0xb8b0a4, 0x8a3a3a], wood: same, decor: 'firewood' },
+    chronicle: (town) => `${town}の家は、太い丸太を井桁に組んで建てる。丸太のすき間には苔と粘土を詰めて、冬の寒さを締め出す。屋根の雪は下ろさない。降り積もった雪そのものが、家を包む毛布になるからだ。`,
+  },
+  sakura: {
+    key: 'lacquer', label: '白壁と朱塗り',
+    walls: ['#f6f0e6', '#f8ece4', '#f2ebe0'], beam: '#b8352a', roofs: ['#4a5262', '#3e4656', '#565e6e'], roofK: 0.85, trim: '#a8302a', winGlow: 0x3a1a10,
+    wallTex: (c, s) => T.panelTex(c, s.beam), roofTex: (c) => T.roofTiles(c), hallRoof: (c) => mixHex(c, '#4a5262', 0.75), extras: ['posts', 'paper'],
+    in: { wallTex: (s) => T.panelTex(lightOf(s.walls[0], 0.2), s.trim), wain: '#c8a070', floor: () => T.woodPlanks('#d8b888'), ceil: '#c8a070', beams: '#8a2a22', light: 0xffdcc8, flame: [0xfff4ea, 0xffb8a8], lamp: 'paper', rugs: [0xd86a8a, 0x6a8ac8, 0xe8c070], wood: (c) => lightOf(c, 0.12), decor: 'blossom' },
+    chronicle: (town) => `花の都${town}の建物は、白い漆喰の壁を朱塗りの柱と梁で区切って建てる。朱は魔を退ける色とされ、門や欄干にも好んで塗られる。屋根は灰青の瓦で、春には花びらが瓦の上に降り積もる。`,
+  },
+  volcano: {
+    key: 'basalt', label: '黒い溶岩石',
+    walls: ['#4a4446', '#3e3a3c', '#544a48'], beam: '#2a2426', roofs: ['#6a3a32', '#563a3a', '#5e4238'], roofK: 0.8, trim: '#2a2628', winGlow: 0x6a2000,
+    wallTex: (c) => T.basaltTex(c), roofTex: (c) => T.shingleTex(c), hallRoof: (c) => mixHex(c, '#5a3632', 0.75), extras: ['iron', 'braziers'],
+    in: { wallTex: (s) => T.basaltTex(lightOf(s.walls[0], 0.06)), wain: 0, floor: () => T.stoneBlocks('#5a4a46', 'lavaFloor'), ceil: '#4a3a34', beams: '#2a2426', light: 0xffa068, flame: [0xffc890, 0xff6a2a], lamp: 'brazier', rugs: [0x8a2a2a, 0x5a2a3a, 0xb8602a], wood: (c) => mixHex(c, '#3a2e2a', 0.42), decor: 'brazier' },
+    chronicle: (town) => `火の山のふもとの${town}では、冷えて固まった溶岩を切り出して家を建てる。黒い石は火に強く、壁の継ぎ目には今もかすかな熱が残っている。鉄の帯で四隅を締めるのは、ときおり大地が揺れるからだ。`,
+  },
+};
+
+// the style of a floor's town: the theme's way of building. When the theme comes round again higher up the tower, the same way
+// of building comes in other colours: palettes rotated, roofs and rugs shifted by the floor's own hue, walls tinted a little,
+// and on every other round darker timbers and trims.
+const hexN = (c) => '#' + c.toString(16).padStart(6, '0');
+export function styleOf(floor) {
+  const base = STYLES[floor.theme] || STYLES.meadow, k = Math.floor(((floor.id || 1) - 1) / 6);
+  const rot = (a) => a.map((_, i) => a[(i + k) % a.length]);
+  const s = { ...base, walls: rot(base.walls), roofs: rot(base.roofs), cycle: k };
+  if (k > 0) {
+    const h = floor.variantHue || k * 0.17, dark = k % 2 === 1;
+    s.roofs = s.roofs.map((c) => hueShift(c, h * 0.7));
+    s.hallRoof = (c) => hueShift(base.hallRoof(c), h * 0.7);
+    s.walls = s.walls.map((c) => hueShift(c, h * 0.12, 0, dark ? -0.05 : 0.03));
+    if (dark) { s.beam = mixHex(base.beam, '#241c1c', 0.35); s.trim = mixHex(base.trim, '#241c1c', 0.3); }
+    s.in = { ...base.in, rugs: (base.in.rugs || [0x3d5a9a, 0x8a3a3a, 0x5a7a3a, 0xc8a040, 0x7a2f3a]).map((c) => parseInt(hueShift(hexN(c), h).slice(1), 16)) };
+  }
+  return s;
+}

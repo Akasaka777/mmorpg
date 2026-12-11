@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RNG, clamp, smoothstep, lerp } from '../core/util.js';
 import { THEMES } from '../data/themes.js';
+import { styleOf } from './styles.js';
 import { Terrain, islandUnderside, Scatter, distToPath } from './nature.js';
 import { Builder } from './buildings.js';
 import { Halls } from './interiors.js';
@@ -35,7 +36,7 @@ const smooth = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t
 export function countryName(f) { const t = f.town.includes(' ') ? f.town.split(' ').pop() : f.town; return t + '王国'; }
 
 export function buildField(floor, quality = 'high') {
-  const theme = THEMES[floor.theme];
+  const theme = { ...THEMES[floor.theme], style: styleOf(floor) }; // v2.11: each floor builds its towns in its own style
   const rng = new RNG(floor.seed);
   const mx = floor.mirror ? -1 : 1;
   const P = (x, z) => [x * mx, z];
@@ -236,7 +237,7 @@ export function buildField(floor, quality = 'high') {
   // ---------------- city blocks: row houses around each block (one collider per block), parks in between
   const chunkB = new Map(); const CW = (R * 2) / 3, CHZ = (R - WALL_Z) / 3;
   const chunkOf = (x, z) => { const ci = clamp(Math.floor((x + R) / CW), 0, 2), cj = clamp(Math.floor((z - WALL_Z) / CHZ), 0, 2); const k = ci + ',' + cj; if (!chunkB.has(k)) chunkB.set(k, { B: new Builder(theme, new RNG(floor.seed + ci * 7 + cj * 13)), x0: -R + ci * CW, x1: -R + (ci + 1) * CW, z0: WALL_Z + cj * CHZ, z1: WALL_Z + (cj + 1) * CHZ }); return chunkB.get(k).B; };
-  const walls = [theme.wall, '#e6dccb'];
+  const walls = theme.style.walls.slice(0, 2);
   const blocks = [];
   for (const c of cells) {
     const hw = 5; const xa = c.xa + (c.xa === 0 ? 14 : hw), xb = c.xb - (c.xb === 0 ? 14 : hw), za = c.za + (c.j === 0 ? 7 : hw), zb = c.zb - hw;
@@ -253,7 +254,7 @@ export function buildField(floor, quality = 'high') {
       const cs = Math.cos(ry), sn = Math.sin(ry); const ok = [[-1, -1], [1, -1], [-1, 1], [1, 1]].every(([a, b]) => { const lx = a * w / 2, lz = b * d / 2; const px = x + lx * cs + lz * sn, pz = z - lx * sn + lz * cs; return inCountry(px, pz, 10) && Math.hypot(px - MK[0], pz - MK[1]) > mkR + 5; }); if (!ok) return;
       const fl = rng.chance(0.25) ? 3 : rng.chance(0.55) ? 2 : 1;
       const hh = Bk.rowHouse(x, cy(x, z), z, ry, { w, d, floors: fl, wall: walls[rng.int(0, 1)], chimney: rng.chance(0.3) }); any = true;
-      Bk.collideBox(x, z, w / 2 + 0.1, d / 2 + 0.1, ry, { h: hh });
+      Bk.collideBox(x, z, w / 2 + 0.1, d / 2 + 0.1, ry, { h: hh + 5 }); // boxes start at y = -5: the camera stops up to the ridge
     };
     const row = (from, to, cb) => { let a = from; while (to - a > 7) { let w = rng.range(8, 13); if (to - a - w < 7) w = to - a; cb(a + w / 2, w - 0.15); a += w; } };
     const dN = rng.range(7.5, 9.5), dS = rng.range(7.5, 9.5), dW = rng.range(7.5, 9.5), dE = rng.range(7.5, 9.5);
@@ -417,7 +418,7 @@ export function buildField(floor, quality = 'high') {
   // rooms of the walk-in buildings: lookup, a doorway waypoint for anyone walking in or out, and clamping into a room
   const toLocal = (r, x, z) => { const dx = x - r.x, dz = z - r.z; return [dx * r.c - dz * r.s, dx * r.s + dz * r.c]; };
   const roomAt = (x, z, pad = 0) => { for (const r of halls.rooms) { const [lx, lz] = toLocal(r, x, z); if (Math.abs(lx) < r.hw + pad && Math.abs(lz) < r.hd + pad) return r; } return null; };
-  // storeys (v2.10.1): the inn has an upper floor over a staircase; an actor's ground is the highest floor it can step onto
+  // storeys (v2.10.1): the inn and the guild (v2.11) have an upper floor over a staircase; an actor's ground is the highest floor it can step onto
   const toWorld = (r, lx, lz) => [r.x + lx * r.c + lz * r.s, r.z - lx * r.s + lz * r.c];
   const layered = halls.rooms.filter((r) => r.levels);
   const upstairs = (r, y) => !!r.levels && y > r.levels.up - 0.8;
@@ -450,7 +451,7 @@ export function buildField(floor, quality = 'high') {
   };
   // the next point on the way up or down the staircase
   const stairStep = (L, lx, lz, y, goUp) => {
-    const inCol = lx < L.sx1 + 0.05 && lz > L.zTop - 0.15 && lz < L.zBot + 0.2;
+    const inCol = L.inCol(lx, lz);
     if (goUp) return inCol ? L.landing : nearL(lx, lz, L.foot, 0.7) ? L.colBot : L.foot;
     if (inCol) return lz > L.zBot - 0.55 || nearL(lx, lz, L.colBot, 0.5) ? L.foot : L.colBot;
     if (y > L.up - 0.8) { const w = upRoute(L, lx, lz, ...L.landing); if (w) return w; return nearL(lx, lz, L.landing, 0.7) ? L.colTop : L.landing; }
@@ -475,7 +476,7 @@ export function buildField(floor, quality = 'high') {
     const [lx, lz] = toLocal(r, x, z); let box = [-r.hw, r.hw, -r.hd, r.hd];
     if (upstairs(r, y)) { const L = r.levels, [rx, rz] = ref ? toLocal(r, ref[0], ref[1]) : [lx, lz], zi = zoneOf(L, rx, rz); box = zi >= 0 ? L.zones[zi].r : L.hall.find((h) => rx >= h[0] && rx <= h[1] && rz >= h[2] && rz <= h[3]) || L.hall[0]; }
     let cx = Math.max(box[0] + m, Math.min(box[1] - m, lx)), cz = Math.max(box[2] + m, Math.min(box[3] - m, lz));
-    if (upstairs(r, y) && r.levels.inHole(cx, cz)) cx = r.levels.hole[1] + m;
+    if (upstairs(r, y) && r.levels.inHole(cx, cz)) cx = r.levels.offHole(m);
     return toWorld(r, cx, cz);
   };
   return {

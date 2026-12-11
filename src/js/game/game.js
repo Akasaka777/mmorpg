@@ -19,6 +19,8 @@ import { royalBounties, renownRank, RENOWN_RANKS, COACH_FARE } from '../data/kin
 import { SCENES, CREDITS } from './story.js';
 import { addExp, computeStats, migrateSave, equippedItem } from './stats.js';
 import { MAX_LEVEL, defK, mitigate } from '../data/levels.js';
+import { chroniclePages } from '../data/lore.js';
+import { styleOf } from '../world/styles.js';
 import { getType } from '../data/cast.js';
 import { RNG, rand, pick, clamp, lerp, damp, wrapAngle } from '../core/util.js';
 import { bus } from '../core/events.js';
@@ -542,7 +544,7 @@ export class Game {
     const cand = (obj, pos, r, label, prompt, bias = 0, y) => { if (y !== undefined && Math.abs(y - p.y) > 2.4) return; const d = Math.hypot(pos[0] - p.x, pos[1] - p.z); if (d < r && d + bias < bd) { bd = d + bias; best = { obj, label, prompt }; } }; // y: not through a floor
     // service NPCs (guild, smith, shop...) win over wandering adventurers standing nearby
     for (const n of this.npcs) if (n.interactable && this.canSee(n.x, n.y, n.z)) cand(n, [n.x, n.z], n.talkR, n.name, '話す', n.role === 'folk' ? 2 : 0, n.y);
-    const verb = { dungeon: '入る', exit: '出る', crystal: '触れる', up: '上る', down: '下りる', arena: '決闘する', bed: '休む' };
+    const verb = { dungeon: '入る', exit: '出る', crystal: '触れる', up: '上る', down: '下りる', arena: '決闘する', bed: '休む', books: '読む', warmap: '見る' };
     for (const it of this.area.interact || []) { if (it.type === 'arena' && this.duel) continue; cand(it, it.pos, it.r, it.label, verb[it.type] || '調べる', 0, it.y); }
     for (const c of this.chests) if (!c.opened) cand(c, c.pos, 2.2, '宝箱', '開ける');
     for (const b of this.beacons) if (!b.lit) cand(b, b.pos, 2.8, '古い篝火', '火を灯す');
@@ -572,6 +574,8 @@ export class Game {
     switch (o.type) {
       case 'gate': return this.ui.openGate();
       case 'board': return this.ui.openGuild('board');
+      case 'books': return this.readChronicle();
+      case 'warmap': this.ui.toast('ギルドの攻略地図を広げた。', ''); return this.ui.menus.openPopup('map', true);
       case 'bed': return this.ui.choice('宿屋の客室', 'ふかふかのベッドだ。ひと眠りしていこうか？', ['休む（HP全回復・セーブ）', 'やめる']).then((k) => { if (k === 0) this.ui.menus.rest(); });
       case 'dungeon': return this.towerGate();
       case 'exit': return this.exitDungeon();
@@ -585,6 +589,14 @@ export class Game {
     }
     if (o.lid) return this.openChest(o);
     if (o.fire) return this.lightBeacon(o);
+  }
+  // the guild's chronicle (v2.11): page through it at the lectern in the archive upstairs
+  async readChronicle() {
+    const pages = chroniclePages(this.floorDef, styleOf(this.floorDef));
+    for (let i = 0; i < pages.length;) {
+      const last = i === pages.length - 1, k = await this.ui.choice(`ギルドの記録　${pages[i][0]}`, pages[i][1], last ? ['最初から読む', '閉じる'] : ['次のページ', '閉じる']);
+      if (k !== 0) return; i = last ? 0 : i + 1;
+    }
   }
   // ---------------------------------------------------------------- the kingdom (v2.9): renown, coach line
   renownRank() { return renownRank(this.save.kingdom.renown); }
