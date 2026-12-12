@@ -504,7 +504,7 @@ export class Menus {
     }
     return {
       title: 'Duel　決闘',
-      body: `${live}<div class="card"><h3>訓練場の決闘</h3><p style="color:var(--sub)">相手のHPを0にすれば勝利。あなたのHPが尽きても倒れることはなく、敗北になるだけ。勝利するとクラウンと経験値を得られる。<br>通算 <b style="color:var(--gold)">${s.duelWins || 0}勝</b></p>${inTown ? '' : '<div class="warn">決闘は街の訓練場（街の東側）でのみ行えます。</div>'}</div><div class="card">${rows}</div>`,
+      body: `${live}<div class="card"><h3>${g.duelVenueNow() === 'colo' ? 'コロシアムの決闘' : '訓練場の決闘'}</h3><p style="color:var(--sub)">相手のHPを0にすれば勝利。あなたのHPが尽きても倒れることはなく、敗北になるだけ。勝利するとクラウンと経験値を得られる。<br>通算 <b style="color:var(--gold)">${s.duelWins || 0}勝</b></p>${inTown ? '' : '<div class="warn">決闘は国の中（旧市街の訓練場か、コロシアム）でのみ行えます。</div>'}</div><div class="card">${rows}</div>`,
     };
   }
   duelType(d) { return getType(d.cast); }
@@ -527,11 +527,11 @@ export class Menus {
   }
   // ================================================================ MAP
   pop_map() {
-    const A = this.game.area; const fog = this.game.fog;
-    const pctE = fog ? Math.round(fog.ratio(this.game.area.onIsland || null) * 100) : 0;
-    const info = A.kind === 'field'
+    const g = this.game, A = g.area, inT = g.inTower && A.lab; const fog = inT ? g.towerFog(g.towerK) : g.fog;
+    const pctE = fog ? Math.round(fog.ratio(inT ? (x, z) => Math.hypot(x - A.lab.x, z - A.lab.z) < A.lab.rin : A.onIsland || null) * 100) : 0;
+    const info = !inT
       ? `<div class="kv"><span>層</span><b>${esc(this.game.floorDef.name)}《${esc(this.game.floorDef.title)}》</b></div><div class="kv"><span>探索率</span><b>${pctE}%</b></div><div class="kv"><span>迷宮塔</span><b>${this.game.towerFound() ? `発見済み（到達 ${(this.game.towerInfo().max || 0) + 1}階）` : '未発見'}</b></div>`
-      : `<div class="kv"><span>現在地</span><b>迷宮塔 ${A.level + 1}階 / 全${A.levels}階</b></div><div class="kv"><span>探索率</span><b>${pctE}%</b></div>`;
+      : `<div class="kv"><span>現在地</span><b>迷宮塔 ${g.towerK + 1}階 / 全${A.lab.levels}階</b></div><div class="kv"><span>この階の探索率</span><b>${pctE}%</b></div>`;
     return {
       title: 'Map　マップ', cls: 'wide',
       body: `<div class="mapwrap"><canvas id="bigMap" width="1040" height="1040"></canvas><div class="mside"><div class="card">${info}</div><div class="card legend"><h3>凡例</h3><div><i style="background:#fff"></i>現在地</div><div><i style="background:#ffd84a"></i>目的地</div><div><i style="background:#9fd8ff"></i>迷宮塔／階段</div><div><i style="background:#ffd36b;border-radius:2px"></i>宝箱</div><div><i style="background:#ff9a3a"></i>強敵の縄張り</div><div><i style="background:#1b2036"></i>未踏の地</div></div><small class="note">霧に覆われた場所は、近づくと地図に記録されます。</small></div></div>`,
@@ -548,7 +548,7 @@ export class Menus {
     else body = `<div class="card"><h3>セーブ</h3><p style="color:var(--sub)">街に入る・クエスト報告・ボス撃破・宿屋・安息の結晶・階の移動で自動セーブされます。</p><button class="btn" data-save>今すぐセーブ</button></div>
       <div class="card"><h3>書き出し・読み込み</h3><p style="color:var(--sub)">新しいバージョンを別のフォルダに展開したときなど、進行状況を引き継ぐためにセーブデータをファイルに書き出せます。</p><div class="acts"><button class="btn sub" data-export>ファイルに書き出す</button> <button class="btn sub" data-import>ファイルから読み込む</button></div><input type="file" id="svFile" accept=".json,application/json" style="display:none"></div>
       <div class="card"><h3>セーブデータの削除</h3><p style="color:var(--sub)">セーブデータを削除してタイトルに戻ります。元に戻せません。</p><button class="btn red" data-delsave>セーブデータを削除する</button></div>
-      <div class="card"><h3>保存場所</h3><p style="color:var(--sub)">${window.agNative ? 'デスクトップ版では、ゲームを展開したフォルダ内の <b>userdata</b> フォルダに保存されます。フォルダごと削除するとセーブデータも消えます。' : 'ブラウザ版では、このブラウザのサイトデータ（localStorage）に保存されます。'}</p><p>Ars Gladii v${window.AG_VERSION || '2.11.1'}</p></div>`;
+      <div class="card"><h3>保存場所</h3><p style="color:var(--sub)">${window.agNative ? 'デスクトップ版では、ゲームを展開したフォルダ内の <b>userdata</b> フォルダに保存されます。フォルダごと削除するとセーブデータも消えます。' : 'ブラウザ版では、このブラウザのサイトデータ（localStorage）に保存されます。'}</p><p>Ars Gladii v${window.AG_VERSION || '3.0.0'}</p></div>`;
     void st;
     return { title: 'System　システム', tabs: [['settings', '設定'], ['controls', '操作'], ['dev', '開発者モード'], ['data', 'データ']], cur: t, onTab: (k) => { this.sysTab = k; }, body };
   }
@@ -608,7 +608,7 @@ export class Menus {
         case 'gear': { const slot = this._dvSlot || 'weapon', wt = this._dvWt || 'sword', r = Number(this._dvRar || 3); const it = genEquipment(Math.max(1, g.floorN), slot, r, new RNG(Math.random() * 1e9), slot === 'weapon' ? wt : undefined); s.gear.push(it); this.ui.toast(`生成：${it.name}`, 'good'); break; }
         case 'town': this.close(); g.goTown(); return;
         case 'tower': this.close(); g.towerInfo().found = true; g.ui.fade(1, () => { g.loadFloor(g.floorN, 'entrance'); g.ui.fade(0); }); return;
-        case 'top': this.close(); g.towerInfo().found = true; g.enterDungeon(g.dungeonLevels() - 1); return;
+        case 'top': this.close(); g.towerInfo().found = true; g.ui.fade(1, () => { g.loadFloor(g.floorN, 'towerTop'); g.bossSkip = false; g.ui.fade(0); }); return;
         case 'next': this.close(); g.nextFloor(); return;
         case 'unlock': s.unlocked = MAX_FLOOR; this.ui.toast(`全${MAX_FLOOR}層を解放しました（天輪門から移動）`, 'good'); break;
         case 'kill': for (const e of g.enemies) if (!e.dead && !e.isBoss && !e.duelist && Math.hypot(e.x - p.x, e.z - p.z) < 60) e.takeDamage(e.hp, { dir: [0, 0] }); break;

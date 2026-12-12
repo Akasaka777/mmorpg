@@ -4,7 +4,8 @@
 // developer mode, save & continue, level cap / EXP table (v2.7), field relief and the terraced country (v2.8),
 // stamina and the kingdom's services (v2.9), guard / parry motions per weapon and black eyes (v2.9.1),
 // dodge kinds and the walk-in buildings (v2.10), the inn's upper storey (v2.10.1), the guild's upper storey and the building
-// styles of each floor (v2.11), the one-handed grip (v2.11.1).
+// styles of each floor (v2.11), the one-handed grip (v2.11.1), the floating castle: the tower's great gate, the larger island,
+// the villages and the colosseum (v3.0).
 const { chromium } = require('playwright');
 const out = process.argv[2] || '.';
 (async () => {
@@ -250,22 +251,25 @@ const out = process.argv[2] || '.';
     return { open, pending, accepted };
   });
   ok('guild: join an open guild at once, an approval guild after review', gj.open && gj.pending && gj.accepted, JSON.stringify(gj));
-  // --- v2.2 tower: sealed until the floor's main quests reach the guardian quest, hidden until near
+  // --- v3.0 labyrinth tower: sealed until the floor's main quests reach the guardian quest, hidden until near; F opens its great gate (no loading)
   const tw = await ev(async () => {
-    const g = window.__AG.game, s = g.save, A = g.area, P = g.player; const had = s.quests.m1_3; delete s.quests.m1_3; g.updateTowerSeal();
-    P.x = A.townCenter[0]; P.z = A.townCenter[1]; g.updateTriggers(0.016); const locked0 = g.towerLocked(), vis0 = A.towerGroup.visible;
-    P.x = A.entrance[0]; P.z = A.entrance[1]; g.updateTriggers(0.016); const vis1 = A.towerGroup.visible, seal = !!(A.seal && A.seal.visible);
-    g.towerGate(); await new Promise((r) => setTimeout(r, 400)); const dialog = !!document.querySelector('.win.choice'); window.__AG.ui.menus.close(); await new Promise((r) => setTimeout(r, 100));
-    const kind = g.area.kind; s.quests.m1_3 = had || { state: 'active', n: 0 }; g.updateTowerSeal();
-    const res = { locked0, vis0, vis1, seal, dialog, kind, locked1: g.towerLocked(), seal1: !!(A.seal && A.seal.visible), label: A.interact.find((i) => i.id === 'entrance').label };
-    if (!had) delete s.quests.m1_3; g.updateTowerSeal(); P.x = A.townCenter[0]; P.z = A.townCenter[1] - 6; return res;
+    const g = window.__AG.game, s = g.save, A = g.area, P = g.player, lab = A.lab, ti = g.towerInfo(), f0 = ti.found; const had = s.quests.m1_3; delete s.quests.m1_3; g.updateTowerSeal();
+    P.x = A.townCenter[0]; P.z = A.townCenter[1]; P.y = A.heightAt(P.x, P.z); g.updateTriggers(0.016); const locked0 = g.towerLocked(), vis0 = A.towerGroup.visible;
+    P.x = A.entrance[0]; P.z = A.entrance[1]; P.y = A.heightAt(P.x, P.z); g.updateTriggers(0.016); const vis1 = A.towerGroup.visible, seal = !!(A.seal && A.seal.visible);
+    g.openTowerGate(); await new Promise((r) => setTimeout(r, 400)); const dialog = !!document.querySelector('.win.choice'); window.__AG.ui.menus.close(); await new Promise((r) => setTimeout(r, 100));
+    const shut = !lab.gate.want;
+    s.quests.m1_3 = had || { state: 'active', n: 0 }; g.updateTowerSeal();
+    const t = g.findInteract(), prompt = t && [t.label, t.prompt];
+    await g.openTowerGate(); const open = !!lab.gate.want, kind = g.area.kind, same = g.area === A;
+    const res = { locked0, vis0, vis1, seal, dialog, shut, open, kind, same, prompt, locked1: g.towerLocked(), seal1: !!(A.seal && A.seal.visible), label: A.interact.find((i) => i.id === 'entrance').label };
+    lab.setDoor(lab.gate, false); ti.found = f0; if (!had) delete s.quests.m1_3; g.updateTowerSeal(); P.x = A.townCenter[0]; P.z = A.townCenter[1] - 6; P.y = A.heightAt(P.x, P.z); g.updateTriggers(0.016); return res;
   });
-  ok('tower: sealed until the guardian quest is given (gate refuses, seal shown)', tw.locked0 && tw.seal && tw.dialog && tw.kind === 'field' && !tw.locked1 && !tw.seal1, JSON.stringify(tw));
+  ok('v3.0 tower: sealed until the guardian quest is given (the great gate refuses, seal shown); then F opens the gate in the same field (seamless)', tw.locked0 && tw.seal && tw.dialog && tw.shut && !tw.locked1 && !tw.seal1 && tw.open && tw.same && tw.kind === 'field' && tw.prompt && tw.prompt[0] === '迷宮塔の大扉' && tw.prompt[1] === '開ける', JSON.stringify(tw));
   ok('tower: hidden from afar, shown up close', !tw.vis0 && tw.vis1, JSON.stringify(tw));
-  // --- v2.2 country (unchanged size) inside the v2.4 round island (diameter ~2 km) with a wide wild around it
+  // --- v2.2 country (unchanged size) inside the v3.0 round island (diameter ~2.4 km) with a wide wild around it
   const ct = await ev(() => {
     const g = window.__AG.game, A = g.area; let land = 0, town = 0; const st = 5;
-    for (let x = -1050; x <= 1050; x += st) for (let z = -1650; z <= 450; z += st) if (A.onIsland(x, z)) { land++; if (A.isTown(x, z)) town++; }
+    for (let x = -1250; x <= 1250; x += st) for (let z = -2050; z <= 450; z += st) if (A.onIsland(x, z)) { land++; if (A.isTown(x, z) && !A.villageAt(x, z, 4)) town++; }
     const m2 = st * st;
     const out = (x, z) => A.col.resolve(x, z, 0.5).map(Math.round);
     const wall = out(398, 0), wallS = out(0, 398);
@@ -273,11 +277,11 @@ const out = process.argv[2] || '.';
       country: Math.round(town * m2 / 1000), island: Math.round(land * m2 / 1000), wild: Math.round((land - town) * m2 / 1000),
       clamp: A.townClamp(0, 0), clampE: A.townClamp(380, 0), clampOut: A.townClamp(600, -300),
       fog: g.fog.explored(150, 200) && g.fog.explored(-200, 60) && !g.fog.explored(-600, -800), name: A.countryName, area: A.areaName(200, 100), areaOut: A.areaName(600, 0),
-      tower: A.tower[1] < -900, zones: A.zones.every((z) => A.countryEdge(z.c[0], z.c[1]) > z.r && A.onIsland(z.c[0], z.c[1])) && A.zones.length >= 30, nz: A.zones.length,
-      north: out(0, -1700), side: out(1200, -585), south: out(0, 500), wall, wallS, ratio: +g.fog.ratio(A.onIsland).toFixed(2),
+      tower: A.onIsland(A.tower[0], A.tower[1]) && A.countryEdge(A.tower[0], A.tower[1]) > 250, zones: A.zones.every((z) => A.countryEdge(z.c[0], z.c[1]) > z.r && A.onIsland(z.c[0], z.c[1])) && A.zones.length >= 30, nz: A.zones.length,
+      north: out(0, -2100), side: out(1300, -785), south: out(0, 500), wall, wallS, ratio: +g.fog.ratio(A.onIsland).toFixed(2),
     };
   });
-  ok('v2.4 round island: ~2 km across (~3.1M m²), country size unchanged (~377k m²), wide wild; bounds follow the coast', ct.country > 360 && ct.country < 395 && ct.island > 3000 && ct.island < 3300 && ct.wild > 2600 && ct.north[1] > -1600 && ct.north[1] < -1570 && ct.side[0] > 980 && ct.side[0] < 1000 && ct.south[1] > 400 && ct.south[1] < 420 && ct.ratio > 0.1 && ct.ratio < 0.3, JSON.stringify(ct));
+  ok('v3.0 round island: ~2.4 km across (~4.5M m²), country size unchanged (~377k m²), a wider wild; bounds follow the coast', ct.country > 360 && ct.country < 395 && ct.island > 4300 && ct.island < 4750 && ct.wild > 3800 && ct.north[1] > -1990 && ct.north[1] < -1970 && ct.side[0] > 1180 && ct.side[0] < 1200 && ct.south[1] > 400 && ct.south[1] < 420 && ct.ratio > 0.04 && ct.ratio < 0.3, JSON.stringify(ct));
   ok('country walled all round (curved wall blocks), revealed on the map, monsters kept out; tower and zones in the wild', ct.clamp && ct.clamp[1] < -160 && ct.clampE && Math.hypot(ct.clampE[0], ct.clampE[1]) > 398 && ct.clampOut === null && Math.abs(Math.hypot(ct.wall[0], ct.wall[1]) - 398) > 1.2 && Math.abs(ct.wallS[1] - 398) > 1.2 && ct.fog && ct.tower && ct.zones && ct.areaOut !== ct.area, JSON.stringify(ct));
   // --- v2.5 natural walk / run cycle on the player's own rig: planted feet move with the ground (no sliding),
   // footfalls at a natural cadence, a flight phase when running; toe and lower coat-tail joints exist
@@ -413,14 +417,14 @@ const out = process.argv[2] || '.';
     const g = window.__AG.game; g.loadFloor(n); const A = g.area; const hs = [];
     for (let x = -800; x <= 800; x += 25) for (let z = -1500; z <= -200; z += 25) if (Math.hypot(x, z + 585) < 880) hs.push(A.heightAt(x, z));
     hs.sort((a, b) => a - b); let cmax = 0, cmin = 0;
-    for (let x = -380; x <= 380; x += 9) for (let z = -158; z <= 395; z += 9) if (Math.hypot(x, z) < 395 && !A.areaName(x, z).includes('鏡の湖')) { const h = A.heightAt(x, z); cmax = Math.max(cmax, h); cmin = Math.min(cmin, h); }
+    for (let x = -380; x <= 380; x += 9) for (let z = -158; z <= 395; z += 9) if (Math.hypot(x, z) < 395 && !A.areaName(x, z).includes('鏡の湖') && !A.areaName(x, z).includes('コロシアム')) { const h = A.heightAt(x, z); cmax = Math.max(cmax, h); cmin = Math.min(cmin, h); }
     const gate = [A.heightAt(0, A.wallZ - 1.5), A.heightAt(0, A.wallZ + 1.5)];
     return { theme: A.floor.theme, relief: A.relief, ter: A.terraces && { walls: A.terraces.walls, stairs: A.terraces.stairs, notches: A.terraces.notches }, spread: +(hs[Math.floor(hs.length * 0.95)] - hs[Math.floor(hs.length * 0.05)]).toFixed(1), city: [+cmin.toFixed(2), +cmax.toFixed(2)], gate: gate.map((v) => +v.toFixed(2)), towerY: +A.towerY.toFixed(2), seal: A.seal ? +A.seal.position.y.toFixed(2) : null };
   }, n);
   const r1 = await reliefOf(1); await settle();
   ok('v2.8 meadow floor: no relief, the country stays level', r1.relief === false && !r1.ter && r1.city[0] === 0 && r1.city[1] === 0 && r1.spread < 12, JSON.stringify(r1));
   const r3 = await reliefOf(3); await settle();
-  ok('v2.8 the tower stands on its hill (seal and door follow it)', r3.relief === true && r3.spread > 10 && r3.seal !== null && Math.abs(r3.seal - (r3.towerY + 5.8)) < 0.02, JSON.stringify(r3));
+  ok('v2.8 the tower stands on its hill (seal and door follow it)', r3.relief === true && r3.spread > 10 && r3.seal !== null && Math.abs(r3.seal - (r3.towerY + 5.05)) < 0.02, JSON.stringify(r3));
   const r2 = await reliefOf(2); await settle();
   ok('v2.8 canyon floor: random hills and valleys, a terraced country, level at the north gate', r2.relief === true && r2.spread > 15 && r2.ter && r2.ter.walls > 20 && r2.ter.stairs + r2.ter.notches > 4 && r2.city[1] - r2.city[0] >= 3.4 && Math.abs(r2.gate[0] - r2.gate[1]) < 0.4, JSON.stringify(r2));
   // the camera stops in front of a house standing on a raised block (its collider is measured from the block, not from 0)
@@ -477,7 +481,7 @@ const out = process.argv[2] || '.';
   const stJ2 = await ev(() => { const P = window.__AG.game.player; return { lift: +P.lift.toFixed(2), sta: +P.sta.toFixed(1), max: P.stats.maxSta }; });
   ok('v2.9 stamina: too little stamina -> no dodge, no jump (the bar flashes); a jump costs 10', stN.state !== 'dodge' && stN.sta === 10 && stN.flash && stN.deny && stJ.lift === 0 && stJ2.lift > 0 && stJ2.sta <= stJ2.max - 9.5, JSON.stringify({ stN, stJ, stJ2 }));
   await fast(800);
-  const gb = await ev(() => { const g = window.__AG.game, P = g.player; const z = g.zones.find((z) => z.def.enemies.includes('wolf')); g.activateZone(z, true); const e = g.enemies.find((e) => e.kindId === 'wolf' && !e.dead); e.x = P.x; e.z = P.z + 2; P.face = P.angleTo(e);
+  const gb = await ev(() => { const g = window.__AG.game, P = g.player; const z = g.zones.find((z) => z.def.enemies.includes('wolf')); g.activateZone(z, true); let e = g.enemies.find((e) => e.kindId === 'wolf' && !e.dead); for (let i = 0; i < 30 && !e; i++) { g.spawnInZone(z); e = g.enemies.find((e) => e.kindId === 'wolf' && !e.dead); } e.x = P.x; e.z = P.z + 2; P.face = P.angleTo(e);
     const res = {}; P.invuln = 0; P.parryT = 0; P.iframe = 0; P.state = 'guard'; P.anim.stop(); P.sta = 100; P.exhausted = false; const h0 = P.hp; res.g = P.takeHit({ dmg: 30, src: e }); res.gd = h0 - P.hp; res.cost = +(100 - P.sta).toFixed(1); res.need = +P.guardCost({ dmg: 30 }, e.lv).toFixed(1);
     P.invuln = 0; P.state = 'guard'; P.anim.stop(); P.sta = 4; const h1 = P.hp; res.b = P.takeHit({ dmg: 30, src: e }); res.bd = h1 - P.hp; res.bs = P.state; res.ex = P.exhausted;
     P.invuln = 0; P.state = 'move'; P.anim.stop(); const h2 = P.hp; P.takeHit({ dmg: 30, src: e }); res.hd = h2 - P.hp;
@@ -722,6 +726,37 @@ const out = process.argv[2] || '.';
   });
   ok('v2.11.1 one-handed weapons are held through the fist: the blade comes out on the thumb side, the edge toward the knuckles; standing, walking, running and guarding hold it without slipping', ['sword', 'dagger', 'rapier', 'mace'].every((k) => gr[k].one && gr[k].idle < 0.02 && gr[k].walk < 0.02 && gr[k].run < 0.02 && gr[k].guard < (k === 'rapier' ? 0.2 : 0.1)) && gr.sword.thumb > 0.75 && gr.sword.knuckle > 0.75 && gr.dagger.thumb > 0.75, JSON.stringify({ sword: gr.sword, dagger: gr.dagger, rapier: gr.rapier, mace: gr.mace }));
   ok('v2.11.1 in the swings the wrist turns the hand (the handle slips little, the hand never jumps); sheathed and drawn it is back in the fist; two-handed weapons keep their grip', !gr.sword.none && gr.sword.swing < 0.35 && gr.sword.pop < 1.0 && gr.sword.away === true && gr.sword.back < 0.02 && gr.great.one === false && gr.spear.one === false, JSON.stringify({ sword: gr.sword, great: gr.great, spear: gr.spear }));
+  // --- v3.0 the floating castle: one floor above the other (the ceiling, colossal pillars), 2-4 villages per field, the colosseum
+  const fc = await ev(() => {
+    const g = window.__AG.game, A = g.area, out = {};
+    out.ceil = A.ceilY; out.pillars = A.pillars.length; out.lab = { levels: A.lab.levels, top: +A.lab.arena.y.toFixed(1), spawns: A.lab.spawns.length, perLevel: [...new Set(A.lab.spawns.map((q) => q.k))].length };
+    out.vill = A.villages.map((v) => ({ n: v.name, c: v.c.map(Math.round), r: Math.round(v.r), town: A.isTown(v.c[0], v.c[1]), name: A.areaName(v.c[0], v.c[1]) === v.name, edge: Math.round(A.countryEdge(v.c[0], v.c[1])),
+      npcs: g.npcs.filter((n) => n.village === v.name || (n.role === 'vshop' && n.name.startsWith(v.name))).map((n) => n.role) }));
+    let gap = 1e9; for (let i = 0; i < A.villages.length; i++) for (let j = i + 1; j < A.villages.length; j++) gap = Math.min(gap, Math.hypot(A.villages[i].c[0] - A.villages[j].c[0], A.villages[i].c[1] - A.villages[j].c[1])); out.gap = Math.round(gap);
+    out.labMap = A.mapLabels.filter((l) => A.villages.some((v) => v.name === l.t)).length;
+    const K = A.colo; out.colo = { c: [K.x, K.z], y0: K.y, inCountry: A.countryEdge(K.x, K.z) < -60, seat: +A.heightAt(K.seats[0].x, K.seats[0].z, 0).toFixed(2), seatY: +K.seats[0].y.toFixed(2), sand: A.heightAt(K.x + 3, K.z + 2, 0) - K.y, arena: K.inArena(K.x + 10, K.z), out: K.inArena(K.x + 30, K.z),
+      name: A.areaName(K.x, K.z), rc: !!g.npcs.find((n) => n.role === 'colo'), crowd: g.npcs.filter((n) => n.role === 'spectator').length, label: A.mapLabels.some((l) => l.t === 'コロシアム') };
+    // the podium wall stops you: from the sand toward the seats (between the passages)
+    const P = g.player; P.x = K.x; P.z = K.z; P.y = K.y; for (let i = 0; i < 200; i++) { P.moveBy(0.12, 0.16); P.y = P.groundY(); } out.colo.wall = { inArena: K.inArena(P.x, P.z), y: +(P.y - K.y).toFixed(2) };
+    P.x = A.townCenter[0]; P.z = A.townCenter[1] - 6; P.y = A.heightAt(P.x, P.z);
+    return out;
+  });
+  ok('v3.0 floating castle: the floor above is the ceiling (150 m) held up by colossal pillars; the labyrinth tower has several levels with monsters on each, the guardian\'s hall on top', fc.ceil === 150 && fc.pillars >= 3 && fc.lab.levels >= 3 && fc.lab.top > 10 && fc.lab.perLevel >= fc.lab.levels - 1, JSON.stringify(fc));
+  ok('v3.0 two to four villages in the wild (apart, safe, named on the map), each with a merchant, an elder and villagers', fc.vill.length >= 2 && fc.vill.length <= 4 && fc.gap >= 420 && fc.labMap === fc.vill.length && fc.vill.every((v) => v.town && v.name && v.edge > 150 && v.npcs.includes('vshop') && v.npcs.includes('elder') && v.npcs.includes('villager')), JSON.stringify(fc.vill));
+  ok('v3.0 the colosseum stands in the country: sand inside the podium wall (which stops you), tiers of seats with a crowd, a receptionist, named on the map', fc.colo.inCountry && fc.colo.sand === 0 && Math.abs(fc.colo.seat - fc.colo.seatY) < 0.01 && fc.colo.seatY > 3 + fc.colo.y0 && fc.colo.arena && !fc.colo.out && fc.colo.name.endsWith('コロシアム') && fc.colo.rc && fc.colo.crowd >= 6 && fc.colo.label && fc.colo.wall.inArena && fc.colo.wall.y === 0, JSON.stringify(fc.colo));
+  // a duel at the colosseum: started at the gate, fought on the sand with the crowd on its feet; walking out of the sand forfeits
+  const cd = await ev(async () => {
+    const g = window.__AG.game, A = g.area, K = A.colo, P = g.player; const r = K.receptionist;
+    P.x = r.pos[0] + (r.face[0] - r.pos[0]) * 0.3; P.z = r.pos[1] + (r.face[1] - r.pos[1]) * 0.3; P.y = A.heightAt(P.x, P.z); g.save.flags.coloIntro = true;
+    const t = g.findInteract(); const who = t && t.obj && t.obj.role; if (t) g.interact(t); await new Promise((q) => setTimeout(q, 500));
+    const title = (document.body.innerText.match(/(コロシアムの決闘|訓練場の決闘)/) || [])[0];
+    const btn = document.querySelector('[data-duel]:not([disabled])'); if (btn) btn.click(); await new Promise((q) => setTimeout(q, 300));
+    const D = g.duel; const res = { who, title, venue: D && D.venue, inArena: K.inArena(P.x, P.z), opp: D && K.inArena(D.opp.x, D.opp.z) };
+    window.__dbg.steps = 6; for (let i = 0; i < 75 && g.cutscene; i++) await new Promise((q) => setTimeout(q, 200)); res.scene = !g.cutscene; await new Promise((q) => setTimeout(q, 300)); res.cheer = g.npcs.filter((n) => n.cheering).length;
+    P.x = K.gate[0]; P.z = K.gate[1]; P.y = A.heightAt(P.x, P.z); for (let i = 0; i < 30 && g.duel; i++) await new Promise((q) => setTimeout(q, 200)); window.__dbg.steps = 1; res.after = !!g.duel; res.cheer2 = g.npcs.filter((n) => n.cheering).length;
+    window.__AG.ui.menus.close(); P.x = A.townCenter[0]; P.z = A.townCenter[1] - 6; P.y = A.heightAt(P.x, P.z); return res;
+  });
+  ok('v3.0 a duel at the colosseum: arranged by the receptionist, fought on the sand while the crowd cheers; leaving the sand forfeits', cd.who === 'colo' && cd.title === 'コロシアムの決闘' && cd.venue === 'colo' && cd.inArena && cd.opp && cd.cheer >= 6 && !cd.after && cd.cheer2 === 0, JSON.stringify(cd));
   console.log(errs.join('\n') || 'no errors');
   console.log(fails ? `${fails} FAILED` : 'ALL PASSED');
   await b.close();

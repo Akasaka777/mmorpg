@@ -80,7 +80,7 @@ export class Boss extends Enemy {
       this.leapFrom = [this.x, this.z];
       const tx = p.x + p.vx * 0.35, tz = p.z + p.vz * 0.35; const [cx, cz] = g.area.col ? g.area.col.resolve(tx, tz, this.radius) : [tx, tz];
       this.leapTo = [cx, cz];
-      this.tele = g.fx.telegraph({ kind: 'circle', r: a.reach, x: cx, y: g.area.heightAt(cx, cz), z: cz, dur: a.windup * this.windMul, color: 0xff3b3b });
+      this.tele = g.fx.telegraph({ kind: 'circle', r: a.reach, x: cx, y: g.area.heightAt(cx, cz, this.y), z: cz, dur: a.windup * this.windMul, color: 0xff3b3b });
     }
     if (a.special === 'shock') { const self = this; this.tele = g.fx.telegraph({ kind: 'circle', r: 3.5, x: this.x, y: this.y, z: this.z, dur: a.windup * this.windMul, follow: () => ({ x: self.x, y: self.y, z: self.z }), color: 0xff2a6a }); }
     if (a._enrage) { g.fx.ring(new THREE.Vector3(this.x, this.y, this.z), { color: '#ff5a5a', r0: 1, r1: 12, life: 0.8 }); g.audio.play('roar'); g.shake(0.4); }
@@ -96,13 +96,13 @@ export class Boss extends Enemy {
     }
     super.beginActive();
     if (a.special === 'fan') this.fireProjectiles({ ...a, count: a.projectile === 'wave' && this.phase === 2 ? 3 : a.count, projSpeed: a.projectile === 'wave' ? 11 : undefined });
-    if (a.special === 'shock') g.addHazard({ type: 'ring', x: this.x, z: this.z, r0: this.radius + 1, r1: a.r1, dur: 1.0, width: 1.1, dmg: this.atk * a.dmg, unblockable: true, src: this, color: '#ff8a5a' });
+    if (a.special === 'shock') g.addHazard({ type: 'ring', x: this.x, y: this.y, z: this.z, r0: this.radius + 1, r1: a.r1, dur: 1.0, width: 1.1, dmg: this.atk * a.dmg, unblockable: true, src: this, color: '#ff8a5a' });
     if (a.special === 'pillars') { for (let i = 0; i < a.count; i++) g.addHazard({ type: 'burst', delay: i * 0.42, follow: true, r: a.reach, windup: 0.85, dmg: this.atk * a.dmg, unblockable: true, src: this, color: '#ffb36b' }); }
     if (a.special === 'summon') this.summon(a);
   }
   summon(a) {
     const g = this.game; const kind = ENEMIES[a.summon]; if (!kind) return;
-    for (let i = 0; i < a.count; i++) { const ang = this.face + (i - (a.count - 1) / 2) * 1.2 + Math.PI; const x = this.x + Math.sin(ang) * (this.radius + 2.5), z = this.z + Math.cos(ang) * (this.radius + 2.5); const e = g.spawnEnemy(kind, Math.max(1, this.lv - 3), x, z, { minion: true }); if (e) { e.aggro(); g.fx.deathMotes(new THREE.Vector3(x, e.y + 0.5, z), '#ff9a9a', 14); } }
+    for (let i = 0; i < a.count; i++) { const ang = this.face + (i - (a.count - 1) / 2) * 1.2 + Math.PI; const x = this.x + Math.sin(ang) * (this.radius + 2.5), z = this.z + Math.cos(ang) * (this.radius + 2.5); const e = g.spawnEnemy(kind, Math.max(1, this.lv - 3), x, z, { minion: true, y: this.y }); if (e) { e.aggro(); g.fx.deathMotes(new THREE.Vector3(x, e.y + 0.5, z), '#ff9a9a', 14); } }
   }
   update(dt) {
     if (this.state === 'dormant') { this.syncPuppet(dt, { speed: 0 }); return; }

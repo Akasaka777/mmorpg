@@ -35,7 +35,7 @@ export class CollisionWorld {
     for (let iter = 0; iter < 3; iter++) {
       let moved = false;
       for (const o of this.query(x, z, r + 1)) {
-        if (o.ly0 !== undefined && (yy < o.ly0 || yy > o.ly1)) continue; // another storey
+        if (o.off || (o.ly0 !== undefined && (yy < o.ly0 || yy > o.ly1))) continue; // switched off (an open door) / another storey
         if (o.type === 'c') {
           const dx = x - o.x, dz = z - o.z, d = Math.hypot(dx, dz), m = o.r + r;
           if (d < m && d > 1e-5) { x = o.x + dx / d * m; z = o.z + dz / d * m; moved = true; }
@@ -73,6 +73,7 @@ export class CollisionWorld {
   raycast(ox, oy, oz, dx, dy, dz, maxD) {
     let best = maxD;
     for (const o of this.camBoxes) {
+      if (o.off) continue;
       // quick reject
       const qx = o.x - ox, qz = o.z - oz; const rr = Math.hypot(o.hx, o.hz) + 1;
       const t0 = qx * dx + qz * dz; const hor = Math.hypot(dx, dz) || 1e-6;

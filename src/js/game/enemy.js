@@ -30,13 +30,13 @@ export class Enemy extends Actor {
     this.t += dt; this.atkCd -= dt; for (const k in this.cds) this.cds[k] -= dt; this.alertT -= dt; this.lastHitT += dt;
     if (this.staggerT > 0) { this.staggerT -= dt; this.syncPuppet(dt, { speed: 0, pulse: 0.25 + Math.sin(this.t * 20) * 0.1, pulseColor: '#ffe08a' }); if (this.staggerT <= 0) this.state = 'chase'; return; }
     if (this.hurtT > 0) { this.hurtT -= dt; this.syncPuppet(dt, { speed: 0 }); return; }
-    const dP = p ? this.distTo(p) : 1e9;
+    const dP = p ? this.distTo(p) : 1e9, dY = p ? Math.abs(p.y - this.y) : 0; // dY: another level of the tower (v3.0)
     // monsters never fight inside town; a duel opponent is the exception (the arena is in town)
     const pAlive = p && !p.dead && (this.duelist || !(g.area.isTown && g.area.isTown(p.x, p.z))) && !g.cutscene;
     let moveSpeed = 0, pulse = 0;
     switch (this.state) {
       case 'idle': {
-        if (pAlive && dP < this.kind.aggro * (this.elite ? 1.3 : 1)) { this.aggro(); break; }
+        if (pAlive && dY < 3 && dP < this.kind.aggro * (this.elite ? 1.3 : 1)) { this.aggro(); break; }
         if (!this.wanderTarget || this.t > 4) { this.t = 0; const a = rand(0, TAU), r = rand(0, 6); this.wanderTarget = [this.home[0] + Math.cos(a) * r, this.home[1] + Math.sin(a) * r]; }
         const dx = this.wanderTarget[0] - this.x, dz = this.wanderTarget[1] - this.z, d = Math.hypot(dx, dz);
         if (d > 0.5 && this.t > 1.2) { this.turnTo(Math.atan2(dx, dz), 4, dt); moveSpeed = 1.3; }
@@ -51,12 +51,15 @@ export class Enemy extends Actor {
       }
       case 'chase': {
         if (!pAlive) { this.state = 'return'; break; }
-        if (Math.hypot(this.x - this.home[0], this.z - this.home[1]) > (this.isBoss ? 1e9 : 48) && this.lastHitT > 4) { this.state = 'return'; break; }
-        const want = this.angleTo(p); this.turnTo(want, 7, dt);
-        if (this.atkCd <= 0 && !this.game.attackBusy(this)) { const a = this.chooseAttack(dP); if (a) { this.startAttack(a); break; } }
+        if ((Math.hypot(this.x - this.home[0], this.z - this.home[1]) > (this.isBoss ? 1e9 : 48) || dY > 12) && this.lastHitT > 4) { this.state = 'return'; break; }
+        // through the labyrinth: head for the next cell on the way to the player rather than straight into a wall
+        let want = this.angleTo(p);
+        if (g.area.mazeRoute) { this.routeT = (this.routeT || 0) - dt; if (this.routeT <= 0) { this.routeT = 0.3; this.wp = g.area.mazeRoute(this.x, this.z, p.x, p.z, this.y, p.y); } if (this.wp && (dP > 2.6 || dY > 1.5)) want = Math.atan2(this.wp[0] - this.x, this.wp[1] - this.z); }
+        this.turnTo(want, 7, dt);
+        if (this.atkCd <= 0 && dY < 2.5 && !this.game.attackBusy(this)) { const a = this.chooseAttack(dP); if (a) { this.startAttack(a); break; } }
         const keep = this.kind.keep;
         const stopAt = keep ? keep : Math.max(1.3, this.radius + p.radius + 0.9);
-        if (dP > stopAt + 0.4) moveSpeed = this.kind.speed * this.speedMul;
+        if (dP > stopAt + 0.4 || dY > 2.5) moveSpeed = this.kind.speed * this.speedMul;
         else if (keep && dP < keep - 1.5) { moveSpeed = -this.kind.speed * 0.6; }
         else { // circle-strafe slightly while waiting
           const sx = Math.cos(this.face), sz = -Math.sin(this.face), dir = Math.sin(this.t * 0.7 + this.x) > 0 ? 1 : -1;
@@ -142,7 +145,7 @@ export class Enemy extends Actor {
     this.game.audio.play('enemy_swing', { vol: 0.45, rate: rand(0.85, 1.1) * (this.scale > 1.5 ? 0.7 : 1) });
   }
   checkHit(a, continuous) {
-    const p = this.playerRef(); if (!p || p.dead) return;
+    const p = this.playerRef(); if (!p || p.dead || Math.abs(p.y - this.y) > 2.6) return;
     const off = a.offset || 0;
     const cx = this.x + this.dirX() * off, cz = this.z + this.dirZ() * off;
     const d = Math.hypot(p.x - cx, p.z - cz) - p.radius;
@@ -237,21 +240,21 @@ export class Projectile {
     const g = this.game; this.life -= dt;
     if (this.homing && this.hostile && g.player && !g.player.dead) { const want = Math.atan2(g.player.x - this.x, g.player.z - this.z); const cur = Math.atan2(this.vx, this.vz); const na = cur + wrapAngle(want - cur) * Math.min(1, this.homing * dt); const sp = Math.hypot(this.vx, this.vz); this.vx = Math.sin(na) * sp; this.vz = Math.cos(na) * sp; }
     this.x += this.vx * dt; this.z += this.vz * dt; this.y += this.vy * dt;
-    if (this.kind === 'wave') this.y = g.area.heightAt(this.x, this.z) + 0.3;
+    if (this.kind === 'wave') this.y = g.area.heightAt(this.x, this.z, this.y - 0.3) + 0.3;
     if (this.kind === 'pwave' && this.waveMesh) { this.waveMesh.material.opacity = Math.min(0.9, this.life * 2); }
     this.group.position.set(this.x, this.y, this.z); this.group.rotation.y = Math.atan2(this.vx, this.vz);
     if (this.spin) this.spin.rotation.x += dt * 18;
     if ((this.kind === 'orb' || this.kind === 'fire') && Math.random() < 0.6) g.fx.add.spawn({ x: this.x, y: this.y, z: this.z, vx: 0, vy: 0.3, vz: 0, life: 0.35, size: 0.35, size1: 0.05, color: [1, 1, 1].map((v, i) => new THREE.Color(this.color).toArray()[i]), frame: 0 });
     if (this.hostile) {
       const p = g.player;
-      if (p && !p.dead && Math.hypot(p.x - this.x, p.z - this.z) < this.radius + p.radius) {
+      if (p && !p.dead && Math.abs(p.y + 1 - this.y) < 2.2 && Math.hypot(p.x - this.x, p.z - this.z) < this.radius + p.radius) {
         const res = p.takeHit({ dmg: this.dmg, src: this.owner, knock: 0.7, projectile: this, unblockable: this.unblockable, parryable: !this.unblockable, ground: this.kind === 'wave' });
         if (res !== 'parried' && res !== 'dodged') this.done = true;
       }
     } else {
-      for (const e of g.enemies) { if (e.dead || e.friendly || e.state === 'dormant' || (this.hitSet && this.hitSet.has(e))) continue; if (Math.hypot(e.x - this.x, e.z - this.z) < this.radius + e.radius) { const dmg = Math.max(1, Math.round(mitigate(this.dmg, e.def, g.player.stats.level))); e.takeDamage(dmg, { crit: !this.pierce, knock: 1, dir: [this.vx, this.vz].map((v) => v / Math.hypot(this.vx, this.vz)), poise: 4 }); g.onPlayerHit(e, dmg); g.fx.hitSpark(new THREE.Vector3(e.x, e.y + 1, e.z), '#ffe08a', true); g.audio.play('hit_crit'); if (this.pierce) this.hitSet.add(e); else { this.done = true; break; } } }
+      for (const e of g.enemies) { if (e.dead || e.friendly || e.state === 'dormant' || (this.hitSet && this.hitSet.has(e)) || Math.abs(e.y + 1 - this.y) > 2.6) continue; if (Math.hypot(e.x - this.x, e.z - this.z) < this.radius + e.radius) { const dmg = Math.max(1, Math.round(mitigate(this.dmg, e.def, g.player.stats.level))); e.takeDamage(dmg, { crit: !this.pierce, knock: 1, dir: [this.vx, this.vz].map((v) => v / Math.hypot(this.vx, this.vz)), poise: 4 }); g.onPlayerHit(e, dmg); g.fx.hitSpark(new THREE.Vector3(e.x, e.y + 1, e.z), '#ffe08a', true); g.audio.play('hit_crit'); if (this.pierce) this.hitSet.add(e); else { this.done = true; break; } } }
     }
-    const col = g.area.col; if (col && this.kind !== 'wave' && this.kind !== 'pwave') { const [rx, rz] = col.resolve(this.x, this.z, 0.1); if (Math.abs(rx - this.x) + Math.abs(rz - this.z) > 0.01) this.done = true; }
+    const col = g.area.col; if (col && this.kind !== 'wave' && this.kind !== 'pwave') { const [rx, rz] = col.resolve(this.x, this.z, 0.1, this.y - 1); if (Math.abs(rx - this.x) + Math.abs(rz - this.z) > 0.01) this.done = true; }
     if (this.life <= 0) this.done = true;
     if (this.done) { g.fx.burst(new THREE.Vector3(this.x, this.y, this.z), { n: 8, color: this.color, speed: 4, size: 0.15, life: 0.3 }); g.world.remove(this.group); }
     return !this.done;

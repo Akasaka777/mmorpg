@@ -58,7 +58,7 @@ export const EMBLEM_COLORS = ['#e8c46a', '#e8505a', '#5aa0e8', '#7ad06a', '#c58b
 // cond: lv (player level), rank (adventurer rank), duelWins, cleared (floors cleared)
 export const NPC_GUILDS = [
   { id: 'bluewall', name: '蒼き盾', color: '#5aa0e8', master: 'セシリア', members: 28, mode: 'open', cond: {}, desc: '新人の育成に力を入れる、守りの堅いギルド。誰でも歓迎。' },
-  { id: 'windwalk', name: '翠風旅団', color: '#7ad06a', master: 'ハヤテ', members: 17, mode: 'open', cond: { lv: 5 }, desc: '島々の探索と地図作りが生きがいの旅団。' },
+  { id: 'windwalk', name: '翠風旅団', color: '#7ad06a', master: 'ハヤテ', members: 17, mode: 'open', cond: { lv: 5 }, desc: '各層の荒野の探索と地図作りが生きがいの旅団。' },
   { id: 'stargaze', name: '星詠みの会', color: '#c58bff', master: 'ルミエ', members: 9, mode: 'approval', cond: { lv: 10, duelWins: 3 }, desc: '少数精鋭。決闘の腕前を何より重んじる。' },
   { id: 'dawnblade', name: '暁の剣', color: '#e8b94e', master: 'アルベルト', members: 42, mode: 'approval', cond: { lv: 15, rank: 'C', cleared: 1 }, desc: '最前線の攻略を目指す大型ギルド。実績が問われる。' },
 ];

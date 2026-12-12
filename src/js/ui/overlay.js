@@ -23,6 +23,7 @@ export class Overlay {
     if (!game.cutscene) for (const e of game.enemies) {
       if (e.dead || e.isBoss || e.state === 'dormant') continue;
       const d = p ? Math.hypot(e.x - p.x, e.z - p.z) : 99; if (d > 32) continue;
+      if (game.inTower && p && Math.abs(e.y - p.y) > 4) continue; // v3.0: not through the floors of the tower
       const show = e.hp < e.maxHp || e.state === 'chase' || e.state === 'windup' || e.elite;
       if (!show) continue;
       const s = this.project(cam, e.x, e.y + e.height + 0.35, e.z); if (!s) continue;
@@ -49,7 +50,7 @@ export class Overlay {
       }
       const s = this.project(cam, n.x, n.y + n.height + 0.25, n.z); if (!s) continue;
       if (this.hudBlocked(s[0], s[1])) continue;
-      if (n.name && !game.cutscene) {
+      if (n.name && !game.cutscene && n.role !== 'spectator') {
         g.font = `700 ${Math.round(12 * k)}px AGRound, sans-serif`;
         g.strokeStyle = 'rgba(20,14,26,0.85)'; g.lineWidth = 3.5 * k; g.strokeText(n.name, s[0], s[1]);
         g.fillStyle = n.isCompanion ? '#8fffc0' : n.isPlayer ? '#9fe0ff' : n.role === 'guard' ? '#d0d6e0' : '#fff2b0'; g.fillText(n.name, s[0], s[1]);

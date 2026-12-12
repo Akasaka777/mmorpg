@@ -183,7 +183,7 @@ export class Player extends Actor {
   autoAim(maxD = 5.5) {
     const g = this.game; const want = Math.hypot(this.moveDir[0], this.moveDir[1]) > 0 ? Math.atan2(this.moveDir[0], this.moveDir[1]) : this.face;
     let best = null, bs = 1e9;
-    for (const e of g.enemies) { if (e.dead || e.state === 'dormant' || e.friendly) continue; const d = this.distTo(e) - e.radius; if (d > maxD) continue; const da = Math.abs(wrapAngle(this.angleTo(e) - want)); if (da > 1.9) continue; const s = d + da * 2.2; if (s < bs) { bs = s; best = e; } }
+    for (const e of g.enemies) { if (e.dead || e.state === 'dormant' || e.friendly || Math.abs(e.y - this.y) > 3) continue; const d = this.distTo(e) - e.radius; if (d > maxD) continue; const da = Math.abs(wrapAngle(this.angleTo(e) - want)); if (da > 1.9) continue; const s = d + da * 2.2; if (s < bs) { bs = s; best = e; } }
     this.face = best ? this.angleTo(best) : want; return best;
   }
   // the weapon is put away (or on its way into the scabbard): it has to be drawn before attacking / guarding
@@ -265,7 +265,7 @@ export class Player extends Actor {
     const s = this.skill;
     if (s.kind === 'thrust') {
       if (this.dashT > 0) { this.dashT -= dt; const sp = 36; this.moveBy(this.dirX() * sp * dt, this.dirZ() * sp * dt); this.ghostT -= dt; if (this.ghostT <= 0) { this.ghostT = 0.035; this.game.addGhost(afterimage3D(this.game.world, this.model, 0x9fd0ff, 0.25)); }
-        for (const e of this.game.enemies) { if (e.dead || this.hitSet.has(e) || e.friendly) continue; if (this.distTo(e) < e.radius + 1.6) { this.hitSet.add(e); this.dealDamage(e, { mul: s.mul, knock: 1.6, poise: 4, stop: 0.07 }); } } }
+        for (const e of this.game.enemies) { if (e.dead || this.hitSet.has(e) || e.friendly || Math.abs(e.y - this.y) > 3) continue; if (this.distTo(e) < e.radius + 1.6) { this.hitSet.add(e); this.dealDamage(e, { mul: s.mul, knock: 1.6, poise: 4, stop: 0.07 }); } } }
     } else if (s.kind === 'smash' || s.kind === 'nova') { if (u > 0.16 && u < 0.56) { const sp = 3.2 / (this.anim.act.cur.dur * 0.4); this.moveBy(this.dirX() * sp * dt, this.dirZ() * sp * dt); } }
     else if (s.kind === 'flurry' || s.kind === 'ultimate' || s.kind === 'meteor') { if (has) this.turnTo(Math.atan2(wx, wz), 3, dt); this.moveBy(this.dirX() * 1.2 * dt, this.dirZ() * 1.2 * dt); }
   }
@@ -275,7 +275,7 @@ export class Player extends Actor {
     const cx = o.center ? o.center.x : this.x, cz = o.center ? o.center.z : this.z;
     let n = 0;
     for (const e of g.enemies) {
-      if (e.dead || this.hitSet.has(e) || e.friendly || e.state === 'dormant') continue;
+      if (e.dead || this.hitSet.has(e) || e.friendly || e.state === 'dormant' || Math.abs(e.y - this.y) > 3) continue; // not through a floor of the tower
       const d = Math.hypot(e.x - cx, e.z - cz) - e.radius; if (d > range + (o.aoe || 0)) continue;
       if (arc < Math.PI && d > 0.4) { const da = Math.abs(wrapAngle(Math.atan2(e.x - cx, e.z - cz) - this.face)); if (da > arc) continue; }
       this.hitSet.add(e); this.dealDamage(e, o); n++;

@@ -1,6 +1,7 @@
-// Full-flow automated test with screenshots (v2): node tools/flow.cjs <outdir>
-// new game -> field quest -> ring menu popups -> find the tower -> climb every tower level by its stairs -> boss
-// -> floors 2 and 3 the same way -> ending credits -> floor 4 (procedural)
+// Full-flow automated test with screenshots (v3): node tools/flow.cjs <outdir>
+// new game -> field quest -> ring menu popups -> find the tower -> open its great gate (F) and walk in -> climb every level
+// by its flights of stairs -> the guardian's door (F) -> the boss fight starts on entering the arena -> the light pillar
+// -> floors 2 and 3 (arriving at the exit of the tower below) the same way -> ending credits -> floor 4 (procedural)
 const { chromium } = require('playwright');
 const out = process.argv[2] || '.';
 (async () => {
@@ -14,7 +15,7 @@ const out = process.argv[2] || '.';
   const steps = (n) => ev((n) => { window.__dbg.steps = n; }, n);
   const until = async (fn, max = 120, wait = 300) => { for (let i = 0; i < max; i++) { const r = await ev(fn); if (r) return true; await p.waitForTimeout(wait); } return false; };
   const skipScenes = async () => { await steps(10); await until(() => { const g = window.__AG.game, ui = window.__AG.ui; if (ui.narr.open) ui.advanceNarr(); if (ui.dlg.open) { ui.advanceDialog(); ui.advanceDialog(); } return g && !g.cutscene && !ui.narr.open && !ui.dlg.open && !document.querySelector('.credits'); }, 200, 300); await steps(1); };
-  const state = () => ev(() => { const g = window.__AG.game, A = g.area; return { floor: g.floorN, kind: A.kind, level: A.level, top: A.top, tower: g.save.towers[g.floorN], ob: g.objective() && g.objective().label }; });
+  const state = () => ev(() => { const g = window.__AG.game, A = g.area, P = g.player; return { floor: g.floorN, kind: A.kind, inTower: g.inTower, k: g.towerK, y: +P.y.toFixed(2), area: g.lastArea, tower: g.save.towers[g.floorN], ob: g.objective() && g.objective().label }; });
   // find the tower: walk the player toward the objective's search circle until the tower is discovered
   const findTower = async () => {
     await until(() => { const g = window.__AG.game; if (g.towerFound()) return true; const o = g.objective(); const T = o && o.area ? [o.x, o.z] : g.area.tower; const p = g.player; const dx = T[0] - p.x, dz = T[1] - p.z, d = Math.hypot(dx, dz); const st = Math.min(d, 40); p.x += dx / d * st; p.z += dz / d * st; [p.x, p.z] = g.area.col.resolve(p.x, p.z, 0.5); g.cam.inited = false; return false; }, 40, 400);
@@ -26,30 +27,48 @@ const out = process.argv[2] || '.';
       g.startQuest(g.bossQuestId()); return { before, after: g.towerLocked(), ids: ids.length }; });
     console.log('  seal', JSON.stringify(r));
   };
-  // climb: enter the tower and use each level's up-stairs (real interaction) until the top level
+  // climb (v3.0): F opens the great gate, walk in (no loading), then walk up every flight of stairs to the top level
   const climb = async (tag) => {
     await skipScenes();
-    await ev(() => { const g = window.__AG.game; const E = g.area.entrance; g.player.x = E[0]; g.player.z = E[1]; }); await p.waitForTimeout(600);
-    await ev(() => { const g = window.__AG.game; const t = g.findInteract(); if (t && t.obj.type === 'dungeon') g.interact(t); else g.enterDungeon(0); }); await p.waitForTimeout(2500);
-    for (let i = 0; i < 8; i++) {
-      const top = await ev(() => window.__AG.game.area.top); if (top) break;
-      if (i === 0) await shot(tag + '_dungeon');
-      await ev(() => { const g = window.__AG.game; const it = g.area.interact.find((x) => x.type === 'up'); g.player.x = it.pos[0]; g.player.z = it.pos[1] + 1.2; g.player.face = Math.PI; });
-      await p.waitForTimeout(500);
-      const lbl = await ev(() => { const g = window.__AG.game; const t = g.findInteract(); if (t && t.obj.type === 'up') { g.interact(t); return t.label; } const P = g.player, it = g.area.interact.find((x) => x.type === 'up'); return 'null ' + JSON.stringify({ t: t && t.label, dead: P.dead, hp: Math.round(P.hp), cut: !!g.cutscene, p: [P.x.toFixed(1), P.z.toFixed(1)], up: it && it.pos, steps: window.__dbg.steps }); });
-      console.log('  stairs:', lbl); await p.waitForTimeout(2500);
+    await ev(() => { const g = window.__AG.game, L = g.area.lab, P = g.player; const dx = L.gatePos[0] - L.x, dz = L.gatePos[1] - L.z, l = Math.hypot(dx, dz); P.x = L.gatePos[0] + dx / l * 2; P.z = L.gatePos[1] + dz / l * 2; P.y = g.area.heightAt(P.x, P.z); P.face = Math.atan2(-dx, -dz); g.cam.yaw = P.face + Math.PI; g.cam.inited = false; });
+    await p.waitForTimeout(600);
+    const gate = await ev(async () => { const g = window.__AG.game; const t = g.findInteract(); const lbl = t && [t.label, t.prompt, t.obj.type]; if (t && t.obj.type === 'labgate') await g.interact(t); return { lbl, open: g.area.lab.gate.want, area: g.area.kind }; });
+    console.log('  gate', JSON.stringify(gate));
+    await p.waitForTimeout(1500);
+    await ev(() => { const g = window.__AG.game, P = g.player; for (let i = 0; i < 70; i++) { P.moveBy(Math.sin(P.face) * 0.25, Math.cos(P.face) * 0.25); P.y = P.groundY(); } P.hp = P.stats.maxHp; g.cam.yaw = P.face + Math.PI; g.cam.inited = false; });
+    await p.waitForTimeout(1200);
+    console.log('  walked in', JSON.stringify(await state()));
+    await shot(tag + '_dungeon');
+    const L0 = await ev(() => window.__AG.game.area.lab.levels);
+    for (let k = 0; k < L0 - 1; k++) {
+      const r = await ev((k) => {
+        const g = window.__AG.game, L = g.area.lab, P = g.player; const a = L.upAt(k), b = L.downAt(k + 1);
+        P.x = a[0]; P.z = a[1]; P.y = L.base(k); P.hp = P.stats.maxHp; const d = Math.hypot(b[0] - a[0], b[1] - a[1]), n = Math.ceil(d / 0.2), ys = [];
+        for (let i = 0; i < n; i++) { P.moveBy((b[0] - a[0]) / n, (b[1] - a[1]) / n); P.y = P.groundY(); if (i % 20 === 0) ys.push(+P.y.toFixed(1)); }
+        P.face = Math.atan2(b[0] - a[0], b[1] - a[1]); g.cam.yaw = P.face + Math.PI; g.cam.inited = false;
+        return { k, from: +L.base(k).toFixed(1), to: +P.y.toFixed(2), want: +L.base(k + 1).toFixed(2), off: +Math.hypot(P.x - b[0], P.z - b[1]).toFixed(2), ys };
+      }, k);
+      await p.waitForTimeout(900);
+      console.log('  stairs:', JSON.stringify(r), JSON.stringify(await ev(() => [window.__AG.game.towerK, window.__AG.game.lastArea])));
     }
     console.log('  climbed', JSON.stringify(await state()));
   };
+  // the guardian (v3.0): the double doors of the boss arena open with F; stepping onto the arena floor starts the fight
   const killBoss = async (n) => {
-    await ev((n) => { const g = window.__AG.game; window.__dbg.give(n === 1 ? 9 : n === 2 ? 15 : 22); const s = g.area.sanct; g.player.x = s.x; g.player.z = s.z; g.cam.inited = false; }, n);
+    await ev((n) => { const g = window.__AG.game; window.__dbg.give(n === 1 ? 9 : n === 2 ? 15 : 22); const s = g.area.lab.sanct, P = g.player; P.x = s.x; P.z = s.z; P.y = s.y; g.cam.inited = false; }, n);
     await p.waitForTimeout(800); await skipScenes();
-    await ev(() => { const g = window.__AG.game; const b = g.area.boss; g.player.x = b.x; g.player.z = b.z + b.d / 2 - 5; g.cam.inited = false; });
+    await ev(() => { const g = window.__AG.game, L = g.area.lab, P = g.player, a = L.arena; P.x = L.bdPos[0]; P.z = L.bdPos[1]; P.y = a.y; P.face = Math.atan2(a.x - P.x, a.z - P.z); g.cam.yaw = P.face + Math.PI; g.cam.inited = false; P.hp = P.stats.maxHp; });
+    await p.waitForTimeout(800); await skipScenes();
+    const door = await ev(async () => { const g = window.__AG.game; const t = g.findInteract(); const lbl = t && [t.label, t.prompt]; if (t && t.obj.type === 'bossdoor') await g.interact(t); return { lbl, open: g.area.lab.bossDoor.want, fight: !!g.bossFight }; });
+    console.log('  boss door', JSON.stringify(door));
+    await p.waitForTimeout(1500);
+    await ev(() => { const g = window.__AG.game, L = g.area.lab, P = g.player, a = L.arena; const ang = Math.atan2(L.bdPos[0] - a.x, L.bdPos[1] - a.z); P.x = a.x + Math.sin(ang) * (a.r - 4); P.z = a.z + Math.cos(ang) * (a.r - 4); P.face = ang + Math.PI; g.cam.inited = false; });
     await p.waitForTimeout(1200); if (n === 1) await shot('10_bossintro');
+    console.log('  fight', JSON.stringify(await ev(() => { const g = window.__AG.game; return { fight: !!g.bossFight, boss: g.boss && g.boss.name, door: g.area.lab.bossDoor.want }; })));
     await skipScenes(); await p.waitForTimeout(2500); await shot('11_boss' + n);
     if (n === 1) { for (const k of ['Digit1', 'Digit2']) { await p.keyboard.press(k); await p.waitForTimeout(700); } await shot('12_arts'); }
     await ev(() => { const g = window.__AG.game; g.boss.hp = 5; });
-    for (let k = 0; k < 24; k++) { const dead = await ev(() => { const g = window.__AG.game; const b = g.boss; if (b.dead) return true; const a = Math.atan2(g.player.x - b.x, g.player.z - b.z); g.player.x = b.x + Math.sin(a) * (b.radius + 1.2); g.player.z = b.z + Math.cos(a) * (b.radius + 1.2); g.player.face = g.player.angleTo(b); g.player.hp = g.player.stats.maxHp; return false; }); if (dead) break; await p.mouse.down(); await p.waitForTimeout(50); await p.mouse.up(); await p.waitForTimeout(300); }
+    for (let k = 0; k < 24; k++) { const dead = await ev(() => { const g = window.__AG.game; const b = g.boss; if (b.dead) return true; const a = Math.atan2(g.player.x - b.x, g.player.z - b.z); g.player.x = b.x + Math.sin(a) * (b.radius + 1.2); g.player.z = b.z + Math.cos(a) * (b.radius + 1.2); g.player.y = b.y; g.player.face = g.player.angleTo(b); g.player.hp = g.player.stats.maxHp; return false; }); if (dead) break; await p.mouse.down({ button: 'left' }); await p.waitForTimeout(60); await p.mouse.up({ button: 'left' }); await p.waitForTimeout(400); }
     await p.waitForTimeout(3500);
   };
   await p.goto('http://localhost:8080/'); await p.waitForFunction(() => window.__ready, null, { timeout: 90000 });
@@ -82,9 +101,12 @@ const out = process.argv[2] || '.';
   await findTower(); console.log('tower found', JSON.stringify(await state()));
   await unseal(); await climb('09'); await killBoss(1);
   await shot('13_victory'); await skipScenes();
-  console.log('after boss', JSON.stringify(await ev(() => { const g = window.__AG.game; return { cleared: g.save.cleared, unlocked: g.save.unlocked, gear: g.save.gear.map((x) => x.slot + (x.wtype ? ':' + x.wtype : '')), stairs: !!g.stairs }; })));
+  console.log('after boss', JSON.stringify(await ev(() => { const g = window.__AG.game; return { cleared: g.save.cleared, unlocked: g.save.unlocked, gear: g.save.gear.map((x) => x.slot + (x.wtype ? ':' + x.wtype : '')), stairs: !!g.stairs, door: g.area.lab.bossDoor.want, ob: g.objective() && g.objective().label }; })));
   for (const n of [2, 3]) {
-    await ev(() => window.__AG.game.nextFloor()); await p.waitForTimeout(2500); await skipScenes(); await p.waitForTimeout(1500);
+    // the light pillar over the guardian's arena: F climbs to the next floor, which starts at the exit of the tower below
+    const lp = await ev(() => { const g = window.__AG.game, P = g.player; if (g.stairs) { P.x = g.stairs.pos[0]; P.z = g.stairs.pos[1]; P.y = g.stairs.y; } const t = g.findInteract(); return t && [t.label, t.prompt]; });
+    await ev(() => { const g = window.__AG.game; const t = g.findInteract(); if (t && t.obj.type === 'stairs') g.interact(t); else g.nextFloor(); }); await p.waitForTimeout(2500); await skipScenes(); await p.waitForTimeout(1500);
+    console.log('floor', n, JSON.stringify({ pillar: lp, ...(await state()), exit: await ev(() => { const g = window.__AG.game, E = g.area.exit, P = g.player; return E && { d: +Math.hypot(P.x - E.x, P.z - E.z).toFixed(1), y: +E.y.toFixed(2) }; }) }));
     await shot('14_floor' + n);
     await ev(() => { const g = window.__AG.game; const z = g.zones[1]; g.player.x = z.c[0]; g.player.z = z.c[1]; g.cam.inited = false; }); await p.waitForTimeout(2500); await shot('15_floor' + n + '_field');
     await findTower(); await unseal(); await climb('16_f' + n); await killBoss(n);

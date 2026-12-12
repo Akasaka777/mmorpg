@@ -21,7 +21,7 @@ export class Companion extends Actor {
   pickTarget() {
     const g = this.game, p = g.player; let best = null, bd = 1e9;
     for (const e of g.enemies) {
-      if (e.dead || e.state === 'dormant' || e.duelist || e.friendly) continue;
+      if (e.dead || e.state === 'dormant' || e.duelist || e.friendly || Math.abs(e.y - p.y) > 3 || Math.abs(e.y - this.y) > 3) continue;
       const dp = Math.hypot(e.x - p.x, e.z - p.z); if (dp > 16) continue;
       const d = this.distTo(e); if (d < bd) { bd = d; best = e; }
     }
@@ -49,7 +49,8 @@ export class Companion extends Actor {
     }
     if (t && !g.cutscene) {
       const want = t.radius + 1.6, d = this.distTo(t);
-      if (d > want && !this.anim.acting) { this.turnTo(this.angleTo(t), 9, dt); speed = Math.min(this.def.slow ? 5.5 : 6.5, (d - want) * 4 + 1); this.moveBy(this.dirX() * speed * dt, this.dirZ() * speed * dt); }
+      let ta = this.angleTo(t); if (g.area.mazeRoute) { const w = g.area.mazeRoute(this.x, this.z, t.x, t.z, this.y, t.y); if (w) ta = Math.atan2(w[0] - this.x, w[1] - this.z); }
+      if (d > want && !this.anim.acting) { this.turnTo(ta, 9, dt); speed = Math.min(this.def.slow ? 5.5 : 6.5, (d - want) * 4 + 1); this.moveBy(this.dirX() * speed * dt, this.dirZ() * speed * dt); }
       else if (!this.anim.acting) this.turnTo(this.angleTo(t), 9, dt);
       this.atkT -= dt;
       if (this.atkT <= 0 && d < want + 0.8 && !this.anim.acting && (A.armed || !A.canSheathe)) {
@@ -73,7 +74,7 @@ export class Companion extends Actor {
   // spectator spot just outside the arena's entrance (south side)
   static watchSpot(c, slot) { return [c[0] + (slot ? 3.4 : -3.4), c[1] + 9.6]; }
   spectate(dt, D) {
-    const g = this.game; const [tx, tz] = Companion.watchSpot(D.c, this.slot); let speed = 0;
+    const g = this.game; const [tx, tz] = D.watch ? D.watch[this.slot ? 1 : 0] : Companion.watchSpot(D.c, this.slot); let speed = 0;
     this.target = null;
     const dx = tx - this.x, dz = tz - this.z, d = Math.hypot(dx, dz);
     if (d > 30) { [this.x, this.z] = g.area.col.resolve(tx, tz, this.radius, this.y); }

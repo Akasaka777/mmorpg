@@ -4,6 +4,7 @@ import { getType, townsfolkType } from '../data/cast.js';
 import { rand, pick, TAU } from '../core/util.js';
 
 const PLAYER_NAMES = ['ユキト', 'Ren', 'ミナ', 'カケル', 'Sora', 'リリィ', 'ハヤテ', 'Noa', 'アオイ', 'ジン', 'Kanon', 'ルカ', 'セツナ', 'Tomo', 'ヒナタ', 'Aster', 'マコト', 'シオン', 'Leo', 'ツバサ'];
+const CROWD = ['いけー！', 'そこだ、斬り込め！', 'うおおお！', 'いい勝負だ！', '負けるなー！', 'すごい剣さばき！', 'もう一押し！'];
 const CHATTER = [
   'パーティ募集中〜！', 'ボス部屋どこだろ？', '回復薬、多めに持っていこう', 'この街の噴水、きれいだね', 'パリィ決まると気持ちいい！',
   '鍛冶屋で+3にしたよ', 'レア武器ドロップした！', 'ログアウトできないの、本当なのかな…', '次の層まで一緒に行かない？', '塔の上には何があるんだろう',
@@ -14,7 +15,7 @@ export class NPC extends Actor {
   constructor(game, o) {
     const type = o.cast === 'folk' ? townsfolkType(o.seed || Math.floor(Math.random() * 99999), o.civ) : getType(o.cast, null, o.scale || 1);
     super(game, type, { x: o.pos[0], z: o.pos[1], radius: 0.45, scale: o.scale || 1, trail: false });
-    this.id = o.id; this.name = o.name || (o.cast === 'folk' ? pick(PLAYER_NAMES) : ''); this.role = o.role; this.isPlayer = o.cast === 'folk' && !o.staff; this.vendor = o.vendor; this.station = o.station; // staff: townsfolk who work here (no adventurer chatter)
+    this.id = o.id; this.name = o.name || (o.cast === 'folk' ? pick(PLAYER_NAMES) : ''); this.role = o.role; this.isPlayer = o.cast === 'folk' && !o.staff; this.vendor = o.vendor; this.station = o.station; this.village = o.village; // staff: townsfolk who work here (no adventurer chatter)
     this.home = [...o.pos]; this.wander = o.wander || null; this.target = null; this.waitT = rand(0, 4);
     if (o.face) this.face = Math.atan2(o.face[0] - o.pos[0], o.face[1] - o.pos[1]);
     this.baseFace = this.face; this.talkR = o.talkR || 2.6; this.bubble = null; this.bubbleT = 0; this.chatT = rand(6, 20);
@@ -29,6 +30,11 @@ export class NPC extends Actor {
     const p = this.game.player;
     let speed = 0;
     this.bubbleT -= dt; if (this.bubbleT <= 0) this.bubble = null;
+    if (this.role === 'spectator') { // the colosseum's crowd: on their feet, waving and shouting while a duel is fought below
+      const D = this.game.duel, on = !!(D && D.venue === 'colo');
+      if (on !== !!this.cheering) { this.cheering = on; if (on) this.anim.play('wave', { loop: true }); else this.anim.stop(); }
+      if (on) { this.chatT -= dt; if (this.chatT <= 0) { this.chatT = rand(5, 14); if (p && this.distTo(p) < 45) this.say(pick(CROWD), 2.2); } }
+    }
     if (this.isPlayer) { this.chatT -= dt; if (this.chatT <= 0) { this.chatT = rand(14, 32); if (p && this.distTo(p) < 22) this.say(pick(CHATTER), 4); } }
     if (this.wander && !this.talking) {
       if (!this.target) { this.waitT -= dt; if (this.waitT <= 0) { this.target = pick(this.wander); } }

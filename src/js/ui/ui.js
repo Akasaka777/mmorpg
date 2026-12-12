@@ -139,18 +139,20 @@ export class UI {
     const icon = (x, z, fn) => { g.save(); g.translate(x, z); g.rotate(-yaw); g.scale(1 / k, 1 / k); fn(); g.restore(); };
     const dot = (x, z, col, r = 1.6) => { g.fillStyle = col; g.beginPath(); g.arc(x, z, r, 0, 7); g.fill(); };
     const seen = (x, z) => !data.fog || data.fog.explored(x, z);
-    for (const e of game.enemies) if (!e.dead && e.state !== 'dormant' && Math.hypot(e.x - p.x, e.z - p.z) < R * 1.2) dot(e.x, e.z, e.isBoss ? '#ff3030' : e.elite || e.duelist ? '#ff9a3a' : '#ff5a6a', (e.isBoss ? 3.5 : e.elite ? 2.4 : 1.4) * R / 60);
-    for (const n of game.npcs) dot(n.x, n.z, n.isPlayer ? '#8fd8ff' : '#ffe08a', 1.3 * R / 60);
-    for (const m of game.party || []) dot(m.x, m.z, '#8fffc0', 1.6 * R / 60);
+    const lab = A.lab, inT = game.inTower && lab, tk = game.towerK, same = (y) => !inT || Math.abs(y - p.y) < 3.5; // inside the tower: only this level
+    for (const e of game.enemies) if (!e.dead && e.state !== 'dormant' && same(e.y) && Math.hypot(e.x - p.x, e.z - p.z) < R * 1.2) dot(e.x, e.z, e.isBoss ? '#ff3030' : e.elite || e.duelist ? '#ff9a3a' : '#ff5a6a', (e.isBoss ? 3.5 : e.elite ? 2.4 : 1.4) * R / 60);
+    if (!inT) for (const n of game.npcs) if (n.role !== 'spectator') dot(n.x, n.z, n.isPlayer ? '#8fd8ff' : '#ffe08a', 1.3 * R / 60);
+    for (const m of game.party || []) if (same(m.y)) dot(m.x, m.z, '#8fffc0', 1.6 * R / 60);
     for (const b of game.beacons) if (!b.lit) icon(b.pos[0], b.pos[1], () => { g.fillStyle = '#ffb040'; g.rotate(Math.PI / 4); g.fillRect(-7, -7, 14, 14); });
-    for (const ch of game.chests) if (!ch.opened && seen(ch.pos[0], ch.pos[1])) dot(ch.pos[0], ch.pos[1], '#ffd36b', 1.8 * R / 60);
-    if (A.kind === 'field' && game.towerFound()) icon(A.tower[0], A.tower[1], () => this.towerGlyph(g, 1));
-    if (A.kind === 'dungeon') {
-      if (A.upPos) icon(A.upPos[0], A.upPos[1], () => this.stairGlyph(g, true));
-      if (A.level > 0) icon(A.downPos[0], A.downPos[1], () => this.stairGlyph(g, false));
-      else if (data.entrance) { const [x, z] = data.entrance; g.strokeStyle = '#9fd8ff'; g.lineWidth = 1.2 * R / 60; g.beginPath(); g.arc(x, z, 4 * R / 60, 0, 7); g.stroke(); }
+    for (const ch of game.chests) if (!ch.opened && same(ch.y) && seen(ch.pos[0], ch.pos[1])) dot(ch.pos[0], ch.pos[1], '#ffd36b', 1.8 * R / 60);
+    if (!inT && game.towerFound()) icon(A.tower[0], A.tower[1], () => this.towerGlyph(g, 1));
+    if (!inT && A.exitAt) icon(A.exitAt[0], A.exitAt[1], () => { g.fillStyle = '#e8ecf4'; g.strokeStyle = '#1b1424'; g.lineWidth = 3; g.beginPath(); g.arc(0, 0, 7, 0, 7); g.fill(); g.stroke(); });
+    if (inT) {
+      const u = lab.upAt(tk), dn = lab.downAt(tk);
+      if (u) icon(u[0], u[1], () => this.stairGlyph(g, true));
+      if (dn) icon(dn[0], dn[1], () => this.stairGlyph(g, false));
     }
-    if (game.stairs) dot(game.stairs.pos[0], game.stairs.pos[1], '#fff2a0', 3 * R / 60);
+    if (game.stairs && same(game.stairs.y)) dot(game.stairs.pos[0], game.stairs.pos[1], '#fff2a0', 3 * R / 60);
     const ob = game.objective(); this._obj = ob;
     if (ob) {
       let dx = ob.x - p.x, dz = ob.z - p.z; const d = Math.hypot(dx, dz);
@@ -169,31 +171,34 @@ export class UI {
   // full map (Map popup): north-up, whole floor / tower level, with fog of war
   drawBigMap(cv, game) {
     if (!cv) return;
-    const A = game.area, data = A.minimap, g = cv.getContext('2d'), N = cv.width, p = game.player, fog = data.fog;
+    const A = game.area, data = game.mapData(), g = cv.getContext('2d'), N = cv.width, p = game.player, fog = data.fog, lab = A.lab, inT = game.inTower && lab, k = game.towerK;
     const W = data.world, ox = data.ox || 0, oz = data.oz || 0, s = N / W;
     const tx = (x) => (x - ox + W / 2) * s, tz = (z) => (z - oz + W / 2) * s;
     const seen = (x, z) => !fog || fog.explored(x, z);
     g.fillStyle = '#141a2e'; g.fillRect(0, 0, N, N); g.imageSmoothingEnabled = true;
     g.drawImage(data.canvas, 0, 0, N, N);
     if (fog) g.drawImage(fog.canvas, 0, 0, N, N);
-    if (A.kind === 'field') { g.strokeStyle = 'rgba(232,196,106,0.35)'; g.lineWidth = 3; g.setLineDash([6, 8]); if (A.drawOutline) A.drawOutline(g, tx, tz, s, -2); else { g.beginPath(); g.arc(tx(0), tz(0), 398 * s, 0, 7); } g.stroke(); g.setLineDash([]); }
+    if (!inT) { g.strokeStyle = 'rgba(232,196,106,0.35)'; g.lineWidth = 3; g.setLineDash([6, 8]); if (A.drawOutline) A.drawOutline(g, tx, tz, s, -2); else { g.beginPath(); g.arc(tx(0), tz(0), 398 * s, 0, 7); } g.stroke(); g.setLineDash([]); }
     g.strokeStyle = 'rgba(255,255,255,0.05)'; g.lineWidth = 1; for (let i = 1; i < 10; i++) { g.beginPath(); g.moveTo(i * N / 10, 0); g.lineTo(i * N / 10, N); g.moveTo(0, i * N / 10); g.lineTo(N, i * N / 10); g.stroke(); }
     const label = (x, z, t, col = '#fff6dc', size = 22) => { g.font = `800 ${size}px AGRound, sans-serif`; g.textAlign = 'center'; g.lineWidth = 6; g.strokeStyle = 'rgba(20,14,26,0.9)'; g.strokeText(t, tx(x), tz(z)); g.fillStyle = col; g.fillText(t, tx(x), tz(z)); };
     const glyph = (x, z, fn, sc = 1.4) => { g.save(); g.translate(tx(x), tz(z)); g.scale(sc, sc); fn(); g.restore(); };
-    if (A.kind === 'field') {
+    if (!inT) {
       for (const l of A.mapLabels || []) label(l.x, l.z, l.t, l.col, l.size);
       label(A.townCenter[0], A.townCenter[1] + 4, A.floor.town, '#ffe7a6', 24);
       for (const lm of A.landmarks || []) if (seen(lm.pos[0], lm.pos[1])) label(lm.pos[0], lm.pos[1], lm.name, '#e8f0ff', 19);
       for (const z of game.zones || []) if (z.tier === 4 && seen(z.c[0], z.c[1])) { g.strokeStyle = 'rgba(255,154,58,0.85)'; g.lineWidth = 3; g.setLineDash([8, 6]); g.beginPath(); g.arc(tx(z.c[0]), tz(z.c[1]), z.r * s, 0, 7); g.stroke(); g.setLineDash([]); }
       if (game.towerFound()) { glyph(A.tower[0], A.tower[1], () => this.towerGlyph(g, 1.3)); label(A.tower[0], A.tower[1] + 26, '迷宮塔', '#9fd8ff', 22); }
+      if (A.exitAt) label(A.exitAt[0], A.exitAt[1] + 24, '迷宮塔の出口（下の層へ）', '#e8ecf4', 18);
       for (const b of game.beacons) glyph(b.pos[0], b.pos[1], () => { g.fillStyle = b.lit ? '#ffb040' : '#7a6a5a'; g.rotate(Math.PI / 4); g.fillRect(-6, -6, 12, 12); });
     } else {
-      if (A.upPos && seen(A.upPos[0], A.upPos[1])) { glyph(A.upPos[0], A.upPos[1], () => this.stairGlyph(g, true)); label(A.upPos[0], A.upPos[1] - 6, '上り階段', '#9fd8ff', 20); }
-      if (A.level > 0) glyph(A.downPos[0], A.downPos[1], () => this.stairGlyph(g, false));
-      if (A.boss && seen(A.boss.x, A.boss.z)) label(A.boss.x, A.boss.z, '守護者の間', '#ff9a8a', 22);
-      if (A.sanct && seen(A.sanct.x, A.sanct.z)) label(A.sanct.x, A.sanct.z, '安息の間', '#8fffc0', 20);
+      const u = lab.upAt(k), dn = lab.downAt(k);
+      if (u && seen(u[0], u[1])) { glyph(u[0], u[1], () => this.stairGlyph(g, true)); label(u[0], u[1] - 3, '上り階段', '#9fd8ff', 20); }
+      if (dn) glyph(dn[0], dn[1], () => this.stairGlyph(g, false));
+      if (k === 0) label(lab.gatePos[0], lab.gatePos[1], '大扉', '#9fd8ff', 20);
+      if (k === lab.top) { if (seen(lab.arena.x, lab.arena.z)) label(lab.arena.x, lab.arena.z, '守護者の間', '#ff9a8a', 22); if (seen(lab.sanct.x, lab.sanct.z)) label(lab.sanct.x, lab.sanct.z, '安息の間', '#2a8a5a', 20); }
+      label(lab.x, lab.z - 50, `迷宮塔 ${k + 1}階 / 全${lab.levels}階`, '#e8c46a', 22);
     }
-    for (const ch of game.chests) if (!ch.opened && seen(ch.pos[0], ch.pos[1])) { g.fillStyle = '#ffd36b'; g.strokeStyle = '#1b1424'; g.lineWidth = 3; g.fillRect(tx(ch.pos[0]) - 6, tz(ch.pos[1]) - 5, 12, 10); g.strokeRect(tx(ch.pos[0]) - 6, tz(ch.pos[1]) - 5, 12, 10); }
+    for (const ch of game.chests) if (!ch.opened && (!inT || Math.abs(ch.y - p.y) < 3.5) && seen(ch.pos[0], ch.pos[1])) { g.fillStyle = '#ffd36b'; g.strokeStyle = '#1b1424'; g.lineWidth = 3; g.fillRect(tx(ch.pos[0]) - 6, tz(ch.pos[1]) - 5, 12, 10); g.strokeRect(tx(ch.pos[0]) - 6, tz(ch.pos[1]) - 5, 12, 10); }
     const ob = game.objective();
     if (ob) {
       if (ob.area) { g.setLineDash([10, 7]); g.strokeStyle = '#ffd84a'; g.lineWidth = 3; g.beginPath(); g.arc(tx(ob.x), tz(ob.z), ob.area * s, 0, 7); g.stroke(); g.setLineDash([]); g.fillStyle = 'rgba(255,216,74,0.12)'; g.fill(); }
@@ -232,7 +237,7 @@ export class UI {
       const cd = p.cd[e.s.id] || 0; const cdMax = e.s.cd * (1 - (p.stats.cdr || 0)); e.cd.style.setProperty('--p', (ok ? Math.min(1, cd / cdMax) * 100 : 0) + '%'); e.t.textContent = ok && cd > 0 ? Math.ceil(cd) : '';
     }
     this.potEl.textContent = (s.inv.potion_s || 0) + (s.inv.potion_m || 0) + (s.inv.potion_l || 0);
-    $('#hFloor').textContent = `${game.floorDef.name}　${game.area.kind === 'dungeon' ? `迷宮塔 ${game.area.level + 1}F` : game.floorDef.title}`;
+    $('#hFloor').textContent = `${game.floorDef.name}　${game.inTower ? `迷宮塔 ${game.towerK + 1}F` : game.floorDef.title}`;
     if (this.boss) { const b = this.boss; const br = clamp(b.hp / b.maxHp, 0, 1); $('#hBossF').style.width = br * 100 + '%'; this.bossShown = Math.max(br, this.bossShown - 0.003); $('#hBossT').style.width = this.bossShown * 100 + '%'; $('#hBoss').classList.toggle('rage', b.phase === 2); if (b.dead) this.bossBar(null); }
     if (!this._qtT || game.time - this._qtT > 0.5) { this._qtT = game.time; this.refreshQuest(); }
     this.drawMinimap(game);

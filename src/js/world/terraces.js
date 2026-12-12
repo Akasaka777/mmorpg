@@ -39,11 +39,17 @@ export function planTerraces(o) {
     kind[k] = c.type;
     if (c.type === 'lakepark') { lakeCells.push(k); continue; }
     // the gate square, the old town and the market square stay level with the north gate
-    if (j === 0 || rectDist(xa, xb, za, zb, TC[0], TC[1]) < townR + 40 || rectDist(xa, xb, za, zb, MK[0], MK[1]) < mkR + 12) continue;
+    // (v3.0: and the colosseum's blocks, which stand on one level ground)
+    if (j === 0 || c.type === 'colo' || rectDist(xa, xb, za, zb, TC[0], TC[1]) < townR + 40 || rectDist(xa, xb, za, zb, MK[0], MK[1]) < mkR + 12) continue;
     fixed[k] = 0;
     lv[k] = clamp(Math.round(relAvg(xa, xb, za, zb) / STEP), -1, 3);
     // next to the outer wall: at most one step up (the curtain wall must still stand above the blocks)
     if (Math.max(countryEdge(xa, za), countryEdge(xb, za), countryEdge(xa, zb), countryEdge(xb, zb)) > -24) { lo[k] = 0; hi[k] = 1; lv[k] = clamp(lv[k], 0, 1); }
+  }
+  // around the colosseum: never below it, so the streets that cross its blocks stay level
+  for (let i = 0; i < NX; i++) for (let j = 0; j < NZ; j++) {
+    if (kind[cid(i, j)] !== 'colo') continue;
+    for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const a = i + di, b = j + dj; if (a < 0 || a >= NX || b < 0 || b >= NZ) continue; const k = cid(a, b); if (fixed[k]) continue; lo[k] = Math.max(lo[k], 0); if (lv[k] < 0) lv[k] = 0; }
   }
   // next to the strips outside the country (level 0, no retaining walls): never below them
   for (let i = 0; i < NX; i++) for (let j = 0; j < NZ; j++) {

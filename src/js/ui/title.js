@@ -33,14 +33,14 @@ export function drawLogo(canvas) {
 export class TitleScene {
   constructor(R) { this.R = R; this.t = 0; }
   build() {
-    const f = getFloor(1); this.area = buildField(f, 'mid'); this.R.scene.add(this.area.group); this.R.applyTheme(THEMES[f.theme]);
+    const f = getFloor(1); this.area = buildField(f, 'mid'); this.R.scene.add(this.area.group); if (this.area.lab) this.area.lab.update(1e9, 1e9, 0); this.R.applyTheme(THEMES[f.theme]);
   }
   update(dt) {
     this.t += dt; const cam = this.R.camera; const a = 2.2 + this.t * 0.03; const T = this.area ? this.area.tower : [0, 0];
     cam.position.set(T[0] + Math.cos(a) * 130, 40 + Math.sin(this.t * 0.1) * 4, T[1] + Math.sin(a) * 130);
     cam.lookAt(T[0], 46, T[1]);
     this.R.followShadow(new THREE.Vector3(cam.position.x * 0.5, 0, cam.position.z * 0.5));
-    if (this.area) for (const an of this.area.anims) { if (an.type === 'ring') an.mesh.rotation.z = this.t * an.speed; if (an.type === 'portal') an.mesh.rotation.z = this.t * 0.3; }
+    if (this.area) for (const an of this.area.anims) { if (an.type === 'ring') an.mesh.rotation.z = this.t * an.speed; if (an.type === 'portal') an.mesh.rotation.z = this.t * 0.3; if (an.type === 'spin') an.mesh.rotation.y = this.t * 1.1; }
   }
   dispose() { if (this.area) { this.R.scene.remove(this.area.group); this.area.group.traverse((o) => o.geometry && o.geometry.dispose()); this.area = null; } }
 }
@@ -49,7 +49,7 @@ export function showTitle(ui, { hasSave, onNew, onContinue, onSettings, onQuit }
   const sc = ui.screen;
   sc.innerHTML = `<div class="title"><div class="logo"><canvas id="logoC" width="1280" height="500"></canvas><div class="sub">― 白亜の塔、百層の頂へ ―</div></div>
     <div class="menu">${hasSave ? '<button class="btn" data-a="cont">つづきから</button>' : ''}<button class="btn ${hasSave ? 'sub' : ''}" data-a="new">はじめから</button><button class="btn sub" data-a="set">設定</button>${onQuit ? '<button class="btn sub" data-a="quit">ゲーム終了</button>' : ''}</div>
-    <div class="copy">Ars Gladii v${window.AG_VERSION || '2.11.1'}　© Ars Gladii Project ／ 本作はオリジナル作品です。</div></div>`;
+    <div class="copy">Ars Gladii v${window.AG_VERSION || '3.0.0'}　© Ars Gladii Project ／ 本作はオリジナル作品です。</div></div>`;
   sc.classList.add('on');
   drawLogo(sc.querySelector('#logoC'));
   sc.querySelectorAll('[data-a]').forEach((b) => b.onclick = () => { ui.audio.unlock(); ui.audio.play('ui_ok'); ({ cont: onContinue, new: onNew, set: onSettings, quit: onQuit })[b.dataset.a](); });

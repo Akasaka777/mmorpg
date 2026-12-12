@@ -40,7 +40,7 @@ async function boot() {
   const ui = new UI(audio);
   bootBar(0.45, 'キャラクターを描画中…'); await frameWait();
   for (const id of ['mira', 'garrd', 'elna', 'rio', 'guard', 'slime', 'rabbit', 'wolf']) { getType(id); }
-  bootBar(0.7, '浮遊島を生成中…'); await frameWait();
+  bootBar(0.7, '浮遊城の層を生成中…'); await frameWait();
   const title = new TitleScene(R); title.build();
   bootBar(1, '準備完了'); await frameWait();
   const app = { R, input, ui, audio, settings, title, game: null, mode: 'title', SKILL_BY_ID, QUESTS };
@@ -172,7 +172,7 @@ function fieldTest(R) {
   else if (view === 'gate') { cam.position.set(tc[0], 8, tc[1] - 60); cam.lookAt(tc[0], 3, tc[1] - 20); }
   R.followShadow(new THREE.Vector3(cam.position.x, 0, cam.position.z - 20)); R.render(); window.__ready = true;
 }
-window.AG_VERSION = '2.11.1';
+window.AG_VERSION = '3.0.0';
 // debug helpers exposed for automated testing
 window.__dbg = {
   steps: 1,
