@@ -28,6 +28,7 @@ export class Enemy extends Actor {
     const g = this.game, p = this.playerRef();
     if (this.dead) { this.updateDeath(dt); return; }
     this.t += dt; this.atkCd -= dt; for (const k in this.cds) this.cds[k] -= dt; this.alertT -= dt; this.lastHitT += dt;
+    if (this.defBreakT > 0) this.defBreakT -= dt;
     if (this.staggerT > 0) { this.staggerT -= dt; this.syncPuppet(dt, { speed: 0, pulse: 0.25 + Math.sin(this.t * 20) * 0.1, pulseColor: '#ffe08a' }); if (this.staggerT <= 0) this.state = 'chase'; return; }
     if (this.hurtT > 0) { this.hurtT -= dt; this.syncPuppet(dt, { speed: 0 }); return; }
     const dP = p ? this.distTo(p) : 1e9, dY = p ? Math.abs(p.y - this.y) : 0; // dY: another level of the tower (v3.0)

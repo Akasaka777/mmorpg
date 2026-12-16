@@ -5,7 +5,7 @@ import { Actor } from './actor.js';
 import { playerType } from '../data/cast.js';
 import { computeStats, equippedItem, STA } from './stats.js';
 import { SKILL_BY_ID, artUsable, artBlockReason } from '../data/skills.js';
-import { ITEMS, WEAPON_TYPES, SLOTS } from '../data/items.js';
+import { ITEMS, WEAPON_TYPES, SLOTS, maxDurOf } from '../data/items.js';
 import { clamp, wrapAngle, rand, damp } from '../core/util.js';
 import { afterimage3D } from '../model/fx3d.js';
 import { Projectile } from './enemy.js';
@@ -52,7 +52,9 @@ export class Player extends Actor {
   staDeny() { this.staFlash = 0.45; this.game.audio.play('deny', { vol: 0.35 }); }
   updateStamina(dt) {
     const S = this.stats; this.staDelay = Math.max(0, this.staDelay - dt); this.staFlash = Math.max(0, this.staFlash - dt);
-    if (this.staDelay <= 0 && !this.sprinting && this.sta < S.maxSta) this.sta = Math.min(S.maxSta, this.sta + S.staRegen * (this.state === 'guard' ? 0.35 : 1) * dt);
+    // overloaded (gear heavier than the strength): no recovery, stamina keeps draining
+    if (S.staDrain > 0 && !this.game.godMode) { this.sta = Math.max(0, this.sta - S.staDrain * dt); if (this.sta <= 0) this.exhausted = true; }
+    else if (this.staDelay <= 0 && !this.sprinting && this.sta < S.maxSta) this.sta = Math.min(S.maxSta, this.sta + S.staRegen * (this.state === 'guard' ? 0.35 : 1) * dt);
     if (this.exhausted && this.sta >= S.maxSta * 0.3) this.exhausted = false;
   }
   refreshTrail() { const w = this.stats.weapon; if (this.trail) this.trail.setColor(RARITY_TRAIL[w ? w.rarity : 0]); }
@@ -205,10 +207,12 @@ export class Player extends Actor {
     this.calmT = 0;
     const S = this.stats; const wt = WEAPON_TYPES[S.wtype] || WEAPON_TYPES.sword;
     const anim = wt.combo[i] || 'slash1'; const step = STEP[anim];
-    this.state = 'attack'; this.stateWas = 'attack'; this.combo = i; this.queued = false; this.hitSet.clear(); this.stepAnim = anim;
+    this.swingId = (this.swingId || 0) + 1; this.state = 'attack'; this.stateWas = 'attack'; this.combo = i; this.queued = false; this.hitSet.clear(); this.stepAnim = anim;
     this.autoAim(S.range + 2.8);
     const air = this.airborne;
-    this.anim.play(anim, { speed: S.aspd, onEvent: (ev) => { if (ev === 'hit') this.meleeHit({ mul: step.mul * (air ? 1.2 : 1), knock: step.knock, poise: step.poise, stop: step.stop, aoe: step.aoe }); } });
+    this.useSta(S.atkSta, 0.6); // swings cost a little stamina (but are never refused)
+    const fin = i === 3 ? 1 + (S.finisher || 0) : 1;
+    this.anim.play(anim, { speed: S.aspd, onEvent: (ev) => { if (ev === 'hit') this.meleeHit({ mul: step.mul * fin * (air ? 1.2 : 1), knock: step.knock, poise: step.poise, stop: step.stop, aoe: step.aoe }); } });
     this.game.audio.play(i >= 2 || S.wtype === 'great' ? 'swing_heavy' : 'swing', { rate: rand(0.95, 1.1) * Math.min(1.25, S.aspd) });
   }
   startDodge() {
@@ -229,13 +233,14 @@ export class Player extends Actor {
   }
   startSkill(s) {
     this.calmT = 0;
-    const g = this.game; this.state = 'skill'; this.stateWas = 'skill'; this.skill = s; this.cd[s.id] = s.cd * (1 - this.stats.cdr); this.hitSet.clear();
+    const g = this.game; this.swingId = (this.swingId || 0) + 1; this.state = 'skill'; this.stateWas = 'skill'; this.skill = s; this.cd[s.id] = s.cd * (1 - this.stats.cdr); this.hitSet.clear();
     const S = this.stats;
     if (s.kind === 'shadow') {
       const t = this.autoAim(11) || g.nearestEnemy(this, 11);
       if (t) { const bx = t.x - t.dirX() * (t.radius + 1.0), bz = t.z - t.dirZ() * (t.radius + 1.0); g.addGhost(afterimage3D(g.world, this.model, 0x9a7aff, 0.4)); const [rx, rz] = g.area.col.resolve(bx, bz, this.radius, this.y); this.x = rx; this.z = rz; this.face = this.angleTo(t); g.fx.deathMotes(new THREE.Vector3(this.x, this.y + 0.8, this.z), '#c9a0ff', 16); this.counterT = Math.max(this.counterT, 0.6); }
     } else this.autoAim(s.kind === 'thrust' ? 9 : 6);
-    const sp = Math.min(1.5, 0.85 + (S.aspd - 1) * 0.6 + 0.15);
+    this.useSta(S.atkSta * 2, 0.8);
+    const sp = Math.min(1.5, (1 + (S.skillSpd - 1) * 0.8) * (1 - Math.min(0.5, S.over * 1.2)));
     g.fx.burst(new THREE.Vector3(this.x, this.y + 1, this.z), { n: 14, color: '#9fd8ff', speed: 4, size: 0.2, frame: 5, gravity: -2, life: 0.5 });
     g.audio.play('art'); g.ui.artName(s.name);
     if (s.kind === 'warcry') { this.buffs.atk = { amount: 0.3, t: 12, name: '鼓舞' }; this.buffs.aspd = { amount: 0.1, t: 12, name: '鼓舞' }; this.recompute(); g.fx.ring(new THREE.Vector3(this.x, this.y, this.z), { color: '#ff9a5a', r0: 0.5, r1: 6, life: 0.6 }); g.audio.play('roar', { rate: 1.6, vol: 0.5 }); }
@@ -286,17 +291,52 @@ export class Player extends Actor {
   dealDamage(e, o) {
     const g = this.game, S = this.stats;
     const crit = o.crit || Math.random() < S.crit || this.counterT > 0;
-    let dmg = S.atk * (o.mul || 1) * rand(0.93, 1.07); if (crit) dmg *= S.critDmg; if (e.staggerT > 0) dmg *= 1.3;
-    dmg = Math.max(1, Math.round(mitigate(dmg, e.def, S.level)));
+    // crit: x critMul, plus (critPow - 1) x attack on top; weak point (from behind or staggered): x weak (DEX)
+    const base = S.atk * (o.mul || 1);
+    let dmg = base * rand(0.93, 1.07); if (crit) dmg = dmg * S.critMul + (S.critPow - 1) * base;
+    const behind = Math.abs(wrapAngle(Math.atan2(this.x - e.x, this.z - e.z) - e.face)) > 2.1;
+    const weak = e.staggerT > 0 || behind; if (weak) dmg *= S.weak;
+    // heavy weapons: a chance to knock the foe's attack aside, and to crack its defence for a while
+    if (!e.dead && (e.state === 'windup' || e.state === 'active') && Math.random() < S.interrupt) this.interruptFoe(e);
+    if (!e.dead && Math.random() < S.defBreak && !(e.defBreakT > 0)) { e.defBreakT = 10; g.popText(e, '防御破壊', 'break', 1.3); }
+    const eDef = e.defBreakT > 0 ? e.def * 0.7 : e.def;
+    dmg = Math.max(1, Math.round(mitigate(dmg, eDef, S.level)));
     const dir = [e.x - this.x, e.z - this.z]; const l = Math.hypot(dir[0], dir[1]) || 1;
     e.takeDamage(dmg, { crit, knock: o.knock || 0.5, dir: [dir[0] / l, dir[1] / l], poise: (o.poise || 1) * S.poise, src: this });
     if (o.stun && !e.isBoss && !e.dead) { e.staggerT = Math.max(e.staggerT, o.stun); e.state = 'stagger'; }
     if (S.leech > 0) this.heal(dmg * S.leech);
+    if (!o.noWear) this.wearSwing();
     g.onPlayerHit(e, dmg, crit); this.combatT = 0;
     g.hitstop(o.stop || 0.05);
     const hp = new THREE.Vector3(e.x - dir[0] / l * e.radius * 0.6, e.y + Math.min(1.4, e.height * 0.5), e.z - dir[1] / l * e.radius * 0.6);
     g.fx.hitSpark(hp, crit ? '#ffd36b' : '#fff2b0', crit);
     g.audio.play(crit ? 'hit_crit' : 'hit', { rate: rand(0.9, 1.1) * (S.wtype === 'mace' || S.wtype === 'great' ? 0.85 : 1) });
+  }
+  interruptFoe(e) {
+    const g = this.game; if (e.tele) { g.fx.removeTelegraph(e.tele); e.tele = null; }
+    e.anim.stop(); e.anim.hurt(1); e.cur = null;
+    if (e.isBoss) { e.state = 'chase'; e.atkCd = Math.max(e.atkCd || 0, 0.8); } else { e.staggerT = Math.max(e.staggerT || 0, 0.9); e.state = 'stagger'; }
+    g.popText(e, '弾いた！', 'break', 0.7);
+  }
+  // durability: the weapon wears once per swing that lands, armour once per hit taken; at 0 the item breaks and is gone
+  wearSwing() { if (this._worn === this.swingId) return; this._worn = this.swingId; const w = equippedItem(this.save, 'weapon'); if (w) this.wear(w, 1); }
+  wear(it, n) {
+    if (this.game.godMode || !it || it.dur == null) return;
+    it.dur = Math.max(0, it.dur - n); const mx = maxDurOf(it);
+    if (it.dur <= 0) { this.breakItem(it); return; }
+    if (it.dur <= mx * 0.15 && !it.warned) { it.warned = true; this.game.ui.toast(`${it.name} の耐久力が残りわずか！（${it.dur}/${mx}）鍛冶屋で修理しよう`, 'warn'); }
+  }
+  breakItem(it) {
+    const s = this.save, g = this.game;
+    for (const k in s.equipped) if (s.equipped[k] === it.uid) s.equipped[k] = null;
+    const i = s.gear.indexOf(it); if (i >= 0) s.gear.splice(i, 1);
+    g.audio.play('guard', { rate: 0.55 }); g.popText(this, '装備破損', 'hurt');
+    g.ui.toast(`${it.name} が壊れて失われた…`, 'warn'); if (g.msg) g.msg('system', `${it.name} の耐久力が尽きて壊れた。`);
+    this.recompute(); this.refreshLook(); this.refreshTrail();
+  }
+  wearArmor(guarded) {
+    if (guarded) { const sh = this.stats.shield; if (sh) this.wear(sh, 1); else { const w = equippedItem(this.save, 'weapon'); if (w) this.wear(w, 1); } return; }
+    for (const slot of ['head', 'body', 'arms', 'hands', 'legs']) { const it = equippedItem(this.save, slot); if (it) this.wear(it, 1); }
   }
   drinkBest() {
     const inv = this.save.inv; const miss = this.stats.maxHp - this.hp;
@@ -344,6 +384,7 @@ export class Player extends Actor {
       else { this.sta = 0; this.exhausted = true; this.staDelay = 1.3; this.staFlash = 0.6; dmg *= 1 - S.guard * 0.5; broke = true; }
     }
     dmg = Math.max(1, Math.round(mitigate(dmg, S.def, atkLv)));
+    this.wearArmor(guarded);
     this.hp -= dmg; this.combatT = 0; this.calmT = Math.min(this.calmT, 2);
     const kd = info.dir || (src ? [this.x - src.x, this.z - src.z] : [0, 0]); const l = Math.hypot(kd[0], kd[1]) || 1;
     const kb = (info.knock || 0.6) * (guarded ? 0.4 : 1);

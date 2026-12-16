@@ -48,6 +48,9 @@ html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
 .bar.sta .fill { background: linear-gradient(180deg, #e6ff9a, #9cc83a); transition: width 0.06s; }
 .bar.sta.run .fill { background: linear-gradient(180deg, #f0ffc0, #8fe04a); }
 .bar.sta.ex .fill { background: linear-gradient(180deg, #ffc08a, #e8703a); animation: pulse 0.5s infinite alternate; }
+#hOver { display: none; position: absolute; left: 0; right: calc(var(--u) * 8); top: 0; bottom: 0; align-items: center; justify-content: flex-end; font-size: calc(var(--u) * 10); font-weight: 900; color: #ffe2cc; text-shadow: 0 0 3px #000, 0 0 3px #000; line-height: 1; }
+.bar.sta.over #hOver { display: flex; }
+.bar.sta.over { border-color: #e8703a; height: calc(var(--u) * 15); }
 .bar.sta.deny { border-color: #e8404a; box-shadow: 0 0 calc(var(--u) * 6) #e8404a; }
 .bar.exp .fill { background: linear-gradient(90deg, #ffe08a, #ffb84a); }
 .buffs { display: flex; flex-wrap: wrap; gap: calc(var(--u) * 6); margin-top: calc(var(--u) * 6); font-size: calc(var(--u) * 11); color: var(--sub); }

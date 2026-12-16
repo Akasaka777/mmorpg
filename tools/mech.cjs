@@ -97,7 +97,7 @@ const out = process.argv[2] || '.';
   const fog = await ev(() => { const g = window.__AG.game; const r0 = g.fog.ratio(); g.player.x -= 60; g.fog.reveal(g.player.x, g.player.z, 46); return [r0, g.fog.ratio()]; });
   ok('fog of war reveals as you explore', fog[1] > fog[0], JSON.stringify(fog));
   // --- stats allocation (Player popup)
-  const st = await ev(() => { const g = window.__AG.game, m = window.__AG.ui.menus; g.save.statPoints = 6; const a0 = g.player.stats.atk, s0 = g.player.stats.moveSpeed, as0 = g.player.stats.aspd; m.openPopup('player', true); for (const id of ['atk', 'atk', 'mspd', 'mspd', 'aspd', 'hp']) document.querySelector(`[data-alloc="${id}"]`).click(); const S = g.player.stats; return { atk: [a0, S.atk], spd: [s0, S.moveSpeed], aspd: [as0, S.aspd], pts: g.save.statPoints }; });
+  const st = await ev(() => { const g = window.__AG.game, m = window.__AG.ui.menus; g.save.statPoints = 6; const a0 = g.player.stats.atk, s0 = g.player.stats.moveSpeed, as0 = g.player.stats.aspd; m.openPopup('player', true); for (const id of ['str', 'str', 'agi', 'agi', 'vit', 'dex']) document.querySelector(`[data-alloc="${id}"]`).click(); const S = g.player.stats; return { atk: [a0, S.atk], spd: [s0, S.moveSpeed], aspd: [as0, S.aspd], pts: g.save.statPoints }; });
   ok('status allocation changes real stats', st.atk[1] > st.atk[0] && st.spd[1] > st.spd[0] && st.aspd[1] > st.aspd[0] && st.pts === 0, JSON.stringify(st));
   await p.screenshot({ path: out + '/m_status.png' });
   // --- weapon skill tree (v2.2): opens on the equipped weapon's tree, learn outward, set, use with key 1
@@ -152,10 +152,10 @@ const out = process.argv[2] || '.';
   ok('head/body/arms/hands/legs slots equip and add defence', eqs.def[1] > eqs.def[0] && eqs.equipped.length >= 6, JSON.stringify(eqs));
   const sh2 = await ev(() => { const g = window.__AG.game; window.__dbg.gear(1, 1, 'sword'); const g0 = g.player.stats.guard; const it = window.__dbg.gearSlot('shield', 3); const withShield = g.player.stats.guard; window.__dbg.gear(1, 1, 'great'); const twoH = g.player.stats.guard; return { g0, withShield, twoH, hasShield: g.player.stats.hasShield }; });
   ok('shield raises guard; ignored with two-handed weapons', sh2.withShield > sh2.g0 && sh2.twoH < sh2.withShield && !sh2.hasShield, JSON.stringify(sh2));
-  await ev(() => window.__dbg.gear(1, 1, 'sword'));
+  await ev(() => { window.__dbg.gear(1, 1, 'sword'); const g = window.__AG.game; g.save.stats.str = 40; g.player.recompute(); }); // v4: strong enough to carry the full test kit
   // --- blacksmith upgrade
-  const sm = await ev(() => { const g = window.__AG.game; g.save.cr = 99999; g.save.inv.fur = 9; g.save.inv.fang = 9; g.save.inv.jelly = 9; const w = g.player.stats.weapon; const a0 = g.player.stats.atk; window.__AG.ui.menus.smithSel = w.uid; window.__AG.ui.openSmith(); const btn = document.querySelector('[data-upgrade]'); const dis = btn.disabled; btn.click(); return { dis, plus: w.plus, atk: [a0, g.player.stats.atk] }; });
-  ok('blacksmith upgrade increases weapon & attack', !sm.dis && sm.plus === 1 && sm.atk[1] > sm.atk[0], JSON.stringify(sm));
+  const sm = await ev(() => { const g = window.__AG.game; g.save.cr = 99999; g.save.inv.fur = 9; g.save.inv.fang = 9; g.save.inv.jelly = 9; const w = g.player.stats.weapon; const a0 = g.player.stats.atk; window.__AG.ui.menus.smithSel = w.uid; window.__AG.ui.openSmith(); const btn = document.querySelector('[data-upgrade]'); const dis = btn.disabled; const rnd = Math.random; Math.random = () => 0; btn.click(); Math.random = rnd; return { dis, plus: w.plus, sharp: (w.up || {}).sharp, atk: [a0, g.player.stats.atk] }; });
+  ok('blacksmith upgrade: +1 and a random parameter (sharpness here) raises attack', !sm.dis && sm.plus === 1 && sm.sharp === 1 && sm.atk[1] > sm.atk[0], JSON.stringify(sm));
   await p.screenshot({ path: out + '/m_smith.png' });
   // --- smithy can be walked into from the front
   const smf = await ev(() => { const g = window.__AG.game; window.__AG.ui.menus.close(); const n = g.npcs.find((n) => n.role === 'smith'); const P = g.player; const fx = Math.sin(n.face), fz = Math.cos(n.face); const sx = n.x + fx * 7, sz = n.z + fz * 7; P.x = sx; P.z = sz; const path = []; for (let i = 0; i < 40; i++) { P.moveBy(-fx * 0.15, -fz * 0.15); path.push(Math.hypot(P.x - n.x, P.z - n.z)); } const t = g.findInteract(); return { start: 7, end: +path[path.length - 1].toFixed(2), talk: !!t && t.obj === n, target: t && t.label }; });
@@ -470,7 +470,7 @@ const out = process.argv[2] || '.';
   await p.keyboard.up('ShiftLeft'); await p.keyboard.up('KeyS'); await p.waitForTimeout(150);
   await fast(2500, 6);
   const stR = await ev(() => { const P = window.__AG.game.player; return { spr: P.sprinting, sta: +P.sta.toFixed(1) }; });
-  ok('v2.9 stamina: Shift dodges for 25, holding it sprints (faster, drains), it comes back afterwards', st0.max === 100 && st0.bar && st0.keys && stD.state === 'dodge' && stD.sta <= 75.5 && stS.spr && stS.v > stS.ms * 1.3 && stS.sta < stD.sta && stS.run && !stR.spr && stR.sta > stS.sta, JSON.stringify({ st0, stD, stS, stR }));
+  ok('v2.9 stamina: Shift dodges for 25, holding it sprints (faster, drains), it comes back afterwards', st0.max >= 100 && st0.bar && st0.keys && stD.state === 'dodge' && stD.sta <= st0.max - 24.5 && stS.spr && stS.v > stS.ms * 1.3 && stS.sta < stD.sta && stS.run && !stR.spr && stR.sta > stS.sta, JSON.stringify({ st0, stD, stS, stR }));
   await ev(() => { const P = window.__AG.game.player; P.sta = 10; P.staDelay = 5; P.state = 'move'; P.dodgeCd = 0; });
   await p.keyboard.down('ShiftLeft'); await p.waitForTimeout(120); await p.keyboard.up('ShiftLeft'); await p.waitForTimeout(60);
   const stN = await ev(() => { const P = window.__AG.game.player; return { state: P.state, sta: +P.sta.toFixed(1), flash: P.staFlash > 0, deny: document.querySelector('#hStaBar').classList.contains('deny') }; });
@@ -487,9 +487,55 @@ const out = process.argv[2] || '.';
     P.invuln = 0; P.state = 'move'; P.anim.stop(); const h2 = P.hp; P.takeHit({ dmg: 30, src: e }); res.hd = h2 - P.hp;
     P.hp = P.stats.maxHp; P.sta = P.stats.maxSta; P.exhausted = false; P.state = 'move'; P.invuln = 1; e.x += 5000; return res; });
   ok('v2.9 blocking costs stamina; without enough the guard breaks (more damage, staggered)', gb.g === 'guarded' && gb.cost > 5 && Math.abs(gb.cost - gb.need) < 0.2 && gb.b === 'guardbreak' && gb.bs === 'hurt' && gb.ex && gb.bd > gb.gd && gb.bd < gb.hd, JSON.stringify(gb));
-  const sa = await ev(() => { const g = window.__AG.game, P = g.player, s = g.save; const m0 = P.stats.maxSta; s.statPoints++; window.__AG.ui.menus.openPopup('player', true); document.querySelector('[data-alloc="sta"]').click(); const m1 = P.stats.maxSta; window.__AG.ui.menus.close();
-    const mig = window.__dbg.lvl.migrateSave({ v: 3, level: 5, exp: 0, stats: { atk: 1, aspd: 0, mspd: 0, hp: 0 }, skills: { core: 1 }, gear: [], equipped: {}, inv: {}, flags: {} }); return { m0, m1, sta: s.stats.sta, mig: [mig.stats.sta, mig.kingdom && mig.kingdom.renown] }; });
-  ok('v2.9 スタミナ is a stat to allocate (+6 max per point); old saves get it at 0', sa.m1 === sa.m0 + 6 && sa.sta === 1 && sa.mig[0] === 0 && sa.mig[1] === 0, JSON.stringify(sa));
+  const sa = await ev(() => { const g = window.__AG.game, P = g.player, s = g.save; const m0 = P.stats.strength; s.statPoints++; window.__AG.ui.menus.openPopup('player', true); document.querySelector('[data-alloc="str"]').click(); const m1 = P.stats.strength; const ids = [...document.querySelectorAll('[data-alloc]')].map((b) => b.dataset.alloc); window.__AG.ui.menus.close();
+    const mig = window.__dbg.lvl.migrateSave({ v: 3, level: 5, exp: 0, statPoints: 2, stats: { atk: 4, aspd: 2, mspd: 0, hp: 3, sta: 1 }, skills: { core: 1 }, gear: [{ uid: 'x', slot: 'weapon', wtype: 'great', floor: 2, rarity: 1, plus: 3, atk: 30, affixes: [] }], equipped: { weapon: 'x' }, inv: {}, flags: {} });
+    const G = mig.gear[0]; return { m0, m1, ids, pts: mig.statPoints, st: mig.stats, refund: mig.flags.statRefund, v: mig.v, gear: { w: G.weight, dur: G.dur, sharp: G.up.sharp }, renown: mig.kingdom && mig.kingdom.renown }; });
+  ok('v4 five attributes (STR raises strength by 1); v3 saves get every point back and gear gets weight / durability / sharpness', sa.m1 === sa.m0 + 1 && sa.ids.join() === 'str,agi,dex,vit,luk' && sa.pts === 12 && sa.refund === 10 && sa.v === 4 && Object.values(sa.st).every((v) => v === 0) && sa.gear.w > 5 && sa.gear.dur > 100 && sa.gear.sharp === 3 && sa.renown === 0, JSON.stringify(sa));
+  // --- v4 base values, crit (multiplier + power on top), weak points, attack stamina, weight / overload, durability, heavy
+  const v4 = await ev(() => {
+    const L = window.__dbg.lvl, g = window.__AG.game, P = g.player, res = {};
+    const ns = L.newSave('t', { weapon: 'sword' }); const B = L.computeStats(ns);
+    res.base = { hp: B.maxHp, str: B.strength, sta: B.maxSta, crit: B.crit, cm: B.critMul, cp: B.critPow, parry: Math.round(B.parryWin * 1000), guard: B.guard, combo: B.combo, aspd: B.aspd, load: B.load };
+    // growth accelerates: Lv50->99 adds more than Lv1->50
+    const at = (lv) => { const x = L.newSave('t', { weapon: 'sword' }); x.level = lv; return L.computeStats(x); };
+    res.grow = [at(1).maxHp, at(50).maxHp, at(99).maxHp, at(1).atk, at(50).atk, at(99).atk];
+    // overload: a heavy kit on a weak character
+    const h = L.newSave('t', { weapon: 'great' }); const big = L.genEquipment(20, 'weapon', 0, undefined, 'great'); h.gear.push(big); h.equipped.weapon = big.uid; for (const sl of ['head', 'body', 'arms', 'hands', 'legs']) { const a = L.genEquipment(20, sl, 0); h.gear.push(a); h.equipped[sl] = a.uid; }
+    const O = L.computeStats(h); h.stats.str = 100; const F = L.computeStats(h);
+    res.over = { over: O.over, ms: [O.moveSpeed, F.moveSpeed], as: [O.aspd, F.aspd], drain: [O.staDrain, F.staDrain], cost: [O.atkSta, F.atkSta], wm: [O.wMove, F.wMove] };
+    // (strength + AGI) equal to the weapon's weight -> no change; heavier strength -> faster
+    const e = L.newSave('t', { weapon: 'sword' }); e.gear[0].weight = 12; const ww = 12; e.stats.str = Math.max(0, ww - L.computeStats(e).strength); res.even = L.computeStats(e).wMove;
+    // attacks cost stamina
+    g.godMode = false; P.sta = P.stats.maxSta; const s0 = P.sta; P.state = 'move'; P.startAttack(0); res.atkCost = +(s0 - P.sta).toFixed(2); res.atkSta = +P.stats.atkSta.toFixed(2);
+    P.anim.stop(); P.state = 'move'; P.sta = P.stats.maxSta;
+    return res;
+  });
+  ok('v4 base values: HP 250 / strength 5 / stamina 100 / crit 5% x1.5 +1.5 / parry 220ms / guard 70% / 4-hit combo', v4.base.hp >= 250 && v4.base.str === 5 && v4.base.sta === 100 && Math.abs(v4.base.crit - 0.05) < 1e-6 && v4.base.cm === 1.5 && v4.base.cp === 1.5 && v4.base.parry === 220 && Math.abs(v4.base.guard - 0.7) < 1e-6 && v4.base.combo === 4 && v4.base.load <= 5, JSON.stringify(v4.base));
+  ok('v4 growth speeds up at higher levels', v4.grow[2] - v4.grow[1] > v4.grow[1] - v4.grow[0] && v4.grow[5] - v4.grow[4] > v4.grow[4] - v4.grow[3], JSON.stringify(v4.grow));
+  ok('v4 overload (gear heavier than strength): slower moves and attacks, stamina drains, attacks cost 1.5x+', v4.over.over > 0 && v4.over.ms[0] < v4.over.ms[1] && v4.over.as[0] < v4.over.as[1] && v4.over.drain[0] > 0 && v4.over.drain[1] === 0 && v4.over.cost[0] >= v4.over.cost[1] * 1.5 && v4.over.wm[1] > v4.over.wm[0], JSON.stringify(v4.over));
+  ok('v4 weapon weight = strength + AGI -> movement +-0', Math.abs(v4.even) < 1e-9, String(v4.even));
+  ok('v4 attacks use a little stamina', v4.atkCost > 0 && v4.atkCost < 10 && Math.abs(v4.atkCost - v4.atkSta) < 0.01, JSON.stringify(v4));
+  const v4b = await ev(() => {
+    const g = window.__AG.game, P = g.player, res = {}; g.godMode = false;
+    const e = g.enemies.find((x) => !x.dead && !x.isBoss && !x.friendly) || null; if (!e) return { none: true };
+    const keep = { x: e.x, z: e.z, hp: e.hp, st: e.state }; e.state = 'chase'; e.staggerT = 0; e.defBreakT = 0;
+    const S = P.stats; const rnd = Math.random;
+    // crit = normal x critMul + (critPow - 1) x attack; weak point (behind) x weak
+    const hit = (front, crit) => { e.x = P.x + Math.sin(P.face) * 2; e.z = P.z + Math.cos(P.face) * 2; e.face = front ? Math.atan2(P.x - e.x, P.z - e.z) : Math.atan2(e.x - P.x, e.z - P.z); e.hp = 1e9; e.maxHp = 1e9; Math.random = () => 0.5; S.interrupt = 0; S.defBreak = 0; P.counterT = 0; P.dealDamage(e, { mul: 1, crit, noWear: true }); Math.random = rnd; return 1e9 - e.hp; };
+    res.front = hit(true, false); res.back = hit(false, false); res.crit = hit(true, true);
+    res.weak = S.weak; res.expect = S.critMul + (S.critPow - 1);
+    // heavy: interrupt an attack wind-up and crack the defence
+    e.state = 'windup'; e.cur = { windup: 1 }; S.interrupt = 1; S.defBreak = 1; Math.random = () => 0.1; P.dealDamage(e, { mul: 1, noWear: true }); Math.random = rnd; res.inter = e.state; res.brk = e.defBreakT; e.staggerT = 0; e.state = 'chase'; e.defBreakT = 0; P.recompute();
+    // durability: a swing wears the weapon; at 0 the item breaks and is lost; the smith repairs
+    const w = P.stats.weapon; const d0 = w.dur; P.swingId = (P.swingId || 0) + 1; P.wearSwing(); P.wearSwing(); res.wear = d0 - w.dur;
+    const it = window.__dbg.gearSlot('hands', 1); it.dur = 1; const n0 = g.save.gear.length; P.wear(it, 1); res.broke = { gone: !g.save.gear.includes(it), eq: g.save.equipped.hands, n: n0 - g.save.gear.length };
+    w.dur = 5; g.save.cr = 999999; window.__AG.ui.menus.smithSel = w.uid; window.__AG.ui.openSmith(); const rb = document.querySelector('[data-repair]'); res.rep0 = !!rb; if (rb) rb.click(); res.rep = [w.dur, window.__dbg.lvl.maxDurOf(w)]; window.__AG.ui.menus.close();
+    e.x = keep.x; e.z = keep.z; e.hp = e.maxHp = Math.max(1, keep.hp); e.state = keep.st; P.recompute();
+    return res;
+  });
+  ok('v4 crit = x1.5 + (1.5-1) x attack (about x2.0); hits from behind deal the weak-point bonus', !v4b.none && Math.abs(v4b.crit / v4b.front - v4b.expect) < 0.06 && Math.abs(v4b.back / v4b.front - v4b.weak) < 0.06, JSON.stringify(v4b));
+  ok('v4 heavy: interrupts a wind-up and breaks defence', v4b.inter === 'stagger' && v4b.brk > 0, JSON.stringify(v4b));
+  ok('v4 durability: swings wear the weapon (once per swing), 0 = broken and lost, the smith repairs', v4b.wear === 1 && v4b.broke.gone && !v4b.broke.eq && v4b.broke.n === 1 && v4b.rep0 && v4b.rep[0] === v4b.rep[1], JSON.stringify(v4b));
   // --- v2.9 kingdom roles: the royal clerk (bounties, renown, monster records), food stalls, the coach line
   const kn = await ev(() => { const g = window.__AG.game, A = g.area, H = A.heightAt; const spread = (x, z, r) => { let lo = 1e9, hi = -1e9; for (let k = 0; k < 9; k++) { const a = k * Math.PI / 4, rr = k === 8 ? 0 : r; const y = H(x + Math.cos(a) * rr, z + Math.sin(a) * rr); lo = Math.min(lo, y); hi = Math.max(hi, y); } return hi - lo; };
     const roles = {}; for (const n of g.npcs) roles[n.role] = (roles[n.role] || 0) + 1;

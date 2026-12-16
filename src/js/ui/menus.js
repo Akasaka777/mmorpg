@@ -3,9 +3,9 @@
 // Clicking an icon opens a context list beside it; each entry opens its own popup window.
 // Also hosts the town services (guild, blacksmith, shop, inn, travel gate) and small choice dialogs.
 // Every change applies to the real player stats immediately.
-import { ITEMS, RARITY, WEAPON_TYPES, WTYPE_IDS, AFFIXES, SLOTS, SLOT_LABEL, gearMain, upgradeCost, MAX_PLUS, genEquipment, MAT_BY_TIER } from '../data/items.js';
+import { ITEMS, RARITY, WEAPON_TYPES, WTYPE_IDS, AFFIXES, SLOTS, SLOT_LABEL, gearMain, upgradeCost, MAX_PLUS, genEquipment, MAT_BY_TIER, gearWeight, maxDurOf, UP_IDS, UP_DEFS, applyUpgrade, repairCost } from '../data/items.js';
 import { SKILLS, ARTS, BRANCHES, BRANCH_BY_ID, TREES, TREE_BY_ID, WT_LABEL, SKILL_BY_ID, skillsOfTree, treeLayout, rootOf, rankOf, baseSkills, reqMet, artUsable, artBlockReason } from '../data/skills.js';
-import { STAT_DEFS, computeStats, expToNext, MAX_LEVEL, equippedItem, canLearn } from '../game/stats.js';
+import { STAT_DEFS, STAT_CAP, computeStats, expToNext, MAX_LEVEL, equippedItem, canLearn } from '../game/stats.js';
 import { QUESTS } from '../data/quests.js';
 import { getFloor, MAX_FLOOR } from '../data/floors.js';
 import { COMPANIONS, COMPANION_BY_ID, MAX_PARTY, DUELISTS, guildRank, GUILD_RANKS, GUILD_FOUND_COST, GUILD_FOUND_RANK, EMBLEM_COLORS, NPC_GUILDS, NPC_GUILD_BY_ID, GUILD_RECRUIT, GUILD_MIN_LV, GUILD_MAX_MEMBERS, defaultGuildSettings, guildCondList, guildBonus } from '../data/party.js';
@@ -22,7 +22,8 @@ const $ = (s, el = document) => el.querySelector(s);
 const pct = (v) => Math.round(v * 100) + '%';
 const U = (v) => `calc(var(--u) * ${Math.round(v * 10) / 10})`;
 const affText = (a) => { const d = AFFIXES.find((x) => x.id === a.id); return d ? `${d.label} ${d.fmt(a.v)}` : ''; };
-export function gearLine(it) { const m = gearMain(it); const parts = []; if (m.atk) parts.push(`攻撃 ${m.atk}`); if (m.def) parts.push(`防御 ${m.def}`); if (m.hp) parts.push(`HP +${m.hp}`); if (it.guard) parts.push(`ガード +${Math.round(it.guard * 100)}%`); return parts.concat(it.affixes.map(affText)).join(' / '); }
+export function gearLine(it) { const m = gearMain(it); const parts = []; if (m.atk) parts.push(`攻撃 ${m.atk}`); if (m.def) parts.push(`防御 ${m.def}`); if (m.hp) parts.push(`HP +${m.hp}`); if (it.guard) parts.push(`ガード +${Math.round(it.guard * 100)}%`); parts.push(`重さ ${gearWeight(it)}`); if (it.dur != null) parts.push(`耐久 ${it.dur}/${maxDurOf(it)}`); return parts.concat(it.affixes.map(affText)).join(' / '); }
+export function upLine(it) { const u = it.up || {}; const w = it.slot === 'weapon'; const r = UP_IDS.filter((k) => u[k] > 0).map((k) => `${UP_DEFS[k].label}+${u[k]}（${UP_DEFS[k].fmt(u[k], w)}）`); return r.join(' / '); }
 const slotName = SLOT_LABEL;
 const TWO_HANDED = (wt) => !WEAPON_TYPES[wt] || !WEAPON_TYPES[wt].shield;
 
@@ -312,7 +313,8 @@ export class Menus {
       const w = sel.wtype && WEAPON_TYPES[sel.wtype];
       detail = `<div class="card"><h3 class="rar${sel.rarity}">${esc(sel.name)}${sel.plus ? ` +${sel.plus}` : ''}</h3><div style="color:var(--sub);margin-bottom:6px">${RARITY[sel.rarity].name} / ${slotName[sel.slot]}${w ? ' / ' + w.label : ''}　第${sel.floor}層</div>
         <div style="margin-bottom:8px">${gearLine(sel)}</div>${w ? `<div class="wt">速度×${w.speed}　射程${w.range}m　威力×${w.mul}${w.shield ? '' : '　<b>両手武器（盾不可）</b>'}</div>` : ''}
-        <h3 style="margin-top:10px">装備した場合</h3>${cmp('攻撃力', S.atk, after.atk)}${cmp('防御力', S.def, after.def)}${cmp('最大HP', S.maxHp, after.maxHp)}${cmp('攻撃速度', Math.round(S.aspd * 100), Math.round(after.aspd * 100), (v) => v + '%')}${cmp('ガード軽減', Math.round(S.guard * 100), Math.round(after.guard * 100), (v) => v + '%')}
+        ${upLine(sel) ? `<div class="wt">強化：${upLine(sel)}</div>` : ''}
+        <h3 style="margin-top:10px">装備した場合</h3>${cmp('攻撃力', S.atk, after.atk)}${cmp('防御力', S.def, after.def)}${cmp('最大HP', S.maxHp, after.maxHp)}${cmp('攻撃速度', Math.round(S.aspd * 100), Math.round(after.aspd * 100), (v) => v + '%')}${cmp('ガード軽減', Math.round(S.guard * 100), Math.round(after.guard * 100), (v) => v + '%')}${cmp('移動速度', Math.round(S.moveSpeed * 10) / 10, Math.round(after.moveSpeed * 10) / 10, (v) => v + ' m/s')}${cmp('装備重量', S.load, after.load)}${after.over > 0 ? `<div class="warn">重量超過（${after.load} / 筋力 ${after.strength}）：移動・攻撃が遅くなり、スタミナが減り続けます。</div>` : ''}
         <div style="margin-top:10px">${eqUid === sel.uid ? (slot === 'weapon' ? '<span style="color:var(--sub)">装備中</span>' : '<button class="btn sub small" data-unequip>外す</button>') : `<button class="btn small" data-equip="${sel.uid}">装備する</button>`}</div></div>`;
       if (slot === 'shield' && TWO_HANDED(wt)) detail += '<div class="warn">両手武器を装備中のため、盾の効果は無効です。</div>';
     }
@@ -548,7 +550,7 @@ export class Menus {
     else body = `<div class="card"><h3>セーブ</h3><p style="color:var(--sub)">街に入る・クエスト報告・ボス撃破・宿屋・安息の結晶・階の移動で自動セーブされます。</p><button class="btn" data-save>今すぐセーブ</button></div>
       <div class="card"><h3>書き出し・読み込み</h3><p style="color:var(--sub)">新しいバージョンを別のフォルダに展開したときなど、進行状況を引き継ぐためにセーブデータをファイルに書き出せます。</p><div class="acts"><button class="btn sub" data-export>ファイルに書き出す</button> <button class="btn sub" data-import>ファイルから読み込む</button></div><input type="file" id="svFile" accept=".json,application/json" style="display:none"></div>
       <div class="card"><h3>セーブデータの削除</h3><p style="color:var(--sub)">セーブデータを削除してタイトルに戻ります。元に戻せません。</p><button class="btn red" data-delsave>セーブデータを削除する</button></div>
-      <div class="card"><h3>保存場所</h3><p style="color:var(--sub)">${window.agNative ? 'デスクトップ版では、ゲームを展開したフォルダ内の <b>userdata</b> フォルダに保存されます。フォルダごと削除するとセーブデータも消えます。' : 'ブラウザ版では、このブラウザのサイトデータ（localStorage）に保存されます。'}</p><p>Ars Gladii v${window.AG_VERSION || '3.0.0'}</p></div>`;
+      <div class="card"><h3>保存場所</h3><p style="color:var(--sub)">${window.agNative ? 'デスクトップ版では、ゲームを展開したフォルダ内の <b>userdata</b> フォルダに保存されます。フォルダごと削除するとセーブデータも消えます。' : 'ブラウザ版では、このブラウザのサイトデータ（localStorage）に保存されます。'}</p><p>Ars Gladii v${window.AG_VERSION || '4.0.0'}</p></div>`;
     void st;
     return { title: 'System　システム', tabs: [['settings', '設定'], ['controls', '操作'], ['dev', '開発者モード'], ['data', 'データ']], cur: t, onTab: (k) => { this.sysTab = k; }, body };
   }
@@ -634,21 +636,22 @@ export class Menus {
   // ================================================================ shared tab contents
   tab_status() {
     const s = this.s, S = this.p.stats;
-    const derived = [['最大HP', S.maxHp], ['攻撃力', S.atk], ['防御力', S.def], ['攻撃速度', pct(S.aspd)], ['移動速度', `${S.moveSpeed.toFixed(1)} m/s`], ['最大スタミナ', S.maxSta], ['スタミナ回復', `${Math.round(S.staRegen)} /秒`], ['クリティカル率', pct(S.crit)], ['クリティカル威力', pct(S.critDmg)], ['パリィ受付', `${Math.round(S.parryWin * 1000)} ms`], ['ガード軽減', pct(S.guard)], ['通常攻撃', `${S.combo}段コンボ`]];
+    const sp = (v, b) => (v !== b ? `${v}<small style="color:var(--sub);font-weight:400">（基本 ${b} ${v > b ? '＋' : '−'} 装備等 ${Math.abs(v - b)}）</small>` : v);
+    const derived = [['最大HP', S.maxHp, sp(S.maxHp, S.own.hp)], ['攻撃力', S.atk, sp(S.atk, S.own.atk)], ['筋力', S.strength], ['防御力', S.def, sp(S.def, S.own.def)], ['攻撃速度', pct(S.aspd)], ['移動速度', `${S.moveSpeed.toFixed(1)} m/s`], ['最大スタミナ', S.maxSta], ['スタミナ回復時間', `${S.staFull.toFixed(1)} 秒`], ['クリティカル率', pct(S.crit)], ['クリティカル倍率', `×${S.critMul.toFixed(2)}`], ['クリティカル威力', `×${S.critPow.toFixed(2)}`], ['弱点ダメージ', `×${S.weak.toFixed(2)}`], ['ドロップ率', `+${Math.round(S.drop * 100)}%`], ['パリィ受付', `${Math.round(S.parryWin * 1000)} ms`], ['ガード軽減', pct(S.guard)], ['通常攻撃', `${S.combo}段コンボ`], ['装備重量', `${S.load} / 筋力 ${S.strength}${S.over > 0 ? '（重量超過）' : ''}`]];
     const prev = this.preview;
-    const alloc = STAT_DEFS.map((d) => { const v = s.stats[d.id]; const capped = d.cap && v >= d.cap; return `<div class="alloc"><img src="${statIcon(d.id)}"><div class="d"><b>${d.label}</b><small>${d.desc} / 1pt${d.cap ? `（上限${d.cap}）` : ''}</small></div><div class="v">${v}</div><button class="btn small" data-alloc="${d.id}" ${s.statPoints > 0 && !capped ? '' : 'disabled'}>＋</button></div>`; }).join('');
+    const alloc = STAT_DEFS.map((d) => { const v = s.stats[d.id]; const capped = d.cap && v >= d.cap; return `<div class="alloc" title="${esc(d.desc)}"><img src="${statIcon(d.id)}"><div class="d"><b>${d.label}</b><small>${d.desc} / 1pt${d.cap ? `（上限${d.cap}）` : ''}</small></div><div class="v">${v}</div><button class="btn small" data-alloc="${d.id}" ${s.statPoints > 0 && !capped ? '' : 'disabled'}>＋</button></div>`; }).join('');
     return `<div class="cols"><div class="col" style="flex:0.9"><div class="card" style="display:flex;gap:14px;align-items:center"><img src="${this.ui.portrait('player')}" style="width:calc(var(--u)*120);height:calc(var(--u)*120)"><div><div style="font-size:calc(var(--u)*22);font-weight:900">${esc(s.name)}</div><div style="color:var(--gold);font-weight:800">Lv ${s.level}${s.level >= MAX_LEVEL ? ' (MAX)' : ''}</div><div style="color:var(--sub)">${s.level >= MAX_LEVEL ? 'EXP ―（最大レベル）' : `EXP ${fmt(s.exp)} / ${fmt(expToNext(s.level))}`}</div><div style="color:var(--sub)">プレイ時間 ${Math.floor(s.playTime / 3600)}時間${Math.floor(s.playTime / 60) % 60}分</div><div style="color:var(--gold)">✦ ${fmt(s.cr)} クラウン</div></div></div>
-      <div class="card"><h3>能力値</h3>${derived.map(([k, v]) => `<div class="kv"><span>${k}</span><b>${v}${prev && prev[k] !== undefined && prev[k] !== v ? ` <span class="up">(${prev[k]}→)</span>` : ''}</b></div>`).join('')}</div></div>
+      <div class="card"><h3>能力値</h3>${derived.map(([k, v, disp]) => `<div class="kv"><span>${k}</span><b>${disp ?? v}${prev && prev[k] !== undefined && prev[k] !== v ? ` <span class="up">(${prev[k]}→)</span>` : ''}</b></div>`).join('')}</div></div>
       <div class="col"><div class="card"><h3>キャラクター強化</h3><div class="pts">ステータスポイント <b>${s.statPoints}</b></div>${alloc}
-      <div style="margin-top:12px;color:var(--sub);font-size:calc(var(--u)*12.5)">レベルアップごとに3ポイント獲得。振った数値はすぐに戦闘へ反映されます。</div>
+      <div style="margin-top:12px;color:var(--sub);font-size:calc(var(--u)*12.5)">レベルアップごとに3ポイント獲得（各能力の上限は${STAT_CAP}pt）。装備の重さの合計が筋力を超えると、移動・攻撃が遅くなり、スタミナが減り続けます。${S.over > 0 ? `<br><b style="color:#ff8a6a">現在 重量超過（${S.load} / ${S.strength}）</b>` : ''}</div>
       <div style="margin-top:10px"><button class="btn small sub" data-reset>振り直す（${fmt(this.resetCost())} クラウン）</button></div></div></div></div>`;
   }
   resetCost() { return 50 * this.s.level; }
   bind_status() {
-    this.bind('[data-alloc]', (d) => { const s = this.s; if (s.statPoints <= 0) return; const before = this.snapshot(); s.stats[d.alloc]++; s.statPoints--; this.p.recompute(); if (d.alloc === 'hp') this.p.hp = Math.min(this.p.stats.maxHp, this.p.hp + 16); this.preview = before; this.ui.audio.play('upgrade', { vol: 0.5, rate: 1.3 }); this.render(); });
+    this.bind('[data-alloc]', (d) => { const s = this.s; if (s.statPoints <= 0) return; const before = this.snapshot(); s.stats[d.alloc]++; s.statPoints--; this.p.recompute(); if (d.alloc === 'vit') this.p.hp = Math.min(this.p.stats.maxHp, this.p.hp + Math.max(0, this.p.stats.maxHp - before['最大HP'])); this.preview = before; this.ui.audio.play('upgrade', { vol: 0.5, rate: 1.3 }); this.render(); });
     this.bind('[data-reset]', () => { const s = this.s, c = this.resetCost(); const spent = Object.values(s.stats).reduce((a, b) => a + b, 0); if (!spent) return this.ui.toast('振り直すポイントがありません'); if (s.cr < c) return this.ui.toast('クラウンが足りません', 'warn'); s.cr -= c; s.statPoints += spent; for (const k in s.stats) s.stats[k] = 0; this.p.recompute(); this.preview = null; this.render(); });
   }
-  snapshot() { const S = this.p.stats; return { '最大HP': S.maxHp, '攻撃力': S.atk, '防御力': S.def, '攻撃速度': pct(S.aspd), '移動速度': `${S.moveSpeed.toFixed(1)} m/s`, '最大スタミナ': S.maxSta }; }
+  snapshot() { const S = this.p.stats; return { '最大HP': S.maxHp, '攻撃力': S.atk, '筋力': S.strength, '防御力': S.def, '攻撃速度': pct(S.aspd), '移動速度': `${S.moveSpeed.toFixed(1)} m/s`, 'クリティカル率': pct(S.crit), 'クリティカル倍率': `×${S.critMul.toFixed(2)}`, 'クリティカル威力': `×${S.critPow.toFixed(2)}`, '弱点ダメージ': `×${S.weak.toFixed(2)}`, 'ドロップ率': `+${Math.round(S.drop * 100)}%` }; }
   tab_items() {
     const inv = this.s.inv;
     const ids = Object.keys(inv).filter((k) => inv[k] > 0 && ITEMS[k]).sort((a, b) => ['potion', 'buff', 'warp', 'mat', 'key'].indexOf(ITEMS[a].type) - ['potion', 'buff', 'warp', 'mat', 'key'].indexOf(ITEMS[b].type));
@@ -712,17 +715,20 @@ export class Menus {
     const sel = list.find((x) => x.uid === this.smithSel) || list[0];
     let detail = '';
     if (sel) {
-      if (sel.plus >= MAX_PLUS) detail = `<div class="card"><h3 class="rar${sel.rarity}">${esc(sel.name)} +${sel.plus}</h3><p>これ以上は鍛えられない。最高の仕上がりだ。</p></div>`;
+      // repair (durability) first, then the upgrade: +1 and one random parameter goes up
+      const mx = maxDurOf(sel), rc = repairCost(sel);
+      const rep = `<div class="card"><h3>修理</h3><div class="kv"><span>耐久力</span><b>${sel.dur ?? mx} / ${mx}</b></div>${rc > 0 ? `<button class="btn small" data-repair="${sel.uid}" ${s.cr >= rc ? '' : 'disabled'}>修理する（✦ ${fmt(rc)} クラウン）</button>` : '<span style="color:var(--sub)">傷みはない。</span>'}<div style="color:var(--sub);font-size:calc(var(--u)*12);margin-top:6px">耐久力が0になった装備は壊れて失われる。</div></div>`;
+      if (sel.plus >= MAX_PLUS) detail = `<div class="card"><h3 class="rar${sel.rarity}">${esc(sel.name)} +${sel.plus}</h3>${upLine(sel) ? `<div class="wt">${upLine(sel)}</div>` : ''}<p>これ以上は鍛えられない。最高の仕上がりだ。</p></div>${rep}`;
       else {
-        const c = upgradeCost(sel); const m0 = gearMain(sel); const m1 = gearMain({ ...sel, plus: sel.plus + 1 });
+        const c = upgradeCost(sel);
         const okCr = s.cr >= c.cr; const okM = c.mats.every((m) => (s.inv[m.id] || 0) >= m.n);
-        const row = (l, a, b) => (a || b ? `<div class="kv"><span>${l}</span><b>${a} → <span class="up">${b}</span></b></div>` : '');
-        detail = `<div class="card"><h3 class="rar${sel.rarity}">${esc(sel.name)} +${sel.plus} → +${sel.plus + 1}</h3>${row('攻撃', m0.atk, m1.atk)}${row('防御', m0.def, m1.def)}${row('HP', m0.hp, m1.hp)}${false ? '' : ''}
+        const params = UP_IDS.map((k) => `<div class="kv"><span>${UP_DEFS[k].label}　<small style="color:var(--sub)">${UP_DEFS[k].desc}</small></span><b>+${(sel.up || {})[k] || 0}</b></div>`).join('');
+        detail = `<div class="card"><h3 class="rar${sel.rarity}">${esc(sel.name)} +${sel.plus} → +${sel.plus + 1}</h3><div style="color:var(--sub);margin-bottom:6px">強化すると、次のどれか1つがランダムに上がる${sel.slot === 'weapon' ? '' : '（防具は防御・HPも +10%）'}。</div>${params}
           <h3 style="margin-top:12px">必要なもの</h3><div class="cost"><span class="${okCr ? '' : 'ng'}">✦ ${fmt(c.cr)} クラウン（所持 ${fmt(s.cr)}）</span>${c.mats.map((m) => `<span class="${(s.inv[m.id] || 0) >= m.n ? '' : 'ng'}">${ITEMS[m.id].name} ${s.inv[m.id] || 0}/${m.n}</span>`).join('')}</div>
-          <button class="btn" data-upgrade="${sel.uid}" ${okCr && okM ? '' : 'disabled'}>強化する</button></div>`;
+          <button class="btn" data-upgrade="${sel.uid}" ${okCr && okM ? '' : 'disabled'}>強化する</button></div>${rep}`;
       }
     }
-    const say = garrdReady.length ? 'おお、頼んでた素材だな！ 助かるぜ。' : sel ? 'どれを鍛える？ 素材とクラウンがありゃ、確実に仕上げてやる。' : 'まずは装備を持ってきな。';
+    const say = garrdReady.length ? 'おお、頼んでた素材だな！ 助かるぜ。' : sel ? 'どれを鍛える？ 修理もやるぜ。鍛えりゃ何が伸びるかは、打ってみてのお楽しみだ。' : 'まずは装備を持ってきな。';
     const body = `<div class="npchead"><img src="${this.ui.portrait('garrd')}"><div class="say">${say}</div></div>
       ${garrdReady.map((q) => `<div class="qline"><div class="d"><b>${esc(q.def.title)}</b><small>${esc(q.def.desc)}</small></div><button class="btn" data-report="${q.id}">渡す</button></div>`).join('')}
       ${this.npcQuests('garrd')}
@@ -735,8 +741,13 @@ export class Menus {
       const it = s.gear.find((x) => x.uid === d.upgrade); const c = upgradeCost(it);
       if (s.cr < c.cr || !c.mats.every((m) => (s.inv[m.id] || 0) >= m.n)) return;
       s.cr -= c.cr; for (const m of c.mats) { s.inv[m.id] -= m.n; if (s.inv[m.id] <= 0) delete s.inv[m.id]; }
-      it.plus++; this.p.recompute(); this.ui.audio.play('anvil'); setTimeout(() => this.ui.audio.play('upgrade'), 180);
-      this.ui.toast(`${it.name} を +${it.plus} に強化した！`, 'good'); g.questCheckCollect(); g.saveGame(); this.openSmith();
+      const id = applyUpgrade(it); this.p.recompute(); this.ui.audio.play('anvil'); setTimeout(() => this.ui.audio.play('upgrade'), 180);
+      this.ui.toast(`${it.name} を +${it.plus} に強化した！ ${UP_DEFS[id].label}が上がった`, 'good'); g.questCheckCollect(); g.saveGame(); this.openSmith();
+    });
+    this.bind('[data-repair]', (d) => {
+      const it = s.gear.find((x) => x.uid === d.repair); const c = repairCost(it); if (!it || c <= 0 || s.cr < c) return;
+      s.cr -= c; it.dur = maxDurOf(it); it.warned = false; this.p.recompute(); this.ui.audio.play('anvil');
+      this.ui.toast(`${it.name} を修理した`, 'good'); g.saveGame(); this.openSmith();
     });
   }
   npcQuests(giver) { const g = this.game; const ids = Object.keys(QUESTS).filter((id) => QUESTS[id].giver === giver && QUESTS[id].floor === g.floorN && !g.save.quests[id]); return ids.map((id) => `<div class="qline"><div class="d"><b>${esc(QUESTS[id].title)}</b><small>${esc(QUESTS[id].desc)}</small></div><button class="btn sub" data-acceptq="${id}">引き受ける</button></div>`).join(''); }

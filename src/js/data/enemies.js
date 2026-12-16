@@ -41,18 +41,22 @@ export function eliteOf(type) { const b = ENEMIES[type]; return { ...b, hp: b.hp
 
 // levels up to 22 (floors 1-3) scale as they always have; above that enemies also grow by tier (ENEMY_GROWTH) and
 // their EXP follows the EXP table (killExp), up to the level cap
+export const enemyHpMul = (lv) => Math.min(2.0, 1.5 + 0.07 * (lv - 1));
+export const enemyAtkMul = (lv) => 1.7 + 0.17 * (lv - 1);
 export function enemyStats(def, lv) {
-  lv = Math.max(1, Math.min(MAX_LEVEL, lv)); const x = Math.max(0, lv - 22);
+  lv = Math.max(1, Math.min(MAX_LEVEL, lv)); const x = Math.max(0, lv - 22), n = lv - 1;
+  // v4: far stronger than before, growing faster later on (to keep up with the v4 player curve)
   return {
-    hp: Math.round(def.hp * (1 + 0.32 * (lv - 1)) * (1 + ENEMY_GROWTH.hp * x)),
-    atk: def.atk * (1 + 0.16 * (lv - 1)) * (1 + ENEMY_GROWTH.atk * x),
-    def: def.def * (1 + 0.12 * (lv - 1)),
+    hp: Math.round(def.hp * (1 + 0.32 * n) * (1 + ENEMY_GROWTH.hp * x) * enemyHpMul(lv)),
+    atk: def.atk * (1 + 0.16 * n) * (1 + ENEMY_GROWTH.atk * x) * enemyAtkMul(lv),
+    def: def.def * (1 + 0.12 * n + 0.004 * n * n),
     exp: Math.max(1, Math.round(killExp(lv) * def.exp)),
     cr: Math.round((4 + 2.2 * lv) * def.cr),
   };
 }
 // a floor guardian's HP: the story guardians keep their own values, the generated ones follow their level
-export function bossHp(lv, n) { lv = Math.min(MAX_LEVEL, lv); return Math.round(BOSS_HP_BASE * (1 + 0.32 * (lv - 1)) * (1 + ENEMY_GROWTH.hp * Math.max(0, lv - 22)) * (1 + 0.004 * Math.max(0, n - 3))); }
+export const bossV4 = (lv) => Math.max(1.15, 1.6 / (1 + 0.012 * Math.max(0, lv - 29))); // v4: guardians got much tougher (never below +15%)
+export function bossHp(lv, n) { lv = Math.min(MAX_LEVEL, lv); return Math.round(BOSS_HP_BASE * (1 + 0.32 * (lv - 1)) * (1 + ENEMY_GROWTH.hp * Math.max(0, lv - 22)) * (1 + 0.004 * Math.max(0, n - 3)) * bossV4(lv)); }
 export const BOSS_HP_BASE = 1000;
 
 // Boss definitions (patterns implemented in game/boss.js). Stat block uses explicit hp.

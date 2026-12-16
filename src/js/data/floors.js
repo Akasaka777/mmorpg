@@ -8,15 +8,15 @@ const HAND = [
   { id: 1, title: '風渡る始まりの草原', town: '始まりの街 リュミエール', theme: 'meadow', seed: 1101, mirror: false,
     zones: [ { name: '風見の丘', enemies: ['slime', 'rabbit'] }, { name: '白詰草の野', enemies: ['rabbit', 'slime', 'wolf'] }, { name: '灰狼の古道', enemies: ['wolf', 'rabbit'] }, { name: '塔前の石畳', enemies: ['wolf', 'boar'] }, { name: '静寂の森', enemies: ['boar', 'wolf'], elite: { type: 'boar', name: '暴れ角のドドン', scale: 1.6 } } ],
     lv: [1, 6], dungeon: { enemies: ['wolf', 'slime_blue', 'boar'], lv: [6, 7] },
-    boss: { id: 'wolf_king', type: 'wolf_king', name: '牙王ルプス', title: '草原の守護者', lv: 8, ai: 'beast', scale: 2.7, hp: 2600 } },
+    boss: { id: 'wolf_king', type: 'wolf_king', name: '牙王ルプス', title: '草原の守護者', lv: 8, ai: 'beast', scale: 2.7, hp: 3600 } },
   { id: 2, title: '紅岩の大峡谷', town: '鉱山町 カルドラ', theme: 'canyon', seed: 2203, mirror: true,
     zones: [ { name: '赤土の街道', enemies: ['bat', 'bandit'] }, { name: '風蝕の岩棚', enemies: ['bandit', 'iron_boar'] }, { name: '黒鴉の隠れ谷', enemies: ['bandit', 'bat', 'golem_small'] }, { name: '巨像の足跡', enemies: ['golem_small', 'iron_boar'] }, { name: '落日の採掘場', enemies: ['golem_small', 'bat'], elite: { type: 'bandit_boss', name: '黒鴉団首領ヴォルク', scale: 1.15 } } ],
     lv: [7, 13], dungeon: { enemies: ['golem_small', 'bat', 'bandit'], lv: [13, 14] },
-    boss: { id: 'golem_boss', type: 'golem_boss', name: '岩窟の巨像ゴルドロス', title: '峡谷の守護者', lv: 15, ai: 'golem', scale: 2.5, hp: 4800 } },
+    boss: { id: 'golem_boss', type: 'golem_boss', name: '岩窟の巨像ゴルドロス', title: '峡谷の守護者', lv: 15, ai: 'golem', scale: 2.5, hp: 6700 } },
   { id: 3, title: '霧纏う幽玄の森', town: '霧の村 ノクスヴェイル', theme: 'mistwood', seed: 3307, mirror: false,
     zones: [ { name: '月影の小径', enemies: ['wisp', 'shadow_wolf'] }, { name: '朽ちた墓所', enemies: ['skeleton', 'wisp'] }, { name: '霧の湖畔', enemies: ['shadow_wolf', 'skeleton'] }, { name: '亡霊の回廊', enemies: ['skeleton', 'wisp_dark'] }, { name: '古城の外郭', enemies: ['skeleton', 'shadow_wolf'], elite: { type: 'knight_boss', name: '彷徨う近衛騎士', scale: 1.05 } } ],
     lv: [14, 20], dungeon: { enemies: ['skeleton', 'wisp_dark', 'shadow_wolf'], lv: [20, 21] },
-    boss: { id: 'knight_boss', type: 'knight_boss', name: '亡霊騎士王ヴァルガ', title: '霧城の守護者', lv: 22, ai: 'knight', scale: 2.2, hp: 7600 } },
+    boss: { id: 'knight_boss', type: 'knight_boss', name: '亡霊騎士王ヴァルガ', title: '霧城の守護者', lv: 22, ai: 'knight', scale: 2.2, hp: 10600 } },
 ];
 
 const TOWN_NAMES = ['アルデン', 'ベルフォート', 'シルヴァナ', 'ドラグモア', 'エルメス', 'フィオレ', 'グラナート', 'ハーヴェン', 'イリス', 'ヨルムント', 'カナリア', 'ルクスヴィル', 'モルゲン', 'ネーベル', 'オルティア', 'プリム', 'クォーツ', 'ローゼン', 'ソルティア', 'テラノス'];

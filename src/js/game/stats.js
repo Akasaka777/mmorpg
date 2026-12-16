@@ -1,24 +1,34 @@
 // Player progression: save-data shape, level curve, derived stats from level + allocated points + skills + gear + buffs.
 import { SKILL_BY_ID, reqMet, rankOf, baseSkills, OLD_SKILL_COST } from '../data/skills.js';
-import { gearMain, starterGear, WEAPON_TYPES, SLOTS } from '../data/items.js';
+import { gearMain, starterGear, WEAPON_TYPES, SLOTS, gearWeight, upOf, UP_IDS, initGearV4 } from '../data/items.js';
 import { MAX_LEVEL, expToNext } from '../data/levels.js';
 export { MAX_LEVEL, expToNext };
 
+// v4: five attributes, each up to 100 points (3 points per level)
+export const STAT_CAP = 100;
 export const STAT_DEFS = [
-  { id: 'atk', label: '攻撃', desc: '攻撃力 +2.5', icon: 'sword' },
-  { id: 'aspd', label: '攻撃速度', desc: '攻撃・ソードスキルの速度 +3%', icon: 'bolt', cap: 20 },
-  { id: 'mspd', label: '移動速度', desc: '移動速度 +2.5%', icon: 'boot', cap: 16 },
-  { id: 'hp', label: '最大体力', desc: '最大HP +16', icon: 'heart' },
-  { id: 'sta', label: 'スタミナ', desc: '最大スタミナ +6', icon: 'sta', cap: 25 },
+  { id: 'str', label: '筋力 STR', desc: '攻撃力・筋力（装備できる重さ）が上がる', icon: 'sword', cap: STAT_CAP },
+  { id: 'agi', label: '敏捷 AGI', desc: '攻撃速度・ソードスキルの速度・移動速度が上がる', icon: 'bolt', cap: STAT_CAP },
+  { id: 'dex', label: '器用さ DEX', desc: 'クリティカル威力と弱点（背後・よろめき）へのダメージが上がる', icon: 'crit', cap: STAT_CAP },
+  { id: 'vit', label: '生命力 VIT', desc: '最大HP・防御力が上がる', icon: 'heart', cap: STAT_CAP },
+  { id: 'luk', label: '運 LUK', desc: 'ドロップ率・クリティカル率・クリティカル倍率が上がる', icon: 'sta', cap: STAT_CAP },
 ];
-// stamina (v2.9): dodging, jumping, sprinting and blocking hits use it; it comes back after a short pause
-export const STA = { base: 100, per: 6, regen: 30, dodge: 25, jump: 10, sprint: 12, delay: 0.8 };
+export const STAT_IDS = STAT_DEFS.map((d) => d.id);
+// stamina: dodging, jumping, sprinting, blocking hits and (v4) attacking use it; it comes back after a short pause
+export const STA = { base: 100, regen: 30, dodge: 25, jump: 10, sprint: 12, delay: 0.8 };
+// v4 level curve: grows faster the higher the level
+export function baseAt(lv) {
+  const n = lv - 1;
+  return { hp: 250 + 20 * n + 0.9 * n * n, atk: 10 + 1.5 * n + 0.035 * n * n, def: 5 + 0.8 * n + 0.02 * n * n, str: 5 + Math.floor(n * 0.15), sta: 100 + Math.floor(n * 0.5) };
+}
+export const levelScale = (lv) => 1 + 0.025 * (lv - 1);
+export const PER_POINT = { strAtk: 2, vitHp: 15, vitDef: 0.6, agiAspd: 0.005, dexPow: 0.01, dexWeak: 0.01, lukCrit: 0.002, lukMul: 0.005, lukDrop: 0.01 };
 
 export function newSave(name, app) {
   const gear = starterGear(app.weapon || 'sword');
   return {
-    v: 3, name: name || 'カイ', app, level: 1, exp: 0, cr: 120,
-    statPoints: 0, stats: { atk: 0, aspd: 0, mspd: 0, hp: 0, sta: 0 }, skillPoints: 1, skills: baseSkills(), skillSet: [null, null, null, null],
+    v: 4, name: name || 'カイ', app, level: 1, exp: 0, cr: 120,
+    statPoints: 0, stats: { str: 0, agi: 0, dex: 0, vit: 0, luk: 0 }, skillPoints: 1, skills: baseSkills(), skillSet: [null, null, null, null],
     inv: { potion_s: 5, feather: 1 }, gear, equipped: { weapon: gear[0].uid, body: gear[1].uid, legs: gear[2].uid, shield: null, head: null, arms: null, hands: null },
     floor: 1, unlocked: 1, cleared: [], quests: {}, flags: {}, kills: {}, playTime: 0, chests: {}, beacons: {}, explored: {}, towers: {}, party: [], duelWins: 0, messages: [], kingdom: { renown: 0, codex: {} },
     settings: null, created: Date.now(),
@@ -50,7 +60,17 @@ export function migrateSave(s) {
   s.towers = s.towers || {}; s.party = s.party || []; s.messages = s.messages || []; s.skillSet = s.skillSet || [null, null, null, null]; s.duelWins = s.duelWins || 0;
   if (!s.skills.core) s.skills.core = 1;
   // v2.9: stamina became an allocatable stat; the kingdom keeps a record of the player's renown
-  s.stats = s.stats || {}; if (s.stats.sta == null) s.stats.sta = 0;
+  s.stats = s.stats || {};
+  // v3 -> v4 (v4.0): five new attributes replace the old stats -> every allocated point comes back; gear gets weight,
+  // durability and upgrade parameters (an old weapon's +N becomes sharpness)
+  if ((s.v || 1) < 4) {
+    const spent = Object.values(s.stats).reduce((a, v) => a + (+v || 0), 0);
+    s.statPoints = (s.statPoints || 0) + spent; s.stats = { str: 0, agi: 0, dex: 0, vit: 0, luk: 0 };
+    if (spent > 0) s.flags.statRefund = spent;
+    s.v = 4;
+  }
+  for (const k of STAT_IDS) if (s.stats[k] == null) s.stats[k] = 0;
+  for (const g of s.gear || []) initGearV4(g);
   s.kingdom = s.kingdom || { renown: 0, codex: {} }; s.kingdom.codex = s.kingdom.codex || {};
   // v2.7: the level cap went from 200 to 99 -> higher saves are set to Lv99 (allocated points and skills are kept)
   if (s.level > MAX_LEVEL) { s.level = MAX_LEVEL; s.exp = 0; }
@@ -62,42 +82,59 @@ export function migrateSave(s) {
 export function equippedItem(save, slot) { const uid = save.equipped[slot]; return uid ? save.gear.find((g) => g.uid === uid) || null : null; }
 
 export function computeStats(save, buffs = {}, hpRatio = 1) {
-  const lv = save.level, P = save.stats;
+  const lv = save.level, P = save.stats, B = baseAt(lv), LS = levelScale(lv);
+  const str = P.str || 0, agi = P.agi || 0, dex = P.dex || 0, vit = P.vit || 0, luk = P.luk || 0;
   const w = equippedItem(save, 'weapon');
   const wtype = (w && w.wtype) || 'sword'; const wt = WEAPON_TYPES[wtype] || WEAPON_TYPES.sword;
   const pas = { atkP: 0, hpP: 0, crit: 0, critDmg: 0, aspd: 0, mspd: 0, parryWin: 0, guard: 0, parryHeal: 0, parryDmg: 0, lastStand: 0, combo4: 0, dodgeCrit: 0, iframe: 0, leech: 0, poiseP: 0, potion: 0, regen: 0, valor: 0, wmul: 0, cdr: 0 };
   // weapon-tree passives (s.wt) only count while that weapon type is equipped
   for (const id in save.skills) { const s = SKILL_BY_ID[id]; const r = save.skills[id]; if (!s || !r || !s.per) continue; if (s.wt && s.wt !== wtype) continue; for (const k in s.per) pas[k] = (pas[k] || 0) + s.per[k] * r; }
-  let atk = 10 + (lv - 1) * 2.2 + P.atk * 2.5;
-  let hp = 100 + (lv - 1) * 12 + P.hp * 16;
-  let def = 4 + (lv - 1) * 1.2;
+  let atk = B.atk + str * PER_POINT.strAtk * LS;
+  let hp = B.hp + vit * PER_POINT.vitHp * LS;
+  let def = B.def + vit * PER_POINT.vitDef * LS;
+  const strength = B.str + str;
+  const own = { hp: Math.round(hp), atk: Math.round(atk), def: Math.round(def) }; // the character's own values (level + points), before gear
   const shieldItem = wt.shield ? equippedItem(save, 'shield') : null;
   const aff = { atkP: 0, aspd: 0, mspd: 0, hpP: 0, crit: 0, critDmg: 0, leech: 0, cdr: 0 };
-  let shieldGuard = 0;
+  const up = { sharp: 0, speed: 0, acc: 0, heavy: 0, sturdy: 0 };
+  let shieldGuard = 0, load = 0;
   for (const slot of SLOTS) {
     const it = slot === 'shield' ? shieldItem : equippedItem(save, slot); if (!it) continue;
     const m = gearMain(it); atk += m.atk * (slot === 'weapon' ? 1 + pas.wmul : 1); def += m.def; hp += m.hp;
     for (const af of it.affixes) aff[af.id] = (aff[af.id] || 0) + af.v;
     if (slot === 'shield') shieldGuard += it.guard || 0.06;
+    load += gearWeight(it);
+    const u = upOf(it); for (const k of UP_IDS) up[k] += u[k] || 0;
   }
+  if (w) up.sharp -= upOf(w).sharp || 0; // the weapon's own sharpness is already in its attack (gearMain)
+  // weight: carrying more than the strength allows slows everything down and keeps draining stamina
+  const over = load > strength ? (load - strength) / load : 0;
+  const ww = w ? gearWeight(w) : 0;
+  const wMove = Math.max(-0.3, Math.min(0.2, 0.01 * (strength + agi - ww))); // weapon weight vs (strength + AGI): +-0 when equal
   const valor = pas.valor && hpRatio < 0.4 ? 0.2 : 0;
-  const atkMul = 1 + pas.atkP + aff.atkP + (buffs.atk || 0) + valor;
+  const atkMul = 1 + pas.atkP + aff.atkP + (buffs.atk || 0) + valor + up.sharp * 0.03;
   const hpMul = 1 + pas.hpP + aff.hpP + (buffs.hpP || 0);
-  const aspd = Math.min(2.4, (1 + P.aspd * 0.03 + pas.aspd + aff.aspd + (buffs.aspd || 0)) * wt.speed);
-  const mspd = Math.min(1.6, 1 + P.mspd * 0.025 + pas.mspd + aff.mspd);
+  const aspd = Math.min(2.4, (1 + agi * PER_POINT.agiAspd + pas.aspd + aff.aspd + (buffs.aspd || 0) + up.speed * 0.03) * wt.speed * (1 - Math.min(0.5, over * 1.2)));
+  const mspd = Math.max(0.35, Math.min(1.6, (1 + pas.mspd + aff.mspd + wMove) * (1 - Math.min(0.6, over * 1.5))));
+  const staRegen = STA.regen * (1 + (buffs.staRegen || 0));
   return {
-    level: lv, atk: Math.round(atk * atkMul), maxHp: Math.round(hp * hpMul), def: Math.round(def),
-    aspd, mspd, moveSpeed: 6.0 * mspd,
-    crit: Math.min(0.75, 0.05 + pas.crit + aff.crit + (wt.crit || 0)), critDmg: 1.6 + pas.critDmg + aff.critDmg + (wt.critDmg || 0),
+    level: lv, atk: Math.round(atk * atkMul), maxHp: Math.round(hp * hpMul), def: Math.round(def), own, strength, load: Math.round(load * 10) / 10, over, wMove,
+    aspd, skillSpd: 1 + agi * PER_POINT.agiAspd + up.speed * 0.03, mspd, moveSpeed: 6.0 * mspd,
+    crit: Math.min(0.85, 0.05 + luk * PER_POINT.lukCrit + pas.crit + aff.crit + (wt.crit || 0) + up.acc * 0.02),
+    critMul: 1.5 + luk * PER_POINT.lukMul + up.acc * 0.05,
+    critPow: 1.5 + dex * PER_POINT.dexPow + pas.critDmg + aff.critDmg + (wt.critDmg || 0),
+    weak: 1.2 + dex * PER_POINT.dexWeak, drop: luk * PER_POINT.lukDrop,
+    interrupt: Math.min(0.6, up.heavy * 0.06 + (wt.poise || 1) * 0.02 - 0.02), defBreak: Math.min(0.5, up.heavy * 0.05),
     leech: aff.leech + pas.leech, weapon: w, wtype, range: wt.range, arc: wt.arc, wmul: wt.mul, poise: (wt.poise || 1) * (1 + pas.poiseP),
     hasShield: !!shieldItem, shield: shieldItem, cdr: Math.min(0.5, aff.cdr + pas.cdr),
     parryWin: 0.22 * (1 + pas.parryWin), guard: Math.min(0.94, 0.7 + pas.guard + shieldGuard), parryHeal: pas.parryHeal, parryDmg: pas.parryDmg,
-    lastStand: pas.lastStand > 0, combo: pas.combo4 > 0 ? 4 : 3, dodgeCrit: pas.dodgeCrit > 0, iframe: 0.24 + pas.iframe,
+    lastStand: pas.lastStand > 0, combo: 4, finisher: pas.combo4 > 0 ? 0.3 : 0, dodgeCrit: pas.dodgeCrit > 0, iframe: 0.24 + pas.iframe,
     potion: 1 + pas.potion, regen: pas.regen, valor: pas.valor > 0,
-    maxSta: Math.round(STA.base + (P.sta || 0) * STA.per + (buffs.staMax || 0)), staRegen: STA.regen * (1 + (buffs.staRegen || 0)),
+    maxSta: Math.round(B.sta + (buffs.staMax || 0)), staRegen, staFull: STA.delay + (B.sta + (buffs.staMax || 0)) / staRegen,
+    // stamina: attacks cost a little (more with a heavier weapon); overloaded, attacks cost at least half again and stamina drains
+    atkSta: (3 + ww * 0.25) * (over > 0 ? 1.5 + over : 1), staDrain: over > 0 ? 2 + over * 20 : 0,
   };
 }
-
 // returns number of levels gained
 export function addExp(save, n) {
   save.exp += n; let gained = 0;

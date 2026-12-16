@@ -22,7 +22,7 @@ export class UI {
       <div id="hud" class="hide">
         <div class="pl panel"><div class="row"><span class="lv">Lv<b id="hLv">1</b></span><span class="nm" id="hName"></span></div>
           <div class="bar" id="hHpBar"><i class="trail" id="hHpT"></i><i class="fill" id="hHp"></i><span id="hHpTx"></span></div>
-          <div class="bar sta" id="hStaBar"><i class="fill" id="hSta"></i></div>
+          <div class="bar sta" id="hStaBar"><i class="fill" id="hSta"></i><span id="hOver">重量超過</span></div>
           <div class="bar exp"><i class="fill" id="hExp"></i></div><div class="buffs" id="hBuffs"></div></div>
         <div class="crwn" id="hCr"></div>
         <div class="mm"><div class="ring"><canvas id="mmc" width="392" height="392"></canvas><div class="n">N</div></div><div class="fl" id="hFloor"></div><div class="ar" id="hArea"></div></div>
@@ -226,7 +226,7 @@ export class UI {
     $('#hHpTx').textContent = `${Math.ceil(p.hp)} / ${p.stats.maxHp}`; $('#hHpBar').classList.toggle('low', r < 0.3);
     document.getElementById('vignette').classList.toggle('low', r < 0.25 && !p.dead);
     const sr = clamp(p.sta / p.stats.maxSta, 0, 1); const sb = $('#hStaBar'); $('#hSta').style.width = sr * 100 + '%';
-    sb.classList.toggle('ex', p.exhausted); sb.classList.toggle('deny', p.staFlash > 0); sb.classList.toggle('run', p.sprinting);
+    sb.classList.toggle('over', p.stats.over > 0); sb.classList.toggle('ex', p.exhausted); sb.classList.toggle('deny', p.staFlash > 0); sb.classList.toggle('run', p.sprinting);
     $('#hExp').style.width = (s.level >= MAX_LEVEL ? 100 : Math.min(100, s.exp / expToNext(s.level) * 100)) + '%';
     $('#hCr').textContent = `✦ ${fmt(s.cr)} クラウン${s.statPoints || s.skillPoints ? `　<未振りポイントあり>` : ''}`;
     const bf = Object.entries(p.buffs).filter(([, b]) => b.t > 0).map(([k, b]) => `<em${k === 'meal' ? ' class="meal"' : ''}>${esc(b.name)} ${b.t > 99 ? Math.ceil(b.t / 60) + '分' : Math.ceil(b.t) + 's'}</em>`).join('') + (p.counterT > 0 ? '<em style="color:#ffe08a">反撃チャンス</em>' : '');

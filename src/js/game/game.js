@@ -88,6 +88,11 @@ export class Game {
     if (!save.flags.kingdomNews) { save.flags.kingdomNews = true; this.msg('system', '王国の各地に新しい施設ができた。王城の書記官（王国の手配書・魔物図鑑）、中央市場の屋台（料理）、国内を結ぶ乗合馬車。また、回避・ジャンプ・ダッシュ・ガードにはスタミナを使うようになった。'); }
     if (isNew) { await this.runScene('prologue'); await this.runScene('opening'); }
     else this.ui.toast(`おかえりなさい、${save.name}さん`);
+    if (save.flags.statRefund) {
+      const n = save.flags.statRefund; delete save.flags.statRefund;
+      this.msg('system', `能力値が「筋力・敏捷・器用さ・生命力・運」の5種類に変わったため、振っていたステータスポイント${n}を返還した。装備には重さと耐久力が加わった。`);
+      setTimeout(() => this.ui.toast(`能力値が新しくなりました。ステータスポイント${n}を返還しました（Esc → STATUS）`, 'good'), 2600);
+    }
     if (save.flags.skillRefund) {
       const n = save.flags.skillRefund; delete save.flags.skillRefund;
       this.msg('system', `スキルツリーが「共通」と武器ごとのツリーに分かれたため、習得済みのスキルをリセットし、スキルポイント${n}を返還した。`);
@@ -432,7 +437,7 @@ export class Game {
   hitstop(t) { this.hitstopT = Math.max(this.hitstopT, t); }
   slowmo(t, s) { this.slowT = t; this.slowScale = s; }
   shake(a) { this.cam.shake(a); }
-  popText(actor, text, kind) { this.ui.overlay.pop(actor.x, actor.y + (actor.height || 1.6) * 0.9 + 0.3, actor.z, text, kind); }
+  popText(actor, text, kind, lift = 0) { this.ui.overlay.pop(actor.x, actor.y + (actor.height || 1.6) * 0.9 + 0.3 + lift, actor.z, text, kind); }
   nearestEnemy(from, maxD) { let best = null, bd = maxD; for (const e of this.enemies) { if (e.dead || e.state === 'dormant' || Math.abs(e.y - from.y) > 3) continue; const d = from.distTo(e) - e.radius; if (d < bd) { bd = d; best = e; } } return best; }
   attackBusy(e) { if (e.isBoss) return false; let n = 0; for (const o of this.enemies) if (o !== e && !o.dead && (o.state === 'windup' || o.state === 'active')) n++; return n >= (this.floorN >= 3 ? 3 : 2); }
   onAggro(e) { if (e.elite || e.isElite) this.ui.toast(`強敵《${e.name}》が現れた！`, 'warn'); }
@@ -445,8 +450,9 @@ export class Game {
     const lvBefore = s.level; const up = addExp(s, exp);
     const drops = {};
     if (!e.isBoss) {
-      for (const [id, rate] of e.kind.drops || []) if (Math.random() < rate * (e.elite ? 1 : 1)) drops[id] = (drops[id] || 0) + 1;
-      if (this.floorDef.generated && Math.random() < 0.35) { const mats = MAT_BY_TIER[tierOfFloor(this.floorN)]; const m = pick(mats); drops[m] = (drops[m] || 0) + 1; }
+      const luck = 1 + (this.player.stats.drop || 0); // LUK raises the drop rate
+      for (const [id, rate] of e.kind.drops || []) if (Math.random() < rate * luck) drops[id] = (drops[id] || 0) + 1;
+      if (this.floorDef.generated && Math.random() < 0.35 * luck) { const mats = MAT_BY_TIER[tierOfFloor(this.floorN)]; const m = pick(mats); drops[m] = (drops[m] || 0) + 1; }
     }
     for (const id in drops) s.inv[id] = (s.inv[id] || 0) + drops[id];
     // pending battle result (shown after 1.5 s without hitting another enemy)
@@ -541,7 +547,7 @@ export class Game {
     // equipment drops (bosses only)
     const rng = new RNG(Math.floor(Math.random() * 1e9));
     const gear = [];
-    const count = first ? 3 : (Math.random() < 0.4 ? 2 : 1); const wtNow = this.player.stats.wtype;
+    const count = first ? 3 : (Math.random() < 0.4 * (1 + (this.player.stats.drop || 0)) ? 2 : 1); const wtNow = this.player.stats.wtype;
     for (let i = 0; i < count; i++) {
       let r = rollRarity(n, rng, b.fb.echo ? 0 : 1); if (first && i === 0) r = Math.max(r, n >= 3 ? 3 : 2);
       const slot = first && i === 0 ? 'weapon' : first && i === 1 ? pick(['body', 'head', 'shield']) : pick(SLOTS);

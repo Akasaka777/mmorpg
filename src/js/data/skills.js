@@ -52,7 +52,7 @@ export const SKILLS = [
   // ---- 速 (swift)
   N('aspd_up', 'swift', 1, 0, { name: '速剣', max: 3, per: { aspd: 0.05 }, req: ['core'], desc: '攻撃速度 +5% / Lv' }),
   N('spd_up', 'swift', 2, -15, { name: '疾走', max: 2, per: { mspd: 0.06 }, req: ['aspd_up'], desc: '移動速度 +6% / Lv' }),
-  N('combo4', 'swift', 2, 15, { name: '連撃の心得', cost: 2, per: { combo4: 1 }, req: ['aspd_up'], desc: '通常攻撃が4段コンボになる。' }),
+  N('combo4', 'swift', 2, 15, { name: '連撃の心得', cost: 2, per: { combo4: 1 }, req: ['aspd_up'], desc: '通常攻撃4段目の威力 +30%' }),
   N('swift_cap', 'swift', 3, 0, { name: '疾風の極み', cost: 3, lv: 20, per: { aspd: 0.08, mspd: 0.05 }, req: ['spd_up', 'combo4'], any: true, icon: 'gale', desc: '攻撃速度 +8%、移動速度 +5%' }),
   // ---- 守 (guard)
   N('guard_up', 'guard', 1, 0, { name: '鉄壁', max: 2, per: { guard: 0.07 }, req: ['core'], desc: 'ガード時の被ダメージ -7% / Lv' }),

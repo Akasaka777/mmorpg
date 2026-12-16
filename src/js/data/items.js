@@ -45,6 +45,32 @@ export const WTYPE_IDS = Object.keys(WEAPON_TYPES);
 export const SLOTS = ['weapon', 'shield', 'head', 'body', 'arms', 'hands', 'legs'];
 export const SLOT_LABEL = { weapon: '武器', shield: '盾', head: '頭', body: '胴体', arms: '腕', hands: '手', legs: '脚' };
 const SLOT_W = { head: 0.16, body: 0.36, arms: 0.12, hands: 0.1, legs: 0.18, shield: 0.12 };
+// v4: weight (compared with the player's strength), durability (0 = the item breaks and is lost) and upgrade parameters
+export const WEAPON_WEIGHT = { dagger: 2, rapier: 3, sword: 5, katana: 6, mace: 8, spear: 9, great: 13 };
+export const ARMOR_WEIGHT = { head: 2, body: 5, arms: 2, hands: 1, legs: 3, shield: 4 };
+export const UP_IDS = ['sharp', 'speed', 'acc', 'heavy', 'sturdy'];
+export const UP_DEFS = {
+  sharp: { label: '鋭さ', desc: '通常攻撃・ソードスキルのダメージ上昇', fmt: (n, w) => (w ? `攻撃力 +${n * 10}%` : `ダメージ +${n * 3}%`) },
+  speed: { label: '速さ', desc: '通常攻撃・ソードスキルの発動速度上昇', fmt: (n) => `速度 +${n * 3}%` },
+  acc: { label: '正確さ', desc: 'クリティカル率・倍率の上昇', fmt: (n) => `クリ率 +${n * 2}% / 倍率 +${(n * 0.05).toFixed(2)}` },
+  heavy: { label: '重さ', desc: '相手の攻撃を弾く・防御を砕く確率の上昇', fmt: (n) => `弾く +${n * 6}% / 砕く +${n * 5}%` },
+  sturdy: { label: '丈夫さ', desc: '耐久力の上昇', fmt: (n) => `耐久力 +${n * 15}%` },
+};
+export function upOf(it) { return it.up || {}; }
+export function gearWeight(it) { return it.weight != null ? it.weight : it.slot === 'weapon' ? WEAPON_WEIGHT[it.wtype] || 5 : ARMOR_WEIGHT[it.slot] || 2; }
+export function maxDurOf(it) { return Math.round((it.durBase || 200) * (1 + (upOf(it).sturdy || 0) * 0.15)); }
+function baseDur(slot, gf) { return Math.round((slot === 'weapon' ? 240 : 170) + gf * (slot === 'weapon' ? 25 : 15)); }
+function weightOf(slot, wtype, gf, rarity) { const b = slot === 'weapon' ? WEAPON_WEIGHT[wtype] || 5 : ARMOR_WEIGHT[slot] || 2; return Math.max(1, Math.round(b * (1 + 0.04 * (gf - 1)) * (1 - rarity * 0.03))); }
+// older items (before v4) get weight, durability and their +N as upgrade parameters
+export function initGearV4(g) {
+  if (!g || g.durBase) return g;
+  const gf = gearFloor(g.floor || 1);
+  if (g.weight == null) g.weight = weightOf(g.slot, g.wtype, gf, g.rarity || 0);
+  g.durBase = baseDur(g.slot, gf);
+  if (!g.up) { g.up = {}; if (g.plus) g.up[g.slot === 'weapon' ? 'sharp' : 'sturdy'] = g.plus; }
+  g.dur = maxDurOf(g);
+  return g;
+}
 export const AFFIXES = [
   { id: 'atkP', label: '攻撃力', fmt: (v) => `+${Math.round(v * 100)}%`, roll: [0.04, 0.12] },
   { id: 'aspd', label: '攻撃速度', fmt: (v) => `+${Math.round(v * 100)}%`, roll: [0.03, 0.09] },
@@ -72,17 +98,17 @@ export function rollRarity(floor, rng, bonus = 0) {
 export function genEquipment(floor, slot, rarity, rng = new RNG(Math.random() * 1e9), wtype) {
   const tier = tierOfFloor(floor);
   const pre = rng.pick(NAME_PREFIX[tier]);
-  const gf = gearFloor(floor), scale = 1 + (gf - 1) * 0.55; // strength follows the floor's level (floors 1-3 as before)
+  const gf = gearFloor(floor), scale = 1 + (gf - 1) * 0.55, sq = scale * scale; // strength follows the floor's level, faster later on
   const rMul = [1, 1.12, 1.26, 1.42, 1.62][rarity];
   const item = { uid: newUid(), slot, rarity, floor, tier, plus: 0, affixes: [] };
   if (slot === 'weapon') {
     const wt = wtype || rng.pick(WTYPE_IDS);
     item.wtype = wt; item.name = pre + rng.pick(NAME_BASE[wt]);
-    item.atk = Math.round((8 + 7 * scale) * rMul * WEAPON_TYPES[wt].mul);
+    item.atk = Math.round((8 + 7 * scale + 0.9 * sq) * rMul * WEAPON_TYPES[wt].mul);
   } else {
     const k = SLOT_W[slot] || 0.15; const i = rng.int(0, 2);
     item.name = pre + NAME_BASE[slot][Math.min(2, Math.max(i, rarity >= 3 ? 1 : 0))];
-    item.def = Math.max(1, Math.round((4 + 4.2 * scale) * rMul * k * 2.4)); item.hp = Math.round((20 + 22 * scale) * rMul * k * 2.2);
+    item.def = Math.max(1, Math.round((4 + 4.2 * scale + 0.5 * sq) * rMul * k * 2.4)); item.hp = Math.round((20 + 22 * scale + 9 * sq) * rMul * k * 2.2);
     if (slot === 'head') item.look = rarity >= 3 ? 'helm' : ['cap', 'circlet', 'helm'][i];
     if (slot === 'shield') { item.look = ['round', 'kite', 'tower'][Math.min(2, i + (rarity >= 3 ? 1 : 0))]; item.guard = Math.round((0.05 + rarity * 0.025) * 100) / 100; }
   }
@@ -94,21 +120,34 @@ export function genEquipment(floor, slot, rarity, rng = new RNG(Math.random() * 
     item.affixes.push({ id: a.id, v: Math.round(v * 1000) / 1000 });
   }
   if (rarity >= 4) item.name = '【伝説】' + item.name;
+  item.weight = weightOf(slot, item.wtype, gf, rarity); item.up = {}; item.durBase = baseDur(slot, gf) + rarity * 20; item.dur = maxDurOf(item);
   item.value = Math.round((40 + gf * 30) * rMul * (1 + nAff * 0.3) * (slot === 'weapon' ? 1 : 0.6));
   return item;
 }
 export function starterGear(wtype = 'sword') {
   const names = { sword: '旅立ちの片手剣', dagger: '旅立ちの短剣', great: '旅立ちの両手剣', katana: '旅立ちの刀', rapier: '旅立ちの細剣', mace: '旅立ちの片手棍', spear: '旅立ちの槍' };
+  // light starter kit: weapon + coat + boots weigh at most 5 (the starting strength)
+  const ww = Math.min(3, Math.max(1, Math.round((WEAPON_WEIGHT[wtype] || 5) * 0.35)));
+  const d = (it) => { it.up = {}; it.dur = it.durBase; return it; };
   return [
-    { uid: newUid(), slot: 'weapon', wtype, name: names[wtype] || names.sword, rarity: 0, floor: 1, tier: 1, plus: 0, atk: Math.round(7 * WEAPON_TYPES[wtype].mul / (wtype === 'dagger' ? 0.85 : 1)), affixes: [], value: 20 },
-    { uid: newUid(), slot: 'body', name: '旅人の外套', rarity: 0, floor: 1, tier: 1, plus: 0, def: 3, hp: 10, affixes: [], value: 15 },
-    { uid: newUid(), slot: 'legs', name: '革のブーツ', rarity: 0, floor: 1, tier: 1, plus: 0, def: 1, hp: 4, affixes: [], value: 10 },
+    d({ uid: newUid(), slot: 'weapon', wtype, name: names[wtype] || names.sword, rarity: 0, floor: 1, tier: 1, plus: 0, atk: Math.round(7 * WEAPON_TYPES[wtype].mul / (wtype === 'dagger' ? 0.85 : 1)), affixes: [], value: 20, weight: ww, durBase: 260 }),
+    d({ uid: newUid(), slot: 'body', name: '旅人の外套', rarity: 0, floor: 1, tier: 1, plus: 0, def: 3, hp: 10, affixes: [], value: 15, weight: 1, durBase: 180 }),
+    d({ uid: newUid(), slot: 'legs', name: '革のブーツ', rarity: 0, floor: 1, tier: 1, plus: 0, def: 1, hp: 4, affixes: [], value: 10, weight: 1, durBase: 180 }),
   ];
 }
 export function gearMain(item) {
-  const k = 1 + item.plus * 0.1;
+  // weapons: sharpness raises attack (+10% each); armour: every upgrade raises defence and HP (+10% each)
+  const k = item.slot === 'weapon' ? 1 + (upOf(item).sharp || 0) * 0.1 : 1 + (item.plus || 0) * 0.1;
   return { atk: item.atk ? Math.round(item.atk * k) : 0, def: item.def ? Math.round(item.def * k) : 0, hp: item.hp ? Math.round(item.hp * k) : 0 };
 }
+// one upgrade: +1 and one random parameter goes up (sturdiness also mends the item)
+export function applyUpgrade(item, rnd = Math.random) {
+  const id = UP_IDS[Math.floor(rnd() * UP_IDS.length) % UP_IDS.length];
+  item.plus = (item.plus || 0) + 1; item.up = item.up || {}; item.up[id] = (item.up[id] || 0) + 1;
+  if (id === 'sturdy') item.dur = maxDurOf(item);
+  return id;
+}
+export function repairCost(item) { const miss = Math.max(0, maxDurOf(item) - (item.dur ?? maxDurOf(item))); return Math.ceil(miss * (0.4 + gearFloor(item.floor || 1) * 0.12) * [1, 1.1, 1.25, 1.45, 1.7][item.rarity || 0]); }
 export function upgradeCost(item) {
   const n = item.plus + 1;
   const cr = Math.round((60 + gearFloor(item.floor || 1) * 45) * Math.pow(n, 1.45) * [1, 1.1, 1.25, 1.45, 1.7][item.rarity]);
