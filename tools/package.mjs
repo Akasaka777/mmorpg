@@ -12,7 +12,7 @@ const paths = await packager({
   ignore: [/^\/src($|\/)/, /^\/docs($|\/)/, /^\/tools($|\/)/, /^\/static($|\/)/, /^\/dist($|\/)/, /^\/\.audio-tmp/, /^\/node_modules($|\/)/, /\.md$/],
 });
 for (const p of paths) {
-  // release asset name follows the version scheme: ArsGladii-v2.0.0-win32-x64.zip
+  // release asset name follows the version scheme: ArsGladii-v0.5.0.0-win32-x64.zip
   const zip = path.join(outDir, path.basename(p).replace('ArsGladii-', `ArsGladii-v${version}-`) + '.zip');
   try { fs.rmSync(zip, { force: true }); execFileSync('zip', ['-qr', path.basename(zip), path.basename(p)], { cwd: outDir }); console.log('created', zip); } catch (e) { console.log('packaged', p, '(zip skipped)'); }
 }
