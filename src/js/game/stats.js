@@ -7,7 +7,7 @@ export { MAX_LEVEL, expToNext };
 // v4: five attributes, each up to 100 points (3 points per level)
 export const STAT_CAP = 100;
 export const STAT_DEFS = [
-  { id: 'str', label: '筋力 STR', desc: '攻撃力・筋力（装備できる重さ）が上がる', icon: 'sword', cap: STAT_CAP },
+  { id: 'str', label: '筋力 STR', desc: '攻撃力と筋力（装備できる重さ。1ptで+10）が上がる', icon: 'sword', cap: STAT_CAP },
   { id: 'agi', label: '敏捷 AGI', desc: '攻撃速度・ソードスキルの速度・移動速度が上がる', icon: 'bolt', cap: STAT_CAP },
   { id: 'dex', label: '器用さ DEX', desc: 'クリティカル威力と弱点（背後・よろめき）へのダメージが上がる', icon: 'crit', cap: STAT_CAP },
   { id: 'vit', label: '生命力 VIT', desc: '最大HP・防御力が上がる', icon: 'heart', cap: STAT_CAP },
@@ -16,18 +16,19 @@ export const STAT_DEFS = [
 export const STAT_IDS = STAT_DEFS.map((d) => d.id);
 // stamina: dodging, jumping, sprinting, blocking hits and (v4) attacking use it; it comes back after a short pause
 export const STA = { base: 100, regen: 30, dodge: 25, jump: 10, sprint: 12, delay: 0.8 };
-// v4 level curve: grows faster the higher the level
+// v4 level curve: grows faster the higher the level. v4.1: strength (and every weight) is counted ten times finer:
+// 50 at Lv1, +1.5 per level (197 at Lv99), +10 per STR point
 export function baseAt(lv) {
   const n = lv - 1;
-  return { hp: 250 + 20 * n + 0.9 * n * n, atk: 10 + 1.5 * n + 0.035 * n * n, def: 5 + 0.8 * n + 0.02 * n * n, str: 5 + Math.floor(n * 0.15), sta: 100 + Math.floor(n * 0.5) };
+  return { hp: 250 + 20 * n + 0.9 * n * n, atk: 10 + 1.5 * n + 0.035 * n * n, def: 5 + 0.8 * n + 0.02 * n * n, str: 50 + Math.floor(n * 1.5), sta: 100 + Math.floor(n * 0.5) };
 }
 export const levelScale = (lv) => 1 + 0.025 * (lv - 1);
-export const PER_POINT = { strAtk: 2, vitHp: 15, vitDef: 0.6, agiAspd: 0.005, dexPow: 0.01, dexWeak: 0.01, lukCrit: 0.002, lukMul: 0.005, lukDrop: 0.01 };
+export const PER_POINT = { strAtk: 2, strStr: 10, agiMove: 10, vitHp: 15, vitDef: 0.6, agiAspd: 0.005, dexPow: 0.01, dexWeak: 0.01, lukCrit: 0.002, lukMul: 0.005, lukDrop: 0.01 };
 
 export function newSave(name, app) {
   const gear = starterGear(app.weapon || 'sword');
   return {
-    v: 4, name: name || 'カイ', app, level: 1, exp: 0, cr: 120,
+    v: 5, name: name || 'カイ', app, level: 1, exp: 0, cr: 120,
     statPoints: 0, stats: { str: 0, agi: 0, dex: 0, vit: 0, luk: 0 }, skillPoints: 1, skills: baseSkills(), skillSet: [null, null, null, null],
     inv: { potion_s: 5, feather: 1 }, gear, equipped: { weapon: gear[0].uid, body: gear[1].uid, legs: gear[2].uid, shield: null, head: null, arms: null, hands: null },
     floor: 1, unlocked: 1, cleared: [], quests: {}, flags: {}, kills: {}, playTime: 0, chests: {}, beacons: {}, explored: {}, towers: {}, party: [], duelWins: 0, messages: [], kingdom: { renown: 0, codex: {} },
@@ -69,6 +70,8 @@ export function migrateSave(s) {
     if (spent > 0) s.flags.statRefund = spent;
     s.v = 4;
   }
+  // v4 -> v5 (v4.1): strength went from 5 to 50 at the start and every weight is ten times its old number (same balance)
+  if (s.v === 4) { for (const g of s.gear || []) if (g.weight != null) g.weight = Math.round(g.weight * 10); s.v = 5; }
   for (const k of STAT_IDS) if (s.stats[k] == null) s.stats[k] = 0;
   for (const g of s.gear || []) initGearV4(g);
   s.kingdom = s.kingdom || { renown: 0, codex: {} }; s.kingdom.codex = s.kingdom.codex || {};
@@ -92,7 +95,7 @@ export function computeStats(save, buffs = {}, hpRatio = 1) {
   let atk = B.atk + str * PER_POINT.strAtk * LS;
   let hp = B.hp + vit * PER_POINT.vitHp * LS;
   let def = B.def + vit * PER_POINT.vitDef * LS;
-  const strength = B.str + str;
+  const strength = B.str + str * PER_POINT.strStr;
   const own = { hp: Math.round(hp), atk: Math.round(atk), def: Math.round(def) }; // the character's own values (level + points), before gear
   const shieldItem = wt.shield ? equippedItem(save, 'shield') : null;
   const aff = { atkP: 0, aspd: 0, mspd: 0, hpP: 0, crit: 0, critDmg: 0, leech: 0, cdr: 0 };
@@ -110,10 +113,11 @@ export function computeStats(save, buffs = {}, hpRatio = 1) {
   // weight: carrying more than the strength allows slows everything down and keeps draining stamina
   const over = load > strength ? (load - strength) / load : 0;
   const ww = w ? gearWeight(w) : 0;
-  // weapon weight vs (strength + AGI): +-0 when equal; heavier weapon -> slower (1% per point, the smaller the gap the smaller
-  // the penalty, down to -30%); stronger -> faster, with no hard cap so AGI always helps (+5% at 10, +15% at 35, up to +30%)
-  const gap = strength + agi - ww;
-  const wMove = gap >= 0 ? 0.3 * (1 - Math.exp(-gap / 50)) : Math.max(-0.3, 0.01 * gap);
+  // weapon weight vs (strength + AGI, one AGI point counting as much as one STR point): +-0 when equal; heavier weapon -> slower
+  // (1% per 10, the smaller the gap the smaller the penalty, down to -30%); stronger -> faster, with no hard cap so AGI always
+  // helps (+5% at 100, +15% at 350, up to +30%)
+  const gap = strength + agi * PER_POINT.agiMove - ww;
+  const wMove = gap >= 0 ? 0.3 * (1 - Math.exp(-gap / 500)) : Math.max(-0.3, 0.001 * gap);
   const valor = pas.valor && hpRatio < 0.4 ? 0.2 : 0;
   const atkMul = 1 + pas.atkP + aff.atkP + (buffs.atk || 0) + valor + up.sharp * 0.03;
   const hpMul = 1 + pas.hpP + aff.hpP + (buffs.hpP || 0);
@@ -136,7 +140,7 @@ export function computeStats(save, buffs = {}, hpRatio = 1) {
     potion: 1 + pas.potion, regen: pas.regen, valor: pas.valor > 0,
     maxSta: Math.round(B.sta + (buffs.staMax || 0)), staRegen, staFull: STA.delay + (B.sta + (buffs.staMax || 0)) / staRegen,
     // stamina: attacks cost a little (more with a heavier weapon); overloaded, attacks cost at least half again and stamina drains
-    atkSta: (3 + ww * 0.25) * (over > 0 ? 1.5 + over : 1), staDrain: over > 0 ? 2 + over * 20 : 0,
+    atkSta: (3 + ww * 0.025) * (over > 0 ? 1.5 + over : 1), staDrain: over > 0 ? 2 + over * 20 : 0,
   };
 }
 // returns number of levels gained

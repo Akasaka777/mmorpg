@@ -46,8 +46,8 @@ export const SLOTS = ['weapon', 'shield', 'head', 'body', 'arms', 'hands', 'legs
 export const SLOT_LABEL = { weapon: '武器', shield: '盾', head: '頭', body: '胴体', arms: '腕', hands: '手', legs: '脚' };
 const SLOT_W = { head: 0.16, body: 0.36, arms: 0.12, hands: 0.1, legs: 0.18, shield: 0.12 };
 // v4: weight (compared with the player's strength), durability (0 = the item breaks and is lost) and upgrade parameters
-export const WEAPON_WEIGHT = { dagger: 2, rapier: 3, sword: 5, katana: 6, mace: 8, spear: 9, great: 13 };
-export const ARMOR_WEIGHT = { head: 2, body: 5, arms: 2, hands: 1, legs: 3, shield: 4 };
+export const WEAPON_WEIGHT = { dagger: 20, rapier: 30, sword: 50, katana: 60, mace: 80, spear: 90, great: 130 }; // v4.1: x10 (strength 5 -> 50)
+export const ARMOR_WEIGHT = { head: 20, body: 50, arms: 20, hands: 10, legs: 30, shield: 40 };
 export const UP_IDS = ['sharp', 'speed', 'acc', 'heavy', 'sturdy'];
 export const UP_DEFS = {
   sharp: { label: '鋭さ', desc: '通常攻撃・ソードスキルのダメージ上昇', fmt: (n, w) => (w ? `攻撃力 +${n * 10}%` : `ダメージ +${n * 3}%`) },
@@ -57,10 +57,10 @@ export const UP_DEFS = {
   sturdy: { label: '丈夫さ', desc: '耐久力の上昇', fmt: (n) => `耐久力 +${n * 15}%` },
 };
 export function upOf(it) { return it.up || {}; }
-export function gearWeight(it) { return it.weight != null ? it.weight : it.slot === 'weapon' ? WEAPON_WEIGHT[it.wtype] || 5 : ARMOR_WEIGHT[it.slot] || 2; }
+export function gearWeight(it) { return it.weight != null ? it.weight : it.slot === 'weapon' ? WEAPON_WEIGHT[it.wtype] || 50 : ARMOR_WEIGHT[it.slot] || 20; }
 export function maxDurOf(it) { return Math.round((it.durBase || 200) * (1 + (upOf(it).sturdy || 0) * 0.15)); }
 function baseDur(slot, gf) { return Math.round((slot === 'weapon' ? 900 : 500) + gf * (slot === 'weapon' ? 80 : 40)); }
-function weightOf(slot, wtype, gf, rarity) { const b = slot === 'weapon' ? WEAPON_WEIGHT[wtype] || 5 : ARMOR_WEIGHT[slot] || 2; return Math.max(1, Math.round(b * (1 + 0.04 * (gf - 1)) * (1 - rarity * 0.03))); }
+function weightOf(slot, wtype, gf, rarity) { const b = slot === 'weapon' ? WEAPON_WEIGHT[wtype] || 50 : ARMOR_WEIGHT[slot] || 20; return Math.max(1, Math.round(b * (1 + 0.04 * (gf - 1)) * (1 - rarity * 0.03))); }
 // older items (before v4) get weight, durability and their +N as upgrade parameters
 export function initGearV4(g) {
   if (!g) return g;
@@ -128,13 +128,13 @@ export function genEquipment(floor, slot, rarity, rng = new RNG(Math.random() * 
 }
 export function starterGear(wtype = 'sword') {
   const names = { sword: '旅立ちの片手剣', dagger: '旅立ちの短剣', great: '旅立ちの両手剣', katana: '旅立ちの刀', rapier: '旅立ちの細剣', mace: '旅立ちの片手棍', spear: '旅立ちの槍' };
-  // light starter kit: weapon + coat + boots weigh at most 5 (the starting strength)
-  const ww = Math.min(3, Math.max(1, Math.round((WEAPON_WEIGHT[wtype] || 5) * 0.35)));
+  // light starter kit: weapon + coat + boots weigh at most 50 (the starting strength)
+  const ww = Math.min(30, Math.max(10, Math.round((WEAPON_WEIGHT[wtype] || 50) * 0.35)));
   const d = (it) => { it.up = {}; it.dur = it.durBase; return it; };
   return [
     d({ uid: newUid(), slot: 'weapon', wtype, name: names[wtype] || names.sword, rarity: 0, floor: 1, tier: 1, plus: 0, atk: Math.round(7 * WEAPON_TYPES[wtype].mul / (wtype === 'dagger' ? 0.85 : 1)), affixes: [], value: 20, weight: ww, durBase: baseDur('weapon', 1) }),
-    d({ uid: newUid(), slot: 'body', name: '旅人の外套', rarity: 0, floor: 1, tier: 1, plus: 0, def: 3, hp: 10, affixes: [], value: 15, weight: 1, durBase: baseDur('body', 1) }),
-    d({ uid: newUid(), slot: 'legs', name: '革のブーツ', rarity: 0, floor: 1, tier: 1, plus: 0, def: 1, hp: 4, affixes: [], value: 10, weight: 1, durBase: baseDur('legs', 1) }),
+    d({ uid: newUid(), slot: 'body', name: '旅人の外套', rarity: 0, floor: 1, tier: 1, plus: 0, def: 3, hp: 10, affixes: [], value: 15, weight: 10, durBase: baseDur('body', 1) }),
+    d({ uid: newUid(), slot: 'legs', name: '革のブーツ', rarity: 0, floor: 1, tier: 1, plus: 0, def: 1, hp: 4, affixes: [], value: 10, weight: 10, durBase: baseDur('legs', 1) }),
   ];
 }
 export function gearMain(item) {

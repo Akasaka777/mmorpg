@@ -490,7 +490,7 @@ const out = process.argv[2] || '.';
   const sa = await ev(() => { const g = window.__AG.game, P = g.player, s = g.save; const m0 = P.stats.strength; s.statPoints++; window.__AG.ui.menus.openPopup('player', true); document.querySelector('[data-alloc="str"]').click(); const m1 = P.stats.strength; const ids = [...document.querySelectorAll('[data-alloc]')].map((b) => b.dataset.alloc); window.__AG.ui.menus.close();
     const mig = window.__dbg.lvl.migrateSave({ v: 3, level: 5, exp: 0, statPoints: 2, stats: { atk: 4, aspd: 2, mspd: 0, hp: 3, sta: 1 }, skills: { core: 1 }, gear: [{ uid: 'x', slot: 'weapon', wtype: 'great', floor: 2, rarity: 1, plus: 3, atk: 30, affixes: [] }], equipped: { weapon: 'x' }, inv: {}, flags: {} });
     const G = mig.gear[0]; return { m0, m1, ids, pts: mig.statPoints, st: mig.stats, refund: mig.flags.statRefund, v: mig.v, gear: { w: G.weight, dur: G.dur, sharp: G.up.sharp }, renown: mig.kingdom && mig.kingdom.renown }; });
-  ok('v4 five attributes (STR raises strength by 1); v3 saves get every point back and gear gets weight / durability / sharpness', sa.m1 === sa.m0 + 1 && sa.ids.join() === 'str,agi,dex,vit,luk' && sa.pts === 12 && sa.refund === 10 && sa.v === 4 && Object.values(sa.st).every((v) => v === 0) && sa.gear.w > 5 && sa.gear.dur > 100 && sa.gear.sharp === 3 && sa.renown === 0, JSON.stringify(sa));
+  ok('v4 five attributes (v4.1: STR raises strength by 10); v3 saves get every point back and gear gets weight / durability / sharpness', sa.m1 === sa.m0 + 10 && sa.ids.join() === 'str,agi,dex,vit,luk' && sa.pts === 12 && sa.refund === 10 && sa.v === 5 && Object.values(sa.st).every((v) => v === 0) && sa.gear.w > 50 && sa.gear.dur > 100 && sa.gear.sharp === 3 && sa.renown === 0, JSON.stringify(sa));
   // --- v4 base values, crit (multiplier + power on top), weak points, attack stamina, weight / overload, durability, heavy
   const v4 = await ev(() => {
     const L = window.__dbg.lvl, g = window.__AG.game, P = g.player, res = {};
@@ -504,16 +504,23 @@ const out = process.argv[2] || '.';
     const O = L.computeStats(h); h.stats.str = 100; const F = L.computeStats(h);
     res.over = { over: O.over, ms: [O.moveSpeed, F.moveSpeed], as: [O.aspd, F.aspd], drain: [O.staDrain, F.staDrain], cost: [O.atkSta, F.atkSta], wm: [O.wMove, F.wMove] };
     // (strength + AGI) equal to the weapon's weight -> no change; heavier strength -> faster
-    const e = L.newSave('t', { weapon: 'sword' }); e.gear[0].weight = 12; const ww = 12; e.stats.str = Math.max(0, ww - L.computeStats(e).strength); res.even = L.computeStats(e).wMove;
+    const e = L.newSave('t', { weapon: 'sword' }); e.gear[0].weight = 150; const ww = 150; e.stats.str = Math.max(0, (ww - L.computeStats(e).strength) / 10); res.even = L.computeStats(e).wMove;
+    // v4.1: strength 50 at Lv1 (+1.5 a level, +10 per STR point); one AGI point counts as much as one STR point against the weapon
+    const a = L.newSave('t', { weapon: 'sword' }); a.gear[0].weight = 150; a.stats.agi = 10; res.agiEven = L.computeStats(a).wMove; a.stats.agi = 20; res.agiUp = L.computeStats(a).wMove;
+    const top = L.newSave('t', { weapon: 'sword' }); top.level = 99; res.s99 = L.computeStats(top).strength; top.stats.str = 100; res.s99s = L.computeStats(top).strength;
+    res.wt = [L.genEquipment(1, 'weapon', 0, undefined, 'sword').weight, L.genEquipment(1, 'weapon', 0, undefined, 'great').weight, L.genEquipment(1, 'body', 0).weight];
+    const old = L.migrateSave({ v: 4, level: 1, exp: 0, statPoints: 0, stats: { str: 0, agi: 0, dex: 0, vit: 0, luk: 0 }, skills: { core: 1 }, gear: [{ uid: 'q', slot: 'weapon', wtype: 'sword', floor: 1, rarity: 0, plus: 0, atk: 9, affixes: [], weight: 5, durBase: 980, dur: 980, up: {} }], equipped: { weapon: 'q' }, inv: {}, flags: {} });
+    res.mig = [old.v, old.gear[0].weight, L.migrateSave(old).gear[0].weight];
     // attacks cost stamina
     g.godMode = false; P.sta = P.stats.maxSta; const s0 = P.sta; P.state = 'move'; P.startAttack(0); res.atkCost = +(s0 - P.sta).toFixed(2); res.atkSta = +P.stats.atkSta.toFixed(2);
     P.anim.stop(); P.state = 'move'; P.sta = P.stats.maxSta;
     return res;
   });
-  ok('v4 base values: HP 250 / strength 5 / stamina 100 / crit 5% x1.5 +1.5 / parry 220ms / guard 70% / 4-hit combo', v4.base.hp >= 250 && v4.base.str === 5 && v4.base.sta === 100 && Math.abs(v4.base.crit - 0.05) < 1e-6 && v4.base.cm === 1.5 && v4.base.cp === 1.5 && v4.base.parry === 220 && Math.abs(v4.base.guard - 0.7) < 1e-6 && v4.base.combo === 4 && v4.base.load <= 5, JSON.stringify(v4.base));
+  ok('v4 base values: HP 250 / strength 50 (v4.1) / stamina 100 / crit 5% x1.5 +1.5 / parry 220ms / guard 70% / 4-hit combo', v4.base.hp >= 250 && v4.base.str === 50 && v4.base.sta === 100 && Math.abs(v4.base.crit - 0.05) < 1e-6 && v4.base.cm === 1.5 && v4.base.cp === 1.5 && v4.base.parry === 220 && Math.abs(v4.base.guard - 0.7) < 1e-6 && v4.base.combo === 4 && v4.base.load <= 50, JSON.stringify(v4.base));
   ok('v4 growth speeds up at higher levels', v4.grow[2] - v4.grow[1] > v4.grow[1] - v4.grow[0] && v4.grow[5] - v4.grow[4] > v4.grow[4] - v4.grow[3], JSON.stringify(v4.grow));
   ok('v4 overload (gear heavier than strength): slower moves and attacks, stamina drains, attacks cost 1.5x+', v4.over.over > 0 && v4.over.ms[0] < v4.over.ms[1] && v4.over.as[0] < v4.over.as[1] && v4.over.drain[0] > 0 && v4.over.drain[1] === 0 && v4.over.cost[0] >= v4.over.cost[1] * 1.5 && v4.over.wm[1] > v4.over.wm[0], JSON.stringify(v4.over));
   ok('v4 weapon weight = strength + AGI -> movement +-0', Math.abs(v4.even) < 1e-9, String(v4.even));
+  ok('v4.1 strength x10: 50 at Lv1, 197 at Lv99, +10 per STR point, AGI counts the same; weights x10, older saves x10 once', Math.abs(v4.agiEven) < 1e-9 && v4.agiUp > 0 && v4.s99 === 197 && v4.s99s === 1197 && v4.wt[0] === 50 && v4.wt[1] === 130 && v4.wt[2] === 50 && v4.mig.join() === '5,50,50', JSON.stringify({ agi: [v4.agiEven, v4.agiUp], s99: [v4.s99, v4.s99s], wt: v4.wt, mig: v4.mig }));
   ok('v4 attacks use a little stamina', v4.atkCost > 0 && v4.atkCost < 10 && Math.abs(v4.atkCost - v4.atkSta) < 0.01, JSON.stringify(v4));
   const v4b = await ev(() => {
     const g = window.__AG.game, P = g.player, res = {}; g.godMode = false;

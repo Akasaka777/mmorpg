@@ -550,7 +550,7 @@ export class Menus {
     else body = `<div class="card"><h3>セーブ</h3><p style="color:var(--sub)">街に入る・クエスト報告・ボス撃破・宿屋・安息の結晶・階の移動で自動セーブされます。</p><button class="btn" data-save>今すぐセーブ</button></div>
       <div class="card"><h3>書き出し・読み込み</h3><p style="color:var(--sub)">新しいバージョンを別のフォルダに展開したときなど、進行状況を引き継ぐためにセーブデータをファイルに書き出せます。</p><div class="acts"><button class="btn sub" data-export>ファイルに書き出す</button> <button class="btn sub" data-import>ファイルから読み込む</button></div><input type="file" id="svFile" accept=".json,application/json" style="display:none"></div>
       <div class="card"><h3>セーブデータの削除</h3><p style="color:var(--sub)">セーブデータを削除してタイトルに戻ります。元に戻せません。</p><button class="btn red" data-delsave>セーブデータを削除する</button></div>
-      <div class="card"><h3>保存場所</h3><p style="color:var(--sub)">${window.agNative ? 'デスクトップ版では、ゲームを展開したフォルダ内の <b>userdata</b> フォルダに保存されます。フォルダごと削除するとセーブデータも消えます。' : 'ブラウザ版では、このブラウザのサイトデータ（localStorage）に保存されます。'}</p><p>Ars Gladii v${window.AG_VERSION || '4.0.1'}</p></div>`;
+      <div class="card"><h3>保存場所</h3><p style="color:var(--sub)">${window.agNative ? 'デスクトップ版では、ゲームを展開したフォルダ内の <b>userdata</b> フォルダに保存されます。フォルダごと削除するとセーブデータも消えます。' : 'ブラウザ版では、このブラウザのサイトデータ（localStorage）に保存されます。'}</p><p>Ars Gladii v${window.AG_VERSION || '4.1.0'}</p></div>`;
     void st;
     return { title: 'System　システム', tabs: [['settings', '設定'], ['controls', '操作'], ['dev', '開発者モード'], ['data', 'データ']], cur: t, onTab: (k) => { this.sysTab = k; }, body };
   }
@@ -643,7 +643,7 @@ export class Menus {
     return `<div class="cols"><div class="col" style="flex:0.9"><div class="card" style="display:flex;gap:14px;align-items:center"><img src="${this.ui.portrait('player')}" style="width:calc(var(--u)*120);height:calc(var(--u)*120)"><div><div style="font-size:calc(var(--u)*22);font-weight:900">${esc(s.name)}</div><div style="color:var(--gold);font-weight:800">Lv ${s.level}${s.level >= MAX_LEVEL ? ' (MAX)' : ''}</div><div style="color:var(--sub)">${s.level >= MAX_LEVEL ? 'EXP ―（最大レベル）' : `EXP ${fmt(s.exp)} / ${fmt(expToNext(s.level))}`}</div><div style="color:var(--sub)">プレイ時間 ${Math.floor(s.playTime / 3600)}時間${Math.floor(s.playTime / 60) % 60}分</div><div style="color:var(--gold)">✦ ${fmt(s.cr)} クラウン</div></div></div>
       <div class="card"><h3>能力値</h3>${derived.map(([k, v, disp]) => `<div class="kv"><span>${k}</span><b>${disp ?? v}${prev && prev[k] !== undefined && prev[k] !== v ? ` <span class="up">(${prev[k]}→)</span>` : ''}</b></div>`).join('')}</div></div>
       <div class="col"><div class="card"><h3>キャラクター強化</h3><div class="pts">ステータスポイント <b>${s.statPoints}</b></div>${alloc}
-      <div style="margin-top:12px;color:var(--sub);font-size:calc(var(--u)*12.5)">レベルアップごとに3ポイント獲得（各能力の上限は${STAT_CAP}pt）。装備の重さの合計が筋力を超えると、移動・攻撃が遅くなり、スタミナが減り続けます。${S.over > 0 ? `<br><b style="color:#ff8a6a">現在 重量超過（${S.load} / ${S.strength}）</b>` : ''}</div>
+      <div style="margin-top:12px;color:var(--sub);font-size:calc(var(--u)*12.5)">レベルアップごとに3ポイント獲得（各能力の上限は${STAT_CAP}pt）。装備の重さの合計が筋力を超えると、移動・攻撃が遅くなり、スタミナが減り続けます。武器の重さより「筋力＋敏捷×10」が大きいほど速く動けます。${S.over > 0 ? `<br><b style="color:#ff8a6a">現在 重量超過（${S.load} / ${S.strength}）</b>` : ''}</div>
       <div style="margin-top:10px"><button class="btn small sub" data-reset>振り直す（${fmt(this.resetCost())} クラウン）</button></div></div></div></div>`;
   }
   resetCost() { return 50 * this.s.level; }
