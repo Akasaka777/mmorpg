@@ -110,16 +110,20 @@ export function computeStats(save, buffs = {}, hpRatio = 1) {
   // weight: carrying more than the strength allows slows everything down and keeps draining stamina
   const over = load > strength ? (load - strength) / load : 0;
   const ww = w ? gearWeight(w) : 0;
-  const wMove = Math.max(-0.3, Math.min(0.2, 0.01 * (strength + agi - ww))); // weapon weight vs (strength + AGI): +-0 when equal
+  // weapon weight vs (strength + AGI): +-0 when equal; heavier weapon -> slower (1% per point, the smaller the gap the smaller
+  // the penalty, down to -30%); stronger -> faster, with no hard cap so AGI always helps (+5% at 10, +15% at 35, up to +30%)
+  const gap = strength + agi - ww;
+  const wMove = gap >= 0 ? 0.3 * (1 - Math.exp(-gap / 50)) : Math.max(-0.3, 0.01 * gap);
   const valor = pas.valor && hpRatio < 0.4 ? 0.2 : 0;
   const atkMul = 1 + pas.atkP + aff.atkP + (buffs.atk || 0) + valor + up.sharp * 0.03;
   const hpMul = 1 + pas.hpP + aff.hpP + (buffs.hpP || 0);
-  const aspd = Math.min(2.4, (1 + agi * PER_POINT.agiAspd + pas.aspd + aff.aspd + (buffs.aspd || 0) + up.speed * 0.03) * wt.speed * (1 - Math.min(0.5, over * 1.2)));
+  const aspdRaw = Math.min(2.4, (1 + agi * PER_POINT.agiAspd + pas.aspd + aff.aspd + (buffs.aspd || 0) + up.speed * 0.03) * wt.speed);
+  const aspd = aspdRaw * (1 - Math.min(0.5, over * 1.2));
   const mspd = Math.max(0.35, Math.min(1.6, (1 + pas.mspd + aff.mspd + wMove) * (1 - Math.min(0.6, over * 1.5))));
   const staRegen = STA.regen * (1 + (buffs.staRegen || 0));
   return {
     level: lv, atk: Math.round(atk * atkMul), maxHp: Math.round(hp * hpMul), def: Math.round(def), own, strength, load: Math.round(load * 10) / 10, over, wMove,
-    aspd, skillSpd: 1 + agi * PER_POINT.agiAspd + up.speed * 0.03, mspd, moveSpeed: 6.0 * mspd,
+    aspd, skillSpd: Math.min(1.5, 1 + (aspdRaw - 1) * 0.6) * (1 - Math.min(0.5, over * 1.2)), mspd, moveSpeed: 6.0 * mspd,
     crit: Math.min(0.85, 0.05 + luk * PER_POINT.lukCrit + pas.crit + aff.crit + (wt.crit || 0) + up.acc * 0.02),
     critMul: 1.5 + luk * PER_POINT.lukMul + up.acc * 0.05,
     critPow: 1.5 + dex * PER_POINT.dexPow + pas.critDmg + aff.critDmg + (wt.critDmg || 0),

@@ -526,6 +526,9 @@ const out = process.argv[2] || '.';
     res.weak = S.weak; res.expect = S.critMul + (S.critPow - 1);
     // heavy: interrupt an attack wind-up and crack the defence
     e.state = 'windup'; e.cur = { windup: 1 }; S.interrupt = 1; S.defBreak = 1; Math.random = () => 0.1; P.dealDamage(e, { mul: 1, noWear: true }); Math.random = rnd; res.inter = e.state; res.brk = e.defBreakT; e.staggerT = 0; e.state = 'chase'; e.defBreakT = 0; P.recompute();
+    // ...but never through invulnerability, and never a guardian's leap / teleport / enrage or its swing once it has started
+    e.state = 'windup'; e.cur = { windup: 1 }; e.poiseAcc = -1e3; e.invulnT = 5; S.interrupt = 1; S.defBreak = 1; Math.random = () => 0.1; P.dealDamage(e, { mul: 1, noWear: true }); Math.random = rnd; res.invul = [e.state, e.defBreakT > 0]; e.invulnT = 0; e.poiseAcc = 0; e.state = 'chase'; e.defBreakT = 0; P.recompute();
+    res.can = [P.canInterrupt({ state: 'windup', isBoss: true, cur: { special: 'leap' } }), P.canInterrupt({ state: 'windup', isBoss: true, tp: true, cur: {} }), P.canInterrupt({ state: 'windup', isBoss: true, cur: { _enrage: true } }), P.canInterrupt({ state: 'active', isBoss: true, cur: {} }), P.canInterrupt({ state: 'windup', isBoss: true, cur: {} }), P.canInterrupt({ state: 'active', cur: {} })];
     // durability: a swing wears the weapon; at 0 the item breaks and is lost; the smith repairs
     const w = P.stats.weapon; const d0 = w.dur; P.swingId = (P.swingId || 0) + 1; P.wearSwing(); P.wearSwing(); res.wear = d0 - w.dur;
     const it = window.__dbg.gearSlot('hands', 1); it.dur = 1; const n0 = g.save.gear.length; P.wear(it, 1); res.broke = { gone: !g.save.gear.includes(it), eq: g.save.equipped.hands, n: n0 - g.save.gear.length };
@@ -535,6 +538,21 @@ const out = process.argv[2] || '.';
   });
   ok('v4 crit = x1.5 + (1.5-1) x attack (about x2.0); hits from behind deal the weak-point bonus', !v4b.none && Math.abs(v4b.crit / v4b.front - v4b.expect) < 0.06 && Math.abs(v4b.back / v4b.front - v4b.weak) < 0.06, JSON.stringify(v4b));
   ok('v4 heavy: interrupts a wind-up and breaks defence', v4b.inter === 'stagger' && v4b.brk > 0, JSON.stringify(v4b));
+  ok('v4.0.1 heavy never goes through invulnerability or a guardian leap / teleport / enrage', v4b.invul[0] === 'windup' && !v4b.invul[1] && v4b.can.join() === 'false,false,false,false,true,true', JSON.stringify({ invul: v4b.invul, can: v4b.can }));
+  const v41 = await ev(() => {
+    const L = window.__dbg.lvl, g = window.__AG.game, P = g.player, res = {};
+    // sword skills follow the attack speed again (weapon type, passives, tonics), as before v4
+    const sp = (wt, buff) => { const x = L.newSave('t', { weapon: wt }); return L.computeStats(x, buff ? { aspd: 0.2 } : {}).skillSpd; };
+    res.sp = [sp('dagger'), sp('great'), sp('sword'), sp('sword', true)];
+    // durability lasts: a floor-1 weapon takes 900+ landed swings; v4.0.0 items keep their wear ratio on the new maximum
+    res.dur = L.genEquipment(1, 'weapon', 0, undefined, 'sword').durBase;
+    const old = { uid: 'o', slot: 'weapon', wtype: 'sword', floor: 3, rarity: 1, plus: 2, atk: 20, affixes: [], weight: 5, durBase: 340, dur: 170, up: { sharp: 2 } };
+    const m = L.migrateSave({ v: 4, level: 5, exp: 0, statPoints: 0, stats: { str: 0, agi: 0, dex: 0, vit: 0, luk: 0 }, skills: { core: 1 }, gear: [old], equipped: { weapon: 'o' }, inv: {}, flags: {} });
+    const G = m.gear[0]; res.mig = [G.durBase, G.dur, L.maxDurOf(G)];
+    // worn gear shows on the HUD
+    const w = P.stats.weapon; const d0 = w.dur; w.dur = Math.floor(L.maxDurOf(w) * 0.08); return new Promise((r) => setTimeout(() => { res.hud = document.querySelector('#hBuffs').textContent; w.dur = d0; w.warned = 0; r(res); }, 400));
+  });
+  ok('v4.0.1 skill speed follows weapon type and attack-speed buffs; durability raised (old items keep their ratio); worn gear on the HUD', v41.sp[0] > v41.sp[2] && v41.sp[1] < v41.sp[2] && v41.sp[3] > v41.sp[2] && v41.dur >= 900 && v41.mig[0] > 340 && Math.abs(v41.mig[1] / v41.mig[2] - 0.5) < 0.01 && /武器 耐久\d+%/.test(v41.hud), JSON.stringify(v41));
   ok('v4 durability: swings wear the weapon (once per swing), 0 = broken and lost, the smith repairs', v4b.wear === 1 && v4b.broke.gone && !v4b.broke.eq && v4b.broke.n === 1 && v4b.rep0 && v4b.rep[0] === v4b.rep[1], JSON.stringify(v4b));
   // --- v2.9 kingdom roles: the royal clerk (bounties, renown, monster records), food stalls, the coach line
   const kn = await ev(() => { const g = window.__AG.game, A = g.area, H = A.heightAt; const spread = (x, z, r) => { let lo = 1e9, hi = -1e9; for (let k = 0; k < 9; k++) { const a = k * Math.PI / 4, rr = k === 8 ? 0 : r; const y = H(x + Math.cos(a) * rr, z + Math.sin(a) * rr); lo = Math.min(lo, y); hi = Math.max(hi, y); } return hi - lo; };

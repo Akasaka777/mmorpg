@@ -309,12 +309,12 @@ export class Menus {
     let detail = '<div class="card"><h3>装備の入手</h3><p style="color:var(--sub)">装備品は各層の迷宮塔の守護者（ボス）だけが落とす。上の層ほど希少な品が出やすい。</p></div>';
     if (sel) {
       const tmp = { ...s, equipped: { ...s.equipped, [slot]: sel.uid } }; const after = computeStats(tmp, this.p.buffValues());
-      const cmp = (label, a, b, f = (v) => v) => `<div class="kv"><span>${label}</span><b>${f(a)}${a !== b ? ` → <span class="${b > a ? 'up' : 'dn'}">${f(b)}</span>` : ''}</b></div>`;
+      const cmp = (label, a, b, f = (v) => v, lessIsBetter = false) => `<div class="kv"><span>${label}</span><b>${f(a)}${a !== b ? ` → <span class="${(b > a) !== lessIsBetter ? 'up' : 'dn'}">${f(b)}</span>` : ''}</b></div>`;
       const w = sel.wtype && WEAPON_TYPES[sel.wtype];
       detail = `<div class="card"><h3 class="rar${sel.rarity}">${esc(sel.name)}${sel.plus ? ` +${sel.plus}` : ''}</h3><div style="color:var(--sub);margin-bottom:6px">${RARITY[sel.rarity].name} / ${slotName[sel.slot]}${w ? ' / ' + w.label : ''}　第${sel.floor}層</div>
         <div style="margin-bottom:8px">${gearLine(sel)}</div>${w ? `<div class="wt">速度×${w.speed}　射程${w.range}m　威力×${w.mul}${w.shield ? '' : '　<b>両手武器（盾不可）</b>'}</div>` : ''}
         ${upLine(sel) ? `<div class="wt">強化：${upLine(sel)}</div>` : ''}
-        <h3 style="margin-top:10px">装備した場合</h3>${cmp('攻撃力', S.atk, after.atk)}${cmp('防御力', S.def, after.def)}${cmp('最大HP', S.maxHp, after.maxHp)}${cmp('攻撃速度', Math.round(S.aspd * 100), Math.round(after.aspd * 100), (v) => v + '%')}${cmp('ガード軽減', Math.round(S.guard * 100), Math.round(after.guard * 100), (v) => v + '%')}${cmp('移動速度', Math.round(S.moveSpeed * 10) / 10, Math.round(after.moveSpeed * 10) / 10, (v) => v + ' m/s')}${cmp('装備重量', S.load, after.load)}${after.over > 0 ? `<div class="warn">重量超過（${after.load} / 筋力 ${after.strength}）：移動・攻撃が遅くなり、スタミナが減り続けます。</div>` : ''}
+        <h3 style="margin-top:10px">装備した場合</h3>${cmp('攻撃力', S.atk, after.atk)}${cmp('防御力', S.def, after.def)}${cmp('最大HP', S.maxHp, after.maxHp)}${cmp('攻撃速度', Math.round(S.aspd * 100), Math.round(after.aspd * 100), (v) => v + '%')}${cmp('ガード軽減', Math.round(S.guard * 100), Math.round(after.guard * 100), (v) => v + '%')}${cmp('移動速度', Math.round(S.moveSpeed * 10) / 10, Math.round(after.moveSpeed * 10) / 10, (v) => v + ' m/s')}${cmp('装備重量', S.load, after.load, undefined, true)}${after.over > 0 ? `<div class="warn">重量超過（${after.load} / 筋力 ${after.strength}）：移動・攻撃が遅くなり、スタミナが減り続けます。</div>` : ''}
         <div style="margin-top:10px">${eqUid === sel.uid ? (slot === 'weapon' ? '<span style="color:var(--sub)">装備中</span>' : '<button class="btn sub small" data-unequip>外す</button>') : `<button class="btn small" data-equip="${sel.uid}">装備する</button>`}</div></div>`;
       if (slot === 'shield' && TWO_HANDED(wt)) detail += '<div class="warn">両手武器を装備中のため、盾の効果は無効です。</div>';
     }
@@ -550,7 +550,7 @@ export class Menus {
     else body = `<div class="card"><h3>セーブ</h3><p style="color:var(--sub)">街に入る・クエスト報告・ボス撃破・宿屋・安息の結晶・階の移動で自動セーブされます。</p><button class="btn" data-save>今すぐセーブ</button></div>
       <div class="card"><h3>書き出し・読み込み</h3><p style="color:var(--sub)">新しいバージョンを別のフォルダに展開したときなど、進行状況を引き継ぐためにセーブデータをファイルに書き出せます。</p><div class="acts"><button class="btn sub" data-export>ファイルに書き出す</button> <button class="btn sub" data-import>ファイルから読み込む</button></div><input type="file" id="svFile" accept=".json,application/json" style="display:none"></div>
       <div class="card"><h3>セーブデータの削除</h3><p style="color:var(--sub)">セーブデータを削除してタイトルに戻ります。元に戻せません。</p><button class="btn red" data-delsave>セーブデータを削除する</button></div>
-      <div class="card"><h3>保存場所</h3><p style="color:var(--sub)">${window.agNative ? 'デスクトップ版では、ゲームを展開したフォルダ内の <b>userdata</b> フォルダに保存されます。フォルダごと削除するとセーブデータも消えます。' : 'ブラウザ版では、このブラウザのサイトデータ（localStorage）に保存されます。'}</p><p>Ars Gladii v${window.AG_VERSION || '4.0.0'}</p></div>`;
+      <div class="card"><h3>保存場所</h3><p style="color:var(--sub)">${window.agNative ? 'デスクトップ版では、ゲームを展開したフォルダ内の <b>userdata</b> フォルダに保存されます。フォルダごと削除するとセーブデータも消えます。' : 'ブラウザ版では、このブラウザのサイトデータ（localStorage）に保存されます。'}</p><p>Ars Gladii v${window.AG_VERSION || '4.0.1'}</p></div>`;
     void st;
     return { title: 'System　システム', tabs: [['settings', '設定'], ['controls', '操作'], ['dev', '開発者モード'], ['data', 'データ']], cur: t, onTab: (k) => { this.sysTab = k; }, body };
   }
@@ -745,8 +745,8 @@ export class Menus {
       this.ui.toast(`${it.name} を +${it.plus} に強化した！ ${UP_DEFS[id].label}が上がった`, 'good'); g.questCheckCollect(); g.saveGame(); this.openSmith();
     });
     this.bind('[data-repair]', (d) => {
-      const it = s.gear.find((x) => x.uid === d.repair); const c = repairCost(it); if (!it || c <= 0 || s.cr < c) return;
-      s.cr -= c; it.dur = maxDurOf(it); it.warned = false; this.p.recompute(); this.ui.audio.play('anvil');
+      const it = s.gear.find((x) => x.uid === d.repair); if (!it) return; const c = repairCost(it); if (c <= 0 || s.cr < c) return;
+      s.cr -= c; it.dur = maxDurOf(it); it.warned = 0; this.p.recompute(); this.ui.audio.play('anvil');
       this.ui.toast(`${it.name} を修理した`, 'good'); g.saveGame(); this.openSmith();
     });
   }

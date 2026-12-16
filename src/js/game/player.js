@@ -75,6 +75,7 @@ export class Player extends Actor {
   skillReady(s) { return s && this.save.skills[s.id] > 0 && artUsable(s, this.stats.wtype, this.stats.hasShield) && !(this.cd[s.id] > 0); }
   update(dt, input) {
     const g = this.game, S = this.stats;
+    if (this.lookDirty && (this.state === 'move' || this.state === 'guard' || this.dead)) { this.lookDirty = false; this.refreshLook(); this.refreshTrail(); }
     for (const k in this.cd) this.cd[k] = Math.max(0, this.cd[k] - dt);
     for (const k in this.buffs) { const b = this.buffs[k]; if (b.t > 0) { b.t -= dt; if (b.t <= 0) { delete this.buffs[k]; this.recompute(); } } }
     this.parryT = Math.max(0, this.parryT - dt); this.parryCd = Math.max(0, this.parryCd - dt); this.dodgeCd = Math.max(0, this.dodgeCd - dt);
@@ -240,7 +241,7 @@ export class Player extends Actor {
       if (t) { const bx = t.x - t.dirX() * (t.radius + 1.0), bz = t.z - t.dirZ() * (t.radius + 1.0); g.addGhost(afterimage3D(g.world, this.model, 0x9a7aff, 0.4)); const [rx, rz] = g.area.col.resolve(bx, bz, this.radius, this.y); this.x = rx; this.z = rz; this.face = this.angleTo(t); g.fx.deathMotes(new THREE.Vector3(this.x, this.y + 0.8, this.z), '#c9a0ff', 16); this.counterT = Math.max(this.counterT, 0.6); }
     } else this.autoAim(s.kind === 'thrust' ? 9 : 6);
     this.useSta(S.atkSta * 2, 0.8);
-    const sp = Math.min(1.5, (1 + (S.skillSpd - 1) * 0.8) * (1 - Math.min(0.5, S.over * 1.2)));
+    const sp = S.skillSpd;
     g.fx.burst(new THREE.Vector3(this.x, this.y + 1, this.z), { n: 14, color: '#9fd8ff', speed: 4, size: 0.2, frame: 5, gravity: -2, life: 0.5 });
     g.audio.play('art'); g.ui.artName(s.name);
     if (s.kind === 'warcry') { this.buffs.atk = { amount: 0.3, t: 12, name: '鼓舞' }; this.buffs.aspd = { amount: 0.1, t: 12, name: '鼓舞' }; this.recompute(); g.fx.ring(new THREE.Vector3(this.x, this.y, this.z), { color: '#ff9a5a', r0: 0.5, r1: 6, life: 0.6 }); g.audio.play('roar', { rate: 1.6, vol: 0.5 }); }
@@ -297,8 +298,9 @@ export class Player extends Actor {
     const behind = Math.abs(wrapAngle(Math.atan2(this.x - e.x, this.z - e.z) - e.face)) > 2.1;
     const weak = e.staggerT > 0 || behind; if (weak) dmg *= S.weak;
     // heavy weapons: a chance to knock the foe's attack aside, and to crack its defence for a while
-    if (!e.dead && (e.state === 'windup' || e.state === 'active') && Math.random() < S.interrupt) this.interruptFoe(e);
-    if (!e.dead && Math.random() < S.defBreak && !(e.defBreakT > 0)) { e.defBreakT = 10; g.popText(e, '防御破壊', 'break', 1.3); }
+    const shut = e.dead || e.invulnT > 0 || e.state === 'dormant';
+    if (!shut && this.canInterrupt(e) && Math.random() < S.interrupt * (e.isBoss ? 0.5 : 1)) this.interruptFoe(e);
+    if (!shut && Math.random() < S.defBreak && !(e.defBreakT > 0)) { e.defBreakT = 10; g.popText(e, '防御破壊', 'break', 1.3); }
     const eDef = e.defBreakT > 0 ? e.def * 0.7 : e.def;
     dmg = Math.max(1, Math.round(mitigate(dmg, eDef, S.level)));
     const dir = [e.x - this.x, e.z - this.z]; const l = Math.hypot(dir[0], dir[1]) || 1;
@@ -312,10 +314,14 @@ export class Player extends Actor {
     g.fx.hitSpark(hp, crit ? '#ffd36b' : '#fff2b0', crit);
     g.audio.play(crit ? 'hit_crit' : 'hit', { rate: rand(0.9, 1.1) * (S.wtype === 'mace' || S.wtype === 'great' ? 0.85 : 1) });
   }
+  canInterrupt(e) {
+    if (e.state !== 'windup' && (e.isBoss || e.state !== 'active')) return false;
+    const a = e.cur; return !(e.tp || (a && (a.special === 'leap' || a.special === 'teleport' || a._enrage)));
+  }
   interruptFoe(e) {
     const g = this.game; if (e.tele) { g.fx.removeTelegraph(e.tele); e.tele = null; }
     e.anim.stop(); e.anim.hurt(1); e.cur = null;
-    if (e.isBoss) { e.state = 'chase'; e.atkCd = Math.max(e.atkCd || 0, 0.8); } else { e.staggerT = Math.max(e.staggerT || 0, 0.9); e.state = 'stagger'; }
+    if (e.isBoss) { e.state = 'chase'; e.atkCd = Math.max(e.atkCd || 0, 0.8); if (e.queue) e.queue = []; } else { e.staggerT = Math.max(e.staggerT || 0, 0.9); e.state = 'stagger'; }
     g.popText(e, '弾いた！', 'break', 0.7);
   }
   // durability: the weapon wears once per swing that lands, armour once per hit taken; at 0 the item breaks and is gone
@@ -324,7 +330,8 @@ export class Player extends Actor {
     if (this.game.godMode || !it || it.dur == null) return;
     it.dur = Math.max(0, it.dur - n); const mx = maxDurOf(it);
     if (it.dur <= 0) { this.breakItem(it); return; }
-    if (it.dur <= mx * 0.15 && !it.warned) { it.warned = true; this.game.ui.toast(`${it.name} の耐久力が残りわずか！（${it.dur}/${mx}）鍛冶屋で修理しよう`, 'warn'); }
+    const lvl = it.dur <= mx * 0.1 ? 2 : it.dur <= mx * 0.25 ? 1 : 0;
+    if (lvl > (it.warned || 0)) { it.warned = lvl; this.game.ui.toast(`${it.name} の耐久力が${lvl === 2 ? '残りわずか' : '減ってきた'}！（${it.dur}/${mx}）${lvl === 2 ? '0になると壊れて失われる。' : ''}鍛冶屋で修理しよう`, 'warn'); }
   }
   breakItem(it) {
     const s = this.save, g = this.game;
@@ -332,7 +339,7 @@ export class Player extends Actor {
     const i = s.gear.indexOf(it); if (i >= 0) s.gear.splice(i, 1);
     g.audio.play('guard', { rate: 0.55 }); g.popText(this, '装備破損', 'hurt');
     g.ui.toast(`${it.name} が壊れて失われた…`, 'warn'); if (g.msg) g.msg('system', `${it.name} の耐久力が尽きて壊れた。`);
-    this.recompute(); this.refreshLook(); this.refreshTrail();
+    this.recompute(); this.lookDirty = true;
   }
   wearArmor(guarded) {
     if (guarded) { const sh = this.stats.shield; if (sh) this.wear(sh, 1); else { const w = equippedItem(this.save, 'weapon'); if (w) this.wear(w, 1); } return; }

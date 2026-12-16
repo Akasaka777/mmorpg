@@ -90,7 +90,7 @@ export class Game {
     else this.ui.toast(`おかえりなさい、${save.name}さん`);
     if (save.flags.statRefund) {
       const n = save.flags.statRefund; delete save.flags.statRefund;
-      this.msg('system', `能力値が「筋力・敏捷・器用さ・生命力・運」の5種類に変わったため、振っていたステータスポイント${n}を返還した。装備には重さと耐久力が加わった。`);
+      this.msg('system', `能力値が「筋力・敏捷・器用さ・生命力・運」の5種類に変わったため、振っていたステータスポイント${n}を返還した。装備には重さと耐久力が加わった。装備の重さの合計が筋力を超えていると、移動・攻撃が遅くなりスタミナが減り続けるので、まずは筋力（STR）にポイントを振ろう。`);
       setTimeout(() => this.ui.toast(`能力値が新しくなりました。ステータスポイント${n}を返還しました（Esc → STATUS）`, 'good'), 2600);
     }
     if (save.flags.skillRefund) {

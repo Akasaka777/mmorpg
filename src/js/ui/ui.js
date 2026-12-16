@@ -1,8 +1,8 @@
 // DOM user interface: HUD, dialog/narration, toasts, result popup, banners, credits, death screen + menu host.
 import { Overlay } from './overlay.js';
-import { ITEMS, RARITY } from '../data/items.js';
+import { ITEMS, RARITY, SLOTS, SLOT_LABEL, maxDurOf } from '../data/items.js';
 import { SKILLS, SKILL_BY_ID, artUsable } from '../data/skills.js';
-import { expToNext, MAX_LEVEL } from '../game/stats.js';
+import { expToNext, MAX_LEVEL, equippedItem } from '../game/stats.js';
 import { itemIcon, gearIcon, skillIcon } from '../art/icons.js';
 import { renderPortrait } from '../art/portrait.js';
 import { portraitType, playerPortraitType } from '../data/cast.js';
@@ -229,7 +229,8 @@ export class UI {
     sb.classList.toggle('over', p.stats.over > 0); sb.classList.toggle('ex', p.exhausted); sb.classList.toggle('deny', p.staFlash > 0); sb.classList.toggle('run', p.sprinting);
     $('#hExp').style.width = (s.level >= MAX_LEVEL ? 100 : Math.min(100, s.exp / expToNext(s.level) * 100)) + '%';
     $('#hCr').textContent = `✦ ${fmt(s.cr)} クラウン${s.statPoints || s.skillPoints ? `　<未振りポイントあり>` : ''}`;
-    const bf = Object.entries(p.buffs).filter(([, b]) => b.t > 0).map(([k, b]) => `<em${k === 'meal' ? ' class="meal"' : ''}>${esc(b.name)} ${b.t > 99 ? Math.ceil(b.t / 60) + '分' : Math.ceil(b.t) + 's'}</em>`).join('') + (p.counterT > 0 ? '<em style="color:#ffe08a">反撃チャンス</em>' : '');
+    const bf = Object.entries(p.buffs).filter(([, b]) => b.t > 0).map(([k, b]) => `<em${k === 'meal' ? ' class="meal"' : ''}>${esc(b.name)} ${b.t > 99 ? Math.ceil(b.t / 60) + '分' : Math.ceil(b.t) + 's'}</em>`).join('') + (p.counterT > 0 ? '<em style="color:#ffe08a">反撃チャンス</em>' : '')
+      + SLOTS.map((k) => { const it = equippedItem(s, k); if (!it || it.dur == null) return ''; const r = it.dur / maxDurOf(it); return r <= 0.25 ? `<em style="color:${r <= 0.1 ? '#ff6a5a' : '#ffb06a'}">${SLOT_LABEL[k]} 耐久${Math.max(1, Math.round(r * 100))}%</em>` : ''; }).join('');
     if (bf !== this._bf) { this._bf = bf; $('#hBuffs').innerHTML = bf; }
     for (const e of this.skillEls) {
       if (!e.s) continue;

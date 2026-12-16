@@ -59,14 +59,16 @@ export const UP_DEFS = {
 export function upOf(it) { return it.up || {}; }
 export function gearWeight(it) { return it.weight != null ? it.weight : it.slot === 'weapon' ? WEAPON_WEIGHT[it.wtype] || 5 : ARMOR_WEIGHT[it.slot] || 2; }
 export function maxDurOf(it) { return Math.round((it.durBase || 200) * (1 + (upOf(it).sturdy || 0) * 0.15)); }
-function baseDur(slot, gf) { return Math.round((slot === 'weapon' ? 240 : 170) + gf * (slot === 'weapon' ? 25 : 15)); }
+function baseDur(slot, gf) { return Math.round((slot === 'weapon' ? 900 : 500) + gf * (slot === 'weapon' ? 80 : 40)); }
 function weightOf(slot, wtype, gf, rarity) { const b = slot === 'weapon' ? WEAPON_WEIGHT[wtype] || 5 : ARMOR_WEIGHT[slot] || 2; return Math.max(1, Math.round(b * (1 + 0.04 * (gf - 1)) * (1 - rarity * 0.03))); }
 // older items (before v4) get weight, durability and their +N as upgrade parameters
 export function initGearV4(g) {
-  if (!g || g.durBase) return g;
+  if (!g) return g;
   const gf = gearFloor(g.floor || 1);
+  // v4.0.1: durability was raised -> items from v4.0.0 keep their wear ratio on the new maximum
+  if (g.durBase) { const nb = baseDur(g.slot, gf) + (g.rarity || 0) * 60; if (g.durBase < nb) { const r = (g.dur ?? maxDurOf(g)) / maxDurOf(g); g.durBase = nb; g.dur = Math.max(1, Math.round(maxDurOf(g) * r)); } return g; }
   if (g.weight == null) g.weight = weightOf(g.slot, g.wtype, gf, g.rarity || 0);
-  g.durBase = baseDur(g.slot, gf);
+  g.durBase = baseDur(g.slot, gf) + (g.rarity || 0) * 60;
   if (!g.up) { g.up = {}; if (g.plus) g.up[g.slot === 'weapon' ? 'sharp' : 'sturdy'] = g.plus; }
   g.dur = maxDurOf(g);
   return g;
@@ -120,7 +122,7 @@ export function genEquipment(floor, slot, rarity, rng = new RNG(Math.random() * 
     item.affixes.push({ id: a.id, v: Math.round(v * 1000) / 1000 });
   }
   if (rarity >= 4) item.name = '【伝説】' + item.name;
-  item.weight = weightOf(slot, item.wtype, gf, rarity); item.up = {}; item.durBase = baseDur(slot, gf) + rarity * 20; item.dur = maxDurOf(item);
+  item.weight = weightOf(slot, item.wtype, gf, rarity); item.up = {}; item.durBase = baseDur(slot, gf) + rarity * 60; item.dur = maxDurOf(item);
   item.value = Math.round((40 + gf * 30) * rMul * (1 + nAff * 0.3) * (slot === 'weapon' ? 1 : 0.6));
   return item;
 }
@@ -130,9 +132,9 @@ export function starterGear(wtype = 'sword') {
   const ww = Math.min(3, Math.max(1, Math.round((WEAPON_WEIGHT[wtype] || 5) * 0.35)));
   const d = (it) => { it.up = {}; it.dur = it.durBase; return it; };
   return [
-    d({ uid: newUid(), slot: 'weapon', wtype, name: names[wtype] || names.sword, rarity: 0, floor: 1, tier: 1, plus: 0, atk: Math.round(7 * WEAPON_TYPES[wtype].mul / (wtype === 'dagger' ? 0.85 : 1)), affixes: [], value: 20, weight: ww, durBase: 260 }),
-    d({ uid: newUid(), slot: 'body', name: '旅人の外套', rarity: 0, floor: 1, tier: 1, plus: 0, def: 3, hp: 10, affixes: [], value: 15, weight: 1, durBase: 180 }),
-    d({ uid: newUid(), slot: 'legs', name: '革のブーツ', rarity: 0, floor: 1, tier: 1, plus: 0, def: 1, hp: 4, affixes: [], value: 10, weight: 1, durBase: 180 }),
+    d({ uid: newUid(), slot: 'weapon', wtype, name: names[wtype] || names.sword, rarity: 0, floor: 1, tier: 1, plus: 0, atk: Math.round(7 * WEAPON_TYPES[wtype].mul / (wtype === 'dagger' ? 0.85 : 1)), affixes: [], value: 20, weight: ww, durBase: baseDur('weapon', 1) }),
+    d({ uid: newUid(), slot: 'body', name: '旅人の外套', rarity: 0, floor: 1, tier: 1, plus: 0, def: 3, hp: 10, affixes: [], value: 15, weight: 1, durBase: baseDur('body', 1) }),
+    d({ uid: newUid(), slot: 'legs', name: '革のブーツ', rarity: 0, floor: 1, tier: 1, plus: 0, def: 1, hp: 4, affixes: [], value: 10, weight: 1, durBase: baseDur('legs', 1) }),
   ];
 }
 export function gearMain(item) {
@@ -144,10 +146,10 @@ export function gearMain(item) {
 export function applyUpgrade(item, rnd = Math.random) {
   const id = UP_IDS[Math.floor(rnd() * UP_IDS.length) % UP_IDS.length];
   item.plus = (item.plus || 0) + 1; item.up = item.up || {}; item.up[id] = (item.up[id] || 0) + 1;
-  if (id === 'sturdy') item.dur = maxDurOf(item);
+  if (id === 'sturdy') { item.dur = maxDurOf(item); item.warned = 0; }
   return id;
 }
-export function repairCost(item) { const miss = Math.max(0, maxDurOf(item) - (item.dur ?? maxDurOf(item))); return Math.ceil(miss * (0.4 + gearFloor(item.floor || 1) * 0.12) * [1, 1.1, 1.25, 1.45, 1.7][item.rarity || 0]); }
+export function repairCost(item) { const miss = Math.max(0, maxDurOf(item) - (item.dur ?? maxDurOf(item))); return Math.ceil(miss * (0.15 + gearFloor(item.floor || 1) * 0.04) * [1, 1.1, 1.25, 1.45, 1.7][item.rarity || 0]); }
 export function upgradeCost(item) {
   const n = item.plus + 1;
   const cr = Math.round((60 + gearFloor(item.floor || 1) * 45) * Math.pow(n, 1.45) * [1, 1.1, 1.25, 1.45, 1.7][item.rarity]);
