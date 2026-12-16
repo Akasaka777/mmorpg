@@ -1,6 +1,7 @@
 // Vector UI icons (items, equipment, skills, stats) rendered to data URLs, same ink/flat style as the characters.
 import { shadeOf, lightOf } from '../core/util.js';
 import { SKILL_BY_ID } from '../data/skills.js';
+import { gradeOf } from '../data/items.js';
 const INK = '#2b1d29';
 const cache = new Map();
 function mk(key, fn, size = 96) {
@@ -36,8 +37,9 @@ export function itemIcon(id, def) {
 }
 const RCOL = ['#c8ccd4', '#9ef0a0', '#8fd0ff', '#d59bff', '#ffd36b'];
 export function gearIcon(it) {
-  return mk('gear:' + it.slot + (it.wtype || '') + (it.look || '') + it.rarity, (g) => {
-    const rc = RCOL[it.rarity || 0]; const metal = '#dfe6ef', dark = shadeOf(rc, 0.35);
+  const gr = gradeOf(it);
+  return mk('gear:' + it.slot + (it.wtype || '') + (it.look || '') + gr, (g) => {
+    const rc = RCOL[gr]; const metal = '#dfe6ef', dark = shadeOf(rc, 0.35);
     const glow = g.createRadialGradient(48, 48, 6, 48, 48, 46); glow.addColorStop(0, rc + '88'); glow.addColorStop(1, rc + '00'); g.fillStyle = glow; g.fillRect(0, 0, 96, 96);
     const P = (pts) => { g.beginPath(); pts.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.closePath(); };
     switch (it.slot) {

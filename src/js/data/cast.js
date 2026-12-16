@@ -9,6 +9,7 @@ const flyerDef = (name, sp) => buildFlyer(name, sp);
 const dragonDef = (name, sp) => buildDragon(name, sp);
 const PuppetType = function (t) { return t; };
 import { hueShift, shadeOf, lightOf } from '../core/util.js';
+import { gradeOf } from './items.js';
 
 export const HAIR_COLORS = [
   { name: '黒', c: '#3a3446' }, { name: '栗色', c: '#7a4a32' }, { name: '金', c: '#f0c862' },
@@ -25,7 +26,7 @@ export const RARITY_METAL = ['#cfd8e3', '#d8e6dc', '#cfe3f5', '#e2d6f2', '#f5e7c
 // weapon look derived from an equipment item (7 player weapon types)
 export function weaponLook(item) {
   const wt = (item && item.wtype) || 'sword';
-  const r = item ? item.rarity || 0 : 0;
+  const r = item ? gradeOf(item) : 0; // v5: look follows the floor grade (or the named set), not a rarity
   const base = { type: wt, metal: RARITY_METAL[r], glow: RARITY_GLOW[r] || undefined, hilt: ['#9a7a4a', '#b99a4a', '#5f8fd0', '#9a5fd0', '#e0b040'][r], grip: '#4b3428', gem: r >= 2 ? RARITY_GLOW[r] : undefined, guard: r >= 3 ? 'wing' : undefined };
   base.len = { sword: 0.74, dagger: 0.36, great: 1.0, katana: 0.84, rapier: 0.84, mace: 0.56, spear: 1.05 }[wt] + Math.min(0.05, r * 0.012);
   if (wt === 'great') base.width = 0.08;
@@ -38,18 +39,18 @@ const RCOL = ['#9aa3ad', '#8fb59a', '#7fa6d8', '#a98ad8', '#e8c462'];
 // equipment visuals for head / body / arms / hands / legs / shield
 export function equipLook(gear) {
   const e = {};
-  const col = (it, i) => it.color || RCOL[it.rarity || 0];
-  if (gear.head) e.head = { kind: gear.head.look || ['cap', 'cap', 'circlet', 'helm', 'helm'][gear.head.rarity || 0], color: col(gear.head), trim: gear.head.rarity >= 3 ? '#e8c462' : undefined, gem: RARITY_GLOW[gear.head.rarity] || '#8fd0ff' };
-  if (gear.body && (gear.body.rarity || 0) >= 1) e.body = { plate: col(gear.body) };
+  const col = (it, i) => it.color || RCOL[gradeOf(it)];
+  if (gear.head) e.head = { kind: gear.head.look || ['cap', 'cap', 'circlet', 'helm', 'helm'][gradeOf(gear.head)], color: col(gear.head), trim: gradeOf(gear.head) >= 3 ? '#e8c462' : undefined, gem: RARITY_GLOW[gradeOf(gear.head)] || '#8fd0ff' };
+  if (gear.body && gradeOf(gear.body) >= 1) e.body = { plate: col(gear.body) };
   if (gear.arms) e.arms = { pauldron: col(gear.arms), bracer: shadeOf(col(gear.arms), 0.15) };
   if (gear.hands) e.hands = { color: shadeOf(col(gear.hands), 0.1), cuff: col(gear.hands) };
   if (gear.legs) e.legs = { greave: col(gear.legs) };
-  if (gear.shield) e.shield = { type: gear.shield.look || ['round', 'round', 'kite', 'kite', 'tower'][gear.shield.rarity || 0], color: gear.shield.color || ['#6a4a32', '#4a6a4a', '#2f4a8a', '#5a3a7a', '#f0e6d0'][gear.shield.rarity || 0], metal: RCOL[gear.shield.rarity || 0], gem: gear.shield.rarity >= 3 ? RARITY_GLOW[gear.shield.rarity] : undefined };
+  if (gear.shield) e.shield = { type: gear.shield.look || ['round', 'round', 'kite', 'kite', 'tower'][gradeOf(gear.shield)], color: gear.shield.color || ['#6a4a32', '#4a6a4a', '#2f4a8a', '#5a3a7a', '#f0e6d0'][gradeOf(gear.shield)], metal: RCOL[gradeOf(gear.shield)], gem: gradeOf(gear.shield) >= 3 ? RARITY_GLOW[gradeOf(gear.shield)] : undefined };
   return e;
 }
 export function playerSpec(app, gear = {}) {
   const coat = app.coat || COAT_COLORS[0].c;
-  const body = gear.body; const tier = body ? Math.min(4, body.rarity || 0) : -1;
+  const body = gear.body; const tier = body ? Math.min(4, gradeOf(body)) : -1;
   const outfit = { type: 'coat', main: coat, sub: '#f1ece2', trim: tier >= 3 ? '#f2cf6a' : '#d6b25a', belt: '#5a3b2a', coatTail: true, tailLen: 0.44, glove: '#4e3a30', bracer: '#6b4a38' };
   const twoHanded = ['great', 'spear', 'katana'].includes(gear.weapon && gear.weapon.wtype);
   const eq = equipLook({ ...gear, shield: twoHanded ? null : gear.shield });
@@ -144,7 +145,7 @@ export function variantType(id, hue, key, scale = 1) {
   cache.set(k, t);
   return t;
 }
-export function gearKey(gear) { return Object.keys(gear).sort().map((k) => (gear[k] ? k + gear[k].uid + (gear[k].rarity || 0) : '')).join('|'); }
+export function gearKey(gear) { return Object.keys(gear).sort().map((k) => (gear[k] ? k + gear[k].uid + gradeOf(gear[k]) : '')).join('|'); }
 export function playerType(app, gear) {
   const key = 'player:' + JSON.stringify(app) + ':' + gearKey(gear);
   if (cache.has(key)) return cache.get(key);

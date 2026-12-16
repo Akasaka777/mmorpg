@@ -11,7 +11,7 @@ const CHEERS = ['がんばれー！', 'そこだ！', '負けるな！', 'いい
 
 export class Companion extends Actor {
   constructor(game, def, slot, x, z) {
-    const gear = { weapon: { uid: 'cw_' + def.id, wtype: def.wtype, rarity: 1 }, shield: def.shield ? { uid: 'cs_' + def.id, slot: 'shield', look: 'round', rarity: 1 } : null };
+    const gear = { weapon: { uid: 'cw_' + def.id, wtype: def.wtype, grade: 1 }, shield: def.shield ? { uid: 'cs_' + def.id, slot: 'shield', look: 'round', grade: 1 } : null };
     super(game, playerType(def.app, gear), { x, z, radius: 0.45, trailColor: 0xbfe8ff });
     this.def = def; this.slot = slot; this.name = def.name; this.isCompanion = true;
     this.atkT = rand(0.5, 1.2); this.combo = 0; this.target = null; this.barkT = rand(12, 25);

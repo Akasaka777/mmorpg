@@ -5,7 +5,8 @@
 // stamina and the kingdom's services (v2.9), guard / parry motions per weapon and black eyes (v2.9.1),
 // dodge kinds and the walk-in buildings (v2.10), the inn's upper storey (v2.10.1), the guild's upper storey and the building
 // styles of each floor (v2.11), the one-handed grip (v2.11.1), the floating castle: the tower's great gate, the larger island,
-// the villages and the colosseum (v3.0), floor 50: its monsters, the area boss in its lair, the dragon guardian and named drops (v4.2).
+// the villages and the colosseum (v3.0), floor 50: its monsters, the area boss in its lair, the dragon guardian and named drops (v4.2),
+// v5: exhaustion, overloaded swings, individual values, weapon proficiency, upgrade points, armour weight, the smith's tabs, v5 saves.
 const { chromium } = require('playwright');
 const out = process.argv[2] || '.';
 (async () => {
@@ -39,7 +40,7 @@ const out = process.argv[2] || '.';
   const rlSkills = await ev(() => +getComputedStyle(document.querySelector('.ringmenu')).getPropertyValue('--rl'));
   await p.click('.ci[data-p="player"]'); await p.waitForTimeout(400);
   await p.screenshot({ path: out + '/m_ring.png' });
-  await p.keyboard.press('Escape'); await p.waitForTimeout(250); await p.keyboard.press('Escape'); await p.waitForTimeout(900);
+  await p.keyboard.press('Escape'); await p.waitForTimeout(450); await p.keyboard.press('Escape'); await p.waitForTimeout(900);
   const xb = await colX();
   await p.keyboard.press('Escape'); await p.waitForTimeout(250);
   const closed = await ev(() => !window.__AG.ui.modalOpen());
@@ -49,7 +50,7 @@ const out = process.argv[2] || '.';
   // --- defence logic
   const r = await ev(() => {
     const g = window.__AG.game, P = g.player; const z = g.zones.find((z) => z.def.enemies.includes('wolf')); P.x = z.c[0]; P.z = z.c[1]; g.activateZone(z, true);
-    let e = g.enemies.find((e) => e.kindId === 'wolf' && !e.dead); e.x = P.x; e.z = P.z + 2; P.face = P.angleTo(e); e.face = e.angleTo(P);
+    let e = g.enemies.find((e) => e.kindId === 'wolf' && !e.dead) || g.spawnEnemy(window.__dbg.f50.ENEMIES.wolf, 1, P.x, P.z + 2, { id: 'wolf' }); e.x = P.x; e.z = P.z + 2; P.face = P.angleTo(e); e.face = e.angleTo(P); // (the zone's spawns are random: wolves or boars)
     const res = {};
     P.state = 'guard'; P.parryT = 0.2; const hp0 = P.hp; res.parry = P.takeHit({ dmg: 30, src: e }); res.parryHp = P.hp === hp0; res.stagger = e.staggerT > 0;
     P.invuln = 0; P.parryT = 0; P.state = 'guard'; P.anim.stop(); const hp1 = P.hp; res.guard = P.takeHit({ dmg: 30, src: e }); res.guardDmg = hp1 - P.hp;
@@ -154,8 +155,8 @@ const out = process.argv[2] || '.';
   ok('shield raises guard; ignored with two-handed weapons', sh2.withShield > sh2.g0 && sh2.twoH < sh2.withShield && !sh2.hasShield, JSON.stringify(sh2));
   await ev(() => { window.__dbg.gear(1, 1, 'sword'); const g = window.__AG.game; g.save.stats.str = 40; g.player.recompute(); }); // v4: strong enough to carry the full test kit
   // --- blacksmith upgrade
-  const sm = await ev(() => { const g = window.__AG.game; g.save.cr = 99999; g.save.inv.fur = 9; g.save.inv.fang = 9; g.save.inv.jelly = 9; const w = g.player.stats.weapon; const a0 = g.player.stats.atk; window.__AG.ui.menus.smithSel = w.uid; window.__AG.ui.openSmith(); const btn = document.querySelector('[data-upgrade]'); const dis = btn.disabled; const rnd = Math.random; Math.random = () => 0; btn.click(); Math.random = rnd; return { dis, plus: w.plus, sharp: (w.up || {}).sharp, atk: [a0, g.player.stats.atk] }; });
-  ok('blacksmith upgrade: +1 and a random parameter (sharpness here) raises attack', !sm.dis && sm.plus === 1 && sm.sharp === 1 && sm.atk[1] > sm.atk[0], JSON.stringify(sm));
+  const sm = await ev(() => { const g = window.__AG.game; g.save.cr = 99999; g.save.inv.fur = 9; g.save.inv.fang = 9; g.save.inv.jelly = 9; const w = g.player.stats.weapon; const a0 = g.player.stats.atk; window.__AG.ui.menus.smithSel = w.uid; window.__AG.ui.openSmith(); const btn = document.querySelector('[data-upgrade]'); const dis = btn.disabled; const rnd = Math.random; let k = 0; Math.random = () => (k++ ? 0 : 0.95); btn.click(); Math.random = rnd; return { dis, plus: w.plus, sharp: (w.up || {}).sharp, atk: [a0, g.player.stats.atk] }; }); // (v5: 10 points, all to sharpness)
+  ok('blacksmith upgrade: +1 and 1-10 random points (all 10 to sharpness here) raise attack', !sm.dis && sm.plus === 1 && sm.sharp === 10 && sm.atk[1] > sm.atk[0], JSON.stringify(sm));
   await p.screenshot({ path: out + '/m_smith.png' });
   // --- smithy can be walked into from the front
   const smf = await ev(() => { const g = window.__AG.game; window.__AG.ui.menus.close(); const n = g.npcs.find((n) => n.role === 'smith'); const P = g.player; const fx = Math.sin(n.face), fz = Math.cos(n.face); const sx = n.x + fx * 7, sz = n.z + fz * 7; P.x = sx; P.z = sz; const path = []; for (let i = 0; i < 40; i++) { P.moveBy(-fx * 0.15, -fz * 0.15); path.push(Math.hypot(P.x - n.x, P.z - n.z)); } const t = g.findInteract(); return { start: 7, end: +path[path.length - 1].toFixed(2), talk: !!t && t.obj === n, target: t && t.label }; });
@@ -490,7 +491,7 @@ const out = process.argv[2] || '.';
   const sa = await ev(() => { const g = window.__AG.game, P = g.player, s = g.save; const m0 = P.stats.strength; s.statPoints++; window.__AG.ui.menus.openPopup('player', true); document.querySelector('[data-alloc="str"]').click(); const m1 = P.stats.strength; const ids = [...document.querySelectorAll('[data-alloc]')].map((b) => b.dataset.alloc); window.__AG.ui.menus.close();
     const mig = window.__dbg.lvl.migrateSave({ v: 3, level: 5, exp: 0, statPoints: 2, stats: { atk: 4, aspd: 2, mspd: 0, hp: 3, sta: 1 }, skills: { core: 1 }, gear: [{ uid: 'x', slot: 'weapon', wtype: 'great', floor: 2, rarity: 1, plus: 3, atk: 30, affixes: [] }], equipped: { weapon: 'x' }, inv: {}, flags: {} });
     const G = mig.gear[0]; return { m0, m1, ids, pts: mig.statPoints, st: mig.stats, refund: mig.flags.statRefund, v: mig.v, gear: { w: G.weight, dur: G.dur, sharp: G.up.sharp }, renown: mig.kingdom && mig.kingdom.renown }; });
-  ok('v4 five attributes (v4.1: STR raises strength by 10); v3 saves get every point back and gear gets weight / durability / sharpness', sa.m1 === sa.m0 + 10 && sa.ids.join() === 'str,agi,dex,vit,luk' && sa.pts === 12 && sa.refund === 10 && sa.v === 5 && Object.values(sa.st).every((v) => v === 0) && sa.gear.w > 50 && sa.gear.dur > 100 && sa.gear.sharp === 3 && sa.renown === 0, JSON.stringify(sa));
+  ok('v4 five attributes (v4.1: STR raises strength by 10); v3 saves get every point back and gear gets weight / durability / sharpness', sa.m1 === sa.m0 + 10 && sa.ids.join() === 'str,agi,dex,vit,luk' && sa.pts === 12 && sa.refund === 10 && sa.v === 6 && Object.values(sa.st).every((v) => v === 0) && sa.gear.w > 50 && sa.gear.dur > 100 && sa.gear.sharp === 15 && sa.renown === 0, JSON.stringify(sa));
   // --- v4 base values, crit (multiplier + power on top), weak points, attack stamina, weight / overload, durability, heavy
   const v4 = await ev(() => {
     const L = window.__dbg.lvl, g = window.__AG.game, P = g.player, res = {};
@@ -508,7 +509,7 @@ const out = process.argv[2] || '.';
     // v4.1: strength 50 at Lv1 (+1.5 a level, +10 per STR point); one AGI point counts as much as one STR point against the weapon
     const a = L.newSave('t', { weapon: 'sword' }); a.gear[0].weight = 150; a.stats.agi = 10; res.agiEven = L.computeStats(a).wMove; a.stats.agi = 20; res.agiUp = L.computeStats(a).wMove;
     const top = L.newSave('t', { weapon: 'sword' }); top.level = 99; res.s99 = L.computeStats(top).strength; top.stats.str = 100; res.s99s = L.computeStats(top).strength;
-    res.wt = [L.genEquipment(1, 'weapon', 0, undefined, 'sword').weight, L.genEquipment(1, 'weapon', 0, undefined, 'great').weight, L.genEquipment(1, 'body', 0).weight];
+    res.wt = [L.genEquipment(1, 'weapon', 50, undefined, 'sword').weight, L.genEquipment(1, 'weapon', 50, undefined, 'great').weight, L.genEquipment(1, 'body', 50).weight]; // (v5: an average individual value)
     const old = L.migrateSave({ v: 4, level: 1, exp: 0, statPoints: 0, stats: { str: 0, agi: 0, dex: 0, vit: 0, luk: 0 }, skills: { core: 1 }, gear: [{ uid: 'q', slot: 'weapon', wtype: 'sword', floor: 1, rarity: 0, plus: 0, atk: 9, affixes: [], weight: 5, durBase: 980, dur: 980, up: {} }], equipped: { weapon: 'q' }, inv: {}, flags: {} });
     res.mig = [old.v, old.gear[0].weight, L.migrateSave(old).gear[0].weight];
     // attacks cost stamina
@@ -520,7 +521,7 @@ const out = process.argv[2] || '.';
   ok('v4 growth speeds up at higher levels', v4.grow[2] - v4.grow[1] > v4.grow[1] - v4.grow[0] && v4.grow[5] - v4.grow[4] > v4.grow[4] - v4.grow[3], JSON.stringify(v4.grow));
   ok('v4 overload (gear heavier than strength): slower moves and attacks, stamina drains, attacks cost 1.5x+', v4.over.over > 0 && v4.over.ms[0] < v4.over.ms[1] && v4.over.as[0] < v4.over.as[1] && v4.over.drain[0] > 0 && v4.over.drain[1] === 0 && v4.over.cost[0] >= v4.over.cost[1] * 1.5 && v4.over.wm[1] > v4.over.wm[0], JSON.stringify(v4.over));
   ok('v4 weapon weight = strength + AGI -> movement +-0', Math.abs(v4.even) < 1e-9, String(v4.even));
-  ok('v4.1 strength x10: 50 at Lv1, 197 at Lv99, +10 per STR point, AGI counts the same; weights x10, older saves x10 once', Math.abs(v4.agiEven) < 1e-9 && v4.agiUp > 0 && v4.s99 === 197 && v4.s99s === 1197 && v4.wt[0] === 50 && v4.wt[1] === 130 && v4.wt[2] === 50 && v4.mig.join() === '5,50,50', JSON.stringify({ agi: [v4.agiEven, v4.agiUp], s99: [v4.s99, v4.s99s], wt: v4.wt, mig: v4.mig }));
+  ok('v4.1 strength x10: 50 at Lv1, 197 at Lv99, +10 per STR point, AGI counts the same; weights x10, older saves x10 once', Math.abs(v4.agiEven) < 1e-9 && v4.agiUp > 0 && v4.s99 === 197 && v4.s99s === 1197 && v4.wt[0] === 50 && v4.wt[1] === 130 && v4.wt[2] === 50 && v4.mig.join() === '6,50,50', JSON.stringify({ agi: [v4.agiEven, v4.agiUp], s99: [v4.s99, v4.s99s], wt: v4.wt, mig: v4.mig }));
   ok('v4 attacks use a little stamina', v4.atkCost > 0 && v4.atkCost < 10 && Math.abs(v4.atkCost - v4.atkSta) < 0.01, JSON.stringify(v4));
   const v4b = await ev(() => {
     const g = window.__AG.game, P = g.player, res = {}; g.godMode = false;
@@ -539,7 +540,7 @@ const out = process.argv[2] || '.';
     // durability: a swing wears the weapon; at 0 the item breaks and is lost; the smith repairs
     const w = P.stats.weapon; const d0 = w.dur; P.swingId = (P.swingId || 0) + 1; P.wearSwing(); P.wearSwing(); res.wear = d0 - w.dur;
     const it = window.__dbg.gearSlot('hands', 1); it.dur = 1; const n0 = g.save.gear.length; P.wear(it, 1); res.broke = { gone: !g.save.gear.includes(it), eq: g.save.equipped.hands, n: n0 - g.save.gear.length };
-    w.dur = 5; g.save.cr = 999999; window.__AG.ui.menus.smithSel = w.uid; window.__AG.ui.openSmith(); const rb = document.querySelector('[data-repair]'); res.rep0 = !!rb; if (rb) rb.click(); res.rep = [w.dur, window.__dbg.lvl.maxDurOf(w)]; window.__AG.ui.menus.close();
+    w.dur = 5; g.save.cr = 999999; window.__AG.ui.menus.smithSel = w.uid; window.__AG.ui.menus.openSmith('repair'); const rb = document.querySelector('[data-repair]'); res.rep0 = !!rb; if (rb) rb.click(); res.rep = [w.dur, window.__dbg.lvl.maxDurOf(w)]; window.__AG.ui.menus.close();
     e.x = keep.x; e.z = keep.z; e.hp = e.maxHp = Math.max(1, keep.hp); e.state = keep.st; P.recompute();
     return res;
   });
@@ -552,7 +553,7 @@ const out = process.argv[2] || '.';
     const sp = (wt, buff) => { const x = L.newSave('t', { weapon: wt }); return L.computeStats(x, buff ? { aspd: 0.2 } : {}).skillSpd; };
     res.sp = [sp('dagger'), sp('great'), sp('sword'), sp('sword', true)];
     // durability lasts: a floor-1 weapon takes 900+ landed swings; v4.0.0 items keep their wear ratio on the new maximum
-    res.dur = L.genEquipment(1, 'weapon', 0, undefined, 'sword').durBase;
+    res.dur = L.genEquipment(1, 'weapon', 50, undefined, 'sword').durBase;
     const old = { uid: 'o', slot: 'weapon', wtype: 'sword', floor: 3, rarity: 1, plus: 2, atk: 20, affixes: [], weight: 5, durBase: 340, dur: 170, up: { sharp: 2 } };
     const m = L.migrateSave({ v: 4, level: 5, exp: 0, statPoints: 0, stats: { str: 0, agi: 0, dex: 0, vit: 0, luk: 0 }, skills: { core: 1 }, gear: [old], equipped: { weapon: 'o' }, inv: {}, flags: {} });
     const G = m.gear[0]; res.mig = [G.durBase, G.dur, L.maxDurOf(G)];
@@ -878,7 +879,7 @@ const out = process.argv[2] || '.';
       const g0 = g.save.gear.length, inv0 = { ...g.save.inv };
       AB.boss.takeDamage(AB.boss.hp + 10, { dir: [0, 0] });
       await new Promise((q) => setTimeout(q, 600));
-      const got = g.save.gear.slice(g0); res.got = got.map((x) => x.name + '|' + x.named + '|' + x.rarity + '|' + x.tier);
+      const got = g.save.gear.slice(g0); res.got = got.map((x) => x.name + '|' + x.named + '|' + window.__dbg.v5.gradeOf(x) + '|' + x.tier + '|' + x.iv);
       res.flag = g.save.flags.areaBoss && g.save.flags.areaBoss.coaris != null; res.ab = g.areaBoss && g.areaBoss.boss; res.gem = (g.save.inv.gem || 0) - (inv0.gem || 0);
       // no respawn before 30 minutes of play time
       for (let i = 0; i < 3; i++) g.updateSpawner(0.5); res.early = !!(g.areaBoss && g.areaBoss.boss && !g.areaBoss.boss.dead);
@@ -889,16 +890,16 @@ const out = process.argv[2] || '.';
     });
     const NM = await ev(() => window.__dbg.f50.NAMED.coaris.names);
     ok('v4.2 area boss fight: dragon moves (bite/claw/tail/breath/leap...), enrages at half HP', ab2.moves.length >= 4 && ab2.phase === 2, JSON.stringify(ab2.moves));
-    ok('v4.2 area boss defeat: a named Coaris piece (epic, upgraded with the snowfield\'s materials), a gem; back 30 minutes (play time) later', ab2.got.length >= 1 && ab2.got.every((s) => Object.values(NM).includes(s.split('|')[0]) && s.split('|')[1] === 'coaris' && s.split('|')[2] === '3' && s.split('|')[3] === '7') && ab2.flag && ab2.gem === 1 && !ab2.early && ab2.left > 1700 && ab2.back, JSON.stringify(ab2));
+    ok('v4.2 area boss defeat: a named Coaris piece (grade 3, IV 50+, upgraded with the snowfield\'s materials), a gem; back 30 minutes (play time) later', ab2.got.length >= 1 && ab2.got.every((s) => Object.values(NM).includes(s.split('|')[0]) && s.split('|')[1] === 'coaris' && s.split('|')[2] === '3' && s.split('|')[3] === '7' && +s.split('|')[4] >= 50) && ab2.flag && ab2.gem === 1 && !ab2.early && ab2.left > 1700 && ab2.back, JSON.stringify(ab2));
     // named tables: 13 pieces each, random over all 13
     const nt = await ev(() => {
       const F = window.__dbg.f50, res = {};
       for (const set of ['valgrim', 'coaris']) { const seen = {}; for (let i = 0; i < 400; i++) { const it = F.genNamed(set); seen[it.name] = (seen[it.name] || 0) + 1; } res[set] = { n: Object.keys(seen).length, min: Math.min(...Object.values(seen)), keys: Object.keys(F.NAMED[set].names).length }; }
-      const v = F.genNamed('valgrim', 'katana'); res.kat = [v.name, v.wtype, v.rarity, v.affixes.length, v.tint && v.tint.glow];
+      const v = F.genNamed('valgrim', 'katana'); res.kat = [v.name, v.wtype, window.__dbg.v5.gradeOf(v), v.affixes.length, v.tint && v.tint.glow, v.iv, v.prof && v.prof.lv];
       res.mats = F.upgradeCost(v).mats.map((m) => m.id);
       return res;
     });
-    ok('v4.2 named gear: 13 pieces each (7 weapons incl. the katana + 6 armour), every kill picks one of the 13 at random; legendary Valgrim pieces have 4 affixes and own colours', nt.valgrim.n === 13 && nt.coaris.n === 13 && nt.valgrim.keys === 13 && nt.valgrim.min > 10 && nt.kat[0] === '星屑を断つ始原竜太刀《プライモーディアル・カタナ》' && nt.kat[1] === 'katana' && nt.kat[2] === 4 && nt.kat[3] === 4 && ['mist_fur', 'frost_plume', 'frost_scale', 'silver_core', 'snow_jelly'].includes(nt.mats[0]), JSON.stringify(nt));
+    ok('v4.2 named gear: 13 pieces each (7 weapons incl. the katana + 6 armour), every kill picks one of the 13 at random; Valgrim weapons start with 2 effects (IV 70+, proficiency Lv1) and own colours', nt.valgrim.n === 13 && nt.coaris.n === 13 && nt.valgrim.keys === 13 && nt.valgrim.min > 10 && nt.kat[0] === '星屑を断つ始原竜太刀《プライモーディアル・カタナ》' && nt.kat[1] === 'katana' && nt.kat[2] === 4 && nt.kat[3] === 2 && nt.kat[5] >= 70 && nt.kat[6] === 1 && ['mist_fur', 'frost_plume', 'frost_scale', 'silver_core', 'snow_jelly'].includes(nt.mats[0]), JSON.stringify(nt));
     // --- the floor guardian in the labyrinth
     const fg = await ev(async () => {
       const g = window.__AG.game, P = g.player, lab = g.area.lab, res = {}; g.settings.dev = true; g.dev = Object.assign(g.dev || {}, { god: true });
@@ -909,10 +910,118 @@ const out = process.argv[2] || '.';
       const moves = {}; for (let i = 0; i < 80; i++) { await new Promise((q) => setTimeout(q, 120)); if (B.cur && B.cur.anim) moves[B.cur.anim] = 1; P.x = a.x + 4; P.z = a.z; P.y = a.y; }
       window.__dbg.steps = 1; res.moves = Object.keys(moves);
       const g0 = g.save.gear.length; B.takeDamage(B.hp + 10, { dir: [0, 0] }); await new Promise((q) => setTimeout(q, 600));
-      res.got = g.save.gear.slice(g0).map((x) => x.named + '|' + x.rarity); res.cleared = g.save.cleared.includes(50); res.stairs = !!g.stairs;
+      res.got = g.save.gear.slice(g0).map((x) => x.named + '|' + window.__dbg.v5.gradeOf(x)); res.cleared = g.save.cleared.includes(50); res.stairs = !!g.stairs;
       return res;
     });
-    ok('v4.2 floor guardian Valgrim: a dragon fight in the arena; drops 3 named Valgrim pieces (legendary) on the first clear, the light pillar appears', fg.type === 'dragon_boss' && fg.ai === 'dragon' && fg.moves.length >= 3 && fg.got.length === 3 && fg.got.every((s) => s === 'valgrim|4') && fg.cleared && fg.stairs, JSON.stringify(fg));
+    ok('v4.2 floor guardian Valgrim: a dragon fight in the arena; drops 3 named Valgrim pieces (grade 4) on the first clear, the light pillar appears', fg.type === 'dragon_boss' && fg.ai === 'dragon' && fg.moves.length >= 3 && fg.got.length === 3 && fg.got.every((s) => s === 'valgrim|4') && fg.cleared && fg.stairs, JSON.stringify(fg));
+  }
+  // ================================================================ v5.0
+  {
+    // individual values (hidden, 1..100) instead of rarity: the same item differs in attack / defence / HP / weight / durability
+    const iv = await ev(() => {
+      const L = window.__dbg.lvl, V = window.__dbg.v5, res = {};
+      const ws = []; for (let i = 0; i < 300; i++) ws.push(L.genEquipment(10, 'weapon', null, undefined, 'sword'));
+      res.range = [Math.min(...ws.map((w) => w.iv)), Math.max(...ws.map((w) => w.iv))]; res.noRarity = ws.every((w) => w.rarity === undefined && w.prof && w.prof.lv === 1 && w.affixes.length === 0);
+      const lo = L.genEquipment(10, 'weapon', 1, undefined, 'sword'), hi = L.genEquipment(10, 'weapon', 100, undefined, 'sword');
+      res.w = [lo.atk, hi.atk, lo.weight, hi.weight, lo.durBase, hi.durBase];
+      const al = L.genEquipment(10, 'body', 1), ah = L.genEquipment(10, 'body', 100); res.a = [al.def, ah.def, al.hp, ah.hp];
+      const avg = (luck) => { let t = 0; for (let i = 0; i < 2000; i++) t += V.rollIV(undefined, luck); return t / 2000; }; res.luck = [Math.round(avg(0)), Math.round(avg(0.5))];
+      let mn = 100; for (let i = 0; i < 300; i++) mn = Math.min(mn, V.rollIV(undefined, 0, 50)); res.min50 = mn;
+      return res;
+    });
+    ok('v5 individual values: 1..100, hidden, no rarity; higher = more attack / defence / HP / durability and lighter; LUK pulls it up', iv.range[0] <= 5 && iv.range[1] >= 95 && iv.noRarity && iv.w[1] > iv.w[0] * 1.3 && iv.w[3] < iv.w[2] && iv.w[5] > iv.w[4] && iv.a[1] > iv.a[0] && iv.a[3] > iv.a[2] && iv.luck[1] > iv.luck[0] + 5 && iv.min50 >= 50, JSON.stringify(iv));
+    // weapon proficiency: Lv1..100, attack / weight / durability grow by random steps, an effect at 5/15/25/40/55/70/85/100 (8 at most)
+    const pf = await ev(() => {
+      const L = window.__dbg.lvl, V = window.__dbg.v5, res = {};
+      const mk = () => L.genEquipment(20, 'weapon', 60, undefined, 'katana'); const a = mk(), b = JSON.parse(JSON.stringify(a)); b.uid = 'b';
+      const base = { atk: V.gearMain(a).atk, wt: V.gearWeight(a), dur: L.maxDurOf(a) };
+      const ups = []; res.lv5 = null; while (a.prof.lv < V.PROF_MAX) { const u = V.addProf(a, V.profNext(a.prof.lv) - a.prof.xp); ups.push(...u); if (a.prof.lv === 5 && res.lv5 == null) res.lv5 = a.affixes.length; if (a.prof.lv === 14) res.lv14 = a.affixes.length; if (a.prof.lv === 15) res.lv15 = a.affixes.length; }
+      while (b.prof.lv < V.PROF_MAX) V.addProf(b, V.profNext(b.prof.lv) - b.prof.xp);
+      res.lv = a.prof.lv; res.n = a.affixes.length; res.ids = new Set(a.affixes.map((e) => e.id)).size; res.gain = ups.filter((u) => u.gained).map((u) => u.lv);
+      res.atk = [base.atk, V.gearMain(a).atk, V.gearMain(b).atk]; res.pa = [a.prof.atk, b.prof.atk]; res.wt = [base.wt, V.gearWeight(a)]; res.dur = [base.dur, L.maxDurOf(a)];
+      res.grew = a.affixes.slice(0, 4).every((e) => { const d = V.AFFIXES.find((x) => x.id === e.id); return e.v > d.a * 1.8; }); // (gained by Lv40: grown since)
+      res.more = V.addProf(a, 99999).length; res.xp = a.prof.xp;
+      let t = 0; for (let l = 1; l < 100; l++) t += V.profNext(l); res.total = t;
+      return res;
+    });
+    ok('v5 proficiency: Lv1-100; attack up, lighter, more durable (random steps, two copies differ); 8 effects at Lv5/15/25/40/55/70/85/100, each growing', pf.lv === 100 && pf.n === 8 && pf.ids === 8 && pf.gain.join() === '5,15,25,40,55,70,85,100' && pf.lv5 === 1 && pf.lv14 === 1 && pf.lv15 === 2 && pf.atk[1] > pf.atk[0] * 1.3 && pf.pa[0] !== pf.pa[1] && pf.wt[1] < pf.wt[0] && pf.dur[1] > pf.dur[0] * 1.3 && pf.grew && pf.more === 0 && pf.xp === 0 && pf.total > 20000, JSON.stringify(pf));
+    // ...only in battle: a landed blow gives 1, the kill 3 more (elites 10, guardians 40); a level-up is announced
+    const pb = await ev(() => {
+      const g = window.__AG.game, P = g.player, L = window.__dbg.lvl, res = {}; g.godMode = false; g.settings.dev = false; g.dev = {};
+      const w = L.genEquipment(5, 'weapon', 50, undefined, 'sword'); g.save.gear.push(w); g.save.equipped.weapon = w.uid; P.recompute(); P.refreshLook();
+      let e = g.enemies.find((x) => !x.dead && !x.isBoss && !x.isAreaBoss && !x.friendly && !x.duelist); if (!e) e = g.spawnEnemy(window.__dbg.f50.ENEMIES.snow_slime, 50, P.x + 2, P.z, { id: 'snow_slime' });
+      e.state = 'chase'; e.x = P.x + Math.sin(P.face) * 2; e.z = P.z + Math.cos(P.face) * 2; e.hp = 1e9; e.maxHp = 1e9;
+      P.dealDamage(e, { mul: 1, noWear: true }); res.hit = w.prof.xp;
+      e.hp = 1; P.dealDamage(e, { mul: 1, noWear: true }); res.kill = w.prof.xp; res.dead = e.dead;
+      w.prof.xp = 0; w.prof.lv = 4; const n0 = document.querySelectorAll('.toast').length; P.gainProf({ dead: false }); w.prof.xp = window.__dbg.v5.profNext(4) - 1; P.gainProf({ dead: false });
+      res.lv = w.prof.lv; res.eff = w.affixes.length; res.toast = [...document.querySelectorAll('.toast')].map((t) => t.textContent).join(' | ');
+      return res;
+    });
+    ok('v5 proficiency comes from battle: +1 a hit, +3 for the kill; Lv5 brings the first effect (toast + message)', !pb.none && pb.hit === 1 && pb.kill === 5 && pb.dead && pb.lv === 5 && pb.eff === 1 && /熟練度が Lv5/.test(pb.toast) && /新しい効果/.test(pb.toast), JSON.stringify(pb));
+    // upgrades: +1 and 1..10 points spread at random (weapons: 5 parameters, armour: speed / weight / sturdiness)
+    const up = await ev(() => {
+      const L = window.__dbg.lvl, V = window.__dbg.v5, res = { ns: {}, wk: {}, ak: {}, sum: true };
+      for (let i = 0; i < 400; i++) { const it = L.genEquipment(5, i % 2 ? 'weapon' : 'legs', 50, undefined, 'sword'); const r = V.applyUpgrade(it); res.ns[r.n] = 1; const tot = Object.values(r.gains).reduce((a, b) => a + b, 0); if (tot !== r.n || it.plus !== 1 || Object.values(it.up).reduce((a, b) => a + b, 0) !== r.n) res.sum = false; for (const k of Object.keys(r.gains)) (i % 2 ? res.wk : res.ak)[k] = 1; }
+      res.ns = Object.keys(res.ns).map(Number).sort((a, b) => a - b).join(); res.wk = Object.keys(res.wk).sort().join(); res.ak = Object.keys(res.ak).sort().join();
+      return res;
+    });
+    ok('v5 upgrade: 1-10 points a time to random parameters (weapon: sharp/speed/acc/heavy/sturdy, armour: speed/heavy/sturdy)', up.ns === '1,2,3,4,5,6,7,8,9,10' && up.sum && up.wk === 'acc,heavy,sharp,speed,sturdy' && up.ak === 'heavy,speed,sturdy', JSON.stringify(up));
+    // armour parameters: speed -> faster attacks / skills; weight -> less damage taken but slower, worse dodges, more stamina used; sturdiness -> durability
+    const am = await ev(() => {
+      const L = window.__dbg.lvl, res = {};
+      const mk = (up) => { const x = L.newSave('t', { weapon: 'sword' }); x.stats.str = 100; for (const sl of ['body', 'legs']) { const a = L.genEquipment(5, sl, 50); a.up = { ...up }; x.gear.push(a); x.equipped[sl] = a.uid; } return x; };
+      const A = L.computeStats(mk({})), H = L.computeStats(mk({ heavy: 30 })), S = L.computeStats(mk({ speed: 30 })), M = L.computeStats(mk({ heavy: 500 }));
+      res.heavy = { dmg: [A.dmgTaken, H.dmgTaken], ms: [A.moveSpeed, H.moveSpeed], dodge: [A.dodgeMul, H.dodgeMul], sta: [A.staCost, H.staCost] };
+      res.speed = [A.aspd, S.aspd, A.skillSpd, S.skillSpd]; res.cap = [M.dmgTaken, M.dodgeMul, M.staCost];
+      const it = L.genEquipment(5, 'head', 50); const d0 = L.maxDurOf(it); it.up = { sturdy: 10 }; res.sturdy = [d0, L.maxDurOf(it)];
+      return res;
+    });
+    ok('v5 armour: weight cuts damage taken but slows moving / dodging and costs stamina (capped); speed quickens attacks and skills; sturdiness = durability', am.heavy.dmg[1] < am.heavy.dmg[0] && am.heavy.ms[1] < am.heavy.ms[0] && am.heavy.dodge[1] < am.heavy.dodge[0] && am.heavy.sta[1] > am.heavy.sta[0] && am.speed[1] > am.speed[0] && am.speed[3] > am.speed[2] && Math.abs(am.cap[0] - 0.65) < 1e-6 && Math.abs(am.cap[1] - 0.7) < 1e-6 && Math.abs(am.cap[2] - 1.5) < 1e-6 && am.sturdy[1] > am.sturdy[0] * 1.25, JSON.stringify(am));
+    // exhaustion: at 0 stamina the player can't move, swing, dodge, guard or jump until 30% is back
+    await ev(() => { const g = window.__AG.game, P = g.player; g.godMode = false; g.settings.dev = false; g.dev = {}; for (const e of g.enemies) e.x += 5000; P.state = 'move'; P.anim.stop(); P.sta = 2; P.exhausted = false; P.vx = P.vz = 0; window.__p0 = [P.x, P.z]; P.useSta(50); });
+    await p.waitForTimeout(250); await p.keyboard.down('KeyW'); await p.waitForTimeout(500);
+    const ex = await ev(() => { const g = window.__AG.game, P = g.player; const r = { ex: P.exhausted, state: P.state, moved: +Math.hypot(P.x - window.__p0[0], P.z - window.__p0[1]).toFixed(2), anim: P.anim.act.cur && P.anim.act.cur.name };
+      P.startAttack(0); r.atk = P.state; r.dodge = P.startDodge(); r.state2 = P.state; r.can = P.canSpend(1); return r; });
+    await p.keyboard.up('KeyW');
+    await ev(() => { window.__dbg.steps = 8; }); for (let i = 0; i < 80 && await ev(() => window.__AG.game.player.exhausted); i++) await p.waitForTimeout(250); // (heavy scenes run slowly here)
+    await p.waitForTimeout(300); await ev(() => { window.__dbg.steps = 1; });
+    const ex2 = await ev(() => { const P = window.__AG.game.player; return { ex: P.exhausted, state: P.state, sta: +(P.sta / P.stats.maxSta).toFixed(2) }; });
+    ok('v5 out of stamina: the player stops (tired pose), can\'t swing / dodge, and moves again at 30%', ex.ex && ex.state === 'tired' && ex.moved < 0.05 && ex.anim === 'tired' && ex.atk !== 'attack' && ex.dodge === false && ex.state2 === 'tired' && !ex.can && !ex2.ex && ex2.state === 'move' && ex2.sta >= 0.3, JSON.stringify({ ex, ex2 }));
+    // overloaded: one swing costs half the stamina or more
+    const ov = await ev(() => {
+      const g = window.__AG.game, P = g.player, L = window.__dbg.lvl, res = {}; const s = g.save; const str0 = s.stats.str;
+      const big = L.genEquipment(40, 'weapon', 50, undefined, 'great'); big.weight = 9999; s.gear.push(big); s.equipped.weapon = big.uid; P.recompute(); P.exhausted = false; P.sta = P.stats.maxSta; P.state = 'move'; P.anim.stop();
+      res.over = P.stats.over > 0; res.need = +(P.stats.atkSta / P.stats.maxSta).toFixed(2); const s0 = P.sta; P.startAttack(0); res.used = +((s0 - P.sta) / P.stats.maxSta).toFixed(2);
+      s.gear.splice(s.gear.indexOf(big), 1); s.equipped.weapon = s.gear.find((x) => x.slot === 'weapon').uid; s.stats.str = str0; P.recompute(); P.refreshLook(); P.anim.stop(); P.state = 'move'; P.exhausted = false; P.sta = P.stats.maxSta;
+      return res;
+    });
+    ok('v5 overloaded: one swing takes half the stamina or more', ov.over && ov.need >= 0.5 && ov.used >= 0.5, JSON.stringify(ov));
+    // the smith: three tabs; the gear list and the panel beside it scroll on their own
+    const sm5 = await ev(async () => {
+      const g = window.__AG.game, s = g.save, M = window.__AG.ui.menus, res = {}; s.cr = 9e6;
+      for (let i = 0; i < 14; i++) s.gear.push(window.__dbg.lvl.genEquipment(3, ['weapon', 'head', 'body', 'legs'][i % 4], null, undefined, 'sword'));
+      M.openSmith('up'); res.tabs = [...document.querySelectorAll('.win .tab')].map((t) => t.textContent.trim()).join(',');
+      const L = document.querySelector('.smlist'), D = document.querySelector('.smdet'); res.cols = !!(L && D && !L.contains(D)) && getComputedStyle(L).overflowY === 'auto' && getComputedStyle(D).overflowY === 'auto';
+      res.listScroll = L.scrollHeight > L.clientHeight; L.scrollTop = 200; res.detTop = D.scrollTop; res.body = document.querySelector('.win .body').scrollHeight <= document.querySelector('.win .body').clientHeight + 1;
+      res.upParams = document.querySelectorAll('.kv.upk').length; res.upBtn = !!document.querySelector('[data-upgrade]');
+      document.querySelector('.win .tab[data-tab="repair"]').click(); res.rep = !!document.querySelector('[data-repairall]') || /傷んでいない/.test(document.querySelector('.smdet').textContent); res.repList = /耐久/.test(document.querySelector('.smlist').textContent);
+      document.querySelector('.win .tab[data-tab="quest"]').click(); res.quest = !!document.querySelector('.smq') && !document.querySelector('.smlist');
+      M.close();
+      // the equipment screen shows the weapon's proficiency and effects
+      M.openPopup('equip', true); await new Promise((q) => setTimeout(q, 200)); res.prof = !!document.querySelector('.edet .prof') && /熟練度/.test(document.querySelector('.edet').textContent); M.close();
+      return res;
+    });
+    ok('v5 smith: tabs 強化 / 修理 / クエスト; list and panel scroll separately; equipment shows proficiency', sm5.tabs === '強化,修理,クエスト' && sm5.cols && sm5.listScroll && sm5.detTop === 0 && sm5.body && sm5.upParams >= 3 && sm5.upBtn && sm5.rep && sm5.repList && sm5.quest && sm5.prof, JSON.stringify(sm5));
+    // v5 saves: rarity -> an IV in its band, the look kept, upgrade levels x5 points (armour's sharp / acc -> sturdiness), proficiency Lv1, effects kept, wear kept
+    const mg = await ev(() => {
+      const L = window.__dbg.lvl;
+      const w = { uid: 'w', slot: 'weapon', wtype: 'sword', floor: 20, rarity: 4, name: '【伝説】天空のソード', plus: 3, atk: 120, affixes: [{ id: 'crit', v: 0.05 }, { id: 'atkP', v: 0.1 }], weight: 50, durBase: 5000, dur: 2500, up: { sharp: 2, speed: 1 } };
+      const a = { uid: 'a', slot: 'body', floor: 20, rarity: 2, name: '天空の軽鎧', plus: 3, def: 30, hp: 200, affixes: [], weight: 50, durBase: 3000, dur: Math.round(3000 * 1.3 * 0.25), up: { sharp: 1, sturdy: 2 } }; // (v4: +15% durability a sturdiness level)
+      const m = L.migrateSave({ v: 5, level: 30, exp: 0, statPoints: 0, stats: { str: 0, agi: 0, dex: 0, vit: 0, luk: 0 }, skills: { core: 1 }, gear: [w, a], equipped: { weapon: 'w', body: 'a' }, inv: {}, flags: {} });
+      const W = m.gear[0], A = m.gear[1];
+      return { v: m.v, w: [W.iv, W.grade, W.rarity, W.name, W.up.sharp, W.up.speed, W.prof && W.prof.lv, W.affixes.length, +(W.dur / L.maxDurOf(W)).toFixed(2)], a: [A.iv, A.grade, A.up.sturdy, A.up.sharp, +(A.dur / L.maxDurOf(A)).toFixed(2), A.prof] };
+    });
+    ok('v5 old saves: rarity -> IV in its band (legend 81-100), look kept; +N -> 5 points each; proficiency Lv1 with old effects; wear ratio kept', mg.v === 6 && mg.w[0] >= 81 && mg.w[0] <= 100 && mg.w[1] === 4 && mg.w[2] === undefined && mg.w[3] === '天空のソード' && mg.w[4] === 10 && mg.w[5] === 5 && mg.w[6] === 1 && mg.w[7] === 2 && Math.abs(mg.w[8] - 0.5) < 0.02 && mg.a[0] >= 41 && mg.a[0] <= 60 && mg.a[1] === 2 && mg.a[2] === 15 && mg.a[3] === undefined && Math.abs(mg.a[4] - 0.25) < 0.02 && mg.a[5] === undefined, JSON.stringify(mg));
   }
   console.log(errs.join('\n') || 'no errors');
   console.log(fails ? `${fails} FAILED` : 'ALL PASSED');

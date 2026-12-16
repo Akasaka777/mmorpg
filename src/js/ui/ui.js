@@ -1,6 +1,6 @@
 // DOM user interface: HUD, dialog/narration, toasts, result popup, banners, credits, death screen + menu host.
 import { Overlay } from './overlay.js';
-import { ITEMS, RARITY, SLOTS, SLOT_LABEL, maxDurOf } from '../data/items.js';
+import { ITEMS, SLOTS, SLOT_LABEL, maxDurOf, gradeOf } from '../data/items.js';
 import { SKILLS, SKILL_BY_ID, artUsable } from '../data/skills.js';
 import { expToNext, MAX_LEVEL, equippedItem } from '../game/stats.js';
 import { itemIcon, gearIcon, skillIcon } from '../art/icons.js';
@@ -104,7 +104,7 @@ export class UI {
     const old = document.querySelector('.result'); if (old) old.remove();
     const rows = [`<div class="r"><span>EXP</span><span class="g up">+${fmt(r.exp)}</span></div>`, `<div class="r"><span>クラウン</span><span class="g" style="color:var(--gold)">+${fmt(r.cr)}</span></div>`];
     for (const id in r.items) rows.push(`<div class="r"><span><img src="${itemIcon(id, ITEMS[id])}">${esc(ITEMS[id].name)}</span><span class="g">×${r.items[id]}</span></div>`);
-    for (const g of r.gear || []) rows.push(`<div class="r"><span><img src="${gearIcon(g)}"><b class="rar${g.rarity}">${esc(g.name)}</b></span><span class="g rar${g.rarity}">${RARITY[g.rarity].name}</span></div>`);
+    for (const g of r.gear || []) rows.push(`<div class="r"><span><img src="${gearIcon(g)}"><b class="rar${gradeOf(g)}">${esc(g.name)}</b></span><span class="g">${SLOT_LABEL[g.slot]}</span></div>`);
     const el = h(`<div class="result panel"><h4>${r.boss ? 'BOSS REWARD' : 'BATTLE RESULT'}${r.kills > 1 ? `　${r.kills}体撃破` : ''}</h4>${rows.join('')}</div>`);
     this.hud.appendChild(el); this.audio.play('result', { vol: 0.5 });
     setTimeout(() => { el.style.transition = 'opacity 0.4s, transform 0.4s'; el.style.opacity = 0; el.style.transform = 'translateX(30px)'; setTimeout(() => el.remove(), 400); }, r.boss ? 7000 : 3600);

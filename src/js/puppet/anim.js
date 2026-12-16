@@ -151,6 +151,11 @@ export const BIPED_ACTIONS = {
     torso: [[0, -0.03], [0.4, 0.08]], head: [[0, 0.03], [0.4, 0.18]], upperArmF: [[0, 0.2], [0.4, 2.9, 1]], foreArmF: [[0, 0.75], [0.4, 0.25]], weapon: [[0, 0], [0.4, 0.15]],
     upperArmB: [[0, -0.08], [0.4, -0.4]], foreArmB: [[0, 0.3], [0.4, 0.9]] } },
   talk: { free: true, dur: 1.6, loop: true, tracks: { upperArmB: [[0, 0.9], [0.25, 1.15], [0.5, 0.9], [0.75, 1.1], [1, 0.9]], foreArmB: [[0, 1.0], [0.25, 1.3], [0.5, 1.0], [0.75, 1.25], [1, 1.0]], head: [[0, 0.04], [0.5, 0.09], [1, 0.04]] } },
+  // tired (v5, out of stamina): bent forward over the knees, the arms hanging, the back rising and falling with the breath
+  tired: { free: true, dur: 1.3, loop: true, tracks: {
+    torso: [[0, -0.46], [0.45, -0.56], [1, -0.46]], head: [[0, 0.36], [0.45, 0.28], [1, 0.36]], rootY: [[0, -0.13], [0.45, -0.17], [1, -0.13]],
+    upperArmF: [[0, 0.42], [0.45, 0.5], [1, 0.42]], foreArmF: [[0, 0.32], [1, 0.32]], upperArmB: [[0, 0.5], [0.45, 0.58], [1, 0.5]], foreArmB: [[0, 0.28], [1, 0.28]],
+    footF: [[0, 0.12], [1, 0.12]], footB: [[0, -0.1], [1, -0.1]] } },
   wave: { free: true, dur: 1.0, loop: true, tracks: { upperArmB: [[0, 2.7], [0.5, 2.9], [1, 2.7]], foreArmB: [[0, 0.5], [0.25, 1.0], [0.5, 0.4], [0.75, 1.0], [1, 0.5]], head: [[0, 0.1], [1, 0.1]] } },
   hammer: { dur: 0.9, loop: true, events: { hit: 0.45 }, tracks: {
     torso: [[0, 0.05], [0.35, 0.15], [0.45, -0.22, 4], [0.7, -0.15], [1, 0.05]],

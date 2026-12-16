@@ -5,7 +5,7 @@ import { Actor } from './actor.js';
 import { playerType } from '../data/cast.js';
 import { computeStats, equippedItem, STA } from './stats.js';
 import { SKILL_BY_ID, artUsable, artBlockReason } from '../data/skills.js';
-import { ITEMS, WEAPON_TYPES, SLOTS, maxDurOf } from '../data/items.js';
+import { ITEMS, WEAPON_TYPES, SLOTS, maxDurOf, addProf, profStage, PROF_XP, AFFIXES } from '../data/items.js';
 import { clamp, wrapAngle, rand, damp } from '../core/util.js';
 import { afterimage3D } from '../model/fx3d.js';
 import { Projectile } from './enemy.js';
@@ -22,7 +22,8 @@ const DODGE = {
   r: { anim: 'dodge_r', t: 0.3, v: 16.5, a: 0.12, b: 0.48, land: 0.74 },
 };
 const dodgeSpeed = (P, x) => (x < P.a ? 0.3 + 0.7 * (x / P.a) : x < P.b ? 1 : Math.pow(Math.max(0, 1 - (x - P.b) / (1 - P.b)), 1.5));
-const RARITY_TRAIL = [0xbfe8ff, 0x9ef0a0, 0x8fd0ff, 0xd59bff, 0xffd36b];
+const PROF_TRAIL = [0xbfe8ff, 0x9ef0a0, 0x8fd0ff, 0xd59bff, 0xffd36b]; // the slash trail takes the weapon's proficiency colour (v5)
+const TIRED_AT = 0.3; // v5: at 0 stamina the player stops until 30% is back
 const SKILL_ANIM = { thrust: 'arts_thrust', spin: 'arts_spin', flurry: 'arts_flurry', smash: 'arts_smash', cross: 'arts_cross', twin: 'arts_twin', breaker: 'slash4', iai: 'arts_iai', meteor: 'arts_meteor', shadow: 'slash1', bash: 'arts_bash', fortress: 'guard_hold', warcry: 'victory', wave: 'slash1', nova: 'arts_smash', cyclone: 'arts_spin', ultimate: 'arts_flurry' };
 
 export class Player extends Actor {
@@ -43,21 +44,29 @@ export class Player extends Actor {
   eat(id, meal, dur) { const hadSta = this.stats.maxSta; this.buffs.meal = { t: dur, name: meal.name, fx: { ...meal.fx }, id }; this.recompute(); if (this.stats.maxSta > hadSta) this.sta += this.stats.maxSta - hadSta; this.game.fx.heal(new THREE.Vector3(this.x, this.y, this.z)); this.game.audio.play('potion', { rate: 0.7 }); }
   recompute() { const ratio = this.stats ? this.hp / this.stats.maxHp : 1; this.stats = computeStats(this.save, this.buffValues(), ratio); if (this.game.devFlag && this.game.devFlag('fast')) this.stats.moveSpeed *= 2; if (this.hp !== undefined) this.hp = Math.min(this.stats.maxHp, Math.max(1, Math.round(this.stats.maxHp * ratio))); if (this.sta !== undefined) this.sta = Math.min(this.sta, this.stats.maxSta); }
   // ---- stamina: dodging, jumping, sprinting and blocking use it; it returns after a short pause (slower while guarding)
-  canSpend(n) { return this.game.godMode || this.sta >= n; }
+  canSpend(n) { return this.game.godMode || (!this.exhausted && this.sta >= n * (this.stats.staCost || 1)); }
   useSta(n, delay = STA.delay) {
     if (this.game.godMode || n <= 0) return;
-    this.sta = Math.max(0, this.sta - n); this.staDelay = Math.max(this.staDelay, delay);
-    if (this.sta <= 0 && !this.exhausted) { this.exhausted = true; this.sprinting = false; if (!this.save.flags.staHint) { this.save.flags.staHint = true; this.game.ui.toast('スタミナ切れ！ 少し動きを止めると回復する', 'warn'); } }
+    this.sta = Math.max(0, this.sta - n * (this.stats.staCost || 1)); this.staDelay = Math.max(this.staDelay, delay); // heavy armour: everything costs more
+    if (this.sta <= 0) this.exhaust();
+  }
+  // v5: out of stamina -> no moving, swinging, dodging, guarding or jumping until 30% has come back
+  exhaust() {
+    if (this.exhausted || this.game.godMode) return;
+    this.exhausted = true; this.sprinting = false; this.staDelay = Math.max(this.staDelay, 0.5);
+    if (!this.save.flags.staHint5) { this.save.flags.staHint5 = true; this.game.ui.toast('スタミナ切れ！ 30%回復するまで動けない', 'warn'); }
   }
   staDeny() { this.staFlash = 0.45; this.game.audio.play('deny', { vol: 0.35 }); }
   updateStamina(dt) {
     const S = this.stats; this.staDelay = Math.max(0, this.staDelay - dt); this.staFlash = Math.max(0, this.staFlash - dt);
     // overloaded (gear heavier than the strength): no recovery, stamina keeps draining
-    if (S.staDrain > 0 && !this.game.godMode) { this.sta = Math.max(0, this.sta - S.staDrain * dt); if (this.sta <= 0) this.exhausted = true; }
+    // (out of breath, the body recovers even when overloaded: the drain waits until the player can move again)
+    if (this.game.godMode) { this.exhausted = false; if (this.sta < S.maxSta) this.sta = Math.min(S.maxSta, this.sta + S.staRegen * dt); return; }
+    if (S.staDrain > 0 && !this.exhausted) { this.sta = Math.max(0, this.sta - S.staDrain * dt); if (this.sta <= 0) this.exhaust(); }
     else if (this.staDelay <= 0 && !this.sprinting && this.sta < S.maxSta) this.sta = Math.min(S.maxSta, this.sta + S.staRegen * (this.state === 'guard' ? 0.35 : 1) * dt);
-    if (this.exhausted && this.sta >= S.maxSta * 0.3) this.exhausted = false;
+    if (this.exhausted && this.sta >= S.maxSta * TIRED_AT) this.exhausted = false;
   }
-  refreshTrail() { const w = this.stats.weapon; if (this.trail) this.trail.setColor(RARITY_TRAIL[w ? w.rarity : 0]); }
+  refreshTrail() { const w = this.stats.weapon; if (this.trail) this.trail.setColor(PROF_TRAIL[w ? profStage(w) : 0]); }
   refreshLook() {
     const g = this.game; const type = playerType(this.save.app, Player.gearOf(this.save));
     if (type === this.type) return;
@@ -96,6 +105,8 @@ export class Player extends Actor {
     const atkPressed = I && I.mouse.leftPressed, guardHeld = I && I.mouse.right;
     const dodgePressed = I && I.hit('shiftleft', 'shiftright'), jumpPressed = I && I.hit('space'), shiftHeld = I && I.down('shiftleft', 'shiftright');
     let targetSpeed = 0, allowTurn = true;
+    if (this.exhausted && !g.godMode && !this.airborne && (this.state === 'move' || this.state === 'guard' || this.state === 'draw')) this.startTired();
+    const tired = this.exhausted && !g.godMode;
     switch (this.state) {
       case 'move': case 'draw': {
         // a victory pose (after a duel or a boss) ends as soon as the player moves
@@ -104,6 +115,7 @@ export class Player extends Actor {
         if ((has || guardHeld) && this.anim.act.cur && this.anim.act.cur.name.startsWith('dodge')) this.anim.fade(0.12);
         const drawing = this.state === 'draw';
         if (drawing && !this.anim.drawing) { this.state = 'move'; this.runPending(); break; } // the draw finished (or was cut short)
+        if (tired) { targetSpeed = has && this.airborne ? S.moveSpeed * 0.9 : 0; break; } // (in the air: drifting down, then the knees give)
         if (atkPressed) { if (this.needDraw()) this.startDraw({ kind: 'attack' }); else this.startAttack(this.comboWindow > 0 ? this.combo : 0); break; }
         if (dodgePressed) { this.pendAct = null; if (this.startDodge()) break; }
         if (jumpPressed && !this.airborne) { if (this.canSpend(STA.jump)) { this.useSta(STA.jump); this.jump(); } else this.staDeny(); }
@@ -136,17 +148,17 @@ export class Player extends Actor {
           const step = STEP[this.stepAnim] || STEP.slash1;
           if (u < 0.5) { const sp = step.lunge / (c.dur * 0.5); this.moveBy(this.dirX() * sp * dt, this.dirZ() * sp * dt); }
           if (u < 0.3 && has) this.turnTo(Math.atan2(wx, wz), 6, dt);
-          if (u > 0.58 && this.queued && this.combo + 1 < S.combo) { this.startAttack(this.combo + 1); break; }
+          if (u > 0.58 && this.queued && this.combo + 1 < S.combo && !tired) { this.startAttack(this.combo + 1); break; }
           if (u > 0.5 && dodgePressed) { this.startDodge(); break; }
           if (u > 0.6 && guardHeld) { this.state = 'guard'; break; } // the swing's tail blends into the guard
-          if (u > 0.6) { const sk = I && this.skillKey(I); if (sk) { this.startSkill(sk); break; } }
+          if (u > 0.6 && !tired) { const sk = I && this.skillKey(I); if (sk) { this.startSkill(sk); break; } }
         } else this.updateSkill(dt, u, has, wx, wz);
         allowTurn = false;
         break;
       }
       case 'dodge': {
         const P = DODGE[this.dodgeKind] || DODGE.f, x0 = this.dodgeT / P.t; this.dodgeT += dt; const x = Math.min(1, this.dodgeT / P.t);
-        const sp = P.v * dodgeSpeed(P, x);
+        const sp = P.v * dodgeSpeed(P, x) * (S.dodgeMul || 1);
         this.moveBy(this.dodgeDir[0] * sp * dt, this.dodgeDir[1] * sp * dt);
         this.turnTo(this.dodgeFace, 22, dt);
         this.ghostT -= dt; if (this.ghostT <= 0) { this.ghostT = 0.06; g.addGhost(afterimage3D(g.world, this.model, 0x7fd8ff, 0.3)); }
@@ -157,7 +169,8 @@ export class Player extends Actor {
         allowTurn = false; break;
       }
       case 'drink': { targetSpeed = has ? S.moveSpeed * 0.45 : 0; if (!this.anim.act.cur) this.state = 'move'; break; }
-      case 'hurt': { this.hurtT -= dt; if (this.hurtT <= 0) this.state = guardHeld ? 'guard' : 'move'; allowTurn = false; break; }
+      case 'hurt': { this.hurtT -= dt; if (this.hurtT <= 0) this.state = guardHeld && !tired ? 'guard' : 'move'; allowTurn = false; break; }
+      case 'tired': { allowTurn = false; if (!tired) { this.state = 'move'; this.anim.stop(); } break; } // bent over, catching breath
     }
     if (this.state !== 'move') this.sprinting = false;
     const tvx = this.moveDir[0] * targetSpeed, tvz = this.moveDir[1] * targetSpeed;
@@ -205,6 +218,7 @@ export class Player extends Actor {
     else if (p.kind === 'skill' && this.skillReady(p.s)) this.startSkill(p.s);
   }
   startAttack(i) {
+    if (this.exhausted && !this.game.godMode) { this.staDeny(); if (this.state !== 'tired') this.state = 'move'; return; } // v5: no swing without stamina
     this.calmT = 0;
     const S = this.stats; const wt = WEAPON_TYPES[S.wtype] || WEAPON_TYPES.sword;
     const anim = wt.combo[i] || 'slash1'; const step = STEP[anim];
@@ -215,6 +229,22 @@ export class Player extends Actor {
     const fin = i === 3 ? 1 + (S.finisher || 0) : 1;
     this.anim.play(anim, { speed: S.aspd, onEvent: (ev) => { if (ev === 'hit') this.meleeHit({ mul: step.mul * fin * (air ? 1.2 : 1), knock: step.knock, poise: step.poise, stop: step.stop, aoe: step.aoe }); } });
     this.game.audio.play(i >= 2 || S.wtype === 'great' ? 'swing_heavy' : 'swing', { rate: rand(0.95, 1.1) * Math.min(1.25, S.aspd) });
+  }
+  startTired() {
+    this.state = 'tired'; this.sprinting = false; this.pendAct = null; this.queued = false; this.parryT = 0;
+    if (!this.anim.play('tired')) this.anim.stop();
+    this.game.popText(this, 'スタミナ切れ', 'hurt'); this.game.audio.play('deny', { vol: 0.4, rate: 0.8 });
+  }
+  // v5: weapon proficiency, from battle only: every blow that lands, more for the kill (elites and bosses much more)
+  gainProf(e) {
+    if (!e || e.friendly) return; const w = equippedItem(this.save, 'weapon'); if (!w) return;
+    let n = PROF_XP.hit; if (e.dead) n += e.isBoss || e.isAreaBoss ? PROF_XP.boss : e.isElite ? PROF_XP.elite : PROF_XP.kill;
+    const st0 = profStage(w), ups = addProf(w, n); if (!ups.length) return;
+    const g = this.game, lv = ups[ups.length - 1].lv; this.recompute();
+    g.popText(this, `熟練度 Lv${lv}`, 'parry', 0.4); g.audio.play('upgrade', { vol: 0.45, rate: 1.2 });
+    g.ui.toast(`${w.name} の熟練度が Lv${lv} に上がった！`, 'good');
+    for (const u of ups) if (u.gained) { const a = AFFIXES.find((x) => x.id === u.gained.id); const t = `${w.name} に新しい効果「${a.label} ${a.fmt(u.gained.v)}」が付いた（熟練度Lv${u.lv}）`; g.ui.toast(t, 'good'); if (g.msg) g.msg('system', t); }
+    if (profStage(w) !== st0) { this.lookDirty = true; this.refreshTrail(); } // the blade's glow follows the proficiency
   }
   startDodge() {
     if (this.dodgeCd > 0) return false;
@@ -228,11 +258,12 @@ export class Player extends Actor {
     if (keep) { const a = wrapAngle(Math.atan2(d[0], d[1]) - this.face); kind = Math.abs(a) < Math.PI / 4 ? 'f' : Math.abs(a) > Math.PI * 0.75 ? 'b' : a > 0 ? 'l' : 'r'; }
     this.dodgeKind = kind; this.dodgeFace = kind === 'f' ? Math.atan2(d[0], d[1]) : this.face;
     this.dodgeDir = [d[0], d[1]];
-    this.state = 'dodge'; this.dodgeT = 0; this.iframe = this.stats.iframe; this.dodgeCd = 0.42; this.ghostT = 0;
+    this.state = 'dodge'; this.dodgeT = 0; this.iframe = this.stats.iframe * (this.stats.dodgeMul || 1); this.dodgeCd = 0.42; this.ghostT = 0;
     this.anim.play(DODGE[kind].anim, { speed: 1 }); this.game.audio.play('dodge', { rate: rand(0.95, 1.1) });
     return true;
   }
   startSkill(s) {
+    if (this.exhausted && !this.game.godMode) { this.staDeny(); if (this.state !== 'tired') this.state = 'move'; return; }
     this.calmT = 0;
     const g = this.game; this.swingId = (this.swingId || 0) + 1; this.state = 'skill'; this.stateWas = 'skill'; this.skill = s; this.cd[s.id] = s.cd * (1 - this.stats.cdr); this.hitSet.clear();
     const S = this.stats;
@@ -305,6 +336,7 @@ export class Player extends Actor {
     dmg = Math.max(1, Math.round(mitigate(dmg, eDef, S.level)));
     const dir = [e.x - this.x, e.z - this.z]; const l = Math.hypot(dir[0], dir[1]) || 1;
     e.takeDamage(dmg, { crit, knock: o.knock || 0.5, dir: [dir[0] / l, dir[1] / l], poise: (o.poise || 1) * S.poise, src: this });
+    if (!shut) this.gainProf(e);
     if (o.stun && !e.isBoss && !e.dead) { e.staggerT = Math.max(e.staggerT, o.stun); e.state = 'stagger'; }
     if (S.leech > 0) this.heal(dmg * S.leech);
     if (!o.noWear) this.wearSwing();
@@ -388,9 +420,9 @@ export class Player extends Actor {
       // blocking costs stamina by how hard the hit is (better guard = cheaper); without enough stamina the guard breaks
       const cost = this.guardCost(info, atkLv);
       if (this.canSpend(cost)) { this.useSta(cost, 1.0); dmg *= (1 - S.guard); guarded = true; }
-      else { this.sta = 0; this.exhausted = true; this.staDelay = 1.3; this.staFlash = 0.6; dmg *= 1 - S.guard * 0.5; broke = true; }
+      else { this.sta = 0; this.exhaust(); this.staDelay = 1.3; this.staFlash = 0.6; dmg *= 1 - S.guard * 0.5; broke = true; }
     }
-    dmg = Math.max(1, Math.round(mitigate(dmg, S.def, atkLv)));
+    dmg = Math.max(1, Math.round(mitigate(dmg, S.def, atkLv) * (S.dmgTaken || 1))); // heavy armour (v5): less damage
     this.wearArmor(guarded);
     this.hp -= dmg; this.combatT = 0; this.calmT = Math.min(this.calmT, 2);
     const kd = info.dir || (src ? [this.x - src.x, this.z - src.z] : [0, 0]); const l = Math.hypot(kd[0], kd[1]) || 1;

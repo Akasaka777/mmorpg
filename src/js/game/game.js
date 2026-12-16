@@ -13,7 +13,7 @@ import { Fog } from '../world/fog.js';
 import { getFloor, LAST_STORY_FLOOR, MAX_FLOOR } from '../data/floors.js';
 import { THEMES } from '../data/themes.js';
 import { ENEMIES, eliteOf } from '../data/enemies.js';
-import { ITEMS, genEquipment, genNamed, rollRarity, MAT_BY_TIER, F50_MATS, tierOfFloor, SLOTS, WEAPON_TYPES } from '../data/items.js';
+import { ITEMS, genEquipment, genNamed, rollIV, MAT_BY_TIER, F50_MATS, tierOfFloor, SLOTS, WEAPON_TYPES } from '../data/items.js';
 import { QUESTS, genQuests } from '../data/quests.js';
 import { royalBounties, renownRank, RENOWN_RANKS, COACH_FARE } from '../data/kingdom.js';
 import { SCENES, CREDITS } from './story.js';
@@ -629,9 +629,9 @@ export class Game {
     const gear = [];
     const count = first ? 3 : (Math.random() < 0.4 * (1 + (this.player.stats.drop || 0)) ? 2 : 1); const wtNow = this.player.stats.wtype;
     for (let i = 0; i < count; i++) {
-      let r = rollRarity(n, rng, b.fb.echo ? 0 : 1); if (first && i === 0) r = Math.max(r, n >= 3 ? 3 : 2);
+      let iv = rollIV(rng, (this.player.stats.drop || 0) + (b.fb.echo ? 0 : 0.15)); if (first && i === 0) iv = Math.max(iv, rollIV(rng, 0, 50)); // v5: hidden individual value (LUK helps)
       const slot = first && i === 0 ? 'weapon' : first && i === 1 ? pick(['body', 'head', 'shield']) : pick(SLOTS);
-      const it = b.fb.drops ? genNamed(b.fb.drops, null, rng, n) : genEquipment(n, slot, r, rng, slot === 'weapon' && Math.random() < 0.6 ? wtNow : undefined); gear.push(it); s.gear.push(it); // v4.2: named guardians drop one of their 13 pieces at random
+      const it = b.fb.drops ? genNamed(b.fb.drops, null, rng, n) : genEquipment(n, slot, iv, rng, slot === 'weapon' && Math.random() < 0.6 ? wtNow : undefined); gear.push(it); s.gear.push(it); // v4.2: named guardians drop one of their 13 pieces at random
     }
     this.msg('system', `${b.fb.name}を討伐。装備 ${gear.map((g) => g.name).join('、')} を入手。`);
     s.inv.gem = (s.inv.gem || 0) + (first ? 2 : 1);

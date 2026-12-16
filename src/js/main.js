@@ -16,7 +16,7 @@ import { styleOf } from './world/styles.js';
 import { SKILL_BY_ID } from './data/skills.js';
 import { QUESTS } from './data/quests.js';
 import { THEMES } from './data/themes.js';
-import { ITEMS, genEquipment, genNamed, NAMED, NAMED_KEYS, upgradeCost } from './data/items.js';
+import { ITEMS, genEquipment, genNamed, NAMED, NAMED_KEYS, upgradeCost, addProf, profNext, profStage, PROF_EFFECT_LV, PROF_MAX, AFFIXES, MAX_EFFECTS, applyUpgrade, rollIV, ivMul, initGearV5, gradeOf, upOf, upIdsOf, gearMain, gearWeight } from './data/items.js';
 import { ENEMIES } from './data/enemies.js';
 import { addExp, MAX_LEVEL, expToNext, migrateSave, computeStats } from './game/stats.js';
 import { maxDurOf } from './data/items.js';
@@ -140,7 +140,7 @@ function gallery(R) {
   ids.forEach((id, i) => {
     const sc = Number(params.get('scale') || 1);
     const wts = (params.get('wt') || '').split(','), wt = wts[i] || wts[0];
-    const type = id === 'player' ? playerType({ hair: params.get('hair') || 'spiky', female: params.has('female'), eyes: params.get('eyes') ? '#' + params.get('eyes') : undefined }, wt ? { weapon: { wtype: wt, uid: 'gal_' + wt, rarity: Number(params.get('rar') || 0) }, shield: params.has('shield') ? { rarity: 1 } : undefined } : {}) : getType(id);
+    const type = id === 'player' ? playerType({ hair: params.get('hair') || 'spiky', female: params.has('female'), eyes: params.get('eyes') ? '#' + params.get('eyes') : undefined }, wt ? { weapon: { wtype: wt, uid: 'gal_' + wt, grade: Number(params.get('rar') || 0) }, shield: params.has('shield') ? { grade: 1 } : undefined } : {}) : getType(id);
     const m = new Model3D(type, { scale: sc }); const an = makeAnimator3D(m);
     if (params.has('sheathed') && an.setArmed) an.setArmed(false);
     m.root.position.set((i % cols - (cols - 1) / 2) * 1.6 * sc, 0, -Math.floor(i / cols) * 2.4);
@@ -174,20 +174,21 @@ function fieldTest(R) {
   else if (view === 'gate') { cam.position.set(tc[0], 8, tc[1] - 60); cam.lookAt(tc[0], 3, tc[1] - 20); }
   R.followShadow(new THREE.Vector3(cam.position.x, 0, cam.position.z - 20)); R.render(); window.__ready = true;
 }
-window.AG_VERSION = '4.2.0';
+window.AG_VERSION = '5.0.0';
 // debug helpers exposed for automated testing
 window.__dbg = {
   steps: 1,
   info() { const r = window.__R.renderer.info; return { calls: r.render.calls, tris: r.render.triangles, geos: r.memory.geometries, tex: r.memory.textures }; },
   give(lv = 10) { const g = window.__AG.game; const s = g.save; lv = Math.min(MAX_LEVEL, lv); while (s.level < lv) { s.exp = 0; s.level++; s.statPoints += 3; s.skillPoints += 1; } g.player.recompute(); g.player.hp = g.player.stats.maxHp; },
-  gear(floor = 3, rarity = 4, wtype) { const g = window.__AG.game; const it = genEquipment(floor, 'weapon', rarity, undefined, wtype); g.save.gear.push(it); g.save.equipped.weapon = it.uid; g.player.recompute(); g.player.refreshLook(); return it; },
-  gearSlot(slot, rarity = 3, floor = 3) { const g = window.__AG.game; const it = genEquipment(floor, slot, rarity); g.save.gear.push(it); g.save.equipped[slot] = it.uid; g.player.recompute(); g.player.refreshLook(); return it; },
+  gear(floor = 3, iv = 90, wtype) { const g = window.__AG.game; const it = genEquipment(floor, 'weapon', iv, undefined, wtype); g.save.gear.push(it); g.save.equipped.weapon = it.uid; g.player.recompute(); g.player.refreshLook(); return it; },
+  gearSlot(slot, iv = 70, floor = 3) { const g = window.__AG.game; const it = genEquipment(floor, slot, iv); g.save.gear.push(it); g.save.equipped[slot] = it.uid; g.player.recompute(); g.player.refreshLook(); return it; },
   items() { const g = window.__AG.game; for (const k in ITEMS) g.save.inv[k] = (g.save.inv[k] || 0) + 5; },
   lvl: { MAX_LEVEL, expToNext, addExp, migrateSave, getFloor, newSave, computeStats, genEquipment, maxDurOf },
   styleOf: (n) => styleOf(getFloor(n)), // v2.11: the building style of floor n
   // v4.2: floor 50's named gear and monsters
   named(set = 'valgrim', key) { const g = window.__AG.game; const it = genNamed(set, key); g.save.gear.push(it); g.save.equipped[it.slot] = it.uid; g.player.recompute(); g.player.refreshLook(); return it; },
   f50: { genNamed, NAMED, NAMED_KEYS, ENEMIES, upgradeCost },
+  v5: { addProf, profNext, profStage, PROF_EFFECT_LV, PROF_MAX, AFFIXES, MAX_EFFECTS, applyUpgrade, rollIV, ivMul, initGearV5, gradeOf, upOf, upIdsOf, gearMain, gearWeight }, // v5: individual values, proficiency, upgrade points
 };
 
 boot().catch((e) => { console.error(e); const m = document.getElementById('bootmsg'); if (m) m.textContent = '起動に失敗しました: ' + e.message; });

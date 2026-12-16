@@ -446,3 +446,30 @@ body:has(#modal.on) #hud { opacity: 0.12; transition: opacity 0.2s; }
 /* cinematic letterbox: keep the dialog box fully above the bottom bar */
 #dialog { transition: bottom 0.4s; }
 body:has(.cine.on) #dialog { bottom: calc(9vh + var(--u) * 16); }
+/* v5: blacksmith tabs (upgrade / repair / quests) with separately scrolling list and panel; weapon proficiency */
+.smith { display: flex; flex-direction: column; height: 100%; }
+.smith .npchead { margin-bottom: calc(var(--u) * 10); flex: none; }
+.smith .npchead img { width: calc(var(--u) * 64); height: calc(var(--u) * 64); }
+.smith .npchead .say { font-size: calc(var(--u) * 14); }
+.smith .npchead .say::before { top: calc(var(--u) * 16); }
+.smcols { flex: 1; min-height: 0; display: flex; gap: calc(var(--u) * 14); }
+.smlist { flex: 1.1; min-width: 0; overflow-y: auto; padding-right: calc(var(--u) * 6); }
+.smdet { flex: 1; min-width: 0; overflow-y: auto; padding-right: calc(var(--u) * 6); }
+.smq { flex: 1; min-height: 0; overflow-y: auto; padding-right: calc(var(--u) * 6); }
+.smlist::-webkit-scrollbar, .smdet::-webkit-scrollbar, .smq::-webkit-scrollbar, .elist::-webkit-scrollbar, .edet::-webkit-scrollbar { width: calc(var(--u) * 8); }
+.smlist::-webkit-scrollbar-thumb, .smdet::-webkit-scrollbar-thumb, .smq::-webkit-scrollbar-thumb, .elist::-webkit-scrollbar-thumb, .edet::-webkit-scrollbar-thumb { background: var(--gold2); border-radius: calc(var(--u) * 4); }
+.smlist small .ng, .smdet .ng { color: #ff8a7a; }
+.kv.upk span small { display: block; color: var(--sub); font-size: calc(var(--u) * 11); font-weight: 400; }
+.kv.upk b { text-align: right; }
+.kv.upk b small { display: block; color: var(--sub); font-size: calc(var(--u) * 11); font-weight: 400; text-align: right; }
+.kv.upk { align-items: flex-start; }
+.upres { border: calc(var(--u) * 2) solid var(--gold2); }
+.tab .bd { display: inline-block; width: calc(var(--u) * 8); height: calc(var(--u) * 8); border-radius: 50%; background: #ff6a5a; margin-left: calc(var(--u) * 4); vertical-align: top; }
+.prof { margin: calc(var(--u) * 6) 0 calc(var(--u) * 8); padding: calc(var(--u) * 8) calc(var(--u) * 10); border-radius: calc(var(--u) * 10); background: rgba(255, 255, 255, 0.05); }
+.pbar { height: calc(var(--u) * 7); border-radius: calc(var(--u) * 4); background: rgba(0, 0, 0, 0.35); overflow: hidden; margin: calc(var(--u) * 4) 0 calc(var(--u) * 6); }
+.pbar i { display: block; height: 100%; background: linear-gradient(90deg, var(--gold2), var(--gold)); }
+.pbar.dur i { background: linear-gradient(90deg, #4aa86a, #8fe0a0); } .pbar.dur.low i { background: linear-gradient(90deg, #c0453a, #ff8a7a); }
+.psub { color: var(--sub); font-size: calc(var(--u) * 12); line-height: 1.6; }
+.effs { display: flex; flex-wrap: wrap; gap: calc(var(--u) * 5); margin: calc(var(--u) * 5) 0; }
+.effs span { padding: calc(var(--u) * 2) calc(var(--u) * 8); border-radius: calc(var(--u) * 8); background: rgba(240, 200, 98, 0.16); color: var(--gold); font-size: calc(var(--u) * 12); font-weight: 700; }
+.effs small { color: var(--sub); }
