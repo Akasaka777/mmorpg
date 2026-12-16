@@ -264,7 +264,7 @@ const out = process.argv[2] || '.';
     const res = { locked0, vis0, vis1, seal, dialog, shut, open, kind, same, prompt, locked1: g.towerLocked(), seal1: !!(A.seal && A.seal.visible), label: A.interact.find((i) => i.id === 'entrance').label };
     lab.setDoor(lab.gate, false); ti.found = f0; if (!had) delete s.quests.m1_3; g.updateTowerSeal(); P.x = A.townCenter[0]; P.z = A.townCenter[1] - 6; P.y = A.heightAt(P.x, P.z); g.updateTriggers(0.016); return res;
   });
-  ok('v3.0 tower: sealed until the guardian quest is given (the great gate refuses, seal shown); then F opens the gate in the same field (seamless)', tw.locked0 && tw.seal && tw.dialog && tw.shut && !tw.locked1 && !tw.seal1 && tw.open && tw.same && tw.kind === 'field' && tw.prompt && tw.prompt[0] === '迷宮塔の大扉' && tw.prompt[1] === '開ける', JSON.stringify(tw));
+  ok('v3.0 tower: sealed until the guardian quest is given (the great gate refuses, seal shown); then F opens the gate in the same field (seamless)', tw.locked0 && tw.seal && tw.dialog && tw.shut && !tw.locked1 && !tw.seal1 && tw.open && tw.same && tw.kind === 'field' && tw.prompt && tw.prompt[0] === '迷宮楼の大扉' && tw.prompt[1] === '開ける', JSON.stringify(tw));
   ok('tower: hidden from afar, shown up close', !tw.vis0 && tw.vis1, JSON.stringify(tw));
   // --- v2.2 country (unchanged size) inside the v3.0 round island (diameter ~2.4 km) with a wide wild around it
   const ct = await ev(() => {

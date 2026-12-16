@@ -187,8 +187,8 @@ export class UI {
       label(A.townCenter[0], A.townCenter[1] + 4, A.floor.town, '#ffe7a6', 24);
       for (const lm of A.landmarks || []) if (seen(lm.pos[0], lm.pos[1])) label(lm.pos[0], lm.pos[1], lm.name, '#e8f0ff', 19);
       for (const z of game.zones || []) if (z.tier === 4 && seen(z.c[0], z.c[1])) { g.strokeStyle = 'rgba(255,154,58,0.85)'; g.lineWidth = 3; g.setLineDash([8, 6]); g.beginPath(); g.arc(tx(z.c[0]), tz(z.c[1]), z.r * s, 0, 7); g.stroke(); g.setLineDash([]); }
-      if (game.towerFound()) { glyph(A.tower[0], A.tower[1], () => this.towerGlyph(g, 1.3)); label(A.tower[0], A.tower[1] + 26, '迷宮塔', '#9fd8ff', 22); }
-      if (A.exitAt) label(A.exitAt[0], A.exitAt[1] + 24, '迷宮塔の出口（下の層へ）', '#e8ecf4', 18);
+      if (game.towerFound()) { glyph(A.tower[0], A.tower[1], () => this.towerGlyph(g, 1.3)); label(A.tower[0], A.tower[1] + 26, '迷宮楼', '#9fd8ff', 22); }
+      if (A.exitAt) label(A.exitAt[0], A.exitAt[1] + 24, '迷宮楼の出口（下の層へ）', '#e8ecf4', 18);
       for (const b of game.beacons) glyph(b.pos[0], b.pos[1], () => { g.fillStyle = b.lit ? '#ffb040' : '#7a6a5a'; g.rotate(Math.PI / 4); g.fillRect(-6, -6, 12, 12); });
     } else {
       const u = lab.upAt(k), dn = lab.downAt(k);
@@ -196,7 +196,7 @@ export class UI {
       if (dn) glyph(dn[0], dn[1], () => this.stairGlyph(g, false));
       if (k === 0) label(lab.gatePos[0], lab.gatePos[1], '大扉', '#9fd8ff', 20);
       if (k === lab.top) { if (seen(lab.arena.x, lab.arena.z)) label(lab.arena.x, lab.arena.z, '守護者の間', '#ff9a8a', 22); if (seen(lab.sanct.x, lab.sanct.z)) label(lab.sanct.x, lab.sanct.z, '安息の間', '#2a8a5a', 20); }
-      label(lab.x, lab.z - 50, `迷宮塔 ${k + 1}階 / 全${lab.levels}階`, '#e8c46a', 22);
+      label(lab.x, lab.z - 50, `迷宮楼 ${k + 1}階 / 全${lab.levels}階`, '#e8c46a', 22);
     }
     for (const ch of game.chests) if (!ch.opened && (!inT || Math.abs(ch.y - p.y) < 3.5) && seen(ch.pos[0], ch.pos[1])) { g.fillStyle = '#ffd36b'; g.strokeStyle = '#1b1424'; g.lineWidth = 3; g.fillRect(tx(ch.pos[0]) - 6, tz(ch.pos[1]) - 5, 12, 10); g.strokeRect(tx(ch.pos[0]) - 6, tz(ch.pos[1]) - 5, 12, 10); }
     const ob = game.objective();
@@ -238,7 +238,7 @@ export class UI {
       const cd = p.cd[e.s.id] || 0; const cdMax = e.s.cd * (1 - (p.stats.cdr || 0)); e.cd.style.setProperty('--p', (ok ? Math.min(1, cd / cdMax) * 100 : 0) + '%'); e.t.textContent = ok && cd > 0 ? Math.ceil(cd) : '';
     }
     this.potEl.textContent = (s.inv.potion_s || 0) + (s.inv.potion_m || 0) + (s.inv.potion_l || 0);
-    $('#hFloor').textContent = `${game.floorDef.name}　${game.inTower ? `迷宮塔 ${game.towerK + 1}F` : game.floorDef.title}`;
+    $('#hFloor').textContent = `${game.floorDef.name}　${game.inTower ? `迷宮楼 ${game.towerK + 1}F` : game.floorDef.title}`;
     if (this.boss) { const b = this.boss; const br = clamp(b.hp / b.maxHp, 0, 1); $('#hBossF').style.width = br * 100 + '%'; this.bossShown = Math.max(br, this.bossShown - 0.003); $('#hBossT').style.width = this.bossShown * 100 + '%'; $('#hBoss').classList.toggle('rage', b.phase === 2); if (b.dead) this.bossBar(null); }
     if (!this._qtT || game.time - this._qtT > 0.5) { this._qtT = game.time; this.refreshQuest(); }
     this.drawMinimap(game);

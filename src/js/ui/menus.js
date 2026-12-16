@@ -306,7 +306,7 @@ export class Menus {
     const sel = list.find((g) => g.uid === this.sel) || equippedItem(s, slot) || list[0];
     const eqUid = s.equipped[slot];
     const items = list.map((g) => `<div class="li ${sel && g.uid === sel.uid ? 'sel' : ''}" data-gear="${g.uid}"><img src="${gearIcon(g)}"><div class="d"><b class="rar${g.rarity}">${esc(g.name)}${g.plus ? ` +${g.plus}` : ''}</b><small>${g.wtype ? WEAPON_TYPES[g.wtype].label + ' / ' : ''}${gearLine(g)}</small></div>${g.uid === eqUid ? '<span class="eq">E</span>' : ''}</div>`).join('') || `<div class="empty">${slotName[slot]}の装備品を持っていない。<br>装備はボスを倒すと手に入る。</div>`;
-    let detail = '<div class="card"><h3>装備の入手</h3><p style="color:var(--sub)">装備品は各層の迷宮塔の守護者（ボス）だけが落とす。上の層ほど希少な品が出やすい。</p></div>';
+    let detail = '<div class="card"><h3>装備の入手</h3><p style="color:var(--sub)">装備品は各層の迷宮楼の守護者（ボス）だけが落とす。上の層ほど希少な品が出やすい。</p></div>';
     if (sel) {
       const tmp = { ...s, equipped: { ...s.equipped, [slot]: sel.uid } }; const after = computeStats(tmp, this.p.buffValues());
       const cmp = (label, a, b, f = (v) => v, lessIsBetter = false) => `<div class="kv"><span>${label}</span><b>${f(a)}${a !== b ? ` → <span class="${(b > a) !== lessIsBetter ? 'up' : 'dn'}">${f(b)}</span>` : ''}</b></div>`;
@@ -532,11 +532,11 @@ export class Menus {
     const g = this.game, A = g.area, inT = g.inTower && A.lab; const fog = inT ? g.towerFog(g.towerK) : g.fog;
     const pctE = fog ? Math.round(fog.ratio(inT ? (x, z) => Math.hypot(x - A.lab.x, z - A.lab.z) < A.lab.rin : A.onIsland || null) * 100) : 0;
     const info = !inT
-      ? `<div class="kv"><span>層</span><b>${esc(this.game.floorDef.name)}《${esc(this.game.floorDef.title)}》</b></div><div class="kv"><span>探索率</span><b>${pctE}%</b></div><div class="kv"><span>迷宮塔</span><b>${this.game.towerFound() ? `発見済み（到達 ${(this.game.towerInfo().max || 0) + 1}階）` : '未発見'}</b></div>`
-      : `<div class="kv"><span>現在地</span><b>迷宮塔 ${g.towerK + 1}階 / 全${A.lab.levels}階</b></div><div class="kv"><span>この階の探索率</span><b>${pctE}%</b></div>`;
+      ? `<div class="kv"><span>層</span><b>${esc(this.game.floorDef.name)}《${esc(this.game.floorDef.title)}》</b></div><div class="kv"><span>探索率</span><b>${pctE}%</b></div><div class="kv"><span>迷宮楼</span><b>${this.game.towerFound() ? `発見済み（到達 ${(this.game.towerInfo().max || 0) + 1}階）` : '未発見'}</b></div>`
+      : `<div class="kv"><span>現在地</span><b>迷宮楼 ${g.towerK + 1}階 / 全${A.lab.levels}階</b></div><div class="kv"><span>この階の探索率</span><b>${pctE}%</b></div>`;
     return {
       title: 'Map　マップ', cls: 'wide',
-      body: `<div class="mapwrap"><canvas id="bigMap" width="1040" height="1040"></canvas><div class="mside"><div class="card">${info}</div><div class="card legend"><h3>凡例</h3><div><i style="background:#fff"></i>現在地</div><div><i style="background:#ffd84a"></i>目的地</div><div><i style="background:#9fd8ff"></i>迷宮塔／階段</div><div><i style="background:#ffd36b;border-radius:2px"></i>宝箱</div><div><i style="background:#ff9a3a"></i>強敵の縄張り</div><div><i style="background:#1b2036"></i>未踏の地</div></div><small class="note">霧に覆われた場所は、近づくと地図に記録されます。</small></div></div>`,
+      body: `<div class="mapwrap"><canvas id="bigMap" width="1040" height="1040"></canvas><div class="mside"><div class="card">${info}</div><div class="card legend"><h3>凡例</h3><div><i style="background:#fff"></i>現在地</div><div><i style="background:#ffd84a"></i>目的地</div><div><i style="background:#9fd8ff"></i>迷宮楼／階段</div><div><i style="background:#ffd36b;border-radius:2px"></i>宝箱</div><div><i style="background:#ff9a3a"></i>強敵の縄張り</div><div><i style="background:#1b2036"></i>未踏の地</div></div><small class="note">霧に覆われた場所は、近づくと地図に記録されます。</small></div></div>`,
       after: (host) => this.ui.drawBigMap($('#bigMap', host), this.game),
     };
   }
@@ -545,12 +545,12 @@ export class Menus {
     const t = this.sysTab; const st = this.game.settings;
     let body;
     if (t === 'settings') body = this.tab_settings();
-    else if (t === 'controls') body = `<div class="card"><h3>操作</h3><div class="ctl">${[['移動', 'W A S D / 方向キー（斜めでも速度一定）'], ['視点', 'マウス（画面クリックで視点ロック）　ホイール：ズーム　上下で見上げる・見下ろす'], ['攻撃', '左クリック（連打でコンボ。武器種ごとにモーションが変化）'], ['ガード', '右クリック長押し'], ['パリィ', 'ガード中、敵の攻撃が当たる瞬間に左クリック'], ['ジャンプ', 'Space（地面を走る衝撃波はジャンプでかわせる。スタミナ10）'], ['回避', 'Shift（無敵時間あり。スタミナ25）'], ['ダッシュ', 'Shift 長押し（回避のあと押したままにする。スタミナを使い続ける）'], ['スタミナ', 'HPの下の黄緑のゲージ。ガードで攻撃を受けても減り、足りないとガードブレイク'], ['ソードスキル', '1〜4（Skillsでセットしたもの）'], ['回復薬', 'Q（最適なものを自動選択）'], ['話す・調べる', 'F'], ['メニュー', 'Esc（もう一度押すと一段階戻る）']].map(([a, b]) => `<div class="kv"><span>${a}</span><b>${b}</b></div>`).join('')}</div></div><div class="card"><h3>ヒント</h3><p style="color:var(--sub);line-height:1.8">敵の攻撃範囲は地面に赤く表示され、満ちる瞬間がパリィのタイミング。ピンク色はガード不能。<br>迷宮塔は島のどこかに隠れている。霧の晴れていない場所を探そう。</p></div>`;
+    else if (t === 'controls') body = `<div class="card"><h3>操作</h3><div class="ctl">${[['移動', 'W A S D / 方向キー（斜めでも速度一定）'], ['視点', 'マウス（画面クリックで視点ロック）　ホイール：ズーム　上下で見上げる・見下ろす'], ['攻撃', '左クリック（連打でコンボ。武器種ごとにモーションが変化）'], ['ガード', '右クリック長押し'], ['パリィ', 'ガード中、敵の攻撃が当たる瞬間に左クリック'], ['ジャンプ', 'Space（地面を走る衝撃波はジャンプでかわせる。スタミナ10）'], ['回避', 'Shift（無敵時間あり。スタミナ25）'], ['ダッシュ', 'Shift 長押し（回避のあと押したままにする。スタミナを使い続ける）'], ['スタミナ', 'HPの下の黄緑のゲージ。ガードで攻撃を受けても減り、足りないとガードブレイク'], ['ソードスキル', '1〜4（Skillsでセットしたもの）'], ['回復薬', 'Q（最適なものを自動選択）'], ['話す・調べる', 'F'], ['メニュー', 'Esc（もう一度押すと一段階戻る）']].map(([a, b]) => `<div class="kv"><span>${a}</span><b>${b}</b></div>`).join('')}</div></div><div class="card"><h3>ヒント</h3><p style="color:var(--sub);line-height:1.8">敵の攻撃範囲は地面に赤く表示され、満ちる瞬間がパリィのタイミング。ピンク色はガード不能。<br>迷宮楼は島のどこかに隠れている。霧の晴れていない場所を探そう。</p></div>`;
     else if (t === 'dev') body = this.tab_dev();
     else body = `<div class="card"><h3>セーブ</h3><p style="color:var(--sub)">街に入る・クエスト報告・ボス撃破・宿屋・安息の結晶・階の移動で自動セーブされます。</p><button class="btn" data-save>今すぐセーブ</button></div>
       <div class="card"><h3>書き出し・読み込み</h3><p style="color:var(--sub)">新しいバージョンを別のフォルダに展開したときなど、進行状況を引き継ぐためにセーブデータをファイルに書き出せます。</p><div class="acts"><button class="btn sub" data-export>ファイルに書き出す</button> <button class="btn sub" data-import>ファイルから読み込む</button></div><input type="file" id="svFile" accept=".json,application/json" style="display:none"></div>
       <div class="card"><h3>セーブデータの削除</h3><p style="color:var(--sub)">セーブデータを削除してタイトルに戻ります。元に戻せません。</p><button class="btn red" data-delsave>セーブデータを削除する</button></div>
-      <div class="card"><h3>保存場所</h3><p style="color:var(--sub)">${window.agNative ? 'デスクトップ版では、ゲームを展開したフォルダ内の <b>userdata</b> フォルダに保存されます。フォルダごと削除するとセーブデータも消えます。' : 'ブラウザ版では、このブラウザのサイトデータ（localStorage）に保存されます。'}</p><p>Ars Gladii v${window.AG_VERSION || '4.1.0'}</p></div>`;
+      <div class="card"><h3>保存場所</h3><p style="color:var(--sub)">${window.agNative ? 'デスクトップ版では、ゲームを展開したフォルダ内の <b>userdata</b> フォルダに保存されます。フォルダごと削除するとセーブデータも消えます。' : 'ブラウザ版では、このブラウザのサイトデータ（localStorage）に保存されます。'}</p><p>Ars Gladii v${window.AG_VERSION || '4.1.1'}</p></div>`;
     void st;
     return { title: 'System　システム', tabs: [['settings', '設定'], ['controls', '操作'], ['dev', '開発者モード'], ['data', 'データ']], cur: t, onTab: (k) => { this.sysTab = k; }, body };
   }
@@ -592,7 +592,7 @@ export class Menus {
     return `<div class="card"><h3>開発者モード <span class="tagok">有効</span></h3>${tg('god', '無敵')}${tg('oneHit', '一撃撃破')}${tg('reveal', 'マップ全開放')}${tg('info', 'FPS・座標表示')}${tg('fast', '移動速度 ×2')}</div>
       <div class="card"><h3>キャラクター</h3><div class="dbtns">${b('lv1', 'レベル +1')}${b('lv10', 'レベル +10')}${b('cr', '10000 クラウン')}${b('sp', 'スキルpt +5')}${b('mats', '素材・回復薬セット')}${b('heal', '全回復')}</div></div>
       <div class="card"><h3>装備生成</h3><div class="set"><label>部位</label><select id="dvSlot">${SLOTS.map((k) => `<option value="${k}">${slotName[k]}</option>`).join('')}</select><label style="width:auto">武器種</label><select id="dvWt">${WTYPE_IDS.map((k) => `<option value="${k}">${WEAPON_TYPES[k].label}</option>`).join('')}</select><label style="width:auto">レア</label><select id="dvRar">${RARITY.map((r, i) => `<option value="${i}">${r.name}</option>`).join('')}</select>${b('gear', '生成する', '')}</div></div>
-      <div class="card"><h3>ワープ・進行</h3><div class="dbtns">${b('town', '街へ')}${b('tower', '迷宮塔の前へ')}${b('top', '塔の最上階へ')}${b('next', '次の層へ')}${b('unlock', '全層を解放')}${b('kill', '周囲の敵を全滅')}${b('boss1', 'ボスHPを1に')}</div></div>
+      <div class="card"><h3>ワープ・進行</h3><div class="dbtns">${b('town', '街へ')}${b('tower', '迷宮楼の前へ')}${b('top', '塔の最上階へ')}${b('next', '次の層へ')}${b('unlock', '全層を解放')}${b('kill', '周囲の敵を全滅')}${b('boss1', 'ボスHPを1に')}</div></div>
       <div class="card"><button class="btn small red" data-devoff>開発者モードを無効にする</button></div>`;
   }
   bind_dev() {

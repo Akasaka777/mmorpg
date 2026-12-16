@@ -143,14 +143,14 @@ export class Game {
     }
     if (A.seal) A.seal.visible = locked;
     if (locked && lab.gate.want) lab.setDoor(lab.gate, false);
-    const it = (A.interact || []).find((i) => i.id === 'entrance'); if (it) it.label = locked ? '迷宮塔の大扉（封印中）' : '迷宮塔の大扉';
+    const it = (A.interact || []).find((i) => i.id === 'entrance'); if (it) it.label = locked ? '迷宮楼の大扉（封印中）' : '迷宮楼の大扉';
   }
   towerInfo(n = this.floorN) { if (!this.save.towers[n]) this.save.towers[n] = { found: this.save.cleared.includes(n), max: 0 }; return this.save.towers[n]; }
   discoverTower() {
     const t = this.towerInfo(); if (t.found) return; t.found = true;
     this.fog.reveal(this.area.tower[0], this.area.tower[1], LAB_R + 14);
-    this.ui.toast('迷宮塔を発見した！ マップに記録されました', 'good'); this.audio.play('quest');
-    this.msg('system', `${this.floorDef.name}の迷宮塔を発見した。`);
+    this.ui.toast('迷宮楼を発見した！ マップに記録されました', 'good'); this.audio.play('quest');
+    this.msg('system', `${this.floorDef.name}の迷宮楼を発見した。`);
     this.saveGame();
   }
   // party companions (Party menu)
@@ -238,13 +238,13 @@ export class Game {
     const lab = this.area.lab; if (!lab) return;
     if (this.towerLocked()) {
       const q = this.towerLockQuest(); this.audio.play('deny');
-      await this.ui.choice('迷宮塔の封印', `大扉は光の封印で固く閉ざされている。この層のメインクエストを進めると封印が解けるようだ。${q ? `（次のメインクエスト：「${q.title}」）` : ''}`, ['わかった']);
+      await this.ui.choice('迷宮楼の封印', `大扉は光の封印で固く閉ざされている。この層のメインクエストを進めると封印が解けるようだ。${q ? `（次のメインクエスト：「${q.title}」）` : ''}`, ['わかった']);
       return;
     }
     if (lab.gate.want) return;
     lab.setDoor(lab.gate, true); this.towerInfo().found = true;
     this.audio.play('slam', { vol: 0.55, rate: 0.45 }); setTimeout(() => this.audio.play('step', { vol: 0.5, rate: 0.5 }), 500); this.shake(0.12);
-    this.ui.toast('迷宮塔の大扉が開いた');
+    this.ui.toast('迷宮楼の大扉が開いた');
   }
   openBossDoor() {
     const lab = this.area.lab; if (!lab || lab.bossDoor.want || this.bossFight) return;
@@ -255,7 +255,7 @@ export class Game {
     const lab = this.area.lab, ti = this.towerInfo(), L = lab.levels;
     const opts = [], ks = [];
     for (let k = 0; k <= Math.min(ti.max || 0, L - 1); k++) { opts.push(k === 0 ? '1階（入口の間）' : k === L - 1 ? `${k + 1}階（守護者の階）` : `${k + 1}階`); ks.push(k); }
-    opts.push('迷宮塔の外（大扉の前）'); opts.push('やめる');
+    opts.push('迷宮楼の外（大扉の前）'); opts.push('やめる');
     const i = await this.ui.choice('転移結晶', '結晶は到達した階を記憶している。どこへ転移する？', opts);
     if (i < 0 || i >= opts.length - 1) return;
     if (i < ks.length) { const a = lab.arrivals[ks[i]]; this.teleportTo(a[0], a[1], a[2]); }
@@ -273,7 +273,7 @@ export class Game {
   // the exit platform up here leads back down to the top of the tower of the floor below
   async descendFloor() {
     const n = this.floorN; if (n <= 1) return;
-    const k = await this.ui.choice('迷宮塔の出口', `第${n - 1}層の迷宮塔の頂へ戻りますか？`, ['戻る', 'やめる']); if (k !== 0) return;
+    const k = await this.ui.choice('迷宮楼の出口', `第${n - 1}層の迷宮楼の頂へ戻りますか？`, ['戻る', 'やめる']); if (k !== 0) return;
     this.ui.fade(1, () => { this.loadFloor(n - 1, 'towerTop'); this.saveGame(); this.ui.fade(0); });
   }
   onTowerEnter(on) {
@@ -491,7 +491,7 @@ export class Game {
     return QUESTS[id];
   }
   royalBountyIds(n = this.floorN) { const ids = ['a', 'b', 'c'].map((k) => 'k' + n + '_' + k); return ids.filter((id) => this.questDef(id)); }
-  startQuest(id) { const q = this.questDef(id); if (!q || this.save.quests[id]) return; this.save.quests[id] = { state: 'active', n: 0 }; this.ui.toast(`クエスト受注：${q.title}`, 'quest'); if (q.obj.type === 'boss' && q.floor === this.floorN && this.area && this.area.kind === 'field') { this.updateTowerSeal(); setTimeout(() => { this.ui.toast('迷宮塔の封印が解けた！', 'good'); this.msg('system', `${this.floorDef.name}の迷宮塔の封印が解けた。`); }, 1600); } this.msg('quest', `クエスト「${q.title}」を受注した。`); this.audio.play('quest'); if (q.hint) setTimeout(() => this.ui.hint(q.hint), 1200); this.ui.refreshQuest(); this.questCheckCollect(); }
+  startQuest(id) { const q = this.questDef(id); if (!q || this.save.quests[id]) return; this.save.quests[id] = { state: 'active', n: 0 }; this.ui.toast(`クエスト受注：${q.title}`, 'quest'); if (q.obj.type === 'boss' && q.floor === this.floorN && this.area && this.area.kind === 'field') { this.updateTowerSeal(); setTimeout(() => { this.ui.toast('迷宮楼の封印が解けた！', 'good'); this.msg('system', `${this.floorDef.name}の迷宮楼の封印が解けた。`); }, 1600); } this.msg('quest', `クエスト「${q.title}」を受注した。`); this.audio.play('quest'); if (q.hint) setTimeout(() => this.ui.hint(q.hint), 1200); this.ui.refreshQuest(); this.questCheckCollect(); }
   activeQuests() { return Object.entries(this.save.quests).filter(([, v]) => v.state === 'active' || v.state === 'ready').map(([id, v]) => ({ id, ...v, def: this.questDef(id) })).filter((q) => q.def); }
   questKill(e) {
     for (const q of this.activeQuests()) {
@@ -645,7 +645,7 @@ export class Game {
         case 'smith': if (!s.flags.garrdIntro) { s.flags.garrdIntro = true; return this.runScene('garrdIntro').then(() => this.ui.openSmith()); } return this.ui.openSmith();
         case 'shop': if (!s.flags.elnaIntro) { s.flags.elnaIntro = true; return this.runScene('elnaIntro').then(() => this.ui.openShop()); } return this.ui.openShop();
         case 'inn': return this.ui.openInn();
-        case 'guard': { const A = this.area; const dir = dirName(A.tower[0] - A.townCenter[0], A.tower[1] - A.townCenter[1]); return o.say(this.towerFound() && this.towerLocked() ? '迷宮塔は封印されているそうだ。ギルドのメインクエストを進めれば、封印は解けるだろう。' : this.towerFound() ? pick(['ここは安全だ。ゆっくり休むといい。', '街から離れるほど魔物は強くなる。気をつけろ。', '迷宮塔の中は入り組んだ迷路で、階段で上へ登っていく造りだそうだ。', '迷宮塔には屋根がない。てっぺんは上の層の大地まで届いているらしい。']) : `迷宮塔は街の${dir}の方角にあるという噂だ。近づかないと姿が見えないらしい。`, 3.8); }
+        case 'guard': { const A = this.area; const dir = dirName(A.tower[0] - A.townCenter[0], A.tower[1] - A.townCenter[1]); return o.say(this.towerFound() && this.towerLocked() ? '迷宮楼は封印されているそうだ。ギルドのメインクエストを進めれば、封印は解けるだろう。' : this.towerFound() ? pick(['ここは安全だ。ゆっくり休むといい。', '街から離れるほど魔物は強くなる。気をつけろ。', '迷宮楼の中は入り組んだ迷路で、階段で上へ登っていく造りだそうだ。', '迷宮楼には屋根がない。てっぺんは上の層の大地まで届いているらしい。']) : `迷宮楼は街の${dir}の方角にあるという噂だ。近づかないと姿が見えないらしい。`, 3.8); }
         case 'castle': return o.say(pick([`ここは${this.area.countryName || '王国'}の王城だ。許可なき者は通せない。`, '北門の外は魔物の領域だ。国の中にいる限りは安全だぞ。', '陛下は塔を登る冒険者たちに期待しておられる。']), 3.8);
         case 'priest': return this.bless(o);
         case 'trainer': this.duelVenue = 'train'; return this.ui.openDuel();
@@ -654,7 +654,7 @@ export class Game {
         case 'food': return this.ui.menus.openFood(o.vendor);
         case 'coach': return this.ui.menus.openCoach(o.station);
         case 'vshop': return this.ui.openShop();
-        case 'elder': return o.say(pick([`ようこそ、${o.village}へ。旅の剣士殿、ゆっくりしていきなされ。`, '村の柵の内側には魔物も寄りつかん。疲れたら休んでいくとよい。', '迷宮塔は近くまで行かんと姿を現さんそうじゃ。', `この層の空のずっと上には、また別の大地が浮かんでおるという。`]), 4);
+        case 'elder': return o.say(pick([`ようこそ、${o.village}へ。旅の剣士殿、ゆっくりしていきなされ。`, '村の柵の内側には魔物も寄りつかん。疲れたら休んでいくとよい。', '迷宮楼は近くまで行かんと姿を現さんそうじゃ。', `この層の空のずっと上には、また別の大地が浮かんでおるという。`]), 4);
         case 'villager': return o.say(pick(['こんにちは！ 旅の人？', '畑の向こうは魔物が出るから気をつけてね', `${o.village}は小さいけど、いいところだよ`, '行商人さんの品物、けっこう掘り出し物があるんだって']), 3);
         default: return o.say(pick(['こんにちは！', 'がんばろうね！', 'あなたも攻略組？', 'パリィのコツ、教えてほしいな', '塔の上、早く見てみたい！']), 3);
       }
@@ -915,7 +915,7 @@ export class Game {
     this.autosaveT += dt; if (this.autosaveT > 45 && this.inTownNow()) { this.autosaveT = 0; this.saveGame(); }
     if (I.hitAny('escape') && !this.cutscene) this.ui.toggleMenu();
     this.ui.updateHud(this);
-    if (this.devFlag('info')) { this._fpsN = (this._fpsN || 0) + 1; this._fpsT = (this._fpsT || 0) + dt; if (this._fpsT > 0.5) { this._fps = Math.round(this._fpsN / this._fpsT); this._fpsN = 0; this._fpsT = 0; } const ri = this.R.renderer.info.render; this.ui.devInfo(`FPS ${this._fps || '-'}　draw ${ri.calls}　tri ${Math.round(ri.triangles / 1000)}k\nx ${p.x.toFixed(1)}　z ${p.z.toFixed(1)}　y ${p.y.toFixed(1)}${this.inTower ? '　塔 ' + (this.towerK + 1) + '階' : ''}\n敵 ${this.enemies.filter((e) => !e.dead).length}　ゾーン稼働 ${(this.zones || []).filter((z) => z.active).length}/${(this.zones || []).length}`); } else this.ui.devInfo(null);
+    if (this.devFlag('info')) { this._fpsN = (this._fpsN || 0) + 1; this._fpsT = (this._fpsT || 0) + dt; if (this._fpsT > 0.5) { this._fps = Math.round(this._fpsN / this._fpsT); this._fpsN = 0; this._fpsT = 0; } const ri = this.R.renderer.info.render; this.ui.devInfo(`FPS ${this._fps || '-'}　draw ${ri.calls}　tri ${Math.round(ri.triangles / 1000)}k\nx ${p.x.toFixed(1)}　z ${p.z.toFixed(1)}　y ${p.y.toFixed(1)}${this.inTower ? '　迷宮楼 ' + (this.towerK + 1) + '階' : ''}\n敵 ${this.enemies.filter((e) => !e.dead).length}　ゾーン稼働 ${(this.zones || []).filter((z) => z.active).length}/${(this.zones || []).length}`); } else this.ui.devInfo(null);
   }
   // current objective position for minimap guidance ({ area } = a search circle instead of a precise point)
   objective() {
@@ -928,7 +928,7 @@ export class Game {
     const leave = () => { const d = lab.downAt(this.towerK); return d ? { x: d[0], z: d[1], label: '下り階段' } : { x: lab.gatePos[0], z: lab.gatePos[1], label: '出口' }; };
     if (q.state === 'ready') { if (D) return leave(); const m = this.npcs.find((n) => n.role === (q.def.giver === 'garrd' ? 'smith' : q.def.giver === 'elna' ? 'shop' : q.def.giver === 'royal' ? 'royal' : 'guild')); return m ? { x: m.x, z: m.z, label: '報告' } : null; }
     if (o.type === 'boss') {
-      if (!D) { if (this.towerFound()) return { x: A.entrance[0], z: A.entrance[1], label: '迷宮塔' }; const c = this.towerSearch(); return { x: c[0], z: c[1], label: `迷宮塔を探す（${dirName(A.tower[0] - A.townCenter[0], A.tower[1] - A.townCenter[1])}）`, area: 80 }; }
+      if (!D) { if (this.towerFound()) return { x: A.entrance[0], z: A.entrance[1], label: '迷宮楼' }; const c = this.towerSearch(); return { x: c[0], z: c[1], label: `迷宮楼を探す（${dirName(A.tower[0] - A.townCenter[0], A.tower[1] - A.townCenter[1])}）`, area: 80 }; }
       const k = this.towerK; if (k < lab.top) { const u = lab.upAt(k); return { x: u[0], z: u[1], label: `上り階段（${k + 2}階へ）` }; }
       return { x: lab.arena.x, z: lab.arena.z, label: '守護者の間' };
     }

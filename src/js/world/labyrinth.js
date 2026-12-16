@@ -366,7 +366,7 @@ export function buildLabyrinth(o) {
   const bdPos = toWorld(ai * 21.5, aj * 21.5);
   interact.push({ id: 'bossdoor', type: 'bossdoor', pos: bdPos, y: yT, r: 4.2, label: '守護者の扉', level: top });
   const gatePos = toWorld(0, 51.5);
-  interact.push({ id: 'entrance', type: 'labgate', pos: gatePos, y: y0, r: 7, label: '迷宮塔の大扉', level: -1 });
+  interact.push({ id: 'entrance', type: 'labgate', pos: gatePos, y: y0, r: 7, label: '迷宮楼の大扉', level: -1 });
 
   // the point light that follows the player inside
   const light = new THREE.PointLight(D.light, 0, 26, 1.3); light.position.set(tx, base(0) + 4, tz); group.add(light);
@@ -430,7 +430,7 @@ export function buildLabyrinth(o) {
     if (!inside(x, z, 0.5) || y > base(L) + 2) return null;
     if (arenaAt(x, z, y)) return floor.boss.name + 'の間';
     if (sanctAt(x, z, y)) return '安息の間';
-    return `迷宮塔 ${levelOf(y) + 1}階`;
+    return `迷宮楼 ${levelOf(y) + 1}階`;
   };
   // stairs of a level for the map and the objective: the way up (foot of the flight) and the way down (its top)
   const upAt = (k) => { if (k >= top) return null; const f = flights[k]; const [x, z] = toWorld(f.sx - f.di * 1.2, f.sz - f.dj * 1.2); return [x, z]; };
@@ -550,5 +550,5 @@ export function buildExit(o) {
     return null;
   };
   const [ix, iz] = toWorld(0, HL1 + 0.8), [sx2, sz2] = toWorld(0, HL1 + 3.2);
-  return { group, beam, heightAt, x, z, y: y + TOP, spawn: [sx2, sz2], spawnFace: th, interact: { id: 'descend', type: 'descend', pos: [ix, iz], y: y + TOP, r: 2.8, label: '迷宮塔の出口（下の層へ戻る）' }, radius: PR + SRUN };
+  return { group, beam, heightAt, x, z, y: y + TOP, spawn: [sx2, sz2], spawnFace: th, interact: { id: 'descend', type: 'descend', pos: [ix, iz], y: y + TOP, r: 2.8, label: '迷宮楼の出口（下の層へ戻る）' }, radius: PR + SRUN };
 }

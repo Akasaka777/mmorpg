@@ -600,8 +600,8 @@ export function buildField(floor, quality = 'high') {
       }
       const ln = lab.areaName(x, z, y); if (ln) return ln;
       const vl = villageAt(x, z, 10); if (vl) return vl.name;
-      if (Math.hypot(x - tower[0], z - tower[1]) < LAB_R + 22) return '迷宮塔';
-      if (exitAt && Math.hypot(x - exitAt[0], z - exitAt[1]) < 30) return '迷宮塔の出口';
+      if (Math.hypot(x - tower[0], z - tower[1]) < LAB_R + 22) return '迷宮楼';
+      if (exitAt && Math.hypot(x - exitAt[0], z - exitAt[1]) < 30) return '迷宮楼の出口';
       for (const lm of landmarks) if (Math.hypot(x - lm.pos[0], z - lm.pos[1]) < (lm.r || 40)) return lm.name;
       let best = null, bd = 1e9; for (const zn of zones) { const d = Math.hypot(x - zn.c[0], z - zn.c[1]) - zn.r; if (d < bd) { bd = d; best = floor.zones[zn.def] ? floor.zones[zn.def].name : null; } }
       return bd < 25 && best ? best : floor.title;
