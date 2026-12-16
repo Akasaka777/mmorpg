@@ -29,6 +29,26 @@ const BOSS_TEMPLATES = [
   { type: 'slime_king', ai: 'slime', names: ['黄金', '虹色', '暴食', '千変'], suffix: 'のスライム王', scale: 3.2 },
 ];
 
+// floor 50 (v4.2): a hand-made floor among the generated ones. The floor is 氷核の心臓部; its wild is the snowfield
+// 氷結の雪原 with its own monsters, and in the deepest zone the ice dragon コアリス (an area boss that comes back a while after
+// it falls) waits instead of a field elite. The guardian of the labyrinth is the ancient dragon ヴァルグリム.
+function floor50(f) {
+  const area = '氷結の雪原', cap = (v) => Math.min(MAX_LEVEL, v), alv = cap(f.lv[1] + 1);
+  return {
+    title: '氷核の心臓部', fieldName: area, theme: 'snow', variantHue: 0, special: true,
+    zones: [
+      { name: area + '　凍て風の入口', enemies: ['snow_slime', 'frost_owl'] },
+      { name: area + '　霧氷の丘', enemies: ['frost_owl', 'frost_lizard', 'snow_slime'] },
+      { name: area + '　白霧の谷', enemies: ['mist_bear', 'frost_lizard'] },
+      { name: area + '　銀晶の森', enemies: ['silver_elemental', 'mist_bear', 'frost_lizard'] },
+      { name: area + '　氷帝の巣', enemies: ['silver_elemental', 'mist_bear'],
+        areaBoss: { id: 'coaris', type: 'ice_dragon', name: 'コアリス・ザ・アイス・コア・ドラゴン', title: `${area}の主`, lv: alv, ai: 'icedragon', scale: 2.2, hp: Math.round(bossHp(alv, 50) * 0.75), expMul: 0.5, drops: 'coaris', respawn: 1800 } },
+    ],
+    dungeon: { enemies: ['mist_bear', 'frost_lizard', 'silver_elemental', 'frost_owl'], lv: f.dungeon.lv },
+    boss: { ...f.boss, id: 'valgrim', type: 'dragon_boss', name: 'ヴァルグリム・ザ・エンシェントドラゴン', title: '氷核に眠る始原の古龍', ai: 'dragon', scale: 2.5, variant: false, drops: 'valgrim' },
+  };
+}
+
 const cache = new Map();
 export function getFloor(n) {
   if (cache.has(n)) return cache.get(n);
@@ -49,6 +69,7 @@ export function getFloor(n) {
       boss: { id: tmpl.type, type: tmpl.type, name: (n === 100 ? '管理者オルド' : tmpl.names[Math.floor(n / 4) % 4] + tmpl.suffix), title: `第${n}層の守護者`, lv: n === 100 ? MAX_LEVEL : cap(lv0 + 8), ai: n === 100 ? 'knight' : tmpl.ai, scale: tmpl.scale, hp: bossHp(n === 100 ? MAX_LEVEL : cap(lv0 + 8), n), variant: n !== 100 },
       generated: true,
     };
+    if (n === 50) Object.assign(f, floor50(f));
     if (n === 100) { f.title = '天頂の聖域'; f.town = '最終拠点 ゼニス'; f.theme = 'sakura'; f.boss.type = 'ordo_boss'; f.boss.id = 'ordo_boss'; f.boss.scale = 2.4; f.boss.title = '塔の管理者'; f.boss.final = true; }
     void rng;
   }

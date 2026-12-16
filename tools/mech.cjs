@@ -5,7 +5,7 @@
 // stamina and the kingdom's services (v2.9), guard / parry motions per weapon and black eyes (v2.9.1),
 // dodge kinds and the walk-in buildings (v2.10), the inn's upper storey (v2.10.1), the guild's upper storey and the building
 // styles of each floor (v2.11), the one-handed grip (v2.11.1), the floating castle: the tower's great gate, the larger island,
-// the villages and the colosseum (v3.0).
+// the villages and the colosseum (v3.0), floor 50: its monsters, the area boss in its lair, the dragon guardian and named drops (v4.2).
 const { chromium } = require('playwright');
 const out = process.argv[2] || '.';
 (async () => {
@@ -828,6 +828,92 @@ const out = process.argv[2] || '.';
     window.__AG.ui.menus.close(); P.x = A.townCenter[0]; P.z = A.townCenter[1] - 6; P.y = A.heightAt(P.x, P.z); return res;
   });
   ok('v3.0 a duel at the colosseum: arranged by the receptionist, fought on the sand while the crowd cheers; leaving the sand forfeits', cd.who === 'colo' && cd.title === 'コロシアムの決闘' && cd.venue === 'colo' && cd.inArena && cd.opp && cd.cheer >= 6 && !cd.after && cd.cheer2 === 0, JSON.stringify(cd));
+  // --- v4.2 floor 50 (氷核の心臓部 / 氷結の雪原): five new monsters, the area boss Coaris in its lair, the guardian Valgrim, named drops
+  await ev(() => { const ui = window.__AG.ui; ui.menus.close(); const g = window.__AG.game; if (g.duel) g.endDuel(null, true); });
+  {
+    const fd = await ev(() => { const f = window.__dbg.lvl.getFloor(50); return { title: f.title, field: f.fieldName, theme: f.theme, hue: f.variantHue, zones: f.zones.map((z) => z.name + ':' + z.enemies.join('/')), ab: f.zones[4].areaBoss && f.zones[4].areaBoss.name, elite: !!f.zones[4].elite, boss: f.boss.name, bt: f.boss.type, lv: f.lv, blv: f.boss.lv, alv: f.zones[4].areaBoss.lv, bhp: f.boss.hp, ahp: f.zones[4].areaBoss.hp, dun: f.dungeon.enemies.join('/') }; });
+    ok('v4.2 floor 50 data: 氷核の心臓部 / 氷結の雪原, snow, five new monsters, Coaris in the deepest zone, Valgrim guards the labyrinth', fd.title === '氷核の心臓部' && fd.field === '氷結の雪原' && fd.theme === 'snow' && fd.hue === 0 && fd.ab === 'コアリス・ザ・アイス・コア・ドラゴン' && !fd.elite && fd.boss === 'ヴァルグリム・ザ・エンシェントドラゴン' && fd.bt === 'dragon_boss', JSON.stringify(fd));
+    // --- go there
+    await ev(() => { window.__dbg.give(85); const g = window.__AG.game; g.save.unlocked = 50; g.loadFloor(50, 'entrance'); });
+    await p.waitForTimeout(1500);
+    const hud = await ev(() => document.getElementById('hFloor').textContent);
+    // every new monster spawns, builds and attacks without errors
+    const mons = await ev(async () => {
+      const g = window.__AG.game, P = g.player, E = window.__dbg.f50.ENEMIES; g.settings.dev = true; g.dev = Object.assign(g.dev || {}, { god: true }); const res = {};
+      const z = g.zones.find((z) => z.tier === 1) || g.zones[1]; P.x = z.c[0]; P.z = z.c[1]; P.y = g.area.heightAt(P.x, P.z);
+      for (const e of g.enemies) if (!e.isBoss) { e.dead = true; e.remove = true; }
+      const ids = ['mist_bear', 'frost_owl', 'frost_lizard', 'silver_elemental', 'snow_slime'];
+      const es = ids.map((id, i) => { const e = g.spawnEnemy(E[id], 82, P.x + Math.sin(i * 1.3) * 5, P.z + Math.cos(i * 1.3) * 5, { id }); e.aggro(); return e; });
+      window.__dbg.steps = 4; const hp0 = P.hp; let atk = {};
+      for (let i = 0; i < 40; i++) { await new Promise((q) => setTimeout(q, 150)); for (const e of es) if (e.cur) atk[e.kindId + ':' + e.cur.anim] = 1; }
+      window.__dbg.steps = 1;
+      res.names = es.map((e) => e.name); res.atk = Object.keys(atk); res.alive = es.filter((e) => !e.dead).length; res.hp = [es[0].maxHp, es[0].atk | 0];
+      for (const e of es) { e.dead = true; e.remove = true; } P.hp = P.stats.maxHp; return res;
+    });
+    ok('v4.2 the five new monsters: spawn, chase and use their attacks (bear maul/charge, owl ice, lizard tail/spit, elemental shards, snow slime)', mons.names.join() === '白霧ベア,凍オウル,霜リザード,銀エレメンタル,雪スライム' && new Set(mons.atk.map((a) => a.split(':')[0])).size === 5, JSON.stringify(mons));
+    // --- area boss lair
+    const ab1 = await ev(async () => {
+      const g = window.__AG.game, P = g.player, z = g.zones.find((z) => z.tier === 4); const res = {};
+      P.x = z.c[0] + 60; P.z = z.c[1]; P.y = g.area.heightAt(P.x, P.z); g.activateZone(z, true);
+      const AB = g.areaBoss, H = AB.home; res.lairD = Math.round(Math.hypot(H[0] - z.c[0], H[1] - z.c[1])); res.spawned = !!(AB && AB.boss && !AB.boss.dead); res.state = AB && AB.boss.state; res.name = AB && AB.boss.name; res.zoneName = z.def.name; res.target = z.target; res.elite = !!z.elite;
+      res.area = g.area.areaName(z.c[0], z.c[1]); res.wild = (() => { const A = g.area; for (let i = 0; i < 400; i++) { const a = i * 0.37, r = 200 + (i % 9) * 60, x = Math.cos(a) * r, zz = (A.islandCenter ? A.islandCenter[1] : 0) + Math.sin(a) * r; if (!A.onIsland(x, zz) || A.isTown(x, zz)) continue; const n = A.areaName(x, zz); if (n === '氷結の雪原') return n; } return 'none'; })();
+      // approach: the fight starts (boss bar, music), it wakes up
+      P.x = H[0] + 18; P.z = H[1]; P.y = g.area.heightAt(P.x, P.z);
+      window.__dbg.steps = 4; for (let i = 0; i < 20; i++) await new Promise((q) => setTimeout(q, 150)); window.__dbg.steps = 1;
+      res.fight = AB.fight; res.awake = AB.boss.state !== 'dormant'; res.bar = getComputedStyle(document.getElementById('bossbar') || document.body).display;
+      // run far away: it goes back to its lair, whole again
+      AB.boss.hp = AB.boss.maxHp * 0.5; P.x = H[0] + 120; P.z = H[1]; P.y = g.area.heightAt(P.x, P.z);
+      await new Promise((q) => setTimeout(q, 400));
+      const AB2 = g.areaBoss; res.reset = AB2 && AB2 !== AB && !AB2.fight && AB2.boss.state === 'dormant' && AB2.boss.hp === AB2.boss.maxHp && AB.boss.dead;
+      return res;
+    });
+    ok('v4.2 area boss: waits dormant in the deepest zone (no elite there), wakes when approached, goes back whole when the player runs off', ab1.spawned && ab1.state === 'dormant' && ab1.name === 'コアリス・ザ・アイス・コア・ドラゴン' && !ab1.elite && ab1.target === 2 && ab1.fight && ab1.awake && ab1.reset, JSON.stringify(ab1));
+    ok('v4.2 names: the floor is 第50層 氷核の心臓部, the wild is 氷結の雪原', hud.includes('第50層') && hud.includes('氷核の心臓部') && ab1.zoneName.startsWith('氷結の雪原') && ab1.area === '氷結の雪原　氷帝の巣' && ab1.wild === '氷結の雪原', JSON.stringify({ hud, z: ab1.zoneName, a: ab1.area, w: ab1.wild }));
+    // fight it for a while (no errors), then defeat it
+    const ab2 = await ev(async () => {
+      const g = window.__AG.game, P = g.player, z = g.zones.find((z) => z.tier === 4); const res = {}; g.settings.dev = true; g.dev = Object.assign(g.dev || {}, { god: true });
+      const AB = g.areaBoss; P.x = AB.home[0] + 15; P.z = AB.home[1]; P.y = g.area.heightAt(P.x, P.z); window.__dbg.steps = 4; const moves = {};
+      for (let i = 0; i < 90; i++) { await new Promise((q) => setTimeout(q, 120)); if (AB.boss.cur && AB.boss.cur.anim) moves[AB.boss.cur.anim + (AB.boss.cur.special ? '/' + AB.boss.cur.special : '')] = 1; if (i === 45) AB.boss.hp = AB.boss.maxHp * 0.45; }
+      window.__dbg.steps = 1; res.moves = Object.keys(moves); res.phase = AB.boss.phase;
+      const g0 = g.save.gear.length, inv0 = { ...g.save.inv };
+      AB.boss.takeDamage(AB.boss.hp + 10, { dir: [0, 0] });
+      await new Promise((q) => setTimeout(q, 600));
+      const got = g.save.gear.slice(g0); res.got = got.map((x) => x.name + '|' + x.named + '|' + x.rarity + '|' + x.tier);
+      res.flag = g.save.flags.areaBoss && g.save.flags.areaBoss.coaris != null; res.ab = g.areaBoss && g.areaBoss.boss; res.gem = (g.save.inv.gem || 0) - (inv0.gem || 0);
+      // no respawn before 30 minutes of play time
+      for (let i = 0; i < 3; i++) g.updateSpawner(0.5); res.early = !!(g.areaBoss && g.areaBoss.boss && !g.areaBoss.boss.dead);
+      res.left = Math.round(g.areaBossLeft(z.areaBoss));
+      g.save.flags.areaBoss.coaris -= 1800; P.x = AB.home[0] + 100; P.z = AB.home[1]; P.y = g.area.heightAt(P.x, P.z); g.updateSpawner(0.5);
+      res.back = !!(g.areaBoss && g.areaBoss.boss && !g.areaBoss.boss.dead && g.areaBoss.boss.state === 'dormant');
+      return res;
+    });
+    const NM = await ev(() => window.__dbg.f50.NAMED.coaris.names);
+    ok('v4.2 area boss fight: dragon moves (bite/claw/tail/breath/leap...), enrages at half HP', ab2.moves.length >= 4 && ab2.phase === 2, JSON.stringify(ab2.moves));
+    ok('v4.2 area boss defeat: a named Coaris piece (epic, upgraded with the snowfield\'s materials), a gem; back 30 minutes (play time) later', ab2.got.length >= 1 && ab2.got.every((s) => Object.values(NM).includes(s.split('|')[0]) && s.split('|')[1] === 'coaris' && s.split('|')[2] === '3' && s.split('|')[3] === '7') && ab2.flag && ab2.gem === 1 && !ab2.early && ab2.left > 1700 && ab2.back, JSON.stringify(ab2));
+    // named tables: 13 pieces each, random over all 13
+    const nt = await ev(() => {
+      const F = window.__dbg.f50, res = {};
+      for (const set of ['valgrim', 'coaris']) { const seen = {}; for (let i = 0; i < 400; i++) { const it = F.genNamed(set); seen[it.name] = (seen[it.name] || 0) + 1; } res[set] = { n: Object.keys(seen).length, min: Math.min(...Object.values(seen)), keys: Object.keys(F.NAMED[set].names).length }; }
+      const v = F.genNamed('valgrim', 'katana'); res.kat = [v.name, v.wtype, v.rarity, v.affixes.length, v.tint && v.tint.glow];
+      res.mats = F.upgradeCost(v).mats.map((m) => m.id);
+      return res;
+    });
+    ok('v4.2 named gear: 13 pieces each (7 weapons incl. the katana + 6 armour), every kill picks one of the 13 at random; legendary Valgrim pieces have 4 affixes and own colours', nt.valgrim.n === 13 && nt.coaris.n === 13 && nt.valgrim.keys === 13 && nt.valgrim.min > 10 && nt.kat[0] === '星屑を断つ始原竜太刀《プライモーディアル・カタナ》' && nt.kat[1] === 'katana' && nt.kat[2] === 4 && nt.kat[3] === 4 && ['mist_fur', 'frost_plume', 'frost_scale', 'silver_core', 'snow_jelly'].includes(nt.mats[0]), JSON.stringify(nt));
+    // --- the floor guardian in the labyrinth
+    const fg = await ev(async () => {
+      const g = window.__AG.game, P = g.player, lab = g.area.lab, res = {}; g.settings.dev = true; g.dev = Object.assign(g.dev || {}, { god: true });
+      g.save.quests.g50_boss = { state: 'active', n: 0 };
+      g.inTower = true; g.spawnBoss(); const B = g.boss; res.name = B.name; res.type = B.fb.type; res.ai = B.ai;
+      const a = lab.arena; P.x = a.x + 4; P.z = a.z; P.y = a.y; g.startBossFight();
+      window.__dbg.steps = 4; for (let i = 0; i < 40 && g.cutscene; i++) await new Promise((q) => setTimeout(q, 150));
+      const moves = {}; for (let i = 0; i < 80; i++) { await new Promise((q) => setTimeout(q, 120)); if (B.cur && B.cur.anim) moves[B.cur.anim] = 1; P.x = a.x + 4; P.z = a.z; P.y = a.y; }
+      window.__dbg.steps = 1; res.moves = Object.keys(moves);
+      const g0 = g.save.gear.length; B.takeDamage(B.hp + 10, { dir: [0, 0] }); await new Promise((q) => setTimeout(q, 600));
+      res.got = g.save.gear.slice(g0).map((x) => x.named + '|' + x.rarity); res.cleared = g.save.cleared.includes(50); res.stairs = !!g.stairs;
+      return res;
+    });
+    ok('v4.2 floor guardian Valgrim: a dragon fight in the arena; drops 3 named Valgrim pieces (legendary) on the first clear, the light pillar appears', fg.type === 'dragon_boss' && fg.ai === 'dragon' && fg.moves.length >= 3 && fg.got.length === 3 && fg.got.every((s) => s === 'valgrim|4') && fg.cleared && fg.stairs, JSON.stringify(fg));
+  }
   console.log(errs.join('\n') || 'no errors');
   console.log(fails ? `${fails} FAILED` : 'ALL PASSED');
   await b.close();

@@ -32,6 +32,17 @@ export const ENEMIES = {
     attacks: [{ anim: 'f_spit', range: 11, windup: 0.9, active: 0.15, recover: 1.0, dmg: 0.85, projectile: 'orb', count: 3 }] },
   skeleton: { name: 'スケルトン兵', cast: 'skeleton', hp: 140, atk: 18, def: 7, speed: 3.6, radius: 0.5, aggro: 12, poise: 3, exp: 1.5, cr: 1.5, drops: [['bone', 0.5], ['steel', 0.2], ['potion_m', 0.05]],
     attacks: [{ anim: 'e_slash', range: 2.6, windup: 0.75, active: 0.15, recover: 0.7, dmg: 1.0, lunge: 1.0, shape: 'arc', arc: 80, reach: 2.5 }, { anim: 'e_stab', range: 2.8, windup: 0.6, active: 0.15, recover: 0.6, dmg: 0.9, lunge: 1.6, shape: 'arc', arc: 50, reach: 2.6 }] },
+  // floor 50 (v4.2): the frozen snowfield 氷結の雪原
+  mist_bear: { name: '白霧ベア', cast: 'mist_bear', hp: 175, atk: 19, def: 8, speed: 4.2, radius: 0.95, aggro: 11, poise: 6, exp: 1.8, cr: 1.6, drops: [['mist_fur', 0.45], ['potion_m', 0.06]],
+    attacks: [{ anim: 'q_swipe', range: 2.8, windup: 0.7, active: 0.2, recover: 0.75, dmg: 1.15, lunge: 1.2, shape: 'arc', arc: 110, reach: 2.6 }, { anim: 'q_maul', range: 3.2, windup: 1.05, active: 0.25, recover: 1.0, dmg: 1.5, shape: 'circle', reach: 2.9, offset: 1.2, cd: 4.5 }, { anim: 'q_charge', range: 10, minRange: 4, windup: 0.9, active: 0.8, recover: 0.9, dmg: 1.3, charge: 11, shape: 'line', reach: 1.2, cd: 5 }] },
+  frost_owl: { name: '凍オウル', cast: 'frost_owl', fly: true, hp: 58, atk: 14, def: 2, speed: 5.6, radius: 0.5, aggro: 13, poise: 1, exp: 1.15, cr: 1.1, drops: [['frost_plume', 0.45]],
+    attacks: [{ anim: 'f_swoop', range: 3.6, windup: 0.6, active: 0.35, recover: 0.75, dmg: 1.0, lunge: 4.0, shape: 'arc', arc: 70, reach: 1.8 }, { anim: 'f_spit', range: 11, minRange: 4, windup: 0.75, active: 0.15, recover: 0.8, dmg: 0.7, projectile: 'ice', count: 3, cd: 4 }] },
+  frost_lizard: { name: '霜リザード', cast: 'frost_lizard', hp: 120, atk: 16, def: 7, speed: 5.2, radius: 0.7, aggro: 11, poise: 3, exp: 1.4, cr: 1.3, pack: true, drops: [['frost_scale', 0.45], ['potion_s', 0.08]],
+    attacks: [{ anim: 'q_bite', range: 2.4, windup: 0.5, active: 0.2, recover: 0.6, dmg: 1.0, lunge: 1.6, shape: 'arc', arc: 70, reach: 2.0 }, { anim: 'q_tail', range: 2.8, windup: 0.75, active: 0.3, recover: 0.7, dmg: 1.15, shape: 'circle', reach: 2.6, cd: 4 }, { anim: 'q_spit', range: 10, minRange: 4, windup: 0.8, active: 0.15, recover: 0.8, dmg: 0.9, projectile: 'ice', count: 1, cd: 4 }] },
+  silver_elemental: { name: '銀エレメンタル', cast: 'silver_elemental', fly: true, hp: 85, atk: 17, def: 6, speed: 3.2, radius: 0.6, aggro: 13, poise: 2, exp: 1.4, cr: 1.4, keep: 6.5, drops: [['silver_core', 0.4], ['gem', 0.015]],
+    attacks: [{ anim: 'f_spit', range: 11, windup: 0.9, active: 0.15, recover: 0.9, dmg: 0.8, projectile: 'silver', count: 3 }, { anim: 'f_spit', range: 3.5, windup: 1.1, active: 0.2, recover: 0.9, dmg: 1.3, shape: 'circle', reach: 3.2, cd: 5 }] },
+  snow_slime: { name: '雪スライム', cast: 'snow_slime', hp: 80, atk: 13, def: 3, speed: 2.9, radius: 0.55, aggro: 9, poise: 1, exp: 1.1, cr: 1.0, drops: [['snow_jelly', 0.5], ['potion_s', 0.08]],
+    attacks: [{ anim: 'b_tackle', range: 2.2, windup: 0.65, active: 0.3, recover: 0.7, dmg: 1.0, lunge: 3.4, shape: 'arc', arc: 70, reach: 1.6 }, { anim: 'b_slam', range: 2.8, windup: 1.0, active: 0.25, recover: 0.9, dmg: 1.35, shape: 'circle', reach: 2.7, cd: 4 }] },
   // elites
   bandit_boss: { name: '黒鴉団首領', cast: 'bandit_boss', hp: 140, atk: 16, def: 7, speed: 4.4, radius: 0.7, aggro: 14, poise: 6, exp: 5, cr: 6, elite: true, drops: [['gem', 0.6], ['iron', 1], ['potion_m', 0.6]],
     attacks: [{ anim: 'e_slash', range: 2.9, windup: 0.8, active: 0.15, recover: 0.7, dmg: 1.3, lunge: 1.4, shape: 'arc', arc: 90, reach: 2.8 }, { anim: 'e_sweep', range: 3.2, windup: 0.95, active: 0.2, recover: 0.9, dmg: 1.4, shape: 'circle', reach: 3.2, cd: 4 }, { anim: 'e_throw', range: 12, minRange: 5, windup: 0.7, active: 0.15, recover: 0.6, dmg: 0.8, projectile: 'knife', count: 3, cd: 4 }] },
@@ -66,4 +77,7 @@ export const BOSSES = {
   knight_boss: { atk: 17, def: 12, speed: 5.0, radius: 1.2, poise: 34 },
   slime_king: { atk: 16, def: 10, speed: 3.6, radius: 1.8, poise: 30 },
   ordo_boss: { atk: 18, def: 13, speed: 5.4, radius: 1.3, poise: 40 },
+  // floor 50 (v4.2): the floor guardian (an ancient dragon) and the snowfield's area boss (an ice dragon)
+  dragon_boss: { atk: 18, def: 14, speed: 5.0, radius: 2.3, poise: 44 },
+  ice_dragon: { atk: 17, def: 13, speed: 5.2, radius: 2.1, poise: 40 },
 };

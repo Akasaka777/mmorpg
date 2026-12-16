@@ -623,7 +623,12 @@ HumanoidAnimator.prototype.measureSwing = function () {
 };
 
 export class QuadAnimator3D {
-  constructor(model) { this.m = model; this.meta = model.type.meta; this.b = model.b; this.t = Math.random() * 10; this.phase = 0; this.walkW = 0; this.act = new Runner(); this.hurtT = 0; this.deadT = -1; this.sT1 = new Spring(40, 6); this.sT2 = new Spring(30, 5); this.yaw = 0; this.spinFlip = 1; }
+  constructor(model) {
+    this.m = model; this.meta = model.type.meta; this.b = model.b; this.t = Math.random() * 10; this.phase = 0; this.walkW = 0; this.act = new Runner(); this.hurtT = 0; this.deadT = -1; this.sT1 = new Spring(40, 6); this.sT2 = new Spring(30, 5); this.yaw = 0; this.spinFlip = 1;
+    // v4.2: reptiles (lizard, dragons) carry their tails low and swing them slowly; dragons also have a second neck part, two more tail parts and wings
+    const k = this.meta.spec.kind; this.reptile = k === 'lizard' || k === 'dragon'; this.dragon = k === 'dragon';
+    if (this.dragon) { this.sT3 = new Spring(24, 4.5); this.sT4 = new Spring(20, 4); this.fp = Math.random() * 6; for (const n of ['wingR', 'wingL', 'wtipR', 'wtipL']) this.b[n].rotation.order = 'YZX'; }
+  }
   play(name, o = {}) { const d = QUAD_ACTIONS[name]; if (!d) return null; const c = this.act.start(d, o); c.name = name; return c; }
   stop() { this.act.cur = null; } get acting() { return !!this.act.cur; }
   hurt(k = 1) { this.hurtT = Math.min(1, k); } die() { this.deadT = 0; this.act.cur = null; } trailActive() { return false; }
@@ -634,14 +639,16 @@ export class QuadAnimator3D {
     this.phase = (this.phase + speed * dt / stride) % 1; const ph = this.phase * TAU, ww = this.walkW;
     const br = Math.sin(this.t * TAU * 0.4);
     const ch = { body: Math.sin(ph * 2) * 0.03 * ww - 0.04 * fast, head: Math.sin(this.t * 0.8) * 0.06 * (1 - ww) + Math.sin(ph * 2 + 1) * 0.06 * ww, rootX: 0, rootY: br * 0.006 * (1 - ww) + Math.abs(Math.sin(ph)) * 0.05 * ww * s - 0.02 * ww * s, legs: 0, jaw: 0.05 + Math.max(0, Math.sin(this.t * 1.7)) * 0.05 };
-    const c = this.act.update(dt); const extra = {};
-    if (c) { const wg = this.act.weight(c); for (const k in c.def.tracks) { const v = this.act.sample(c, c.def.tracks[k]); if (ch[k] !== undefined) ch[k] = lerp(ch[k], (k === 'rootX' || k === 'rootY') ? v * s : v, wg); else extra[k] = v * wg; } if (c.name === 'q_bite' || c.name === 'q_howl') { const pu = this.act.pt(c, c.u); ch.jaw = lerp(ch.jaw, pu > 0.8 && pu < 1.4 ? 0.7 : pu < 2.2 ? 0.35 : 0.05, wg); } }
+    const c = this.act.update(dt); const extra = {}; let spin = null;
+    if (c) { const wg = this.act.weight(c); for (const k in c.def.tracks) { const v = this.act.sample(c, c.def.tracks[k]); if (k === 'spin') { spin = v; continue; } if (ch[k] !== undefined) ch[k] = lerp(ch[k], (k === 'rootX' || k === 'rootY') ? v * s : v, wg); else extra[k] = v * wg; } if (c.name === 'q_bite' || c.name === 'q_howl') { const pu = this.act.pt(c, c.u); ch.jaw = lerp(ch.jaw, pu > 0.8 && pu < 1.4 ? 0.7 : pu < 2.2 ? 0.35 : 0.05, wg); } }
     if (this.hurtT > 0) { const k = Math.pow(this.hurtT, 1.4); ch.body += 0.18 * k; ch.head += 0.3 * k; ch.rootX -= 0.08 * k; this.hurtT = Math.max(0, this.hurtT - dt / 0.3); }
     let dead = 0; if (this.deadT >= 0) { this.deadT = Math.min(1, this.deadT + dt / 0.6); dead = 1 - Math.pow(1 - this.deadT, 3); }
     b.root.rotation.set(0, 0, 1.4 * dead); b.root.position.y = 0;
     b.body.position.set(0, b.body.userData.rest.y + ch.rootY - dead * m.hipY * 0.3, ch.rootX);
     b.body.rotation.set(-ch.body, Math.sin(ph) * 0.04 * ww, Math.sin(ph * 2) * 0.03 * ww);
-    b.neck.rotation.set(-ch.head * 0.5, 0, 0); b.head.rotation.set(-ch.head * 0.6, Math.sin(this.t * 0.6) * 0.12 * (1 - ww), 0);
+    this.yaw = spin === null ? 0 : ((spin + Math.PI) % TAU + TAU) % TAU - Math.PI; // a whole-body spin (tail sweep) turns the model, not the actor
+    if (b.neck2) { const sw = (1 - ww) * (1 - dead); b.neck.rotation.set(-ch.head * 0.32, Math.sin(this.t * 0.45) * 0.08 * sw, 0); b.neck2.rotation.set(-ch.head * 0.36, Math.sin(this.t * 0.45 - 0.8) * 0.1 * sw, 0); b.head.rotation.set(-ch.head * 0.42, Math.sin(this.t * 0.6 - 1.4) * 0.1 * sw, 0); }
+    else { b.neck.rotation.set(-ch.head * 0.5, 0, 0); b.head.rotation.set(-ch.head * 0.6, Math.sin(this.t * 0.6) * 0.12 * (1 - ww), 0); }
     b.jaw.rotation.set(ch.jaw, 0, 0);
     b.earR.rotation.set(0, 0, -0.1 - Math.max(0, Math.sin(this.t * 3.1)) * 0.15); b.earL.rotation.set(0, 0, 0.1 + Math.max(0, Math.sin(this.t * 2.7 + 1)) * 0.15);
     const amp = 0.55 + 0.25 * fast;
@@ -652,9 +659,25 @@ export class QuadAnimator3D {
       u += ch.legs * fr * 0.8; const nm = k[0] === 'F' ? (k[1] === 'R' ? 'legFNU' : 'legFFU') : (k[1] === 'R' ? 'legBNU' : 'legBFU');
       b['leg' + k].rotation.set(-(u - ch.body * 0.9 + (extra[nm] || 0)), 0, 0); b['low' + k].rotation.set(-(l + (extra[nm.replace('U', 'L')] || 0)), 0, 0);
     }
-    const wag = Math.sin(this.t * (3 + ww * 5)) * (0.25 + 0.15 * ww);
-    b.tail1.rotation.set(this.sT1.step(-0.35 - ww * 0.2 + ch.body * 0.6 + dead * 0.6, dt), wag, 0);
-    b.tail2.rotation.set(this.sT2.step(-0.15 - ww * 0.15, dt), wag * 0.9, 0);
+    if (this.reptile) {
+      const wag = Math.sin(this.t * (1.1 + ww * 2.2)) * (0.16 + 0.12 * ww), sw = extra.tailSw || 0;
+      b.tail1.rotation.set(this.sT1.step(-0.2 + ch.body * 0.7 + dead * 0.2, dt), wag + sw, 0);
+      b.tail2.rotation.set(this.sT2.step(-0.15, dt), Math.sin(this.t * (1.1 + ww * 2.2) - 0.7) * (0.16 + 0.12 * ww) + sw * 0.8, 0);
+      if (b.tail3) { b.tail3.rotation.set(this.sT3.step(-0.1, dt), Math.sin(this.t * (1.1 + ww * 2.2) - 1.4) * 0.2 + sw * 0.6, 0); b.tail4.rotation.set(this.sT4.step(0.12, dt), Math.sin(this.t * (1.1 + ww * 2.2) - 2.1) * 0.24 + sw * 0.4, 0); }
+    } else {
+      const wag = Math.sin(this.t * (3 + ww * 5)) * (0.25 + 0.15 * ww);
+      b.tail1.rotation.set(this.sT1.step(-0.35 - ww * 0.2 + ch.body * 0.6 + dead * 0.6, dt), wag, 0);
+      b.tail2.rotation.set(this.sT2.step(-0.15 - ww * 0.15, dt), wag * 0.9, 0);
+    }
+    // dragon wings: folded along the flanks at rest, spread (and beating) when an action asks for it
+    if (this.dragon) {
+      const ws = clamp((extra.wing || 0) + dead * 0.35, 0, 1), fl = clamp(extra.flap || 0, 0, 1);
+      this.fp += dt * (7 + 3 * fl); const f = Math.sin(this.fp) * 0.6 * fl, breathe = Math.sin(this.t * 1.3) * 0.03 * (1 - ws);
+      const roll = lerp(-1.6, -0.4, ws), lift = lerp(0.75, 0.7, ws) + f + breathe, sweep = lerp(1.25, 0.35, ws);
+      b.wingL.rotation.set(roll, sweep, lift); b.wingR.rotation.set(roll, -sweep, -lift);
+      const tf = lerp(2.75, 0.25, ws), tl = Math.sin(this.fp - 0.8) * 0.45 * fl + 0.12 * ws;
+      b.wtipL.rotation.set(0, tf, tl); b.wtipR.rotation.set(0, -tf, -tl);
+    }
   }
 }
 
@@ -678,7 +701,7 @@ export class BlobAnimator3D {
 }
 
 export class FlyerAnimator3D {
-  constructor(model) { this.m = model; this.meta = model.type.meta; this.b = model.b; this.t = Math.random() * 10; this.act = new Runner(); this.hurtT = 0; this.deadT = -1; this.fp = Math.random() * 6; this.ghost = this.meta.spec.kind === 'wisp'; this.sT = new Spring(30, 5); this.yaw = 0; this.spinFlip = 1; }
+  constructor(model) { this.m = model; this.meta = model.type.meta; this.b = model.b; this.t = Math.random() * 10; this.act = new Runner(); this.hurtT = 0; this.deadT = -1; this.fp = Math.random() * 6; const k = this.meta.spec.kind; this.ghost = k === 'wisp'; this.owl = k === 'owl'; this.crystal = k === 'crystal'; this.sT = new Spring(30, 5); this.yaw = 0; this.spinFlip = 1; }
   play(name, o = {}) { const d = FLYER_ACTIONS[name]; if (!d) return null; const c = this.act.start(d, o); c.name = name; return c; }
   stop() { this.act.cur = null; } get acting() { return !!this.act.cur; }
   hurt(k = 1) { this.hurtT = Math.min(1, k); } die() { this.deadT = 0; this.act.cur = null; } trailActive() { return false; }
@@ -691,8 +714,12 @@ export class FlyerAnimator3D {
     let dead = 0; if (this.deadT >= 0) { this.deadT = Math.min(1, this.deadT + dt / 0.6); dead = this.deadT; ry -= this.meta.hover * 0.85 * dead * dead; flap = 0.2; }
     b.body.position.set(0, b.body.userData.rest.y + ry, rz); b.body.rotation.set(tilt + dead * 1.0, 0, Math.sin(this.t * 1.9) * 0.08);
     b.head.rotation.set(-tilt * 0.4 + Math.sin(this.t * 2.1 - 0.6) * 0.08, Math.sin(this.t * 0.9) * 0.2, 0);
-    this.fp += dt * (this.ghost ? 3.2 : 13) * flap; const f = this.fp;
-    const a = this.ghost ? 0.35 : 0.75, bb = this.ghost ? 0.3 : 0.5;
+    if (this.crystal) { // the silver elemental's shards circle its core (faster while it attacks)
+      this.fp += dt * (1.4 + flap * 1.2); b.orbit.rotation.set(0.15, this.fp, 0); b.orbit2.rotation.set(-0.2, -this.fp * 0.7, 0);
+      b.tail1.rotation.set(0, 0, 0); b.tail2.rotation.set(0, 0, 0); return;
+    }
+    this.fp += dt * (this.ghost ? 3.2 : this.owl ? 8.5 : 13) * flap; const f = this.fp;
+    const a = this.ghost ? 0.35 : this.owl ? 0.62 : 0.75, bb = this.ghost ? 0.3 : this.owl ? 0.35 : 0.5;
     b.wingR.rotation.set(0, 0, -(Math.sin(f) * a + 0.1)); b.wingL.rotation.set(0, 0, Math.sin(f) * a + 0.1);
     b.wtipR.rotation.set(0, 0, -(Math.sin(f - 0.7) * bb)); b.wtipL.rotation.set(0, 0, Math.sin(f - 0.7) * bb);
     b.tail1.rotation.set(this.sT.step(-tilt * 0.8 + Math.sin(this.t * 2.6) * (this.ghost ? 0.3 : 0.1), dt), 0, Math.sin(this.t * 2.2) * 0.2);

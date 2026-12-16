@@ -44,6 +44,27 @@ const M = {
     enrage: { anim: 'b_slam', windup: 0.4, active: 1.0, recover: 0.4 },
   },
 };
+// v4.2 (floor 50): the ancient dragon (floor guardian) and the ice-core dragon (the snowfield's area boss)
+M.dragon = {
+  bite: { anim: 'q_bite', range: 6.5, windup: 0.6, active: 0.22, recover: 0.6, dmg: 1.1, shape: 'arc', arc: 70, reach: 3.6, lunge: 2.4, w: 3 },
+  claw: { anim: 'q_swipe', range: 6, windup: 0.75, active: 0.2, recover: 0.7, dmg: 1.25, shape: 'arc', arc: 130, reach: 3.8, w: 3 },
+  tail: { anim: 'q_tail', range: 7, windup: 0.85, active: 0.45, recover: 0.8, dmg: 1.3, shape: 'circle', reach: 6.0, heavy: true, w: 2, cd: 5 },
+  breath: { anim: 'q_breath', special: 'breath', range: 15, minRange: 3, windup: 1.15, active: 0.9, recover: 0.9, dmg: 1.5, shape: 'arc', arc: 55, reach: 13, color: '#ffe6a8', track: false, w: 2, cd: 6 },
+  soar: { anim: 'q_soar', special: 'leap', range: 24, minRange: 8, windup: 0.95, active: 0.75, recover: 0.95, dmg: 1.6, reach: 5.0, lift: 7, heavy: true, w: 2, cd: 7 },
+  quake: { anim: 'q_rear', special: 'shock', range: 14, windup: 1.3, active: 0.2, recover: 1.2, dmg: 1.35, r1: 15, unblockable: true, color: '#ffcf8a', w: 2, cd: 8 },
+  pillars: { anim: 'q_howl', special: 'pillars', count: 7, range: 40, windup: 0.8, active: 3.0, recover: 0.6, dmg: 1.4, reach: 2.4, color: '#ffcf8a', phase: 2, w: 3, cd: 9 },
+  summon: { anim: 'q_howl', special: 'summon', summon: 'frost_lizard', count: 2, windup: 0.5, active: 1.3, recover: 0.5 },
+  frenzy: { special: 'combo', seq: ['bite', 'claw', 'tail'], phase: 2, w: 2, cd: 10, range: 7 },
+  enrage: { anim: 'q_howl', windup: 0.4, active: 1.4, recover: 0.4 },
+};
+M.icedragon = {
+  ...M.dragon,
+  breath: { ...M.dragon.breath, color: '#bfeaff', dmg: 1.4 },
+  shards: { anim: 'q_breath', special: 'fan', projectile: 'ice', count: 5, range: 24, minRange: 5, windup: 0.85, active: 0.2, recover: 0.75, dmg: 0.9, w: 2, cd: 5 },
+  quake: { ...M.dragon.quake, color: '#9fe0ff' },
+  pillars: { ...M.dragon.pillars, count: 6, color: '#9fe0ff' },
+  summon: { ...M.dragon.summon, summon: 'silver_elemental' },
+};
 M.final = { ...M.knight, quake: { ...M.golem.quake, anim: 'e_slam' }, pillars: { ...M.golem.pillars, anim: 'e_roar' }, orbs: { anim: 'e_throw', special: 'fan', projectile: 'orb', count: 5, range: 24, minRange: 4, windup: 0.8, active: 0.2, recover: 0.7, dmg: 0.8, w: 2, cd: 5 } };
 
 export class Boss extends Enemy {
@@ -53,11 +74,12 @@ export class Boss extends Enemy {
     super(game, kind, fb.lv, { x: o.x, z: o.z, hp: fb.hp, hue: fb.variant ? game.floorDef.variantHue : 0, hueKey: 'boss' + game.floorN });
     this.isBoss = true; this.fb = fb; this.ai = fb.final ? 'final' : fb.ai; this.moves = M[this.ai] || M.knight;
     this.radius = base.radius * (fb.scale / 2.5);
-    this.maxHp = this.hp = fb.hp; this.exp = Math.round(killExp(fb.lv) * 18); this.cr = Math.round((4 + 2.2 * fb.lv) * 25);
+    this.maxHp = this.hp = fb.hp; this.exp = Math.round(killExp(fb.lv) * 18 * (fb.expMul || 1)); this.cr = Math.round((4 + 2.2 * fb.lv) * 25 * (fb.expMul || 1));
     this.phase = 1; this.queue = []; this.summoned = { a: false, b: false }; this.arena = o.arena; this.lift = 0; this.vanish = 0;
     this.state = 'dormant';
   }
   wake() { this.state = 'chase'; this.atkCd = 1.2; }
+  roarAnim() { return ['beast', 'dragon', 'icedragon'].includes(this.ai) ? 'q_howl' : this.ai === 'slime' ? 'b_slam' : 'e_roar'; }
   chooseAttack(d) {
     if (this.queue.length) return this.moves[this.queue.shift()];
     const hpK = this.hp / this.maxHp;
@@ -96,8 +118,9 @@ export class Boss extends Enemy {
     }
     super.beginActive();
     if (a.special === 'fan') this.fireProjectiles({ ...a, count: a.projectile === 'wave' && this.phase === 2 ? 3 : a.count, projSpeed: a.projectile === 'wave' ? 11 : undefined });
-    if (a.special === 'shock') g.addHazard({ type: 'ring', x: this.x, y: this.y, z: this.z, r0: this.radius + 1, r1: a.r1, dur: 1.0, width: 1.1, dmg: this.atk * a.dmg, unblockable: true, src: this, color: '#ff8a5a' });
-    if (a.special === 'pillars') { for (let i = 0; i < a.count; i++) g.addHazard({ type: 'burst', delay: i * 0.42, follow: true, r: a.reach, windup: 0.85, dmg: this.atk * a.dmg, unblockable: true, src: this, color: '#ffb36b' }); }
+    if (a.special === 'shock') g.addHazard({ type: 'ring', x: this.x, y: this.y, z: this.z, r0: this.radius + 1, r1: a.r1, dur: 1.0, width: 1.1, dmg: this.atk * a.dmg, unblockable: true, src: this, color: a.color || '#ff8a5a' });
+    if (a.special === 'pillars') { for (let i = 0; i < a.count; i++) g.addHazard({ type: 'burst', delay: i * 0.42, follow: true, r: a.reach, windup: 0.85, dmg: this.atk * a.dmg, unblockable: true, src: this, color: a.color || '#ffb36b' }); }
+    if (a.special === 'breath') { g.audio.play('roar', { rate: 0.7, vol: 0.8 }); g.shake(0.2); }
     if (a.special === 'summon') this.summon(a);
   }
   summon(a) {
@@ -112,7 +135,7 @@ export class Boss extends Enemy {
     if (this.state === 'active' && a && a.special === 'leap') {
       this.wt += dt; const u = clamp(this.wt / a.active, 0, 1);
       this.x = this.leapFrom[0] + (this.leapTo[0] - this.leapFrom[0]) * u; this.z = this.leapFrom[1] + (this.leapTo[1] - this.leapFrom[1]) * u;
-      this.lift = Math.sin(u * Math.PI) * 3.5;
+      this.lift = Math.sin(u * Math.PI) * (a.lift || 3.5);
       if (u >= 1) { this.lift = 0; const c = new THREE.Vector3(this.x, this.y, this.z); this.game.fx.ring(c, { color: '#ffb08a', r0: 0.5, r1: a.reach + 0.5, life: 0.4 }); this.game.fx.dust(c, 18); this.game.shake(0.35); this.game.audio.play('slam'); if (this.tele) { this.game.fx.removeTelegraph(this.tele); this.tele = null; } const p = this.playerRef(); if (p && !p.dead && Math.hypot(p.x - this.x, p.z - this.z) < a.reach + p.radius) p.takeHit({ dmg: this.atk * a.dmg, src: this, knock: 2.5, heavy: true }); this.state = 'recover'; this.wt = 0; }
       this.syncPuppet(dt, { speed: 0 }); return;
     }
@@ -121,10 +144,24 @@ export class Boss extends Enemy {
     if (!this.tp && this.puppet.u.uDissolve.value > 0 && !this.dead) this.puppet.u.uDissolve.value = Math.max(0, this.puppet.u.uDissolve.value - dt * 4);
     // combos chain quickly
     if (this.state === 'recover' && this.queue.length && this.wt > Math.min(0.2, (a && a.recover) || 0.2)) { this.state = 'chase'; this.atkCd = 0; }
+    if (this.state === 'active' && a && a.special === 'breath') this.breathFx(dt, a);
     super.update(dt);
     if (this.phase === 2 && Math.random() < dt * 14) this.game.fx.add.spawn({ x: this.x + rand(-1, 1) * this.radius, y: this.y + rand(0.2, 1) * this.height, z: this.z + rand(-1, 1) * this.radius, vy: rand(1, 2.5), life: 0.8, size: 0.3, size1: 0.05, color: [1, 0.35, 0.3], frame: 0, drag: 1 });
+  }
+  // a breath attack: a cone of light (the ancient dragon) or frost (the ice dragon) streams from the jaws while it lasts
+  breathFx(dt, a) {
+    const g = this.game, h = this.model.b.head; if (!h) return;
+    h.getWorldPosition(_hv); const col = new THREE.Color(a.color || '#ffe6a8'), rgb = [col.r, col.g, col.b];
+    // soft puffs that fill the cone (faint: they add up) and a brighter core along its middle
+    const n = Math.min(8, Math.ceil(dt * 80)), half = ((a.arc || 50) * Math.PI / 180) / 2, sp0 = 16, s = this.scale;
+    const ox = _hv.x + Math.sin(this.face) * 0.6 * s, oy = _hv.y - 0.2, oz = _hv.z + Math.cos(this.face) * 0.6 * s;
+    for (let i = 0; i < n; i++) {
+      const core = Math.random() < 0.3, ang = this.face + rand(-half, half) * (core ? 0.25 : 0.9), sp = rand(sp0 * 0.8, sp0 * 1.25), life = (a.reach || 12) / sp;
+      g.fx.add.spawn({ x: ox, y: oy, z: oz, vx: Math.sin(ang) * sp, vy: (this.y + 0.8 - _hv.y) / life + rand(-0.6, 0.6), vz: Math.cos(ang) * sp, life, size: core ? 0.35 : 0.6, size1: core ? 1.0 : 2.0, color: rgb, alpha: core ? 0.8 : 0.32, frame: 0, drag: 0.3 });
+    }
   }
   takeDamage(dmg, info) { if (this.invulnT > 0 || this.state === 'dormant') { this.game.popText(this, 'GUARD', 'guard'); return; } super.takeDamage(dmg, info); }
   onParried() { if (this.cur && this.cur.special === 'leap') return; super.onParried(); this.queue = []; }
 }
+const _hv = new THREE.Vector3();
 void wrapAngle;

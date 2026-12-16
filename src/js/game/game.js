@@ -13,7 +13,7 @@ import { Fog } from '../world/fog.js';
 import { getFloor, LAST_STORY_FLOOR, MAX_FLOOR } from '../data/floors.js';
 import { THEMES } from '../data/themes.js';
 import { ENEMIES, eliteOf } from '../data/enemies.js';
-import { ITEMS, genEquipment, rollRarity, MAT_BY_TIER, tierOfFloor, SLOTS, WEAPON_TYPES } from '../data/items.js';
+import { ITEMS, genEquipment, genNamed, rollRarity, MAT_BY_TIER, F50_MATS, tierOfFloor, SLOTS, WEAPON_TYPES } from '../data/items.js';
 import { QUESTS, genQuests } from '../data/quests.js';
 import { royalBounties, renownRank, RENOWN_RANKS, COACH_FARE } from '../data/kingdom.js';
 import { SCENES, CREDITS } from './story.js';
@@ -196,7 +196,7 @@ export class Game {
     if (this.duel) this.endDuel(null, true);
     this.storeFog(); this.fog = null; this.zones = [];
     if (this.area) { this.scene.remove(this.area.group); disposeTree(this.area.group); }
-    this.area = null; this.bossFight = null; this.boss = null; this.fx.clearAll();
+    this.area = null; this.bossFight = null; this.boss = null; this.areaBoss = null; this.fx.clearAll();
     this.inTower = false; this.towerK = -1; this.towerFogs = {}; this.towerMobs = null; this.towerMix = 0; this.bossSkip = false; this.allyReady = false;
     this.ui.bossBar(null);
   }
@@ -351,15 +351,16 @@ export class Game {
     this.area.zones.forEach((geo, i) => {
       const def = f.zones[Math.min(geo.def, f.zones.length - 1)];
       const lv0 = Math.round(lerp(f.lv[0], f.lv[1], Math.min(1, geo.def / 3.2)));
-      const zone = { i, def, tier: geo.def, c: geo.c, r: geo.r, lv: [lv0, Math.min(f.lv[1], lv0 + 1)], target: geo.def === 4 ? 4 : geo.def === 0 ? 5 : 6, alive: [], t: 0, elite: geo.def === 4 ? def.elite : null, eliteT: 0, eliteAlive: null, active: false };
+      const ab = geo.def === 4 ? def.areaBoss || null : null; // v4.2: an area boss's lair instead of a field elite
+      const zone = { i, def, tier: geo.def, c: geo.c, r: geo.r, lv: [lv0, Math.min(f.lv[1], lv0 + 1)], target: ab ? 2 : geo.def === 4 ? 4 : geo.def === 0 ? 5 : 6, alive: [], t: 0, elite: geo.def === 4 && !ab ? def.elite : null, eliteT: 0, eliteAlive: null, areaBoss: ab, active: false };
       this.zones.push(zone);
     });
   }
   // zones populate when the player approaches and are cleared again when far away (keeps the big island light)
   activateZone(z, on) {
     if (on === z.active) return; z.active = on;
-    if (on) { for (let k = z.alive.length; k < z.target; k++) this.spawnInZone(z); if (z.elite && (!z.eliteAlive || z.eliteAlive.dead)) this.spawnElite(z); }
-    else { for (const e of [...z.alive, z.eliteAlive]) if (e && !e.dead && e.state !== 'chase' && e.state !== 'windup' && e.state !== 'active') { e.dead = true; e.remove = true; } z.alive = z.alive.filter((e) => !e.dead); if (z.eliteAlive && z.eliteAlive.dead) z.eliteAlive = null; }
+    if (on) { for (let k = z.alive.length; k < z.target; k++) this.spawnInZone(z); if (z.elite && (!z.eliteAlive || z.eliteAlive.dead)) this.spawnElite(z); if (z.areaBoss) this.maybeSpawnAreaBoss(z, true); }
+    else { for (const e of [...z.alive, z.eliteAlive]) if (e && !e.dead && e.state !== 'chase' && e.state !== 'windup' && e.state !== 'active') { e.dead = true; e.remove = true; } z.alive = z.alive.filter((e) => !e.dead); if (z.eliteAlive && z.eliteAlive.dead) z.eliteAlive = null; const AB = this.areaBoss; if (AB && AB.zone === z && !AB.fight && AB.boss && !AB.boss.dead) { AB.boss.dead = true; AB.boss.remove = true; this.areaBoss = null; } }
   }
   spawnInZone(zone) {
     const id = pick(zone.def.enemies); const kind = ENEMIES[id]; if (!kind) return;
@@ -398,7 +399,85 @@ export class Game {
       const far = dist > z.r + 18;
       if (z.alive.length < z.target && z.t > (far ? 6 : 14)) { z.t = 0; this.spawnInZone(z); }
       if (z.elite && (!z.eliteAlive || z.eliteAlive.dead)) { z.eliteT += dt; if (z.eliteT > 150 && far) { z.eliteT = 0; this.spawnElite(z); } }
+      if (z.areaBoss) this.maybeSpawnAreaBoss(z, false);
     }
+  }
+  // ======================================================================= area boss (v4.2)
+  // a great monster that lives in the deepest zone of the field: it waits in its lair, fights when the player comes close,
+  // goes back to its lair if the player runs far away (or falls), and comes back respawn seconds of play time after it is cut down
+  areaBossReady(fb) { const t = (this.save.flags.areaBoss || {})[fb.id]; return t == null || this.save.playTime - t >= (fb.respawn || 1800); }
+  areaBossLeft(fb) { const t = (this.save.flags.areaBoss || {})[fb.id]; return t == null ? 0 : Math.max(0, (fb.respawn || 1800) - (this.save.playTime - t)); }
+  maybeSpawnAreaBoss(z, quiet) {
+    const AB = this.areaBoss; if (AB && AB.boss && !AB.boss.dead) return;
+    if (!this.areaBossReady(z.areaBoss)) return;
+    const back = !quiet && (this.save.flags.areaBoss || {})[z.areaBoss.id] != null;
+    this.spawnAreaBoss(z);
+    if (back && this.player && Math.hypot(this.player.x - z.c[0], this.player.z - z.c[1]) < 220) { this.ui.toast(`《${z.areaBoss.name}》が巣に戻ってきた…`, 'warn'); this.msg('system', `${z.def.name}に《${z.areaBoss.name}》が再び現れた。`); }
+  }
+  // the lair: the flattest open ground in the zone, with room for a dragon to turn (the zone may hold boulders or ruins)
+  lairSpot(z) {
+    if (z.lair) return z.lair;
+    const A = this.area, col = A.col; let best = null, bs = -1e9;
+    for (let i = 0; i < 90; i++) {
+      const a = i * 2.39996, r = Math.sqrt(i / 90) * (z.r + 10), x = z.c[0] + Math.cos(a) * r, zz = z.c[1] + Math.sin(a) * r;
+      let free = true; for (const [dx, dz] of [[0, 0], [6, 0], [-6, 0], [0, 6], [0, -6]]) { const [rx, rz] = col.resolve(x + dx, zz + dz, 4); if (Math.hypot(rx - x - dx, rz - zz - dz) > 0.01) { free = false; break; } }
+      if (!free) continue;
+      const h = (dx, dz) => A.heightAt(x + dx, zz + dz), slope = Math.abs(h(6, 0) - h(-6, 0)) + Math.abs(h(0, 6) - h(0, -6));
+      const sc = -slope - r * 0.03; if (sc > bs) { bs = sc; best = [x, zz]; }
+    }
+    z.lair = best || col.resolve(z.c[0], z.c[1], 3);
+    return z.lair;
+  }
+  spawnAreaBoss(z) {
+    const fb = { ...z.areaBoss }; const [rx, rz] = this.lairSpot(z);
+    const b = new Boss(this, fb, { x: rx, z: rz });
+    b.isAreaBoss = true; b.face = rand(0, Math.PI * 2); b.home = [rx, rz];
+    this.enemies.push(b); this.areaBoss = { boss: b, zone: z, home: [rx, rz], fight: false, wakeT: 0 };
+    return b;
+  }
+  updateAreaBoss(dt) {
+    const AB = this.areaBoss; if (!AB || !AB.boss || AB.boss.dead || !this.area || this.area.kind !== 'field') return;
+    const b = AB.boss, p = this.player, d = Math.hypot(p.x - AB.home[0], p.z - AB.home[1]);
+    if (!AB.fight) { if (!p.dead && !this.cutscene && !this.duel && !this.inTower && d < 26 && Math.abs(p.y - b.y) < 12) this.startAreaBossFight(); return; }
+    if (AB.wakeT > 0) { AB.wakeT -= dt; if (AB.wakeT <= 0 && b.state === 'dormant') b.wake(); }
+    if (p.dead || d > 80 || this.inTower) this.resetAreaBoss();
+  }
+  startAreaBossFight() {
+    const AB = this.areaBoss, b = AB.boss, fb = b.fb; AB.fight = true; AB.wakeT = 1.6;
+    b.face = b.angleTo(this.player);
+    b.anim.play(b.roarAnim(), { windup: 0.35, active: 1.0, recover: 0.3 }); this.audio.play('roar'); this.shake(0.4);
+    this.ui.bossIntro(fb.name, fb.title, this.floorDef.fieldName || this.floorDef.title); this.audio.music('boss'); this.ui.bossBar(b);
+    this.msg('system', `《${fb.name}》が目を覚ました！`);
+  }
+  // the player ran away (or fell): the boss goes back to its lair whole again
+  resetAreaBoss() {
+    const AB = this.areaBoss; if (!AB) return; const b = AB.boss, z = AB.zone;
+    AB.fight = false; this.ui.bossBar(null);
+    for (const e of this.enemies) if (!e.dead && e.minion) { e.dead = true; e.remove = true; }
+    if (b && !b.dead) { if (b.tele) { this.fx.removeTelegraph(b.tele); b.tele = null; } this.fx.deathMotes(new THREE.Vector3(b.x, b.y + 1, b.z), '#bfeaff', 40, 1.5); b.dead = true; b.remove = true; }
+    this.areaBoss = null;
+    if (!this.player.dead) { this.ui.toast(`《${z.areaBoss.name}》は巣へ戻っていった`); this.audio.music('field'); }
+    this.spawnAreaBoss(z);
+  }
+  onAreaBossDefeated(b) {
+    const s = this.save, fb = b.fb, AB = this.areaBoss;
+    if (AB) { AB.fight = false; AB.boss = null; }
+    s.flags.areaBoss = s.flags.areaBoss || {}; s.flags.areaBoss[fb.id] = s.playTime;
+    s.flags.areaBossKills = s.flags.areaBossKills || {}; s.flags.areaBossKills[fb.id] = (s.flags.areaBossKills[fb.id] || 0) + 1;
+    this.slowmo(1.2, 0.3); this.audio.music(null); this.audio.play('victory'); this.ui.bossBar(null);
+    for (const e of this.enemies) if (e !== b && !e.dead && e.minion) e.die();
+    // one named piece (a second one with luck), a gem and the snowfield's materials
+    const rng = new RNG(Math.floor(Math.random() * 1e9)), gear = [];
+    const count = Math.random() < 0.25 * (1 + (this.player.stats.drop || 0)) ? 2 : 1;
+    for (let i = 0; i < count; i++) { const it = genNamed(fb.drops, null, rng); if (it) { gear.push(it); s.gear.push(it); } }
+    if (!this.pending) this.pending = { exp: 0, cr: 0, items: {}, kills: 0, gear: [] };
+    const add = (id, n) => { s.inv[id] = (s.inv[id] || 0) + n; this.pending.items[id] = (this.pending.items[id] || 0) + n; };
+    add('gem', 1); for (let i = 0; i < 2; i++) add(pick(F50_MATS), 2);
+    this.pending.gear = [...(this.pending.gear || []), ...gear]; this.pending.boss = true;
+    this.ui.toast(`《${fb.name}》を討伐！（約${Math.round((fb.respawn || 1800) / 60)}分後に再び現れる）`, 'good');
+    this.msg('system', `${fb.name}を討伐。${gear.map((g) => g.name).join('、')} を入手。`);
+    this.saveGame();
+    setTimeout(() => { if (this.area && this.area.kind === 'field' && !this.bossFight) this.audio.music(this.inTower ? 'dungeon' : 'field'); }, 2600);
   }
   spawnChests() {
     const spots = this.area.chestSpots || [];
@@ -464,7 +543,8 @@ export class Game {
     this.audio.play('kill', { vol: 0.6, rate: rand(0.95, 1.05) });
     if (up > 0) this.onLevelUp(lvBefore, s.level);
     this.questKill(e);
-    if (e.isBoss) this.onBossDefeated(e);
+    if (e.isAreaBoss) this.onAreaBossDefeated(e);
+    else if (e.isBoss) this.onBossDefeated(e);
     if (e.isElite) this.ui.toast(`強敵《${e.name}》を撃破！`, 'good');
     bus.emit('kill', e);
   }
@@ -497,7 +577,7 @@ export class Game {
     for (const q of this.activeQuests()) {
       if (q.state !== 'active') continue; const o = q.def.obj;
       if (o.type === 'kill' && o.targets.includes(e.kindId) && (q.def.floor === this.floorN || (this.floorN > 3 && !q.def.main && !q.def.royal))) { this.save.quests[q.id].n = Math.min(o.n, (this.save.quests[q.id].n || 0) + 1); if (this.save.quests[q.id].n >= o.n) this.questReady(q.id); }
-      if (o.type === 'elite' && e.isElite && q.def.floor === this.floorN) { this.save.quests[q.id].n = 1; this.questReady(q.id); if (q.id === 'm2_2') this.runScene('volkDown'); }
+      if (o.type === 'elite' && (e.isElite || e.isAreaBoss) && q.def.floor === this.floorN) { this.save.quests[q.id].n = 1; this.questReady(q.id); if (q.id === 'm2_2') this.runScene('volkDown'); }
     }
     this.questCheckCollect(); this.ui.refreshQuest();
   }
@@ -531,7 +611,7 @@ export class Game {
       d.music(null); d.sfx('boss_intro');
       yield d.wait(0.6);
       d.game.ui.bossIntro(b.fb.name, b.fb.title, d.game.floorDef.name);
-      b.anim.play(b.ai === 'beast' ? 'q_howl' : b.ai === 'slime' ? 'b_slam' : 'e_roar', { windup: 0.4, active: 1.2, recover: 0.4 }); d.sfx('roar'); d.game.shake(0.4);
+      b.anim.play(b.roarAnim(), { windup: 0.4, active: 1.2, recover: 0.4 }); d.sfx('roar'); d.game.shake(0.4);
       yield d.wait(2.4);
       d.release(); b.wake(); d.music('boss'); d.game.ui.bossBar(b);
       for (const a of d.game.allies) a.fighting = true;
@@ -551,7 +631,7 @@ export class Game {
     for (let i = 0; i < count; i++) {
       let r = rollRarity(n, rng, b.fb.echo ? 0 : 1); if (first && i === 0) r = Math.max(r, n >= 3 ? 3 : 2);
       const slot = first && i === 0 ? 'weapon' : first && i === 1 ? pick(['body', 'head', 'shield']) : pick(SLOTS);
-      const it = genEquipment(n, slot, r, rng, slot === 'weapon' && Math.random() < 0.6 ? wtNow : undefined); gear.push(it); s.gear.push(it);
+      const it = b.fb.drops ? genNamed(b.fb.drops, null, rng, n) : genEquipment(n, slot, r, rng, slot === 'weapon' && Math.random() < 0.6 ? wtNow : undefined); gear.push(it); s.gear.push(it); // v4.2: named guardians drop one of their 13 pieces at random
     }
     this.msg('system', `${b.fb.name}を討伐。装備 ${gear.map((g) => g.name).join('、')} を入手。`);
     s.inv.gem = (s.inv.gem || 0) + (first ? 2 : 1);
@@ -880,6 +960,7 @@ export class Game {
       this.projectiles = this.projectiles.filter((p) => p.update(adt));
       this.updateHazards(adt);
       this.updateSpawner(dt);
+      this.updateAreaBoss(adt);
       this.updateTriggers(dt);
     }
     this.ghosts = this.ghosts.filter((g) => g.update(dt));

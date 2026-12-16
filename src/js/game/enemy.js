@@ -164,9 +164,9 @@ export class Enemy extends Actor {
     const n = a.count || 1; const base = this.angleTo(p);
     for (let i = 0; i < n; i++) {
       const ang = base + (i - (n - 1) / 2) * 0.28;
-      g.addProjectile(new Projectile(g, { kind: a.projectile, x: this.x + Math.sin(ang) * this.radius, y: this.y + (this.kind.fly ? this.type.meta.height * this.scale * 0.8 : 1.1 * this.scale), z: this.z + Math.cos(ang) * this.radius, ang, speed: a.projSpeed || (a.projectile === 'knife' ? 14 : a.projectile === 'rock' ? 13 : 9), dmg: this.atk * (a.dmg || 1), owner: this, homing: a.projectile === 'orb' ? 1.2 : 0 }));
+      g.addProjectile(new Projectile(g, { kind: a.projectile, x: this.x + Math.sin(ang) * this.radius, y: this.y + (this.kind.fly ? this.type.meta.height * this.scale * 0.8 : 1.1 * this.scale), z: this.z + Math.cos(ang) * this.radius, ang, speed: a.projSpeed || (a.projectile === 'knife' ? 14 : a.projectile === 'ice' ? 15 : a.projectile === 'rock' ? 13 : 9), dmg: this.atk * (a.dmg || 1), owner: this, homing: a.projectile === 'orb' || a.projectile === 'silver' ? 1.2 : 0 }));
     }
-    g.audio.play(a.projectile === 'knife' ? 'throw' : a.projectile === 'rock' ? 'throw' : 'magic', { vol: 0.5 });
+    g.audio.play(a.projectile === 'knife' || a.projectile === 'rock' || a.projectile === 'ice' ? 'throw' : 'magic', { vol: 0.5 });
   }
   takeDamage(dmg, info) {
     const g = this.game;
@@ -219,14 +219,15 @@ export class Projectile {
     this.game = game; Object.assign(this, o);
     this.vx = Math.sin(o.ang) * o.speed; this.vz = Math.cos(o.ang) * o.speed; this.vy = o.vy || 0;
     this.life = o.life || 3.2; this.radius = o.radius || 0.45; this.hostile = true; this.done = false;
-    const colors = { knife: '#e8eef6', orb: '#9fe0ff', fire: '#ff9a4a', rock: '#c8a080', wave: '#c77dff', dark: '#c77dff', pwave: o.color || '#9fd8ff' };
+    const colors = { knife: '#e8eef6', orb: '#9fe0ff', fire: '#ff9a4a', rock: '#c8a080', wave: '#c77dff', dark: '#c77dff', ice: '#bfeaff', silver: '#e6edf8', pwave: o.color || '#9fd8ff' };
     this.color = colors[o.kind] || '#ffffff';
     this.group = new THREE.Group();
     if (o.kind === 'knife') { const m = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.04, 0.5), new THREE.MeshBasicMaterial({ color: 0xe8eef6 })); this.group.add(m); this.spin = m; }
+    else if (o.kind === 'ice') { const m = new THREE.Mesh(new THREE.OctahedronGeometry(0.2, 0), new THREE.MeshBasicMaterial({ color: 0xdff6ff })); m.scale.set(0.7, 0.7, 2.6); this.group.add(m); }
     else if (o.kind === 'rock') { const m = new THREE.Mesh(new THREE.IcosahedronGeometry(0.45, 0), new THREE.MeshToonMaterial({ color: 0x9a8070 })); this.group.add(m); this.spin = m; this.radius = 0.7; }
     else if (o.kind === 'wave' || o.kind === 'pwave') { const sz = o.size || 1; const s = new THREE.Mesh(new THREE.TorusGeometry(1.4 * sz, 0.16 * sz, 4, 24, Math.PI * 0.9), new THREE.MeshBasicMaterial({ color: this.color, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false })); s.rotation.x = o.kind === 'pwave' ? 0 : -Math.PI / 2; s.rotation.z = o.kind === 'pwave' ? Math.PI * 0.05 : Math.PI * 0.05; if (o.kind === 'pwave') s.rotation.y = 0; this.group.add(s); this.waveMesh = s; this.radius = 1.3 * sz; this.hitSet = new Set(); }
     const glow = new THREE.Sprite(projMaterial(this.color)); glow.scale.setScalar(o.kind === 'knife' ? 0.6 : o.kind === 'wave' ? 2.2 : 1.1); this.group.add(glow);
-    if (o.kind === 'orb' || o.kind === 'fire') { const core = new THREE.Sprite(projMaterial('#ffffff')); core.scale.setScalar(0.45); this.group.add(core); }
+    if (o.kind === 'orb' || o.kind === 'fire' || o.kind === 'silver') { const core = new THREE.Sprite(projMaterial('#ffffff')); core.scale.setScalar(0.45); this.group.add(core); }
     this.group.position.set(o.x, o.y, o.z); this.group.rotation.y = o.ang;
     game.world.add(this.group);
   }
@@ -245,7 +246,7 @@ export class Projectile {
     if (this.kind === 'pwave' && this.waveMesh) { this.waveMesh.material.opacity = Math.min(0.9, this.life * 2); }
     this.group.position.set(this.x, this.y, this.z); this.group.rotation.y = Math.atan2(this.vx, this.vz);
     if (this.spin) this.spin.rotation.x += dt * 18;
-    if ((this.kind === 'orb' || this.kind === 'fire') && Math.random() < 0.6) g.fx.add.spawn({ x: this.x, y: this.y, z: this.z, vx: 0, vy: 0.3, vz: 0, life: 0.35, size: 0.35, size1: 0.05, color: [1, 1, 1].map((v, i) => new THREE.Color(this.color).toArray()[i]), frame: 0 });
+    if ((this.kind === 'orb' || this.kind === 'fire' || this.kind === 'silver' || this.kind === 'ice') && Math.random() < 0.6) g.fx.add.spawn({ x: this.x, y: this.y, z: this.z, vx: 0, vy: 0.3, vz: 0, life: 0.35, size: 0.35, size1: 0.05, color: [1, 1, 1].map((v, i) => new THREE.Color(this.color).toArray()[i]), frame: 0 });
     if (this.hostile) {
       const p = g.player;
       if (p && !p.dead && Math.abs(p.y + 1 - this.y) < 2.2 && Math.hypot(p.x - this.x, p.z - this.z) < this.radius + p.radius) {

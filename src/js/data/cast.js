@@ -1,11 +1,12 @@
 // Character & creature catalogue (all original designs). Builds PuppetTypes lazily and caches them.
 import { BODY } from '../art/biped.js';
 import { buildHumanoid } from '../model/humanoid.js';
-import { buildQuad, buildBlob, buildFlyer } from '../model/creatures3d.js';
+import { buildQuad, buildBlob, buildFlyer, buildDragon } from '../model/creatures3d.js';
 const bipedDef = (name, sp) => buildHumanoid(name, sp);
 const quadDef = (name, sp) => buildQuad(name, sp);
 const blobDef = (name, sp) => buildBlob(name, sp);
 const flyerDef = (name, sp) => buildFlyer(name, sp);
+const dragonDef = (name, sp) => buildDragon(name, sp);
 const PuppetType = function (t) { return t; };
 import { hueShift, shadeOf, lightOf } from '../core/util.js';
 
@@ -30,6 +31,7 @@ export function weaponLook(item) {
   if (wt === 'great') base.width = 0.08;
   if (wt === 'spear') { base.shaft = ['#8a5a36', '#7a6a4a', '#4a5a7a', '#5a3a6a', '#8a6a2a'][r]; base.tassel = ['#c0453a', '#3a9a5a', '#3a6ac0', '#8a3ac0', '#e0b040'][r]; }
   if (wt === 'mace') base.shaft = '#6a4a32';
+  if (item && item.tint) Object.assign(base, item.tint); // named gear (v4.2) has its own colours
   return base;
 }
 const RCOL = ['#9aa3ad', '#8fb59a', '#7fa6d8', '#a98ad8', '#e8c462'];
@@ -42,7 +44,7 @@ export function equipLook(gear) {
   if (gear.arms) e.arms = { pauldron: col(gear.arms), bracer: shadeOf(col(gear.arms), 0.15) };
   if (gear.hands) e.hands = { color: shadeOf(col(gear.hands), 0.1), cuff: col(gear.hands) };
   if (gear.legs) e.legs = { greave: col(gear.legs) };
-  if (gear.shield) e.shield = { type: gear.shield.look || ['round', 'round', 'kite', 'kite', 'tower'][gear.shield.rarity || 0], color: ['#6a4a32', '#4a6a4a', '#2f4a8a', '#5a3a7a', '#f0e6d0'][gear.shield.rarity || 0], metal: RCOL[gear.shield.rarity || 0], gem: gear.shield.rarity >= 3 ? RARITY_GLOW[gear.shield.rarity] : undefined };
+  if (gear.shield) e.shield = { type: gear.shield.look || ['round', 'round', 'kite', 'kite', 'tower'][gear.shield.rarity || 0], color: gear.shield.color || ['#6a4a32', '#4a6a4a', '#2f4a8a', '#5a3a7a', '#f0e6d0'][gear.shield.rarity || 0], metal: RCOL[gear.shield.rarity || 0], gem: gear.shield.rarity >= 3 ? RARITY_GLOW[gear.shield.rarity] : undefined };
   return e;
 }
 export function playerSpec(app, gear = {}) {
@@ -85,18 +87,29 @@ const QUADS = {
   shadow_wolf: () => ({ kind: 'wolf', bodyL: 0.95, bodyH: 0.42, legUp: 0.22, legLo: 0.22, legR: 0.056, tailL: 0.52, tailW: 0.08, main: '#4a3e66', belly: '#7a6aa0', dark: '#2a2240', eyeGlow: '#ff5ad0', claws: true, tailTip: '#9a7ad0', headB: [-0.14, -0.2, 0.36, 0.32] }),
   wolf_king: () => ({ kind: 'wolf', bodyL: 1.0, bodyH: 0.44, legUp: 0.24, legLo: 0.23, legR: 0.06, tailL: 0.55, tailW: 0.09, main: '#b7c3d8', belly: '#eef2f8', dark: '#6a7a98', mane: '#e8eef8', eyeGlow: '#ff4a4a', armor: '#c79a3e', scar: true, claws: true, tailTip: '#ffffff', headB: [-0.14, -0.2, 0.36, 0.32] }),
   iron_boar: () => ({ kind: 'boar', bodyL: 1.05, bodyH: 0.56, legUp: 0.2, legLo: 0.18, legR: 0.06, tailL: 0.1, main: '#5a5e6a', belly: '#7a808a', dark: '#2f323a', tusk: '#ffe7a0', eyeGlow: '#ffb347', headB: [-0.14, -0.16, 0.36, 0.28] }),
+  // floor 50 (v4.2)
+  mist_bear: () => ({ kind: 'bear', bodyL: 1.05, bodyH: 0.62, legUp: 0.24, legLo: 0.2, legR: 0.075, tailL: 0.1, headS: 1.25, main: '#e2e8ee', belly: '#f7f9fb', dark: '#a9b5c2', mist: '#ffffff', paw: '#8e9aa8', eyeGlow: '#8fdcff', claws: true }),
+  frost_lizard: () => ({ kind: 'lizard', bodyL: 1.0, bodyH: 0.3, legUp: 0.14, legLo: 0.12, legR: 0.045, tailL: 0.9, tailW: 0.09, main: '#6fa6c8', belly: '#d6ecf6', dark: '#3f6f8f', spikes: '#e6f8ff', eyeGlow: '#ffe46b', paw: '#5a8aa8', claws: true }),
+};
+// dragons (v4.2): the floor-50 guardian and the snowfield's area boss
+const DRAGONS = {
+  dragon_boss: () => ({ ancient: true, main: '#4e5a6e', belly: '#c4b083', dark: '#2e3646', horn: '#efe4c8', spine: '#d8c89a', membrane: '#7a3a3a', eyeGlow: '#ffcf4a' }),
+  ice_dragon: () => ({ main: '#cfe3f2', belly: '#eef8ff', dark: '#7fa3c4', horn: '#ffffff', membrane: '#9fcfee', eyeGlow: '#7ff0ff', crystal: '#9fe6ff', core: '#5ad8ff', neckL: 0.6, tailL: 1.7, wing: 1.45 }),
 };
 const BLOBS = {
   slime: () => ({ main: '#7fd36a', leaf: '#4f9a3a', r: 0.34 }),
   slime_blue: () => ({ main: '#6ab8f0', leaf: '#3a8a6a', r: 0.34 }),
   slime_red: () => ({ main: '#f07a6a', leaf: '#9a4a3a', r: 0.36, angry: true }),
   slime_king: () => ({ main: '#ffcf5a', crown: '#f5d36b', r: 0.4, core: '#ff9a3a', angry: true }),
+  snow_slime: () => ({ main: '#cfe6f6', crystal: '#9fe0ff', r: 0.36 }),
 };
 const FLYERS = {
   bat: () => ({ kind: 'bat', main: '#6a4a8a', belly: '#9a7ab0', wingColor: '#4a3266', membrane: '#7a5a9a', r: 0.2, wing: 0.42, hover: 1.4, eyeGlow: '#ffe46b' }),
   fire_bat: () => ({ kind: 'bat', main: '#9a3a3a', belly: '#d07a5a', wingColor: '#5a2222', membrane: '#c05a3a', r: 0.2, wing: 0.42, hover: 1.4, eyeGlow: '#fff06b' }),
   wisp: () => ({ kind: 'wisp', main: '#9fe0ff', glow: 'rgba(120,210,255,0.55)', r: 0.24, hover: 1.25 }),
   wisp_dark: () => ({ kind: 'wisp', main: '#c49aff', glow: 'rgba(190,120,255,0.55)', r: 0.24, hover: 1.25 }),
+  frost_owl: () => ({ kind: 'owl', main: '#dbe6ef', belly: '#f6f9fc', wingColor: '#aebfd2', tuft: '#c4d2e0', beak: '#d8b25a', eyeGlow: '#8fe8ff', r: 0.24, wing: 0.52, hover: 1.5 }),
+  silver_elemental: () => ({ kind: 'crystal', main: '#c9d3e2', core: '#8fd8ff', r: 0.28, hover: 1.45 }),
 };
 
 const cache = new Map();
@@ -112,6 +125,7 @@ export function getType(id, extra, scale = 1) {
   else if (QUADS[id]) def = quadDef(id, { ...QUADS[id](), ...(extra || {}) });
   else if (BLOBS[id]) def = blobDef(id, { ...BLOBS[id](), ...(extra || {}) });
   else if (FLYERS[id]) def = flyerDef(id, { ...FLYERS[id](), ...(extra || {}) });
+  else if (DRAGONS[id]) def = dragonDef(id, { ...DRAGONS[id](), ...(extra || {}) });
   else throw new Error('unknown cast ' + id);
   const t = new PuppetType(applyScale(def, scale));
   cache.set(key, t);
@@ -121,11 +135,11 @@ export function getType(id, extra, scale = 1) {
 export function variantType(id, hue, key, scale = 1) {
   const k = id + '@' + key + '@s' + scale;
   if (cache.has(k)) return cache.get(k);
-  const src = SPECS[id] || QUADS[id] || BLOBS[id] || FLYERS[id];
+  const src = SPECS[id] || QUADS[id] || BLOBS[id] || FLYERS[id] || DRAGONS[id];
   const sp = src();
   const shift = (o) => { for (const kk in o) { const v = o[kk]; if (typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v) && !['eye', 'skin'].includes(kk)) o[kk] = hueShift(v, hue, 0.02, 0); else if (v && typeof v === 'object' && !Array.isArray(v)) shift(v); } };
   shift(sp);
-  const def = SPECS[id] ? bipedDef(k, sp) : QUADS[id] ? quadDef(k, sp) : BLOBS[id] ? blobDef(k, sp) : flyerDef(k, sp);
+  const def = SPECS[id] ? bipedDef(k, sp) : QUADS[id] ? quadDef(k, sp) : BLOBS[id] ? blobDef(k, sp) : DRAGONS[id] ? dragonDef(k, sp) : flyerDef(k, sp);
   const t = new PuppetType(applyScale(def, scale));
   cache.set(k, t);
   return t;
@@ -169,8 +183,8 @@ export function townsfolkType(seed, civ) {
   cache.set(k, t);
   return t;
 }
-export const CAST_IDS = [...Object.keys(SPECS), ...Object.keys(QUADS), ...Object.keys(BLOBS), ...Object.keys(FLYERS)];
+export const CAST_IDS = [...Object.keys(SPECS), ...Object.keys(QUADS), ...Object.keys(BLOBS), ...Object.keys(FLYERS), ...Object.keys(DRAGONS)];
 void lightOf;
 // portraits use the same 3D models (rendered by the portrait renderer)
-export function portraitType(id) { return getType(SPECS[id] || QUADS[id] || BLOBS[id] || FLYERS[id] ? id : 'mira'); }
+export function portraitType(id) { return getType(SPECS[id] || QUADS[id] || BLOBS[id] || FLYERS[id] || DRAGONS[id] ? id : 'mira'); }
 export function playerPortraitType(app, gear = {}) { return playerType(app, gear); }

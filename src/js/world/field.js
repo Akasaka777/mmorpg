@@ -602,9 +602,10 @@ export function buildField(floor, quality = 'high') {
       const vl = villageAt(x, z, 10); if (vl) return vl.name;
       if (Math.hypot(x - tower[0], z - tower[1]) < LAB_R + 22) return '迷宮楼';
       if (exitAt && Math.hypot(x - exitAt[0], z - exitAt[1]) < 30) return '迷宮楼の出口';
+      for (const zn of zones) if (floor.zones[zn.def] && floor.zones[zn.def].areaBoss && Math.hypot(x - zn.c[0], z - zn.c[1]) < zn.r + 12) return floor.zones[zn.def].name; // v4.2: an area boss's lair
       for (const lm of landmarks) if (Math.hypot(x - lm.pos[0], z - lm.pos[1]) < (lm.r || 40)) return lm.name;
       let best = null, bd = 1e9; for (const zn of zones) { const d = Math.hypot(x - zn.c[0], z - zn.c[1]) - zn.r; if (d < bd) { bd = d; best = floor.zones[zn.def] ? floor.zones[zn.def].name : null; } }
-      return bd < 25 && best ? best : floor.title;
+      return bd < 25 && best ? best : floor.fieldName || floor.title; // v4.2: a floor may name its wild (floor 50: 氷結の雪原)
     },
   };
 }

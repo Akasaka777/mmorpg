@@ -26,10 +26,17 @@ export const ITEMS = {
   star: { name: '星鉄', type: 'mat', tier: 4, price: 60, icon: 'ore', color: '#cfe3ff', desc: '空の高みで採れる金属。' },
   scale: { name: '竜鱗', type: 'mat', tier: 5, price: 110, icon: 'gem', color: '#7fe0c0', desc: '伝説の竜の鱗。' },
   aether: { name: '天銀', type: 'mat', tier: 6, price: 200, icon: 'gem', color: '#ffe9a6', desc: '神域の輝きを宿す銀。' },
+  // floor 50 (v4.2): the snowfield's own materials, used to upgrade the named gear of its two dragons
+  mist_fur: { name: '白霧熊の毛皮', type: 'mat', tier: 7, price: 120, icon: 'fur', color: '#eef2f6', desc: '白霧ベアの分厚い毛皮。霧のように軽い。' },
+  frost_plume: { name: '凍て梟の風切羽', type: 'mat', tier: 7, price: 110, icon: 'wingm', color: '#cfe4f2', desc: '凍オウルの羽。触れると指先が凍える。' },
+  frost_scale: { name: '霜トカゲの鱗', type: 'mat', tier: 7, price: 130, icon: 'gem', color: '#8fc8e8', desc: '霜リザードの鱗。氷のように硬い。' },
+  silver_core: { name: '銀晶核', type: 'mat', tier: 7, price: 170, icon: 'gem', color: '#e6edf6', desc: '銀エレメンタルの核。淡い銀の光を宿す。' },
+  snow_jelly: { name: '雪解けゼリー', type: 'mat', tier: 7, price: 90, icon: 'jelly', color: '#f4f8ff', desc: '雪スライムの体の一部。ひんやり冷たい。' },
   gem: { name: '輝石', type: 'mat', tier: 0, rare: true, price: 150, icon: 'gem', color: '#ff7ad0', desc: '強化値+5以上に必要な希少な石。強敵が落とす。' },
   memory: { name: '記憶の欠片', type: 'key', price: 0, icon: 'gem', color: '#d9b24c', desc: '塔の守護者が遺した光。誰かの記憶が宿っている。' },
 };
-export const MAT_BY_TIER = { 1: ['jelly', 'fur', 'fang'], 2: ['iron', 'wing', 'core'], 3: ['bone', 'ecto', 'steel'], 4: ['star'], 5: ['scale'], 6: ['aether'] };
+export const MAT_BY_TIER = { 1: ['jelly', 'fur', 'fang'], 2: ['iron', 'wing', 'core'], 3: ['bone', 'ecto', 'steel'], 4: ['star'], 5: ['scale'], 6: ['aether'], 7: ['mist_fur', 'frost_plume', 'frost_scale', 'silver_core', 'snow_jelly'] };
+export const F50_MATS = MAT_BY_TIER[7];
 export function tierOfFloor(f) { return f <= 1 ? 1 : f <= 2 ? 2 : f <= 3 ? 3 : f <= 30 ? 4 : f <= 65 ? 5 : 6; }
 
 export const WEAPON_TYPES = {
@@ -125,6 +132,33 @@ export function genEquipment(floor, slot, rarity, rng = new RNG(Math.random() * 
   item.weight = weightOf(slot, item.wtype, gf, rarity); item.up = {}; item.durBase = baseDur(slot, gf) + rarity * 60; item.dur = maxDurOf(item);
   item.value = Math.round((40 + gf * 30) * rMul * (1 + nAff * 0.3) * (slot === 'weapon' ? 1 : 0.6));
   return item;
+}
+// named gear (v4.2): the two dragons of floor 50 drop one of their 13 pieces (7 weapons + 6 armour) at random
+export const NAMED = {
+  valgrim: { rarity: 4, mul: 1.15, extraAff: 1, color: '#d9b25a', tint: { metal: '#f2e2b0', glow: '#ffd36b', hilt: '#4e5a6e', gem: '#ffcf4a', guard: 'wing' },
+    names: { sword: '始原竜鱗剣《プライモーディアル》', dagger: '眠れる古龍の爪《ドーマント・クロウ》', rapier: '星屑を貫く竜翼細剣《アストラル・ピアサー》', great: '大地を裂く古龍顎剣《アースシェイカー》', mace: '竜心核の戦棍《ドラゴンハート・メイス》', spear: '天を衝く古龍角槍《スカイピアサー》', katana: '星屑を断つ始原竜太刀《プライモーディアル・カタナ》',
+      head: '太古竜の王冠《エンシェント・クラウン》', body: '始原竜鱗の鎧《プライモーディアル・メイル》', arms: '竜翼の腕甲《ドラゴンウィング・ガード》', hands: '古龍爪の籠手《エンシェント・タロン》', legs: '大地を踏む竜脚甲《アースウォーカー》', shield: '不滅竜心盾《イモータル・ハート》' } },
+  coaris: { rarity: 3, mul: 1.08, extraAff: 0, color: '#8fd0f0', tint: { metal: '#dff4ff', glow: '#8fe8ff', hilt: '#5a8ab0', gem: '#7ff0ff', guard: 'wing' },
+    names: { sword: '氷帝の騎士剣《コアリス・エッジ》', dagger: '氷帝のダガー《コアリス・ダガー》', rapier: '氷帝のレイピア《コアリス・レイピア》', great: '氷帝の大剣《コアリス・ブレード》', mace: '氷帝のメイス《コアリス・メイス》', spear: '氷帝のランス《コアリス・ランス》', katana: '氷帝の刀《コアリス・カタナ》',
+      head: '氷帝の頭巾《コアリス・ヘルム》', body: '氷帝の胸当て《コアリス・アーマー》', arms: '氷帝のアームガード《コアリス・ガード》', hands: '氷帝のグローブ《コアリス・ガントレット》', legs: '氷帝のグリーヴ《コアリス・グリーヴ》', shield: '氷帝のシールド《コアリス・シールド》' } },
+};
+export const NAMED_KEYS = [...WTYPE_IDS, 'head', 'body', 'arms', 'hands', 'legs', 'shield']; // 13 pieces
+export function genNamed(set, key, rng = new RNG(Math.random() * 1e9), floor = 50) {
+  const N = NAMED[set]; if (!N) return null;
+  key = key || rng.pick(NAMED_KEYS);
+  const weapon = WTYPE_IDS.includes(key);
+  const it = genEquipment(floor, weapon ? 'weapon' : key, N.rarity, rng, weapon ? key : undefined);
+  it.name = N.names[key]; it.named = set; it.tier = 7; // upgraded with the snowfield's materials
+  if (it.atk) it.atk = Math.round(it.atk * N.mul);
+  if (it.def) it.def = Math.round(it.def * N.mul);
+  if (it.hp) it.hp = Math.round(it.hp * N.mul);
+  const pool = AFFIXES.filter((a) => !it.affixes.some((x) => x.id === a.id));
+  for (let i = 0; i < N.extraAff && pool.length; i++) { const a = pool.splice(Math.floor(rng.next() * pool.length), 1)[0]; const v = (a.roll[0] + (a.roll[1] - a.roll[0]) * rng.next()) * (1 + N.rarity * 0.15) * (1 + Math.min(1, floor / 40)) * (weapon || key === 'body' ? 1 : 0.7); it.affixes.push({ id: a.id, v: Math.round(v * 1000) / 1000 }); }
+  if (weapon) it.tint = { ...N.tint }; else it.color = N.color;
+  if (key === 'head') it.look = set === 'valgrim' ? 'circlet' : 'cap';
+  if (key === 'shield') it.look = set === 'valgrim' ? 'tower' : 'kite';
+  it.value = Math.round(it.value * 1.5);
+  return it;
 }
 export function starterGear(wtype = 'sword') {
   const names = { sword: '旅立ちの片手剣', dagger: '旅立ちの短剣', great: '旅立ちの両手剣', katana: '旅立ちの刀', rapier: '旅立ちの細剣', mace: '旅立ちの片手棍', spear: '旅立ちの槍' };

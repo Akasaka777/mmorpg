@@ -16,7 +16,8 @@ import { styleOf } from './world/styles.js';
 import { SKILL_BY_ID } from './data/skills.js';
 import { QUESTS } from './data/quests.js';
 import { THEMES } from './data/themes.js';
-import { ITEMS, genEquipment } from './data/items.js';
+import { ITEMS, genEquipment, genNamed, NAMED, NAMED_KEYS, upgradeCost } from './data/items.js';
+import { ENEMIES } from './data/enemies.js';
 import { addExp, MAX_LEVEL, expToNext, migrateSave, computeStats } from './game/stats.js';
 import { maxDurOf } from './data/items.js';
 
@@ -173,7 +174,7 @@ function fieldTest(R) {
   else if (view === 'gate') { cam.position.set(tc[0], 8, tc[1] - 60); cam.lookAt(tc[0], 3, tc[1] - 20); }
   R.followShadow(new THREE.Vector3(cam.position.x, 0, cam.position.z - 20)); R.render(); window.__ready = true;
 }
-window.AG_VERSION = '4.1.1';
+window.AG_VERSION = '4.2.0';
 // debug helpers exposed for automated testing
 window.__dbg = {
   steps: 1,
@@ -184,6 +185,9 @@ window.__dbg = {
   items() { const g = window.__AG.game; for (const k in ITEMS) g.save.inv[k] = (g.save.inv[k] || 0) + 5; },
   lvl: { MAX_LEVEL, expToNext, addExp, migrateSave, getFloor, newSave, computeStats, genEquipment, maxDurOf },
   styleOf: (n) => styleOf(getFloor(n)), // v2.11: the building style of floor n
+  // v4.2: floor 50's named gear and monsters
+  named(set = 'valgrim', key) { const g = window.__AG.game; const it = genNamed(set, key); g.save.gear.push(it); g.save.equipped[it.slot] = it.uid; g.player.recompute(); g.player.refreshLook(); return it; },
+  f50: { genNamed, NAMED, NAMED_KEYS, ENEMIES, upgradeCost },
 };
 
 boot().catch((e) => { console.error(e); const m = document.getElementById('bootmsg'); if (m) m.textContent = '起動に失敗しました: ' + e.message; });
