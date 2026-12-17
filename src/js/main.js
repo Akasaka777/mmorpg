@@ -7,7 +7,7 @@ import { UI } from './ui/ui.js';
 import { Game, loadSave, hasSave } from './game/game.js';
 import { newSave } from './game/stats.js';
 import { TitleScene, showTitle, showCreation } from './ui/title.js';
-import { getType, CAST_IDS, playerType } from './data/cast.js';
+import { getType, CAST_IDS, playerType, playerSpec } from './data/cast.js';
 import { Model3D } from './model/builder.js';
 import { makeAnimator3D } from './model/anim3d.js';
 import { buildField } from './world/field.js';
@@ -19,7 +19,8 @@ import { THEMES } from './data/themes.js';
 import { ITEMS, genEquipment, genNamed, NAMED, NAMED_KEYS, upgradeCost, addProf, profNext, profStage, PROF_EFFECT_LV, PROF_MAX, AFFIXES, MAX_EFFECTS, applyUpgrade, rollIV, ivMul, initGearV5, gradeOf, upOf, upIdsOf, gearMain, gearWeight } from './data/items.js';
 import { ENEMIES } from './data/enemies.js';
 import { addExp, MAX_LEVEL, expToNext, migrateSave, computeStats } from './game/stats.js';
-import { maxDurOf } from './data/items.js';
+import { maxDurOf, armorKind, ivWeight, ivWeightOld, starterGear, WEAPON_TYPES } from './data/items.js';
+import { GUILD_FOUND_COST, GUILD_FOUND_RANK } from './data/party.js';
 
 const params = new URLSearchParams(location.search);
 const DEFAULT_SETTINGS = { bgm: 0.55, sfx: 0.8, sens: 1, invertY: false, shake: 'normal', quality: 'high', fullscreen: false };
@@ -171,7 +172,7 @@ function fieldTest(R) {
   else if (view === 'gate') { cam.position.set(tc[0], 8, tc[1] - 60); cam.lookAt(tc[0], 3, tc[1] - 20); }
   R.followShadow(new THREE.Vector3(cam.position.x, 0, cam.position.z - 20)); R.render(); window.__ready = true;
 }
-window.AG_VERSION = '0.5.1.0'; // vW.X.Y.Z (W: 0 until the official release, then 1)
+window.AG_VERSION = '0.5.2.0'; // vW.X.Y.Z (W: 0 until the official release, then 1)
 // debug helpers exposed for automated testing
 window.__dbg = {
   steps: 1,
@@ -185,6 +186,7 @@ window.__dbg = {
   // v4.2: floor 50's named gear and monsters
   named(set = 'valgrim', key) { const g = window.__AG.game; const it = genNamed(set, key); g.save.gear.push(it); g.save.equipped[it.slot] = it.uid; g.player.recompute(); g.player.refreshLook(); return it; },
   f50: { genNamed, NAMED, NAMED_KEYS, ENEMIES, upgradeCost },
+  v52: { armorKind, ivWeight, ivWeightOld, starterGear, WEAPON_TYPES, playerSpec, GUILD_FOUND_COST, GUILD_FOUND_RANK }, // v0.5.2: gear kinds / weight, attack input, guild
   v5: { addProf, profNext, profStage, PROF_EFFECT_LV, PROF_MAX, AFFIXES, MAX_EFFECTS, applyUpgrade, rollIV, ivMul, initGearV5, gradeOf, upOf, upIdsOf, gearMain, gearWeight }, // v5: individual values, proficiency, upgrade points
 };
 

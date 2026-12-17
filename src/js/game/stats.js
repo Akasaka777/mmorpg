@@ -1,6 +1,6 @@
 // Player progression: save-data shape, level curve, derived stats from level + allocated points + skills + gear + buffs.
 import { SKILL_BY_ID, reqMet, rankOf, baseSkills, OLD_SKILL_COST } from '../data/skills.js';
-import { gearMain, starterGear, WEAPON_TYPES, SLOTS, gearWeight, upOf, initGearV4, initGearV5, UP_PT, ARM_CAP } from '../data/items.js';
+import { gearMain, starterGear, WEAPON_TYPES, SLOTS, gearWeight, upOf, initGearV4, initGearV5, UP_PT, ARM_CAP, ivWeight, ivWeightOld, armorKind } from '../data/items.js';
 import { MAX_LEVEL, expToNext } from '../data/levels.js';
 export { MAX_LEVEL, expToNext };
 
@@ -28,7 +28,7 @@ export const PER_POINT = { strAtk: 2, strStr: 10, agiMove: 10, vitHp: 15, vitDef
 export function newSave(name, app) {
   const gear = starterGear(app.weapon || 'sword');
   return {
-    v: 6, name: name || 'カイ', app, level: 1, exp: 0, cr: 120,
+    v: 7, name: name || 'カイ', app, level: 1, exp: 0, cr: 120,
     statPoints: 0, stats: { str: 0, agi: 0, dex: 0, vit: 0, luk: 0 }, skillPoints: 1, skills: baseSkills(), skillSet: [null, null, null, null],
     inv: { potion_s: 5, feather: 1 }, belt: ['potion_s'], beltI: 0, gear, equipped: { weapon: gear[0].uid, body: gear[1].uid, legs: gear[2].uid, shield: null, head: null, arms: null, hands: null },
     floor: 1, unlocked: 1, cleared: [], quests: {}, flags: {}, kills: {}, playTime: 0, chests: {}, beacons: {}, explored: {}, towers: {}, party: [], duelWins: 0, messages: [], kingdom: { renown: 0, codex: {} },
@@ -75,8 +75,14 @@ export function migrateSave(s) {
   for (const k of STAT_IDS) if (s.stats[k] == null) s.stats[k] = 0;
   for (const g of s.gear || []) initGearV4(g);
   // v5 -> v6 (v5.0): no more rarity -> hidden individual values; upgrade levels become points; weapon proficiency
-  if (s.v === 5) { for (const g of s.gear || []) initGearV5(g); s.v = 6; }
-  for (const g of s.gear || []) { if (g.iv == null) initGearV5(g); g.affixes = g.affixes || []; }
+  // (pieces given an IV here never had the IV weight factor, so the v7 step below leaves their weight alone)
+  const conv = new Set();
+  if (s.v === 5) { for (const g of s.gear || []) { if (g.iv == null) conv.add(g); initGearV5(g); } s.v = 6; }
+  for (const g of s.gear || []) { if (g.iv == null) { conv.add(g); initGearV5(g); } g.affixes = g.affixes || []; }
+  // v6 -> v7 (v0.5.2): a higher IV now makes a piece heavier instead of lighter (IV 50 stays the same); armour gets its
+  // kind (cloth / leather / metal) from its name
+  if (s.v === 6) { for (const g of s.gear || []) if (!conv.has(g) && g.weight != null && g.iv != null) g.weight = Math.max(1, Math.round(g.weight / ivWeightOld(g.iv) * ivWeight(g.iv))); s.v = 7; }
+  for (const g of s.gear || []) if (g.slot !== 'weapon' && !g.kind) g.kind = armorKind(g);
   s.kingdom = s.kingdom || { renown: 0, codex: {} }; s.kingdom.codex = s.kingdom.codex || {};
   // v0.5.1: the item belt (Q used to drink the best potion) -> the recovery and buff items the player has, potions first
   if (!Array.isArray(s.belt)) { const inv = s.inv || {}; s.belt = ['potion_s', 'potion_m', 'potion_l', 'tonic_atk', 'tonic_spd'].filter((id) => inv[id] > 0); if (!s.belt.length) s.belt = ['potion_s']; s.beltI = 0; }

@@ -13,6 +13,29 @@ import { Menus } from './menus.js';
 const $ = (sel, el = document) => el.querySelector(sel);
 const h = (html) => { const d = document.createElement('div'); d.innerHTML = html.trim(); return d.firstElementChild; };
 export const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+// v0.5.2: status icons next to the player's name (buffs: green frame, debuffs: red). 24x24 line glyphs.
+const ST_GLYPH = {
+  atk: '<path d="M6 18L17 7M14.5 4.5l5 5M5 14.5l4.5 4.5M3.5 20.5L6 18"/>',
+  aspd: '<path d="M3 8h11a3 3 0 1 0-3-3M3 12h16M3 16h10a3 3 0 1 1-3 3"/>',
+  meal: '<path d="M3.5 11.5h17a8.5 7.5 0 0 1-17 0zM9 8.5q1.5-2 0-4.5M13.5 8.5q1.5-2 0-4.5"/>',
+  hp: '<path d="M12 20s-7.5-4.6-7.5-10A4 4 0 0 1 12 7.6 4 4 0 0 1 19.5 10c0 5.4-7.5 10-7.5 10z"/>',
+  sta: '<path d="M13.5 3L6 13.5h5L10 21l8-11h-5z"/>',
+  counter: '<path d="M12 3l2.6 6 6.4.5-4.9 4.1 1.5 6.4L12 16.6 6.4 20l1.5-6.4L3 9.5 9.4 9z" fill="currentColor"/>',
+  guard: '<path d="M12 3l8 3v6c0 5-4 8-8 9-4-1-8-4-8-9V6z"/>',
+  over: '<path d="M8.5 8a3.5 3.5 0 1 1 7 0M5 8.5h14l2 11.5H3z"/><path d="M9 15.5h6" />',
+  tired: '<path d="M13.5 3L6 13.5h5L10 21l8-11h-5z"/><path d="M4 4l16 16"/>',
+  worn: '<path d="M12 3l8 3v6c0 5-4 8-8 9-4-1-8-4-8-9V6z"/><path d="M12.5 6.5l-2.5 5 3 2-2 5"/>',
+};
+const ST_COLOR = { atk: '#ff8a5a', aspd: '#6ad0ff', meal: '#ffd9a0', hp: '#ff7a8a', sta: '#d6ff7a', counter: '#ffe08a', guard: '#8fd0ff', over: '#ffb06a', tired: '#ff8a6a', worn: '#ffb06a' };
+const stTime = (t) => t > 99 ? Math.ceil(t / 60) + 'm' : String(Math.ceil(t));
+// one icon: k = glyph, bad = a debuff, tip = its name (tooltip), lab = the small corner label (time left, %)
+const stIcon = (k, bad, tip, lab, col) => `<span class="st${bad ? ' bad' : ''}" data-st="${k}" title="${esc(tip)}" style="color:${col || ST_COLOR[k] || '#fff'}"><svg viewBox="0 0 24 24">${ST_GLYPH[k] || ST_GLYPH.counter}</svg>${lab ? `<i>${esc(lab)}</i>` : ''}</span>`;
+// a buff's glyph: from its key (atk / aspd ...) or, for a meal, the strongest of its effects
+function buffGlyph(k, b) {
+  if (k === 'meal') return 'meal';
+  const key = k.replace(/_item$/, '');
+  return key === 'atk' ? 'atk' : key === 'aspd' ? 'aspd' : /hp/i.test(key) ? 'hp' : /sta/i.test(key) ? 'sta' : b && b.fx ? 'meal' : 'counter';
+}
 
 export class UI {
   constructor(audio) {
@@ -20,10 +43,10 @@ export class UI {
     this.overlay = new Overlay(document.getElementById('overlay'));
     this.root.innerHTML = `
       <div id="hud" class="hide">
-        <div class="pl panel"><div class="row"><span class="lv">Lv<b id="hLv">1</b></span><span class="nm" id="hName"></span></div>
+        <div class="pl panel"><div class="row"><span class="lv">Lv<b id="hLv">1</b></span><span class="nm" id="hName"></span><span class="sts" id="hIcons"></span></div>
           <div class="bar" id="hHpBar"><i class="trail" id="hHpT"></i><i class="fill" id="hHp"></i><span id="hHpTx"></span></div>
           <div class="bar sta" id="hStaBar"><i class="fill" id="hSta"></i><span id="hOver">重量超過</span></div>
-          <div class="bar exp"><i class="fill" id="hExp"></i></div><div class="buffs" id="hBuffs"></div></div>
+          <div class="bar exp"><i class="fill" id="hExp"></i></div></div>
         <div class="crwn" id="hCr"></div>
         <div class="mm"><div class="ring"><canvas id="mmc" width="392" height="392"></canvas><div class="n">N</div></div><div class="fl" id="hFloor"></div><div class="ar" id="hArea"></div></div>
         <div class="qt panel" id="hQuest"></div>
@@ -254,7 +277,7 @@ export class UI {
   updateKeys(I) {
     const L = (a) => I.label(a); const mv = [L('up'), L('left'), L('down'), L('right')];
     const sk = [1, 2, 3, 4].map((i) => L('skill' + i)), mvs = mv.join('') === 'WASD' ? 'WASD' : mv.join(' '), sks = sk.join('') === '1234' ? '1〜4' : sk.join(' ');
-    const html = `<div>移動<b>${mvs}</b> 攻撃<b>左クリック</b> ガード<b>右長押し</b> スキル<b>${sks}</b></div><div>ジャンプ<b>${L('jump')}</b> 回避<b>${L('dodge')}</b> ダッシュ<b>${L('dash')}長押し</b> 調べる<b>${L('interact')}</b></div><div>アイテム<b>${L('itemUse')}</b> 切替<b>${L('itemNext')}/${L('itemPrev')}</b> マップ<b>${L('map')}</b> メニュー<b>Esc</b></div>`;
+    const html = `<div>移動<b>${mvs}</b> 攻撃<b>左クリック</b> 突き<b>長押し</b> ガード<b>右長押し</b> スキル<b>${sks}</b></div><div>ジャンプ<b>${L('jump')}</b> 回避<b>${L('dodge')}</b> ダッシュ<b>${L('dash')}長押し</b> 調べる<b>${L('interact')}</b></div><div>アイテム<b>${L('itemUse')}</b> 切替<b>${L('itemNext')}/${L('itemPrev')}</b> マップ<b>${L('map')}</b> メニュー<b>Esc</b></div>`;
     if (html !== this._keysHtml) { this._keysHtml = html; $('#hKeys').innerHTML = html; if (this.skillEls) for (let i = 0; i < 4; i++) this.skillEls[i].d.querySelector('.k').textContent = L('skill' + (i + 1)); }
   }
   updateHud(game) {
@@ -269,9 +292,14 @@ export class UI {
     sb.classList.toggle('over', p.stats.over > 0); sb.classList.toggle('ex', p.exhausted); sb.classList.toggle('deny', p.staFlash > 0); sb.classList.toggle('run', p.sprinting);
     $('#hExp').style.width = (s.level >= MAX_LEVEL ? 100 : Math.min(100, s.exp / expToNext(s.level) * 100)) + '%';
     $('#hCr').textContent = `✦ ${fmt(s.cr)} クラウン${s.statPoints || s.skillPoints ? `　<未振りポイントあり>` : ''}`;
-    const bf = Object.entries(p.buffs).filter(([, b]) => b.t > 0).map(([k, b]) => `<em${k === 'meal' ? ' class="meal"' : ''}>${esc(b.name)} ${b.t > 99 ? Math.ceil(b.t / 60) + '分' : Math.ceil(b.t) + 's'}</em>`).join('') + (p.counterT > 0 ? '<em style="color:#ffe08a">反撃チャンス</em>' : '')
-      + SLOTS.map((k) => { const it = equippedItem(s, k); if (!it || it.dur == null) return ''; const r = it.dur / maxDurOf(it); return r <= 0.25 ? `<em style="color:${r <= 0.1 ? '#ff6a5a' : '#ffb06a'}">${SLOT_LABEL[k]} 耐久${Math.max(1, Math.round(r * 100))}%</em>` : ''; }).join('');
-    if (bf !== this._bf) { this._bf = bf; $('#hBuffs').innerHTML = bf; }
+    // v0.5.2: buffs and debuffs as icons next to the name (time left in the corner; the name as a tooltip)
+    let bf = Object.entries(p.buffs).filter(([, b]) => b.t > 0).map(([k, b]) => { const gk = buffGlyph(k, b); return stIcon(gk, false, `${b.name}（残り${b.t > 99 ? Math.ceil(b.t / 60) + '分' : Math.ceil(b.t) + '秒'}）`, stTime(b.t), k === 'meal' ? ST_COLOR.meal : undefined); }).join('');
+    if (p.counterT > 0) bf += stIcon('counter', false, '反撃チャンス（次の一撃が必ずクリティカル）', '');
+    if (p.fortressT > 0) bf += stIcon('guard', false, '不動の構え', '');
+    if (p.stats.over > 0) bf += stIcon('over', true, `重量超過（${Math.round(p.stats.over * 100)}%）：移動・回避が重く、スタミナが回復しない`, Math.round(p.stats.over * 100) + '%');
+    if (p.exhausted) bf += stIcon('tired', true, 'スタミナ切れ：移動・攻撃が大幅に遅く、回避・ダッシュ・ソードスキル不可', '');
+    for (const k of SLOTS) { const it = equippedItem(s, k); if (!it || it.dur == null) continue; const r = it.dur / maxDurOf(it); if (r <= 0.25) bf += stIcon('worn', true, `${SLOT_LABEL[k]}の耐久低下（${Math.max(1, Math.round(r * 100))}%）`, Math.max(1, Math.round(r * 100)) + '%', r <= 0.1 ? '#ff6a5a' : '#ffb06a'); }
+    if (bf !== this._bf) { this._bf = bf; $('#hIcons').innerHTML = bf; }
     for (const e of this.skillEls) {
       if (!e.s) continue;
       const ok = s.skills[e.s.id] > 0 && artUsable(e.s, p.stats.wtype, p.stats.hasShield); e.d.classList.toggle('lock', !ok);

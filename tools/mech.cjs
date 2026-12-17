@@ -162,7 +162,7 @@ const out = process.argv[2] || '.';
   const smf = await ev(() => { const g = window.__AG.game; window.__AG.ui.menus.close(); const n = g.npcs.find((n) => n.role === 'smith'); const P = g.player; const fx = Math.sin(n.face), fz = Math.cos(n.face); const sx = n.x + fx * 7, sz = n.z + fz * 7; P.x = sx; P.z = sz; const path = []; for (let i = 0; i < 40; i++) { P.moveBy(-fx * 0.15, -fz * 0.15); path.push(Math.hypot(P.x - n.x, P.z - n.z)); } const t = g.findInteract(); return { start: 7, end: +path[path.length - 1].toFixed(2), talk: !!t && t.obj === n, target: t && t.label }; });
   ok('smithy entered from the front (reach the smith)', smf.end < 3.2 && smf.talk, JSON.stringify(smf));
   // --- shop
-  const sh = await ev(() => { const g = window.__AG.game; window.__AG.ui.openShop(); const c0 = g.save.cr, n0 = g.save.inv.potion_m || 0; document.querySelector('[data-buy="potion_m"][data-n="1"]').click(); return { cr: [c0, g.save.cr], n: [n0, g.save.inv.potion_m] }; });
+  const sh = await ev(() => { const g = window.__AG.game; window.__AG.ui.openShop(); const c0 = g.save.cr, n0 = g.save.inv.potion_m || 0; document.querySelector('[data-buy="potion_m"]').click(); return { cr: [c0, g.save.cr], n: [n0, g.save.inv.potion_m] }; });
   ok('shop purchase works', sh.cr[1] < sh.cr[0] && sh.n[1] === sh.n[0] + 1, JSON.stringify(sh));
   await p.screenshot({ path: out + '/m_shop.png' });
   // --- potion
@@ -493,7 +493,7 @@ const out = process.argv[2] || '.';
   const sa = await ev(() => { const g = window.__AG.game, P = g.player, s = g.save; const m0 = P.stats.strength; s.statPoints++; window.__AG.ui.menus.openPopup('player', true); document.querySelector('[data-alloc="str"]').click(); const m1 = P.stats.strength; const ids = [...document.querySelectorAll('[data-alloc]')].map((b) => b.dataset.alloc); window.__AG.ui.menus.close();
     const mig = window.__dbg.lvl.migrateSave({ v: 3, level: 5, exp: 0, statPoints: 2, stats: { atk: 4, aspd: 2, mspd: 0, hp: 3, sta: 1 }, skills: { core: 1 }, gear: [{ uid: 'x', slot: 'weapon', wtype: 'great', floor: 2, rarity: 1, plus: 3, atk: 30, affixes: [] }], equipped: { weapon: 'x' }, inv: {}, flags: {} });
     const G = mig.gear[0]; return { m0, m1, ids, pts: mig.statPoints, st: mig.stats, refund: mig.flags.statRefund, v: mig.v, gear: { w: G.weight, dur: G.dur, sharp: G.up.sharp }, renown: mig.kingdom && mig.kingdom.renown }; });
-  ok('v4 five attributes (v4.1: STR raises strength by 10); v3 saves get every point back and gear gets weight / durability / sharpness', sa.m1 === sa.m0 + 10 && sa.ids.join() === 'str,agi,dex,vit,luk' && sa.pts === 12 && sa.refund === 10 && sa.v === 6 && Object.values(sa.st).every((v) => v === 0) && sa.gear.w > 50 && sa.gear.dur > 100 && sa.gear.sharp === 15 && sa.renown === 0, JSON.stringify(sa));
+  ok('v4 five attributes (v4.1: STR raises strength by 10); v3 saves get every point back and gear gets weight / durability / sharpness', sa.m1 === sa.m0 + 10 && sa.ids.join() === 'str,agi,dex,vit,luk' && sa.pts === 12 && sa.refund === 10 && sa.v === 7 && Object.values(sa.st).every((v) => v === 0) && sa.gear.w > 50 && sa.gear.dur > 100 && sa.gear.sharp === 15 && sa.renown === 0, JSON.stringify(sa));
   // --- v4 base values, crit (multiplier + power on top), weak points, attack stamina, weight / overload, durability, heavy
   const v4 = await ev(() => {
     const L = window.__dbg.lvl, g = window.__AG.game, P = g.player, res = {};
@@ -523,7 +523,7 @@ const out = process.argv[2] || '.';
   ok('v4 growth speeds up at higher levels', v4.grow[2] - v4.grow[1] > v4.grow[1] - v4.grow[0] && v4.grow[5] - v4.grow[4] > v4.grow[4] - v4.grow[3], JSON.stringify(v4.grow));
   ok('v4 overload (gear heavier than strength): slower moves and attacks, stamina drains, attacks cost 1.5x+', v4.over.over > 0 && v4.over.ms[0] < v4.over.ms[1] && v4.over.as[0] < v4.over.as[1] && v4.over.drain[0] > 0 && v4.over.drain[1] === 0 && v4.over.cost[0] >= v4.over.cost[1] * 1.5 && v4.over.wm[1] > v4.over.wm[0], JSON.stringify(v4.over));
   ok('v4 weapon weight = strength + AGI -> movement +-0', Math.abs(v4.even) < 1e-9, String(v4.even));
-  ok('v4.1 strength x10: 50 at Lv1, 197 at Lv99, +10 per STR point, AGI counts the same; weights x10, older saves x10 once', Math.abs(v4.agiEven) < 1e-9 && v4.agiUp > 0 && v4.s99 === 197 && v4.s99s === 1197 && v4.wt[0] === 50 && v4.wt[1] === 130 && v4.wt[2] === 50 && v4.mig.join() === '6,50,50', JSON.stringify({ agi: [v4.agiEven, v4.agiUp], s99: [v4.s99, v4.s99s], wt: v4.wt, mig: v4.mig }));
+  ok('v4.1 strength x10: 50 at Lv1, 197 at Lv99, +10 per STR point, AGI counts the same; weights x10, older saves x10 once', Math.abs(v4.agiEven) < 1e-9 && v4.agiUp > 0 && v4.s99 === 197 && v4.s99s === 1197 && v4.wt[0] === 50 && v4.wt[1] === 130 && v4.wt[2] === 50 && v4.mig.join() === '7,50,50', JSON.stringify({ agi: [v4.agiEven, v4.agiUp], s99: [v4.s99, v4.s99s], wt: v4.wt, mig: v4.mig }));
   ok('v4 attacks use a little stamina', v4.atkCost > 0 && v4.atkCost < 10 && Math.abs(v4.atkCost - v4.atkSta) < 0.01, JSON.stringify(v4));
   const v4b = await ev(() => {
     const g = window.__AG.game, P = g.player, res = {}; g.godMode = false;
@@ -560,9 +560,9 @@ const out = process.argv[2] || '.';
     const m = L.migrateSave({ v: 4, level: 5, exp: 0, statPoints: 0, stats: { str: 0, agi: 0, dex: 0, vit: 0, luk: 0 }, skills: { core: 1 }, gear: [old], equipped: { weapon: 'o' }, inv: {}, flags: {} });
     const G = m.gear[0]; res.mig = [G.durBase, G.dur, L.maxDurOf(G)];
     // worn gear shows on the HUD
-    const w = P.stats.weapon; const d0 = w.dur; w.dur = Math.floor(L.maxDurOf(w) * 0.08); return new Promise((r) => setTimeout(() => { res.hud = document.querySelector('#hBuffs').textContent; w.dur = d0; w.warned = 0; r(res); }, 400));
+    const w = P.stats.weapon; const d0 = w.dur; w.dur = Math.floor(L.maxDurOf(w) * 0.08); return new Promise((r) => setTimeout(() => { res.hud = [...document.querySelectorAll('#hIcons .st.bad')].map((e) => e.title).join(); w.dur = d0; w.warned = 0; r(res); }, 400));
   });
-  ok('v4.0.1 skill speed follows weapon type and attack-speed buffs; durability raised (old items keep their ratio); worn gear on the HUD', v41.sp[0] > v41.sp[2] && v41.sp[1] < v41.sp[2] && v41.sp[3] > v41.sp[2] && v41.dur >= 900 && v41.mig[0] > 340 && Math.abs(v41.mig[1] / v41.mig[2] - 0.5) < 0.01 && /武器 耐久\d+%/.test(v41.hud), JSON.stringify(v41));
+  ok('v4.0.1 skill speed follows weapon type and attack-speed buffs; durability raised (old items keep their ratio); worn gear on the HUD', v41.sp[0] > v41.sp[2] && v41.sp[1] < v41.sp[2] && v41.sp[3] > v41.sp[2] && v41.dur >= 900 && v41.mig[0] > 340 && Math.abs(v41.mig[1] / v41.mig[2] - 0.5) < 0.01 && /武器の耐久低下（\d+%）/.test(v41.hud), JSON.stringify(v41));
   ok('v4 durability: swings wear the weapon (once per swing), 0 = broken and lost, the smith repairs', v4b.wear === 1 && v4b.broke.gone && !v4b.broke.eq && v4b.broke.n === 1 && v4b.rep0 && v4b.rep[0] === v4b.rep[1], JSON.stringify(v4b));
   // --- v2.9 kingdom roles: the royal clerk (bounties, renown, monster records), food stalls, the coach line
   const kn = await ev(() => { const g = window.__AG.game, A = g.area, H = A.heightAt; const spread = (x, z, r) => { let lo = 1e9, hi = -1e9; for (let k = 0; k < 9; k++) { const a = k * Math.PI / 4, rr = k === 8 ? 0 : r; const y = H(x + Math.cos(a) * rr, z + Math.sin(a) * rr); lo = Math.min(lo, y); hi = Math.max(hi, y); } return hi - lo; };
@@ -586,7 +586,7 @@ const out = process.argv[2] || '.';
   ok('v2.9 monster records: 10 kills of a kind pay renown once', cx.r1 === cx.r0 + 5 && cx.lvl === 1 && !cx.again, JSON.stringify(cx));
   const fd = await ev(() => { const g = window.__AG.game, s = g.save, P = g.player, m = window.__AG.ui.menus; s.cr += 2000; const before = P.stats.maxSta; m.openFood('baker'); const cr0 = s.cr; document.querySelector('[data-eat="soup"]').click(); const soup = P.stats.maxSta; const paid = cr0 - s.cr;
     m.openFood('cook'); const stewLocked = document.querySelector('[data-eat="stew"]').disabled; const hp0 = P.stats.maxHp; document.querySelector('[data-eat="skewer"]').click(); m.close(); return { before, soup, paid, stewLocked, hp0, hp1: P.stats.maxHp, staAfter: P.stats.maxSta, meal: P.buffs.meal.name }; });
-  await p.waitForTimeout(600); fd.hud = await ev(() => document.querySelector('#hBuffs').textContent.includes('串焼き'));
+  await p.waitForTimeout(600); fd.hud = await ev(() => [...document.querySelectorAll('#hIcons .st')].some((e) => e.title.includes('串焼き')));
   ok('v2.9 food stalls: a meal gives a timed buff (soup: +30 max stamina); one meal at a time; the knights\' stew needs renown', fd.soup === fd.before + 30 && fd.paid === 60 && fd.stewLocked && fd.hp1 > fd.hp0 && fd.staAfter === fd.before && fd.meal === '炭火の串焼き' && fd.hud, JSON.stringify(fd));
   await ev(() => { const g = window.__AG.game, P = g.player, d = g.area.stations[0].drop; P.x = d[0]; P.z = d[1]; window.__AG.ui.menus.openCoach(0); });
   const cr2 = await ev(() => window.__AG.game.save.cr); await p.click('[data-coach="2"]'); await ev(() => { window.__dbg.steps = 10; }); await p.waitForTimeout(2500); await ev(() => { window.__dbg.steps = 1; });
@@ -931,7 +931,7 @@ const out = process.argv[2] || '.';
       let mn = 100; for (let i = 0; i < 300; i++) mn = Math.min(mn, V.rollIV(undefined, 0, 50)); res.min50 = mn;
       return res;
     });
-    ok('v5 individual values: 1..100, hidden, no rarity; higher = more attack / defence / HP / durability and lighter; LUK pulls it up', iv.range[0] <= 5 && iv.range[1] >= 95 && iv.noRarity && iv.w[1] > iv.w[0] * 1.3 && iv.w[3] < iv.w[2] && iv.w[5] > iv.w[4] && iv.a[1] > iv.a[0] && iv.a[3] > iv.a[2] && iv.luck[1] > iv.luck[0] + 5 && iv.min50 >= 50, JSON.stringify(iv));
+    ok('v5 individual values: 1..100, hidden, no rarity; higher = more attack / defence / HP / durability (v0.5.2: and heavier); LUK pulls it up', iv.range[0] <= 5 && iv.range[1] >= 95 && iv.noRarity && iv.w[1] > iv.w[0] * 1.3 && iv.w[3] > iv.w[2] && iv.w[5] > iv.w[4] && iv.a[1] > iv.a[0] && iv.a[3] > iv.a[2] && iv.luck[1] > iv.luck[0] + 5 && iv.min50 >= 50, JSON.stringify(iv));
     // weapon proficiency: Lv1..100, attack / weight / durability grow by random steps, an effect at 5/15/25/40/55/70/85/100 (8 at most)
     const pf = await ev(() => {
       const L = window.__dbg.lvl, V = window.__dbg.v5, res = {};
@@ -1026,7 +1026,7 @@ const out = process.argv[2] || '.';
       const W = m.gear[0], A = m.gear[1];
       return { v: m.v, w: [W.iv, W.grade, W.rarity, W.name, W.up.sharp, W.up.speed, W.prof && W.prof.lv, W.affixes.length, +(W.dur / L.maxDurOf(W)).toFixed(2)], a: [A.iv, A.grade, A.up.sturdy, A.up.sharp, +(A.dur / L.maxDurOf(A)).toFixed(2), A.prof] };
     });
-    ok('v5 old saves: rarity -> IV in its band (legend 81-100), look kept; +N -> 5 points each; proficiency Lv1 with old effects; wear ratio kept', mg.v === 6 && mg.w[0] >= 81 && mg.w[0] <= 100 && mg.w[1] === 4 && mg.w[2] === undefined && mg.w[3] === '天空のソード' && mg.w[4] === 10 && mg.w[5] === 5 && mg.w[6] === 1 && mg.w[7] === 2 && Math.abs(mg.w[8] - 0.5) < 0.02 && mg.a[0] >= 41 && mg.a[0] <= 60 && mg.a[1] === 2 && mg.a[2] === 15 && mg.a[3] === undefined && Math.abs(mg.a[4] - 0.25) < 0.02 && mg.a[5] === undefined, JSON.stringify(mg));
+    ok('v5 old saves: rarity -> IV in its band (legend 81-100), look kept; +N -> 5 points each; proficiency Lv1 with old effects; wear ratio kept', mg.v === 7 && mg.w[0] >= 81 && mg.w[0] <= 100 && mg.w[1] === 4 && mg.w[2] === undefined && mg.w[3] === '天空のソード' && mg.w[4] === 10 && mg.w[5] === 5 && mg.w[6] === 1 && mg.w[7] === 2 && Math.abs(mg.w[8] - 0.5) < 0.02 && mg.a[0] >= 41 && mg.a[0] <= 60 && mg.a[1] === 2 && mg.a[2] === 15 && mg.a[3] === undefined && Math.abs(mg.a[4] - 0.25) < 0.02 && mg.a[5] === undefined, JSON.stringify(mg));
   }
   // ================================================================ v0.5.1
   {
@@ -1146,6 +1146,95 @@ const out = process.argv[2] || '.';
       cp.copy(keep); delete g.towerLocked; g.updateTowerSeal(); return res;
     });
     ok('v0.5.1 sealed gate: the magic circle shows from the front and fades out with the camera behind it (no pink screen)', !sl.noLab && sl.front > 0.5 && sl.side > 0.5 && sl.near < sl.front && sl.behind === 0, JSON.stringify(sl));
+    // ================================================================ v0.5.2
+    // gear: a higher IV is heavier; armour has a kind (cloth / leather / metal); the starting coat is cloth and the boots
+    // leather; with no body / legs armour the player wears underwear; old saves rescale the weight
+    const gk = await ev(() => {
+      const L = window.__dbg.lvl, V = window.__dbg.v52, g = window.__AG.game, s = g.save, res = {};
+      const lo = L.genEquipment(10, 'body', 1), hi = L.genEquipment(10, 'body', 100), wl = L.genEquipment(10, 'weapon', 1, undefined, 'sword'), wh = L.genEquipment(10, 'weapon', 100, undefined, 'sword');
+      res.w = [lo.weight, hi.weight, wl.weight, wh.weight]; res.mul = [V.ivWeight(1), V.ivWeight(50), V.ivWeight(100)];
+      const st = V.starterGear('sword'); const coat = st.find((x) => x.slot === 'body'), boots = st.find((x) => x.slot === 'legs'); res.start = [coat && coat.kind, boots && boots.kind];
+      const kinds = new Set(); let ok = true; for (let i = 0; i < 120; i++) { const sl = ['head', 'body', 'arms', 'hands', 'legs', 'shield'][i % 6]; const it = L.genEquipment(5, sl); kinds.add(it.kind); const k = it.kind; delete it.kind; if (V.armorKind(it) !== k) ok = false; }
+      res.kinds = [...kinds].sort().join(); res.kindOk = ok;
+      const app = s.app || {}; const sp = (gear) => V.playerSpec(app, gear);
+      const met = L.genEquipment(10, 'body', 50); met.kind = 'metal'; const lea = L.genEquipment(10, 'body', 50); lea.kind = 'leather';
+      res.look = { start: [sp({ body: coat, legs: boots }).outfit.type, !!sp({ body: coat, legs: boots }).legs.bare], bare: [sp({ body: null, legs: null }).outfit.type, !!sp({ body: null, legs: null }).legs.bare], leather: sp({ body: lea, legs: boots }).outfit.type, preview: sp({}).outfit.type };
+      const m = L.migrateSave({ v: 6, level: 5, exp: 0, statPoints: 0, stats: { str: 0, agi: 0, dex: 0, vit: 0, luk: 0 }, skills: { core: 1 }, gear: [{ uid: 'a', slot: 'body', name: '鉄の胸当て', iv: 100, weight: 92, def: 10 }, { uid: 'b', slot: 'legs', name: '革のブーツ', iv: 50, weight: 10, def: 2 }], equipped: {}, inv: {}, flags: {} });
+      res.mig = [m.v, m.gear[0].weight, m.gear[0].kind, m.gear[1].kind];
+      // the equipment screen shows the kind; taking the coat and boots off = underwear on the model
+      const P = g.player, keep = { ...s.equipped }; delete s.equipped.body; delete s.equipped.legs; P.recompute(); P.refreshLook(); res.bareNow = V.playerSpec(app, window.__AG.game.player.constructor.gearOf ? window.__AG.game.player.constructor.gearOf(s) : { body: null, legs: null }).outfit.type;
+      Object.assign(s.equipped, keep); P.recompute(); P.refreshLook();
+      return res;
+    });
+    ok('v0.5.2 gear: a higher IV is heavier (x0.8 .. x1.2); armour kinds 布 / 革 / 金属; start = cloth coat + leather boots; nothing on = underwear; v6 saves rescale the weight', gk.w[1] > gk.w[0] && gk.w[3] > gk.w[2] && gk.mul[0] < 0.81 && gk.mul[1] === 1 && Math.abs(gk.mul[2] - 1.2) < 1e-9 && gk.start.join() === 'cloth,leather' && gk.kinds === 'cloth,leather,metal' && gk.kindOk && gk.look.start.join() === 'coat,false' && gk.look.bare.join() === 'under,true' && gk.look.leather === 'leather' && gk.look.preview === 'coat' && gk.mig[0] === 7 && gk.mig[1] > 92 && gk.mig[2] === 'metal' && gk.mig[3] === 'leather' && gk.bareNow === 'under', JSON.stringify(gk));
+    // attack: a tap = the next slash (1-2-3-4, then 1 again), held = one thrust (the combo starts afresh after it);
+    // a press in the guard is a parry, not a swing
+    const at = await ev(() => {
+      const g = window.__AG.game, P = g.player, keepW = P.stats.wtype, res = {};
+      const m = { x: 0, y: 0, left: false, right: false, leftPressed: false, rightPressed: false, leftReleased: false, rightReleased: false };
+      const F = { enabled: true, mouse: m, moveVector: () => [0, 0], act: () => false, held: () => false };
+      const fr = (o = {}) => { Object.assign(m, { leftPressed: false, leftReleased: false }, o); P.update(1 / 30, F); };
+      const tap = () => { fr({ left: true, leftPressed: true }); fr({ left: false, leftReleased: true }); };
+      const settle = () => { let k = 0; while (P.state === 'attack' && k++ < 120) fr(); for (let i = 0; i < 20; i++) fr(); };
+      for (const wt of ['sword', 'spear']) {
+        P.stats.wtype = wt; P.sta = P.stats.maxSta; P.exhausted = false; P.anim.stop(); P.state = 'move'; P.combo = 0; P.comboWindow = 0; P.pressOn = false; P.calmT = 0;
+        for (let k = 0; k < 120 && P.needDraw(); k++) { if (P.state !== 'draw') P.startDraw({ kind: 'none' }); fr(); }
+        const seq = []; tap(); seq.push(P.combo + ':' + P.stepAnim);
+        for (let n = 0; n < 4; n++) { const c0 = P.combo; tap(); let k = 0; while (P.combo === c0 && P.state === 'attack' && k++ < 90) fr(); seq.push(P.combo + ':' + P.stepAnim); }
+        settle();
+        fr({ left: true, leftPressed: true }); let h = 0; while (P.state !== 'attack' && h++ < 30) fr({ left: true });
+        const hold = { frames: h, step: P.stepAnim, clip: P.anim.act.cur && P.anim.act.cur.name };
+        fr({ left: false, leftReleased: true }); { let k = 0; while (P.state === 'attack' && k++ < 120) fr(); } tap(); const after = P.combo + ':' + P.stepAnim; settle();
+        m.right = true; fr(); fr({ left: true, leftPressed: true }); const gs = P.state; m.right = false; fr({ left: false, leftReleased: true }); for (let i = 0; i < 30; i++) fr();
+        res[wt] = { seq: seq.join(), hold, after, guard: gs, noSwing: P.state !== 'attack' };
+      }
+      P.stats.wtype = keepW; P.anim.stop(); P.state = 'move'; return res;
+    });
+    ok('v0.5.2 attack: tap = 4 slashes looping back to the 1st; hold = one thrust (rapier / spear stronger); guard press = parry only', at.sword.seq === '0:slash1,1:slash2,2:slash1,3:slash4,0:slash1' && at.spear.seq === '0:slash2,1:slash1,2:slash2,3:slash4,0:slash2' && at.sword.hold.step === 'thrust' && at.sword.hold.clip === 'slash3' && at.sword.hold.frames >= 7 && at.spear.hold.step === 'thrust' && at.sword.after === '0:slash1' && at.sword.guard === 'guard' && at.sword.noSwing && at.spear.noSwing, JSON.stringify(at));
+    // guild from Lv1; buff / debuff icons next to the name in the HUD
+    const gi = await ev(() => {
+      const g = window.__AG.game, s = g.save, P = g.player, M = window.__AG.ui.menus, V = window.__dbg.v52, res = {};
+      const keep = { level: s.level, cr: s.cr, guild: s.guild, duelWins: s.duelWins, cleared: s.cleared, quests: s.quests };
+      s.guild = null; s.level = 1; s.cr = V.GUILD_FOUND_COST; s.duelWins = 0; s.cleared = []; s.quests = {};
+      M.openRing(); M.showCtx('social'); document.querySelector('.ci[data-p="guild"]').click(); document.querySelector('.ci[data-p="guild_found"]').click();
+      const inp = document.getElementById('gName'); inp.value = '一歩目団'; inp.dispatchEvent(new Event('input'));
+      const btn = document.querySelector('[data-gfound]'); res.dis = btn.disabled; btn.click(); res.made = !!(s.guild && s.guild.kind === 'own'); res.cr = s.cr; M.close();
+      Object.assign(s, keep); P.recompute();
+      P.buffs.atk = { amount: 0.25, t: 80, name: '剛力の秘薬' }; P.buffs.meal = { t: 1200, name: '炭火の串焼き', fx: { hpP: 0.12 }, id: 'skewer' }; P.counterT = 1; P.recompute();
+      return res;
+    });
+    await p.waitForTimeout(500);
+    const ic = await ev(() => { const el = document.getElementById('hIcons'), nm = document.getElementById('hName'); const r = el.getBoundingClientRect(), rn = nm.getBoundingClientRect(); return { icons: [...el.querySelectorAll('.st')].map((e) => e.dataset.st + (e.classList.contains('bad') ? '!' : '')).join(), right: r.left >= rn.right - 1, row: Math.abs((r.top + r.bottom) / 2 - (rn.top + rn.bottom) / 2) < 14, time: el.querySelector('[data-st="atk"] i') && el.querySelector('[data-st="atk"] i').textContent }; });
+    await ev(() => { const P = window.__AG.game.player; P.buffs = {}; P.counterT = 0; P.recompute(); P.stats.over = 0.2; });
+    await p.waitForTimeout(400);
+    const ic2 = await ev(() => [...document.querySelectorAll('#hIcons .st')].map((e) => e.dataset.st + (e.classList.contains('bad') ? '!' : '')).join());
+    await ev(() => { window.__AG.game.player.recompute(); });
+    ok('v0.5.2 guild founded at Lv1 (rank F, 100 cr); HUD icons beside the name: buffs (time left) and debuffs (red)', !gi.dis && gi.made && gi.cr === 0 && ic.icons.split(',').sort().join() === 'atk,counter,meal' && ic.right && ic.row && ic.time === '80' && ic2.includes('over!'), JSON.stringify({ gi, ic, ic2 }));
+    // developer mode: any floor 1-100 (town / the tower's door / its top); every material, recovery and buff item x99
+    const dv = await ev(() => { const g = window.__AG.game, M = window.__AG.ui.menus; g.settings.dev = true; M.sysTab = 'dev'; M.openPopup('system', true); const o = [...document.querySelectorAll('#dvFloor option')]; const r = { n: o.length, first: o[0].value, last: o[o.length - 1].value, where: [...document.querySelectorAll('#dvWhere option')].map((x) => x.value).join() }; const s = g.save, key0 = s.inv.memory || 0; document.querySelector('[data-dact="allItems"]').click(); r.bad = ['jelly', 'gem', 'snow_jelly', 'frost_scale', 'potion_s', 'potion_l', 'tonic_spd'].filter((k) => !(s.inv[k] >= 99)); r.items = !r.bad.length && (s.inv.memory || 0) === key0; return r; });
+    await ev(() => { window.__AG.game.dev.god = true; });
+    await p.selectOption('#dvFloor', '73'); await p.selectOption('#dvWhere', 'entrance'); await p.click('[data-dact="floor"]');
+    await ev(() => { window.__dbg.steps = 10; }); await p.waitForTimeout(3000); await ev(() => { window.__dbg.steps = 1; });
+    const dv2 = await ev(() => { const g = window.__AG.game; return { n: g.floorN, town: g.inTown, unl: g.save.unlocked >= 73, found: g.towerInfo().found }; });
+    await ev(() => { const g = window.__AG.game; g.settings.dev = false; g.dev = {}; g.loadFloor(1, 'town'); g.player.hp = g.player.stats.maxHp; });
+    await p.waitForTimeout(1500);
+    ok('v0.5.2 developer mode: choose any floor 1-100 (town / tower door / top) and jump there; every material, recovery and buff item x99', dv.n === 100 && dv.first === '1' && dv.last === '100' && dv.where === 'town,entrance,towerTop' && dv.items && dv2.n === 73 && !dv2.town && dv2.unl && dv2.found, JSON.stringify({ dv, dv2 }));
+    // shop: − / ＋ / 最大 quantity, bought in one go; selling picks materials (− / ＋ / 全) and gear, then confirms the lot
+    const sp = await ev(() => {
+      const g = window.__AG.game, s = g.save, res = {}; s.cr = 3000; s.inv.fang = 9; s.inv.jelly = 4; const L = window.__dbg.lvl; const x = L.genEquipment(3, 'head', 40); s.gear.push(x);
+      const M = window.__AG.ui.menus; M.close(); M.openShop('buy'); const q = () => document.querySelector('[data-bq="potion_s"]').parentElement.querySelector('b').textContent;
+      document.querySelector('[data-bq="potion_s"][data-d="1"]').click(); document.querySelector('[data-bq="potion_s"][data-d="1"]').click(); document.querySelector('[data-bq="potion_s"][data-d="1"]').click(); document.querySelector('[data-bq="potion_s"][data-d="-1"]').click();
+      res.q = q(); const n0 = s.inv.potion_s || 0, c0 = s.cr; document.querySelector('[data-buy="potion_s"]').click(); res.buy = [s.inv.potion_s - n0, c0 - s.cr, q()];
+      document.querySelector('[data-bq="tonic_atk"][data-d="max"]').click(); res.max = document.querySelector('[data-bq="tonic_atk"]').parentElement.querySelector('b').textContent;
+      M.openShop('sell');
+      document.querySelector('[data-sq="fang"][data-d="1"]').click(); document.querySelector('[data-sq="fang"][data-d="1"]').click(); document.querySelector('[data-sq="jelly"][data-d="all"]').click(); document.querySelector(`[data-sg="${x.uid}"]`).click();
+      const c1 = s.cr; document.querySelector('[data-sellgo]').click(); res.cfm = !!document.querySelector('.cfm'); res.lines = document.querySelectorAll('.cfm .lines div').length; res.notYet = s.cr === c1 && s.inv.fang === 9;
+      window.__AG.ui.toggleMenu(); res.escCfm = !document.querySelector('.cfm') && window.__AG.ui.menus.mode === 'shop' && s.inv.fang === 9;
+      document.querySelector('[data-sellgo]').click(); document.querySelector('[data-sellok]').click();
+      res.sold = { fang: s.inv.fang, jelly: s.inv.jelly || 0, gear: s.gear.includes(x), got: s.cr - c1 }; res.after = !document.querySelector('.cfm');
+      window.__AG.ui.menus.close(); return res;
+    });
+    ok('v0.5.2 shop: buy with − / ＋ / 最大 (3 at once), sell in bulk (materials and gear) after a confirmation (Esc cancels it)', sp.q === '3' && sp.buy[0] === 3 && sp.buy[1] > 0 && sp.buy[2] === '1' && Number(sp.max) > 1 && sp.cfm && sp.lines === 3 && sp.notYet && sp.escCfm && sp.sold.fang === 7 && sp.sold.jelly === 0 && !sp.sold.gear && sp.sold.got > 0 && sp.after, JSON.stringify(sp));
     // title: 設定 hides the title's buttons and takes the screen (above it, clickable); Esc / 閉じる brings the title back
     await ev(() => { window.__AG.game.saveGame(); window.dispatchEvent(new CustomEvent('ag-title')); }); await p.waitForTimeout(1500);
     await p.click('.title [data-a="set"]'); await p.waitForTimeout(400);

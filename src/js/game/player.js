@@ -11,7 +11,9 @@ import { afterimage3D } from '../model/fx3d.js';
 import { Projectile } from './enemy.js';
 import { mitigate } from '../data/levels.js';
 
-const STEP = { slash1: { mul: 1.0, lunge: 0.9, knock: 0.5, poise: 1, stop: 0.05 }, slash2: { mul: 1.1, lunge: 0.8, knock: 0.5, poise: 1, stop: 0.05 }, slash3: { mul: 1.3, lunge: 1.4, knock: 1.0, poise: 2, stop: 0.07 }, slash4: { mul: 1.8, lunge: 1.6, knock: 2.0, poise: 3, stop: 0.1, aoe: 1.2 } };
+const STEP = { slash1: { mul: 1.0, lunge: 0.9, knock: 0.5, poise: 1, stop: 0.05 }, slash2: { mul: 1.1, lunge: 0.8, knock: 0.5, poise: 1, stop: 0.05 }, slash3: { mul: 1.3, lunge: 1.4, knock: 1.0, poise: 2, stop: 0.07 }, slash4: { mul: 1.8, lunge: 1.6, knock: 2.0, poise: 3, stop: 0.1, aoe: 1.2 },
+  thrust: { mul: 1.6, lunge: 1.9, knock: 1.3, poise: 2.5, stop: 0.08 } }; // v0.5.2: the held attack (one lunging thrust)
+const HOLD_T = 0.3; // v0.5.2: the attack button held this long = a thrust (let go sooner = the next slash of the combo)
 const SPRINT = 1.45; // sprint speed multiplier
 // dodges: t = how long the body travels (s), v = top speed, [a, b] = speeding up until a, full speed until b, then braking;
 // land = when the leading foot touches down (dust). anim = its motion (puppet/anim.js); its timing matches these keys.
@@ -106,6 +108,14 @@ export class Player extends Actor {
     this.moveDir = has ? [wx, wz] : [0, 0];
     const I = input && input.enabled ? input : null; this._input = input;
     const atkPressed = I && I.mouse.leftPressed, guardHeld = I && I.mouse.right;
+    // v0.5.2: the attack button is read as a gesture: a tap (let go within HOLD_T) = the next slash, held = a thrust
+    let atkTap = false, atkHold = false;
+    if (!I) this.pressOn = false;
+    else if (atkPressed) { this.pressT = 0; this.pressOn = !I.mouse.leftReleased && I.mouse.left; atkTap = !this.pressOn; }
+    else if (this.pressOn) {
+      if (!I.mouse.left) { this.pressOn = false; atkTap = true; }
+      else if ((this.pressT += dt) >= HOLD_T) { this.pressOn = false; atkHold = true; }
+    }
     const dodgePressed = I && I.act('dodge'), jumpPressed = I && I.act('jump'), dashHeld = I && I.held('dash');
     let targetSpeed = 0, allowTurn = true;
     if (this.state === 'tired') this.state = 'move';
@@ -119,7 +129,7 @@ export class Player extends Actor {
         if ((has || guardHeld) && this.anim.act.cur && this.anim.act.cur.name.startsWith('dodge')) this.anim.fade(0.12);
         const drawing = this.state === 'draw';
         if (drawing && !this.anim.drawing) { this.state = 'move'; this.runPending(); break; } // the draw finished (or was cut short)
-        if (atkPressed) { if (this.needDraw()) this.startDraw({ kind: 'attack' }); else this.startAttack(this.comboWindow > 0 ? this.combo : 0); break; }
+        if (atkTap || atkHold) { const kind = atkHold ? 'thrust' : 'attack'; if (this.needDraw()) this.startDraw({ kind }); else if (atkHold) this.startThrust(); else this.startAttack(this.nextStep()); break; }
         if (dodgePressed) { this.pendAct = null; if (this.startDodge()) break; }
         if (jumpPressed && !this.airborne) { if (this.canSpend(STA.jump)) { this.useSta(STA.jump); this.jump(); } else this.staDeny(); }
         if (guardHeld && !this.airborne) { if (this.needDraw()) this.startDraw({ kind: 'guard' }); else { this.state = 'guard'; break; } }
@@ -141,6 +151,7 @@ export class Player extends Actor {
         this.calmT = 0;
         // letting go ends the guard at once, except during a parry's own beat (a parry_ok or a swing's tail just plays on)
         if (!guardHeld && this.parryT <= 0 && !(this.anim.act.cur && this.anim.act.cur.name === 'parry')) { this.state = 'move'; break; }
+        if (atkPressed) this.pressOn = false; // the press is a parry here, not the start of a swing
         if (atkPressed && this.parryCd <= 0) { this.parryT = S.parryWin; this.parryCd = 0.55; this.anim.play('parry', { speed: 1 }); g.audio.play('swing', { vol: 0.5, rate: 1.3 }); }
         if (dodgePressed) { this.startDodge(); break; }
         targetSpeed = has ? S.moveSpeed * 0.38 * slow : 0;
@@ -150,12 +161,13 @@ export class Player extends Actor {
         const c = this.anim.act.cur; this.calmT = 0;
         if (!c) { this.state = 'move'; if (this.stateWas === 'attack') this.comboWindow = 0.35; break; }
         const u = c.u || 0;
-        if (atkPressed && this.state === 'attack') this.queued = true;
+        if (this.state === 'attack' && (atkTap || atkHold)) this.queued = atkHold ? 'thrust' : 'slash';
         if (this.state === 'attack') {
           const step = STEP[this.stepAnim] || STEP.slash1;
           if (u < 0.5) { const sp = step.lunge / (c.dur * 0.5); this.moveBy(this.dirX() * sp * dt, this.dirZ() * sp * dt); }
           if (u < 0.3 && has) this.turnTo(Math.atan2(wx, wz), 6, dt);
-          if (u > 0.58 && this.queued && this.combo + 1 < S.combo) { this.startAttack(this.combo + 1); break; }
+          // the next press chains on; after the 4th slash the combo starts again from the 1st (a thrust ends it)
+          if (u > 0.58 && this.queued) { if (this.queued === 'thrust') this.startThrust(); else this.startAttack(this.nextStep()); break; }
           if (u > 0.5 && dodgePressed) { this.startDodge(); break; }
           if (u > 0.6 && guardHeld) { this.state = 'guard'; break; } // the swing's tail blends into the guard
           if (u > 0.6 && !tired) { const sk = I && this.skillKey(I); if (sk) { this.startSkill(sk); break; } }
@@ -220,21 +232,37 @@ export class Player extends Actor {
     const p = this.pendAct; this.pendAct = null; if (!p || this.dead) return;
     const I = this._input && this._input.enabled ? this._input : null;
     if (p.kind === 'attack') this.startAttack(0);
+    else if (p.kind === 'thrust') this.startThrust();
     else if (p.kind === 'guard') { if (I && I.mouse.right) this.state = 'guard'; }
     else if (p.kind === 'skill' && this.skillReady(p.s)) this.startSkill(p.s);
   }
+  // v0.5.2: the combo loops (1-2-3-4-1-...): the step after the last one, or the 1st once the chance has passed
+  nextStep() { const n = this.stats.combo || 4; return this.comboWindow > 0 || this.state === 'attack' ? (this.combo + 1) % n : 0; }
   startAttack(i) {
     this.calmT = 0;
     const S = this.stats, tired = this.exhausted && !this.game.godMode; // out of stamina: the swing still comes, at half speed
     const wt = WEAPON_TYPES[S.wtype] || WEAPON_TYPES.sword;
-    const anim = wt.combo[i] || 'slash1'; const step = STEP[anim];
+    const anim = (wt.combo || [])[i] || 'slash1'; const step = STEP[anim];
     this.swingId = (this.swingId || 0) + 1; this.state = 'attack'; this.stateWas = 'attack'; this.combo = i; this.queued = false; this.hitSet.clear(); this.stepAnim = anim;
     this.autoAim(S.range + 2.8);
     const air = this.airborne;
     this.useSta(S.atkSta, 0.6); // swings cost a little stamina (but are never refused)
     const fin = i === 3 ? 1 + (S.finisher || 0) : 1;
-    this.anim.play(anim, { speed: S.aspd * (tired ? TIRED_ATK : 1), onEvent: (ev) => { if (ev === 'hit') this.meleeHit({ mul: step.mul * fin * (air ? 1.2 : 1), knock: step.knock, poise: step.poise, stop: step.stop, aoe: step.aoe }); } });
+    this.anim.play(anim, { speed: S.aspd * (tired ? TIRED_ATK : 1), onEvent: (ev) => { if (ev === 'hit') this.meleeHit({ mul: (wt.cmul ? wt.cmul[i] : step.mul) * fin * (air ? 1.2 : 1), knock: step.knock, poise: step.poise, stop: step.stop, aoe: step.aoe }); } });
     this.game.audio.play(i >= 2 || S.wtype === 'great' ? 'swing_heavy' : 'swing', { rate: rand(0.95, 1.1) * Math.min(1.25, S.aspd) });
+  }
+  // v0.5.2: the held attack: one lunging thrust (the slash3 clip; a spear thrusts from the hip). Longer reach, a narrow
+  // line, more damage and poise; rapier and spear (thrusting weapons) hit harder with it. It ends the combo.
+  startThrust() {
+    this.calmT = 0;
+    const S = this.stats, tired = this.exhausted && !this.game.godMode, step = STEP.thrust;
+    const wt = WEAPON_TYPES[S.wtype] || WEAPON_TYPES.sword, tm = wt.thrust || 1;
+    this.swingId = (this.swingId || 0) + 1; this.state = 'attack'; this.stateWas = 'attack'; this.combo = -1; this.comboWindow = 0; this.queued = false; this.hitSet.clear(); this.stepAnim = 'thrust'; // a tap after it starts the combo afresh
+    this.autoAim(S.range + 3.4);
+    const air = this.airborne;
+    this.useSta(S.atkSta * 1.5, 0.6);
+    this.anim.play('slash3', { speed: S.aspd * (tired ? TIRED_ATK : 1), onEvent: (ev) => { if (ev === 'hit') this.meleeHit({ mul: step.mul * tm * (air ? 1.2 : 1), knock: step.knock, poise: step.poise * tm, stop: step.stop, range: S.range + 0.6, arc: Math.min(S.arc * 2, 70) }); } });
+    this.game.audio.play('swing_heavy', { rate: rand(1.05, 1.18) * Math.min(1.25, S.aspd) });
   }
   // v5: weapon proficiency, from battle only: every blow that lands, more for the kill (elites and bosses much more)
   gainProf(e) {

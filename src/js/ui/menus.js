@@ -3,7 +3,7 @@
 // Clicking an icon opens a context list beside it; each entry opens its own popup window.
 // Also hosts the town services (guild, blacksmith, shop, inn, travel gate) and small choice dialogs.
 // Every change applies to the real player stats immediately.
-import { ITEMS, WEAPON_TYPES, WTYPE_IDS, AFFIXES, SLOTS, SLOT_LABEL, gearMain, upgradeCost, MAX_PLUS, genEquipment, MAT_BY_TIER, gearWeight, maxDurOf, UP_DEFS, applyUpgrade, repairCost, gradeOf, upIdsOf, upDesc, addProf, profNext, PROF_MAX, PROF_EFFECT_LV, MAX_EFFECTS, BELT_TYPES, BELT_MAX } from '../data/items.js';
+import { ITEMS, WEAPON_TYPES, WTYPE_IDS, AFFIXES, SLOTS, SLOT_LABEL, gearMain, upgradeCost, MAX_PLUS, genEquipment, MAT_BY_TIER, gearWeight, maxDurOf, UP_DEFS, applyUpgrade, repairCost, gradeOf, upIdsOf, upDesc, addProf, profNext, PROF_MAX, PROF_EFFECT_LV, MAX_EFFECTS, BELT_TYPES, BELT_MAX, armorKind, KIND_LABEL } from '../data/items.js';
 import { ACTIONS, DEFAULT_BINDS, RESERVED_KEYS, keyLabel } from '../core/input.js';
 import { SKILLS, ARTS, BRANCHES, BRANCH_BY_ID, TREES, TREE_BY_ID, WT_LABEL, SKILL_BY_ID, skillsOfTree, treeLayout, rootOf, rankOf, baseSkills, reqMet, artUsable, artBlockReason } from '../data/skills.js';
 import { STAT_DEFS, STAT_CAP, computeStats, expToNext, MAX_LEVEL, equippedItem, canLearn } from '../game/stats.js';
@@ -24,7 +24,7 @@ const $ = (s, el = document) => el.querySelector(s);
 const pct = (v) => Math.round(v * 100) + '%';
 const U = (v) => `calc(var(--u) * ${Math.round(v * 10) / 10})`;
 const affText = (a) => { const d = AFFIXES.find((x) => x.id === a.id); return d ? `${d.label} ${d.fmt(a.v)}` : ''; };
-export function gearLine(it, eff = true) { const m = gearMain(it); const parts = []; if (m.atk) parts.push(`攻撃 ${m.atk}`); if (m.def) parts.push(`防御 ${m.def}`); if (m.hp) parts.push(`HP +${m.hp}`); if (it.guard) parts.push(`ガード +${Math.round(it.guard * 100)}%`); parts.push(`重さ ${gearWeight(it)}`); if (it.dur != null) parts.push(`耐久 ${it.dur}/${maxDurOf(it)}`); const ef = it.affixes || []; return (eff ? parts.concat(ef.map(affText)) : ef.length ? parts.concat([`効果${ef.length}`]) : parts).join(' / '); }
+export function gearLine(it, eff = true) { const m = gearMain(it); const parts = []; const kd = armorKind(it); if (kd) parts.push(KIND_LABEL[kd]); if (m.atk) parts.push(`攻撃 ${m.atk}`); if (m.def) parts.push(`防御 ${m.def}`); if (m.hp) parts.push(`HP +${m.hp}`); if (it.guard) parts.push(`ガード +${Math.round(it.guard * 100)}%`); parts.push(`重さ ${gearWeight(it)}`); if (it.dur != null) parts.push(`耐久 ${it.dur}/${maxDurOf(it)}`); const ef = it.affixes || []; return (eff ? parts.concat(ef.map(affText)) : ef.length ? parts.concat([`効果${ef.length}`]) : parts).join(' / '); }
 export function upLine(it) { const u = it.up || {}; const w = it.slot === 'weapon'; const r = upIdsOf(it).filter((k) => u[k] > 0).map((k) => `${UP_DEFS[k].label} ${u[k]}pt（${UP_DEFS[k].fmt(u[k], w)}）`); return r.join(' / '); }
 export const gc = (it) => 'rar' + gradeOf(it); // name colour: the floor grade / named set (v5: no rarity any more)
 const f1 = (v) => (Math.round(v * 10) / 10).toString();
@@ -88,12 +88,13 @@ export class Menus {
   }
   // Esc: step back one level (popup -> context list -> ring -> game)
   back() {
+    if (this.mode === 'shop' && this.sellCfm) { this.sellCfm = false; return this.openShop('sell'); } // v0.5.2: Esc cancels the sale's confirmation
     if (this.mode === 'ring') { if (this.pop) return this.closePopup(); if (this.group) return this.hideCtx(); return this.close(); }
     return this.close();
   }
   // a window with tabs; re-rendering the same window patches it in place (no flicker, scroll positions kept)
-  frame(title, tabs, cur, body, onTab, cls = '') {
-    const html = `<div class="win panel ${cls}"><div class="head"><h2>${esc(title)}</h2>${tabs.map(([k, l]) => `<div class="tab ${k === cur ? 'on' : ''}" data-tab="${k}">${l}</div>`).join('')}<button class="btn small sub x" data-close>閉じる (Esc)</button></div><div class="body">${body}</div></div>`;
+  frame(title, tabs, cur, body, onTab, cls = '', over = '') {
+    const html = `<div class="win panel ${cls}"><div class="head"><h2>${esc(title)}</h2>${tabs.map(([k, l]) => `<div class="tab ${k === cur ? 'on' : ''}" data-tab="${k}">${l}</div>`).join('')}<button class="btn small sub x" data-close>閉じる (Esc)</button></div><div class="body">${body}</div>${over}</div>`;
     const same = this.el.classList.contains('on') && !this.el.classList.contains('ring') && this._frameT === title && $('.win', this.el);
     this.el.classList.remove('ring'); this._frameT = title;
     if (same) morph(this.el, html); else this.el.innerHTML = html;
@@ -480,7 +481,7 @@ export class Menus {
     const R = guildRank(s); const ri = GUILD_RANKS.findIndex((x) => x.r === R.rank); const canFound = GUILD_RANKS.findIndex((x) => x.r === GUILD_FOUND_RANK) <= ri;
     return {
       title: 'Guild　設立',
-      body: `<div class="card"><h3>ギルドを設立する</h3><p style="color:var(--sub)">自分のギルドを作ると、獲得EXP・クラウンが常に +5%（メンバー1人につき +1%、最大 +10%）。条件：ランク${GUILD_FOUND_RANK}以上・${fmt(GUILD_FOUND_COST)} クラウン</p>
+      body: `<div class="card"><h3>ギルドを設立する</h3><p style="color:var(--sub)">自分のギルドを作ると、獲得EXP・クラウンが常に +5%（メンバー1人につき +1%、最大 +10%）。条件：${GUILD_FOUND_RANK === 'F' ? 'Lv1から設立できる' : `ランク${GUILD_FOUND_RANK}以上`}・${fmt(GUILD_FOUND_COST)} クラウン</p>
         ${this.guildForm(this.gSet, true)}
         <small class="note">設立時のメンバーはあなた一人。パーティの仲間が自動で加入することはなく、メンバーは加入申請を承認して迎え入れる。</small>
         <div class="gbtns"><button class="btn" data-gfound ${canFound && s.cr >= GUILD_FOUND_COST ? '' : 'disabled'}>設立する</button>${!canFound ? `<small class="note">　ランク${GUILD_FOUND_RANK}で設立できます（現在 ${R.rank}）。</small>` : s.cr < GUILD_FOUND_COST ? '<small class="note">　クラウンが足りません。</small>' : ''}</div></div>`,
@@ -588,12 +589,12 @@ export class Menus {
     let body;
     if (t === 'settings') body = this.tab_settings();
     else if (t === 'keys') body = this.tab_keys();
-    else if (t === 'controls') { const L = (a) => esc(this.game.input.label(a)); body = `<div class="card"><h3>操作 <small style="color:var(--sub);font-weight:500">（キーは「キー配置」タブで変更できます）</small></h3><div class="ctl">${[['移動', `${L('up')} ${L('left')} ${L('down')} ${L('right')} / 方向キー（斜めでも速度一定）`], ['視点', 'マウス（画面クリックで視点ロック）　ホイール：ズーム　上下で見上げる・見下ろす'], ['攻撃', '左クリック（連打でコンボ。武器種ごとにモーションが変化）'], ['ガード', '右クリック長押し'], ['パリィ', 'ガード中、敵の攻撃が当たる瞬間に左クリック'], ['ジャンプ', `${L('jump')}（地面を走る衝撃波はジャンプでかわせる。スタミナ10）`], ['回避', `${L('dodge')}（無敵時間あり。スタミナ25）`], ['ダッシュ', `${L('dash')} 長押し（移動中に押し続ける。スタミナを使い続ける）`], ['スタミナ', 'HPの下の黄緑のゲージ。尽きると30%回復するまで移動・攻撃が大きく鈍り、回避・ジャンプ・ダッシュ・ソードスキルが使えない。重量超過中は回復しない'], ['ソードスキル', `${L('skill1')} ${L('skill2')} ${L('skill3')} ${L('skill4')}（Skillsでセットしたもの）`], ['アイテム', `${L('itemUse')}：手に持つアイテムを使う　${L('itemPrev')}／${L('itemNext')}：前／次に切り替え（Itemsでベルトにセット）`], ['マップ', L('map')], ['話す・調べる', L('interact')], ['メニュー', 'Esc（もう一度押すと一段階戻る）']].map(([a, b]) => `<div class="kv"><span>${a}</span><b>${b}</b></div>`).join('')}</div></div><div class="card"><h3>ヒント</h3><p style="color:var(--sub);line-height:1.8">敵の攻撃範囲は地面に赤く表示され、満ちる瞬間がパリィのタイミング。ピンク色はガード不能。<br>迷宮楼は島のどこかに隠れている。霧の晴れていない場所を探そう。</p></div>`; }
+    else if (t === 'controls') { const L = (a) => esc(this.game.input.label(a)); body = `<div class="card"><h3>操作 <small style="color:var(--sub);font-weight:500">（キーは「キー配置」タブで変更できます）</small></h3><div class="ctl">${[['移動', `${L('up')} ${L('left')} ${L('down')} ${L('right')} / 方向キー（斜めでも速度一定）`], ['視点', 'マウス（画面クリックで視点ロック）　ホイール：ズーム　上下で見上げる・見下ろす'], ['攻撃', '左クリック短押し（斬撃の4段コンボ。4段目の後は1段目に戻って続く。武器種ごとにモーションが変化）'], ['突き', '左クリック長押し（単発の突き。ダメージ1.6倍・リーチが長い。細剣・槍はさらに強い）'], ['ガード', '右クリック長押し'], ['パリィ', 'ガード中、敵の攻撃が当たる瞬間に左クリック'], ['ジャンプ', `${L('jump')}（地面を走る衝撃波はジャンプでかわせる。スタミナ10）`], ['回避', `${L('dodge')}（無敵時間あり。スタミナ25）`], ['ダッシュ', `${L('dash')} 長押し（移動中に押し続ける。スタミナを使い続ける）`], ['スタミナ', 'HPの下の黄緑のゲージ。尽きると30%回復するまで移動・攻撃が大きく鈍り、回避・ジャンプ・ダッシュ・ソードスキルが使えない。重量超過中は回復しない'], ['ソードスキル', `${L('skill1')} ${L('skill2')} ${L('skill3')} ${L('skill4')}（Skillsでセットしたもの）`], ['アイテム', `${L('itemUse')}：手に持つアイテムを使う　${L('itemPrev')}／${L('itemNext')}：前／次に切り替え（Itemsでベルトにセット）`], ['マップ', L('map')], ['話す・調べる', L('interact')], ['メニュー', 'Esc（もう一度押すと一段階戻る）']].map(([a, b]) => `<div class="kv"><span>${a}</span><b>${b}</b></div>`).join('')}</div></div><div class="card"><h3>ヒント</h3><p style="color:var(--sub);line-height:1.8">敵の攻撃範囲は地面に赤く表示され、満ちる瞬間がパリィのタイミング。ピンク色はガード不能。<br>迷宮楼は島のどこかに隠れている。霧の晴れていない場所を探そう。</p></div>`; }
     else if (t === 'dev') body = this.tab_dev();
     else body = `<div class="card"><h3>セーブ</h3><p style="color:var(--sub)">街に入る・クエスト報告・ボス撃破・宿屋・安息の結晶・階の移動で自動セーブされます。</p><button class="btn" data-save>今すぐセーブ</button></div>
       <div class="card"><h3>書き出し・読み込み</h3><p style="color:var(--sub)">新しいバージョンを別のフォルダに展開したときなど、進行状況を引き継ぐためにセーブデータをファイルに書き出せます。</p><div class="acts"><button class="btn sub" data-export>ファイルに書き出す</button> <button class="btn sub" data-import>ファイルから読み込む</button></div><input type="file" id="svFile" accept=".json,application/json" style="display:none"></div>
       <div class="card"><h3>セーブデータの削除</h3><p style="color:var(--sub)">セーブデータを削除してタイトルに戻ります。元に戻せません。</p><button class="btn red" data-delsave>セーブデータを削除する</button></div>
-      <div class="card"><h3>保存場所</h3><p style="color:var(--sub)">${window.agNative ? 'デスクトップ版では、ゲームを展開したフォルダ内の <b>userdata</b> フォルダに保存されます。フォルダごと削除するとセーブデータも消えます。' : 'ブラウザ版では、このブラウザのサイトデータ（localStorage）に保存されます。'}</p><p>Ars Gladii v${window.AG_VERSION || '0.5.1.0'}</p></div>`;
+      <div class="card"><h3>保存場所</h3><p style="color:var(--sub)">${window.agNative ? 'デスクトップ版では、ゲームを展開したフォルダ内の <b>userdata</b> フォルダに保存されます。フォルダごと削除するとセーブデータも消えます。' : 'ブラウザ版では、このブラウザのサイトデータ（localStorage）に保存されます。'}</p><p>Ars Gladii v${window.AG_VERSION || '0.5.2.0'}</p></div>`;
     void st;
     return { title: 'System　システム', tabs: [['settings', '設定'], ['keys', 'キー配置'], ['controls', '操作'], ['dev', '開発者モード'], ['data', 'データ']], cur: t, onTab: (k) => { this.cancelKeyWait(); this.sysTab = k; }, body };
   }
@@ -629,13 +630,14 @@ export class Menus {
     });
   }
   tab_dev() {
-    const st = this.game.settings, dv = this.game.dev;
+    const g0 = this.game, st = g0.settings, dv = g0.dev;
     if (!st.dev) return `<div class="card"><h3>開発者モード</h3><p style="color:var(--sub);line-height:1.8">動作確認・デバッグ用の機能（無敵、一撃撃破、マップ全開放、ワープ、装備生成など）を使えるようにします。<br>通常のプレイでは無効のままにしてください。</p><button class="btn" data-devon>開発者モードを有効にする</button></div>`;
     const tg = (k, l) => `<div class="set"><label>${l}</label><div class="seg"><span class="${dv[k] ? '' : 'on'}" data-dtg="${k}" data-v="0">オフ</span><span class="${dv[k] ? 'on' : ''}" data-dtg="${k}" data-v="1">オン</span></div></div>`;
     const b = (k, l, cls = 'sub') => `<button class="btn small ${cls}" data-dact="${k}">${l}</button>`;
     return `<div class="card"><h3>開発者モード <span class="tagok">有効</span></h3>${tg('god', '無敵')}${tg('oneHit', '一撃撃破')}${tg('reveal', 'マップ全開放')}${tg('info', 'FPS・座標表示')}${tg('fast', '移動速度 ×2')}${tg('ivShow', '個体値を表示')}<small class="note">個体値は武器・防具ごとの隠しステータス（1〜100）です。「個体値を表示」をオンにすると、装備画面・鍛冶屋・装備生成で数値を確認できます。</small></div>
-      <div class="card"><h3>キャラクター</h3><div class="dbtns">${b('lv1', 'レベル +1')}${b('lv10', 'レベル +10')}${b('cr', '10000 クラウン')}${b('sp', 'スキルpt +5')}${b('mats', '素材・回復薬セット')}${b('heal', '全回復')}</div></div>
+      <div class="card"><h3>キャラクター</h3><div class="dbtns">${b('lv1', 'レベル +1')}${b('lv10', 'レベル +10')}${b('cr', '10000 クラウン')}${b('sp', 'スキルpt +5')}${b('mats', '素材・回復薬セット')}${b('allItems', '全素材・回復・バフ ×99')}${b('heal', '全回復')}</div></div>
       <div class="card"><h3>装備生成</h3><div class="set"><label>部位</label><select id="dvSlot">${SLOTS.map((k) => `<option value="${k}">${slotName[k]}</option>`).join('')}</select><label style="width:auto">武器種</label><select id="dvWt">${WTYPE_IDS.map((k) => `<option value="${k}">${WEAPON_TYPES[k].label}</option>`).join('')}</select>${dv.ivShow ? `<label style="width:auto">個体値</label><select id="dvIv">${['r', 1, 25, 50, 75, 100].map((v) => `<option value="${v}">${v === 'r' ? 'ランダム' : v}</option>`).join('')}</select>` : ''}${b('gear', '生成する', '')}</div><div class="dbtns" style="margin-top:8px">${b('prof10', '武器の熟練度 +10')}${b('prof100', '武器の熟練度を最大に')}</div></div>
+      <div class="card"><h3>層を選んで移動</h3><div class="set"><label>層</label><select id="dvFloor">${Array.from({ length: MAX_FLOOR }, (_, i) => i + 1).map((n) => `<option value="${n}" ${n === (this._dvFloorN || g0.floorN) ? 'selected' : ''}>第${n}層${n === g0.floorN ? '（現在）' : ''}</option>`).join('')}</select><label style="width:auto">行き先</label><select id="dvWhere">${[['town', '街'], ['entrance', '迷宮楼の前'], ['towerTop', '塔の最上階（ボス）']].map(([k, l]) => `<option value="${k}" ${k === (this._dvWhere || 'town') ? 'selected' : ''}>${l}</option>`).join('')}</select>${b('floor', '移動する', '')}</div><small class="note">1〜${MAX_FLOOR}層のどこへでも移動できます（その層までを解放済みにします）。</small></div>
       <div class="card"><h3>ワープ・進行</h3><div class="dbtns">${b('town', '街へ')}${b('tower', '迷宮楼の前へ')}${b('top', '塔の最上階へ')}${b('next', '次の層へ')}${b('unlock', '全層を解放')}${b('kill', '周囲の敵を全滅')}${b('boss1', 'ボスHPを1に')}</div></div>
       <div class="card"><button class="btn small red" data-devoff>開発者モードを無効にする</button></div>`;
   }
@@ -646,13 +648,19 @@ export class Menus {
     this.bind('[data-devon]', () => { st.dev = true; this.applySettings(); this.ui.toast('開発者モードを有効にしました', 'good'); this.render(); });
     this.bind('[data-devoff]', () => { st.dev = false; g.dev = {}; this.applySettings(); this.ui.devInfo(null); p.recompute(); this.render(); });
     this.bind('[data-dtg]', (d) => { g.dev[d.dtg] = d.v === '1'; if (d.dtg === 'reveal' && g.fog) { if (g.dev.reveal) g.fog.revealAll(); } if (d.dtg === 'fast') p.recompute(); this.render(); });
-    for (const id of ['dvSlot', 'dvWt', 'dvIv']) { const el = $('#' + id, this.el); if (el) { if (this['_' + id]) el.value = this['_' + id]; el.onchange = () => { this['_' + id] = el.value; }; } }
+    for (const id of ['dvSlot', 'dvWt', 'dvIv', 'dvWhere']) { const el = $('#' + id, this.el); if (el) { if (this['_' + id]) el.value = this['_' + id]; el.onchange = () => { this['_' + id] = el.value; }; } }
+    { const el = $('#dvFloor', this.el); if (el) el.onchange = () => { this._dvFloorN = Number(el.value); }; }
     this.bind('[data-dact]', (d) => {
-      const k = d.dact; const lvUp = (n) => { const b = s.level; for (let i = 0; i < n && s.level < MAX_LEVEL; i++) { s.exp = 0; s.level++; s.statPoints += 3; s.skillPoints++; } g.onLevelUp(b, s.level); };
+      // the save / player as they are now (a load swaps the save object)
+      const k = d.dact, s = this.s, p = this.p; const lvUp = (n) => { const b = s.level; for (let i = 0; i < n && s.level < MAX_LEVEL; i++) { s.exp = 0; s.level++; s.statPoints += 3; s.skillPoints++; } g.onLevelUp(b, s.level); };
       switch (k) {
         case 'lv1': lvUp(1); break; case 'lv10': lvUp(10); break;
         case 'cr': s.cr += 10000; break; case 'sp': s.skillPoints += 5; break; case 'heal': p.hp = p.stats.maxHp; break;
         case 'mats': { for (const t of [1, 2, 3, 4]) for (const m of MAT_BY_TIER[t]) s.inv[m] = (s.inv[m] || 0) + 10; s.inv.gem = (s.inv.gem || 0) + 10; s.inv.potion_s = (s.inv.potion_s || 0) + 20; s.inv.potion_m = (s.inv.potion_m || 0) + 10; break; }
+        // v0.5.2: every material, recovery and buff item x99
+        case 'allItems': { let n = 0; for (const id in ITEMS) { const t = ITEMS[id].type; if (t === 'mat' || t === 'potion' || t === 'buff') { s.inv[id] = Math.max(s.inv[id] || 0, 99); n++; } } this.ui.toast(`素材・回復・バフアイテム ${n}種を 99個ずつ入手`, 'good'); break; }
+        // v0.5.2: travel to any floor 1-100 (town / the labyrinth tower's door / its top)
+        case 'floor': { const n = Math.max(1, Math.min(MAX_FLOOR, this._dvFloorN || g.floorN)), where = this._dvWhere || 'town'; s.unlocked = Math.max(s.unlocked, n); if (where !== 'town') g.towerInfo(n).found = true; this.close(); g.ui.fade(1, () => { g.loadFloor(n, where); if (where === 'towerTop') g.bossSkip = false; p.hp = p.stats.maxHp; g.saveGame(); g.ui.fade(0); }); return; }
         case 'gear': { const slot = this._dvSlot || 'weapon', wt = this._dvWt || 'sword', iv = !g.dev.ivShow || !this._dvIv || this._dvIv === 'r' ? null : Number(this._dvIv); const it = genEquipment(Math.max(1, g.floorN), slot, iv, new RNG(Math.random() * 1e9), slot === 'weapon' ? wt : undefined); s.gear.push(it); this.ui.toast(`生成：${it.name}${this.showIV() ? `（個体値 ${it.iv}）` : ''}`, 'good'); break; }
         case 'prof10': case 'prof100': { const w = equippedItem(s, 'weapon'); if (!w) break; const P = w.prof || (w.prof = { lv: 1, xp: 0, atk: 0, wt: 0, dur: 0 }); const to = k === 'prof10' ? Math.min(PROF_MAX, P.lv + 10) : PROF_MAX; while (P.lv < to) addProf(w, profNext(P.lv) - P.xp); p.recompute(); p.lookDirty = true; if (p.refreshTrail) p.refreshTrail(); this.ui.toast(`${w.name}：熟練度 Lv${P.lv}（効果 ${w.affixes.length}）`, 'good'); break; }
         case 'town': this.close(); g.goTown(); return;
@@ -762,7 +770,7 @@ export class Menus {
     const row = (a) => `<div class="kb ${wait === a.id ? 'wait' : ''} ${I.binds[a.id] !== DEFAULT_BINDS[a.id] ? 'chg' : ''}" data-kb="${a.id}"><span>${a.label}</span><b>${wait === a.id ? 'キーを押してください…（Escで取り消し）' : esc(keyLabel(I.binds[a.id]))}</b></div>`;
     return `<div class="card keycfg"><h3>キー配置</h3><p class="note">変更したい操作をクリックして、割り当てるキーを押してください。すでに使われているキーを選ぶと、その操作とキーが入れ替わります。</p>
       <div class="kgrid">${grps.map((g) => `<div class="kgrp"><h4>${g}</h4>${ACTIONS.filter((a) => a.grp === g).map(row).join('')}</div>`).join('')}</div>
-      <div class="kfix"><b>固定の操作</b>　攻撃：左クリック　ガード：右クリック長押し　視点：マウス　メニュー：Esc　（方向キーでも移動できます）</div>
+      <div class="kfix"><b>固定の操作</b>　攻撃：左クリック（長押しで突き）　ガード：右クリック長押し　視点：マウス　メニュー：Esc　（方向キーでも移動できます）</div>
       <div style="margin-top:10px"><button class="btn small sub" data-kreset>すべて初期設定に戻す</button></div></div>`;
   }
   bind_keys() {
@@ -896,24 +904,55 @@ export class Menus {
   }
   npcQuests(giver) { const g = this.game; const ids = Object.keys(QUESTS).filter((id) => QUESTS[id].giver === giver && QUESTS[id].floor === g.floorN && !g.save.quests[id]); return ids.map((id) => `<div class="qline"><div class="d"><b>${esc(QUESTS[id].title)}</b><small>${esc(QUESTS[id].desc)}</small></div><button class="btn sub" data-acceptq="${id}">引き受ける</button></div>`).join(''); }
   // ================================================================ shop
+  // v0.5.2: buying takes a quantity (− / ＋ / 最大, 1-99); selling is done in bulk: pick materials (− / ＋ / 全) and
+  // gear (選択), then 「まとめて売却」 asks for confirmation with the list and the total.
   openShop(tab = 'buy') {
-    this.mode = 'shop'; const s = this.s, g = this.game;
+    const s = this.s, g = this.game;
+    if (this.mode !== 'shop') { this.buyQty = {}; this.sellSel = { mats: {}, gear: {} }; this.sellCfm = false; }
+    this.mode = 'shop'; if (tab !== 'sell') this.sellCfm = false;
     const stock = ['potion_s', 'potion_m', 'potion_l', 'tonic_atk', 'tonic_spd', 'feather'].filter((id) => id !== 'potion_l' || g.floorN >= 2 || s.unlocked >= 2);
     const elnaReady = g.activeQuests().filter((q) => q.state === 'ready' && q.def.giver === 'elna');
-    let body;
+    let body, over = '';
     const price = (id) => g.priceOf(ITEMS[id].price); const disc = g.shopDiscount();
-    if (tab === 'buy') body = `${disc ? `<div style="color:var(--gold);margin-bottom:8px">王国の名声により ${Math.round(disc * 100)}%引き</div>` : ''}<div class="grid">${stock.map((id) => { const it = ITEMS[id]; return `<div class="li"><img src="${itemIcon(id, it)}"><div class="d"><b>${esc(it.name)}</b><small>${esc(it.desc)}<br>所持 ${s.inv[id] || 0}</small></div><div style="display:flex;flex-direction:column;gap:4px;align-items:flex-end"><span style="color:var(--gold);font-weight:900">${fmt(price(id))}</span><span><button class="btn small" data-buy="${id}" data-n="1" ${s.cr >= price(id) ? '' : 'disabled'}>×1</button> <button class="btn small" data-buy="${id}" data-n="5" ${s.cr >= price(id) * 5 ? '' : 'disabled'}>×5</button></span></div></div>`; }).join('')}</div>`;
-    else {
-      const mats = Object.keys(s.inv).filter((k) => ITEMS[k] && ITEMS[k].type === 'mat' && s.inv[k] > 0);
-      const gear = s.gear.filter((x) => !Object.values(s.equipped).includes(x.uid));
-      body = `<div class="card"><h3>素材</h3><div class="grid">${mats.map((id) => `<div class="li"><img src="${itemIcon(id, ITEMS[id])}"><div class="d"><b>${esc(ITEMS[id].name)} ×${s.inv[id]}</b><small>1個 ${fmt(ITEMS[id].price)}</small></div><button class="btn small" data-sell="${id}">売る</button></div>`).join('') || '<div style="color:var(--sub)">売れる素材はない。</div>'}</div></div>
-        <div class="card"><h3>装備（装備中は売れません）</h3><div class="list">${gear.map((x) => `<div class="li"><img src="${gearIcon(x)}"><div class="d"><b class="${gc(x)}">${esc(x.name)}${x.plus ? ` +${x.plus}` : ''}</b><small>${gearLine(x, false)}</small></div><span style="color:var(--gold);font-weight:900">${fmt(x.value * (1 + x.plus * 0.3))}</span><button class="btn small" data-sellg="${x.uid}">売る</button></div>`).join('') || '<div style="color:var(--sub)">売れる装備はない。</div>'}</div></div>`;
+    const gearPrice = (x) => Math.round(x.value * (1 + x.plus * 0.3));
+    // the sale: what is picked (kept to what is still owned)
+    const SEL = this.sellSel, mats = Object.keys(s.inv).filter((k) => ITEMS[k] && ITEMS[k].type === 'mat' && s.inv[k] > 0);
+    const gear = s.gear.filter((x) => !Object.values(s.equipped).includes(x.uid));
+    for (const id in SEL.mats) { SEL.mats[id] = Math.min(SEL.mats[id], s.inv[id] || 0); if (!(SEL.mats[id] > 0)) delete SEL.mats[id]; }
+    for (const uid in SEL.gear) if (!gear.some((x) => x.uid === uid)) delete SEL.gear[uid];
+    const selMats = Object.entries(SEL.mats), selGear = gear.filter((x) => SEL.gear[x.uid]);
+    const total = selMats.reduce((a, [id, n]) => a + ITEMS[id].price * n, 0) + selGear.reduce((a, x) => a + gearPrice(x), 0);
+    const count = selMats.reduce((a, [, n]) => a + n, 0) + selGear.length;
+    if (!count) this.sellCfm = false;
+    const step = (attr, id, n, min, max, all) => `<div class="qty"><button class="btn small sub" ${attr}="${id}" data-d="-1" ${n <= min ? 'disabled' : ''}>−</button><b>${n}</b><button class="btn small sub" ${attr}="${id}" data-d="1" ${n >= max ? 'disabled' : ''}>＋</button><button class="btn small sub" ${attr}="${id}" data-d="${all}">${all === 'max' ? '最大' : '全'}</button></div>`;
+    if (tab === 'buy') {
+      body = `${disc ? `<div style="color:var(--gold);margin-bottom:8px">王国の名声により ${Math.round(disc * 100)}%引き</div>` : ''}<div class="grid shopbuy">${stock.map((id) => {
+        const it = ITEMS[id], q = this.buyQty[id] || 1, c = price(id) * q;
+        return `<div class="li"><img src="${itemIcon(id, it)}"><div class="d"><b>${esc(it.name)}</b><small>${esc(it.desc)}<br>所持 ${s.inv[id] || 0}　1個 <span style="color:var(--gold);font-weight:900">${fmt(price(id))}</span></small></div><div class="buyc">${step('data-bq', id, q, 1, 99, 'max')}<button class="btn small" data-buy="${id}" ${s.cr >= c ? '' : 'disabled'}>購入 ${fmt(c)}</button></div></div>`;
+      }).join('')}</div>`;
+    } else {
+      const bar = `<div class="sellbar"><button class="btn small sub" data-sall="mats" ${mats.length ? '' : 'disabled'}>素材をすべて選択</button><button class="btn small sub" data-sall="gear" ${gear.length ? '' : 'disabled'}>装備をすべて選択</button><button class="btn small sub" data-sall="none" ${count ? '' : 'disabled'}>選択を解除</button><span class="sum">選択 <b>${count}</b> 点　合計 <b class="g">${fmt(total)}</b> クラウン</span><button class="btn" data-sellgo ${count ? '' : 'disabled'}>まとめて売却</button></div>`;
+      body = `${bar}<div class="card"><h3>素材</h3><div class="grid shopsell">${mats.map((id) => { const n = SEL.mats[id] || 0; return `<div class="li${n ? ' sel' : ''}"><img src="${itemIcon(id, ITEMS[id])}"><div class="d"><b>${esc(ITEMS[id].name)} ×${s.inv[id]}</b><small>1個 ${fmt(ITEMS[id].price)}${n ? `　<span style="color:var(--gold)">${n}個 → ${fmt(ITEMS[id].price * n)}</span>` : ''}</small></div>${step('data-sq', id, n, 0, s.inv[id], 'all')}</div>`; }).join('') || '<div style="color:var(--sub)">売れる素材はない。</div>'}</div></div>
+        <div class="card"><h3>装備（装備中は売れません）</h3><div class="list">${gear.map((x) => { const on = !!SEL.gear[x.uid]; return `<div class="li${on ? ' sel' : ''}"><img src="${gearIcon(x)}"><div class="d"><b class="${gc(x)}">${esc(x.name)}${x.plus ? ` +${x.plus}` : ''}</b><small>${gearLine(x, false)}</small></div><span style="color:var(--gold);font-weight:900">${fmt(gearPrice(x))}</span><button class="btn small ${on ? '' : 'sub'}" data-sg="${x.uid}">${on ? '✓ 選択中' : '選択'}</button></div>`; }).join('') || '<div style="color:var(--sub)">売れる装備はない。</div>'}</div></div>`;
+      if (this.sellCfm) over = `<div class="cfm"><div class="box panel"><h3>売却の確認</h3><p>次の ${count} 点を売却します。よろしいですか？</p><div class="lines">${selMats.map(([id, n]) => `<div><span>${esc(ITEMS[id].name)} ×${n}</span><b>${fmt(ITEMS[id].price * n)}</b></div>`).join('')}${selGear.map((x) => `<div><span class="${gc(x)}">${esc(x.name)}${x.plus ? ` +${x.plus}` : ''}</span><b>${fmt(gearPrice(x))}</b></div>`).join('')}</div><div class="tot">合計 <b>${fmt(total)}</b> クラウン</div><small class="note">売却したものは元に戻せません。</small><div class="acts"><button class="btn" data-sellok>売却する</button><button class="btn sub" data-sellno>やめる</button></div></div></div>`;
     }
     const head = `<div class="npchead"><img src="${this.ui.portrait('elna')}"><div class="say">${elnaReady.length ? 'わあ、頼んでた品だね！ ありがとう！' : tab === 'buy' ? '回復薬は多めに持っていくのがコツだよ！' : 'いらない素材は高く買い取るよ〜。'}　<b style="color:#8a5a00">所持：${fmt(s.cr)} クラウン</b></div></div>${elnaReady.map((q) => `<div class="qline"><div class="d"><b>${esc(q.def.title)}</b></div><button class="btn" data-report="${q.id}">渡す</button></div>`).join('')}${this.npcQuests('elna')}`;
-    this.frame('よろず屋', [['buy', '購入'], ['sell', '売却']], tab, head + body, (t) => this.openShop(t));
-    this.bind('[data-buy]', (d) => { const n = Number(d.n), c = price(d.buy) * n; if (s.cr < c) return; s.cr -= c; s.inv[d.buy] = (s.inv[d.buy] || 0) + n; this.ui.audio.play('coin'); g.saveGame(); this.openShop('buy'); });
-    this.bind('[data-sell]', (d) => { const n = s.inv[d.sell]; s.cr += ITEMS[d.sell].price * n; delete s.inv[d.sell]; this.ui.audio.play('coin'); g.questCheckCollect(); this.openShop('sell'); });
-    this.bind('[data-sellg]', (d) => { const i = s.gear.findIndex((x) => x.uid === d.sellg); const x = s.gear[i]; s.cr += Math.round(x.value * (1 + x.plus * 0.3)); s.gear.splice(i, 1); this.ui.audio.play('coin'); g.saveGame(); this.openShop('sell'); });
+    this.frame('よろず屋', [['buy', '購入'], ['sell', '売却']], tab, head + body, (t) => this.openShop(t), '', over);
+    const tick = () => this.ui.audio.play('ui_ok', { vol: 0.25, rate: 1.3 });
+    this.bind('[data-bq]', (d) => { const id = d.bq, q = this.buyQty[id] || 1; this.buyQty[id] = d.d === 'max' ? Math.max(1, Math.min(99, Math.floor(s.cr / price(id)))) : Math.max(1, Math.min(99, q + Number(d.d))); tick(); this.openShop('buy'); });
+    this.bind('[data-buy]', (d) => { const n = this.buyQty[d.buy] || 1, c = price(d.buy) * n; if (s.cr < c) return; s.cr -= c; s.inv[d.buy] = (s.inv[d.buy] || 0) + n; this.buyQty[d.buy] = 1; this.ui.audio.play('coin'); this.ui.toast(`${ITEMS[d.buy].name} ×${n} を購入した（${fmt(c)} クラウン）`, 'good'); g.saveGame(); this.openShop('buy'); });
+    this.bind('[data-sq]', (d) => { const id = d.sq, have = s.inv[id] || 0, n = SEL.mats[id] || 0; SEL.mats[id] = d.d === 'all' ? (n >= have ? 0 : have) : Math.max(0, Math.min(have, n + Number(d.d))); tick(); this.openShop('sell'); });
+    this.bind('[data-sg]', (d) => { if (SEL.gear[d.sg]) delete SEL.gear[d.sg]; else SEL.gear[d.sg] = true; tick(); this.openShop('sell'); });
+    this.bind('[data-sall]', (d) => { if (d.sall === 'none') { SEL.mats = {}; SEL.gear = {}; } else if (d.sall === 'mats') for (const id of mats) SEL.mats[id] = s.inv[id]; else for (const x of gear) SEL.gear[x.uid] = true; tick(); this.openShop('sell'); });
+    this.bind('[data-sellgo]', () => { if (!count) return; this.sellCfm = true; this.ui.audio.play('ui_open', { vol: 0.35 }); this.openShop('sell'); });
+    this.bind('[data-sellno]', () => { this.sellCfm = false; this.ui.audio.play('ui_close', { vol: 0.3 }); this.openShop('sell'); });
+    this.bind('[data-sellok]', () => {
+      let got = 0, n = 0;
+      for (const [id, k] of selMats) { const m = Math.min(k, s.inv[id] || 0); if (!m) continue; got += ITEMS[id].price * m; n += m; s.inv[id] -= m; if (s.inv[id] <= 0) delete s.inv[id]; }
+      for (const x of selGear) { const i = s.gear.indexOf(x); if (i < 0) continue; got += gearPrice(x); n++; s.gear.splice(i, 1); }
+      s.cr += got; this.sellSel = { mats: {}, gear: {} }; this.sellCfm = false;
+      this.ui.audio.play('coin'); this.ui.toast(`${n} 点を売却した（+${fmt(got)} クラウン）`, 'good'); g.questCheckCollect(); g.saveGame(); this.openShop('sell');
+    });
     this.bind('[data-report]', (d) => { g.completeQuest(d.report); this.openShop(tab); });
     this.bind('[data-acceptq]', (d) => { g.startQuest(d.acceptq); this.openShop(tab); });
   }

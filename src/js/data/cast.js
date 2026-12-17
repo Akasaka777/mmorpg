@@ -9,7 +9,7 @@ const flyerDef = (name, sp) => buildFlyer(name, sp);
 const dragonDef = (name, sp) => buildDragon(name, sp);
 const PuppetType = function (t) { return t; };
 import { hueShift, shadeOf, lightOf } from '../core/util.js';
-import { gradeOf } from './items.js';
+import { gradeOf, armorKind } from './items.js';
 
 export const HAIR_COLORS = [
   { name: '黒', c: '#3a3446' }, { name: '栗色', c: '#7a4a32' }, { name: '金', c: '#f0c862' },
@@ -41,23 +41,32 @@ export function equipLook(gear) {
   const e = {};
   const col = (it, i) => it.color || RCOL[gradeOf(it)];
   if (gear.head) e.head = { kind: gear.head.look || ['cap', 'cap', 'circlet', 'helm', 'helm'][gradeOf(gear.head)], color: col(gear.head), trim: gradeOf(gear.head) >= 3 ? '#e8c462' : undefined, gem: RARITY_GLOW[gradeOf(gear.head)] || '#8fd0ff' };
-  if (gear.body && gradeOf(gear.body) >= 1) e.body = { plate: col(gear.body) };
+  if (gear.body && armorKind(gear.body) === 'metal') e.body = { plate: col(gear.body) }; // v0.5.2: plates only on metal armour
   if (gear.arms) e.arms = { pauldron: col(gear.arms), bracer: shadeOf(col(gear.arms), 0.15) };
   if (gear.hands) e.hands = { color: shadeOf(col(gear.hands), 0.1), cuff: col(gear.hands) };
-  if (gear.legs) e.legs = { greave: col(gear.legs) };
+  if (gear.legs && armorKind(gear.legs) === 'metal') e.legs = { greave: col(gear.legs) };
   if (gear.shield) e.shield = { type: gear.shield.look || ['round', 'round', 'kite', 'kite', 'tower'][gradeOf(gear.shield)], color: gear.shield.color || ['#6a4a32', '#4a6a4a', '#2f4a8a', '#5a3a7a', '#f0e6d0'][gradeOf(gear.shield)], metal: RCOL[gradeOf(gear.shield)], gem: gradeOf(gear.shield) >= 3 ? RARITY_GLOW[gradeOf(gear.shield)] : undefined };
   return e;
 }
+// v0.5.2: the clothes are the armour. Body: cloth = the coat (in the colour picked at creation), leather = a leather
+// jerkin, metal = the coat under a breastplate; legs: cloth = trousers and shoes, leather = trousers and boots, metal =
+// boots with greaves. With nothing in the body / legs slot the character is in plain underwear (undershirt / shorts,
+// bare arms and feet). A gear object without a 'body' / 'legs' key (previews, companions) wears the starting clothes.
+const SKIN_C = '#f6d6bf', UNDER = '#d4dbe4', SHORTS = '#4c5468'; // undershirt (light grey) and shorts (slate)
 export function playerSpec(app, gear = {}) {
   const coat = app.coat || COAT_COLORS[0].c;
   const body = gear.body; const tier = body ? Math.min(4, gradeOf(body)) : -1;
-  const outfit = { type: 'coat', main: coat, sub: '#f1ece2', trim: tier >= 3 ? '#f2cf6a' : '#d6b25a', belt: '#5a3b2a', coatTail: true, tailLen: 0.44, glove: '#4e3a30', bracer: '#6b4a38' };
+  const bodyKind = 'body' in gear ? (body ? armorKind(body) : null) : 'cloth', legsKind = 'legs' in gear ? (gear.legs ? armorKind(gear.legs) : null) : 'leather';
+  let outfit = { type: 'coat', main: coat, sub: '#f1ece2', trim: tier >= 3 ? '#f2cf6a' : '#d6b25a', belt: '#5a3b2a', coatTail: true, tailLen: 0.44, glove: '#4e3a30', bracer: '#6b4a38' };
+  if (bodyKind === 'leather') outfit = { type: 'leather', main: shadeOf(coat, 0.18), trim: tier >= 3 ? '#f2cf6a' : '#c8a050', strap: '#3a2a20', belt: '#4a3222', glove: '#4e3a30', bracer: '#5a3f2e', scarf: lightOf(coat, 0.35) };
+  if (!bodyKind) outfit = { type: 'under', main: UNDER, sleeve: SKIN_C, bareArms: true, belt: false, pouch: false };
+  const legs = legsKind === 'cloth' ? { pants: '#4a4256', boots: '#6a5240', shoes: true } : legsKind ? { pants: '#3b3346', boots: '#5a3f33' } : { pants: SKIN_C, boots: SKIN_C, bare: true, shorts: SHORTS };
   const twoHanded = ['great', 'spear', 'katana'].includes(gear.weapon && gear.weapon.wtype);
   const eq = equipLook({ ...gear, shield: twoHanded ? null : gear.shield });
   return {
-    body: BODY[app.female ? 'female' : 'hero'], female: !!app.female, skin: '#f6d6bf',
+    body: BODY[app.female ? 'female' : 'hero'], female: !!app.female, skin: SKIN_C,
     hair: { style: app.hair || 'spiky', color: app.hairColor || HAIR_COLORS[0].c }, eyes: app.eyes || EYE_COLORS[0], hairTie: '#e04a5a',
-    outfit, legs: { pants: '#3b3346', boots: '#5a3f33' }, equip: eq,
+    outfit, legs, equip: eq,
     weapon: weaponLook(gear.weapon), sheath: true, cape: tier >= 4 ? { color: shadeOf(coat, 0.1), lining: '#f2cf6a', len: 0.72, w: 0.14 } : null,
   };
 }

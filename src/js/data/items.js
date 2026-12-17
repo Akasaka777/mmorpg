@@ -6,7 +6,9 @@ import { gearFloor } from './levels.js';
 // (colours, trim) follows the floor it came from (gradeOf) or its named set.
 export const IV_MIN = 1, IV_MAX = 100;
 export const ivMul = (iv) => 0.9 + 0.005 * iv; // attack / defence / HP: x0.905 .. x1.4
-const ivWeight = (iv) => 1.08 - 0.0016 * iv; // a better piece is a little lighter (x1.078 .. x0.92)
+// v0.5.2: a better piece is heavier (x0.804 .. x1.2; IV 50 = x1.0). Before: lighter (x1.078 .. x0.92)
+export const ivWeight = (iv) => 0.8 + 0.004 * iv;
+export const ivWeightOld = (iv) => 1.08 - 0.0016 * iv;
 const ivDur = (iv) => 0.9 + 0.003 * iv; // and lasts a little longer (x0.903 .. x1.2)
 export function rollIV(rng = { next: Math.random }, luck = 0, min = IV_MIN) {
   const lo = Math.max(IV_MIN, Math.min(IV_MAX, Math.round(min))), r = () => lo + Math.floor(rng.next() * (IV_MAX - lo + 1));
@@ -53,14 +55,16 @@ export const MAT_BY_TIER = { 1: ['jelly', 'fur', 'fang'], 2: ['iron', 'wing', 'c
 export const F50_MATS = MAT_BY_TIER[7];
 export function tierOfFloor(f) { return f <= 1 ? 1 : f <= 2 ? 2 : f <= 3 ? 3 : f <= 30 ? 4 : f <= 65 ? 5 : 6; }
 
+// combo: the 4 slashes of a tapped combo (v0.5.2: slashes only; the thrust is the held attack). cmul: each step's damage
+// multiplier, the same as before v0.5.2 (the clips changed, the weapon's damage per step did not)
 export const WEAPON_TYPES = {
-  sword: { label: '片手直剣', speed: 1.0, range: 2.7, mul: 1.0, arc: 75, shield: true, combo: ['slash1', 'slash2', 'slash3', 'slash4'] },
-  dagger: { label: '短剣', speed: 1.4, range: 2.2, mul: 0.7, arc: 70, crit: 0.1, shield: true, combo: ['slash2', 'slash1', 'slash2', 'slash3'] },
-  great: { label: '両手剣', speed: 0.78, range: 3.3, mul: 1.45, arc: 100, poise: 1.5, combo: ['slash1', 'slash2', 'slash4', 'slash4'] },
-  katana: { label: '刀剣', speed: 1.12, range: 2.9, mul: 0.95, arc: 85, critDmg: 0.3, combo: ['slash2', 'slash1', 'slash2', 'slash3'] },
-  rapier: { label: '細剣', speed: 1.25, range: 3.0, mul: 0.82, arc: 45, crit: 0.06, shield: true, combo: ['slash3', 'slash1', 'slash3', 'slash3'] },
-  mace: { label: '片手棍', speed: 0.92, range: 2.5, mul: 1.15, arc: 80, poise: 2, shield: true, combo: ['slash1', 'slash2', 'slash4', 'slash4'] },
-  spear: { label: '槍', speed: 0.95, range: 3.7, mul: 1.05, arc: 40, combo: ['slash3', 'slash3', 'slash2', 'slash4'] },
+  sword: { label: '片手直剣', speed: 1.0, range: 2.7, mul: 1.0, arc: 75, shield: true, combo: ['slash1', 'slash2', 'slash1', 'slash4'], cmul: [1.0, 1.1, 1.3, 1.8] },
+  dagger: { label: '短剣', speed: 1.4, range: 2.2, mul: 0.7, arc: 70, crit: 0.1, shield: true, combo: ['slash2', 'slash1', 'slash2', 'slash4'], cmul: [1.1, 1.0, 1.1, 1.3] },
+  great: { label: '両手剣', speed: 0.78, range: 3.3, mul: 1.45, arc: 100, poise: 1.5, combo: ['slash1', 'slash2', 'slash4', 'slash4'], cmul: [1.0, 1.1, 1.8, 1.8] },
+  katana: { label: '刀剣', speed: 1.12, range: 2.9, mul: 0.95, arc: 85, critDmg: 0.3, combo: ['slash2', 'slash1', 'slash2', 'slash4'], cmul: [1.1, 1.0, 1.1, 1.3] },
+  rapier: { label: '細剣', speed: 1.25, range: 3.0, mul: 0.82, arc: 45, crit: 0.06, shield: true, thrust: 1.2, combo: ['slash2', 'slash1', 'slash2', 'slash4'], cmul: [1.3, 1.0, 1.3, 1.3] },
+  mace: { label: '片手棍', speed: 0.92, range: 2.5, mul: 1.15, arc: 80, poise: 2, shield: true, combo: ['slash1', 'slash2', 'slash4', 'slash4'], cmul: [1.0, 1.1, 1.8, 1.8] },
+  spear: { label: '槍', speed: 0.95, range: 3.7, mul: 1.05, arc: 40, thrust: 1.2, combo: ['slash2', 'slash1', 'slash2', 'slash4'], cmul: [1.3, 1.3, 1.1, 1.8] },
 };
 export const WTYPE_IDS = Object.keys(WEAPON_TYPES);
 export const SLOTS = ['weapon', 'shield', 'head', 'body', 'arms', 'hands', 'legs'];
@@ -158,6 +162,18 @@ const NAME_BASE = {
   sword: ['ブレード', 'ソード', 'エッジ'], dagger: ['ダガー', 'スティレット', 'ファング'], great: ['クレイモア', 'グレートソード', 'バスター'], katana: ['太刀', '打刀', '月影'], rapier: ['レイピア', 'エストック', 'フルーレ'], mace: ['メイス', 'モーニングスター', 'ウォーハンマー'], spear: ['スピア', 'ランス', 'パイク'],
   head: ['帽子', 'サークレット', '兜'], body: ['外套', '軽鎧', '胸当て'], arms: ['肩当て', '腕甲', 'ガントレット'], hands: ['手袋', '籠手', 'グローブ'], legs: ['脚絆', 'グリーヴ', 'ブーツ'], shield: ['バックラー', 'カイトシールド', 'タワーシールド'],
 };
+// armour kinds (v0.5.2): cloth / leather / metal, by the piece's name (外套 = cloth, 軽鎧 = leather, 胸当て = metal ...);
+// the kind sets how it looks on the body (cloth: the coat, leather: a leather jerkin / boots, metal: plates / greaves)
+export const ARMOR_KIND = { head: ['cloth', 'metal', 'metal'], body: ['cloth', 'leather', 'metal'], arms: ['leather', 'metal', 'metal'], hands: ['cloth', 'metal', 'leather'], legs: ['cloth', 'metal', 'leather'], shield: ['leather', 'metal', 'metal'] };
+export const KIND_LABEL = { cloth: '布', leather: '革', metal: '金属' };
+export function armorKind(it) {
+  if (!it || it.slot === 'weapon') return null; if (it.kind) return it.kind;
+  if (it.name === '旅人の外套') return 'cloth'; if (it.name === '革のブーツ') return 'leather';
+  const bases = NAME_BASE[it.slot] || []; const i = bases.findIndex((b) => it.name && it.name.endsWith(b));
+  if (i >= 0) return ARMOR_KIND[it.slot][i];
+  if (it.named) return it.slot === 'head' && it.look === 'cap' ? 'cloth' : 'metal';
+  return 'metal';
+}
 let uidSeq = Date.now() % 100000;
 export function newUid() { return 'g' + (uidSeq++).toString(36) + Math.floor(Math.random() * 1e4).toString(36); }
 // iv: 1..100 (hidden), or null to roll one. Weapons: attack, weight, durability (effects come with proficiency);
@@ -176,7 +192,7 @@ export function genEquipment(floor, slot, iv, rng = new RNG(Math.random() * 1e9)
     item.prof = newProf();
   } else {
     const k = SLOT_W[slot] || 0.15; const i = rng.int(0, 2);
-    item.name = pre + NAME_BASE[slot][i];
+    item.name = pre + NAME_BASE[slot][i]; item.kind = (ARMOR_KIND[slot] || [])[i] || 'metal';
     item.def = Math.max(1, Math.round((4 + 4.2 * scale + 0.5 * sq) * m * 1.15 * k * 2.4)); item.hp = Math.round((20 + 22 * scale + 9 * sq) * m * 1.15 * k * 2.2);
     if (slot === 'head') item.look = ['cap', 'circlet', 'helm'][i];
     if (slot === 'shield') { item.look = ['round', 'kite', 'tower'][i]; item.guard = Math.round((0.05 + iv * 0.001) * 100) / 100; }
@@ -206,6 +222,7 @@ export function genNamed(set, key, rng = new RNG(Math.random() * 1e9), floor = 5
   if (it.hp) it.hp = Math.round(it.hp * N.mul);
   if (weapon) { const r = () => rng.next(); for (let i = 0; i < N.effects; i++) addEffect(it, r); it.tint = { ...N.tint }; } else it.color = N.color; // its weapons start with effects of their own
   if (key === 'head') it.look = set === 'valgrim' ? 'circlet' : 'cap';
+  if (!weapon) it.kind = key === 'head' && it.look === 'cap' ? 'cloth' : 'metal';
   if (key === 'shield') it.look = set === 'valgrim' ? 'tower' : 'kite';
   it.value = Math.round(it.value * 1.5);
   return it;
@@ -217,8 +234,8 @@ export function starterGear(wtype = 'sword') {
   const d = (it) => { it.up = {}; it.dur = it.durBase; return it; };
   return [
     d({ uid: newUid(), slot: 'weapon', wtype, name: names[wtype] || names.sword, iv: 50, floor: 1, tier: 1, plus: 0, atk: Math.round(7 * WEAPON_TYPES[wtype].mul / (wtype === 'dagger' ? 0.85 : 1)), affixes: [], value: 20, weight: ww, durBase: baseDur('weapon', 1), prof: newProf() }),
-    d({ uid: newUid(), slot: 'body', name: '旅人の外套', iv: 50, floor: 1, tier: 1, plus: 0, def: 3, hp: 10, affixes: [], value: 15, weight: 10, durBase: baseDur('body', 1) }),
-    d({ uid: newUid(), slot: 'legs', name: '革のブーツ', iv: 50, floor: 1, tier: 1, plus: 0, def: 1, hp: 4, affixes: [], value: 10, weight: 10, durBase: baseDur('legs', 1) }),
+    d({ uid: newUid(), slot: 'body', name: '旅人の外套', kind: 'cloth', iv: 50, floor: 1, tier: 1, plus: 0, def: 3, hp: 10, affixes: [], value: 15, weight: 10, durBase: baseDur('body', 1) }),
+    d({ uid: newUid(), slot: 'legs', name: '革のブーツ', kind: 'leather', iv: 50, floor: 1, tier: 1, plus: 0, def: 1, hp: 4, affixes: [], value: 10, weight: 10, durBase: baseDur('legs', 1) }),
   ];
 }
 export function gearMain(item) {

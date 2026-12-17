@@ -63,13 +63,18 @@ export function buildHumanoid(name, sp) {
     if (rock) { const c = sp.rock || '#8d8a86'; B.add('thigh' + s, at(new THREE.IcosahedronGeometry(lr * 1.3, 0), 0, -L1 * 0.45, 0, 0, 0, 0, 1, 1.5, 1), c, { flat: true }); B.add('shin' + s, at(new THREE.IcosahedronGeometry(lr * 1.25, 0), 0, -L2 * 0.4, 0, 0, 0, 0, 1, 1.4, 1), shadeOf(c, 0.06), { flat: true }); B.add('foot' + s, at(rbox(lr * 2.4, 0.09, lr * 3.2, 0.02), 0, -0.02, 0.04), shadeOf(c, 0.12)); continue; }
     // thigh (quads in front, hamstrings behind) and shin with a calf
     B.add('thigh' + s, limbP(L1, [[0, lr * 1.1], [0.16, lr * 1.1], [0.55, lr * 0.94], [0.88, lr * 0.78], [1, lr * 0.75]], 14, { front: [[0, 1], [0.35, 1.07], [0.8, 1], [1, 0.95]], back: [[0, 1.08], [0.5, 1.04], [1, 0.97]] }), (legs.thighArmor || legs.pants));
+    // v0.5.2: bare legs (no leg armour) -> plain shorts over the top of the thigh
+    if (legs.bare && legs.shorts) B.add('thigh' + s, limbP(L1 * 0.32, [[0, lr * 1.2], [0.5, lr * 1.21], [1, lr * 1.2]], 14, { front: [[0, 1], [1, 1.08]] }), legs.shorts);
     B.add('shin' + s, limbP(L2, [[0, lr * 0.75], [0.24, lr * 0.84], [0.55, lr * 0.7], [0.85, lr * 0.58], [1, lr * 0.55]], 14, { back: [[0, 1], [0.26, 1.22], [0.6, 1.04], [1, 1]] }), legs.pants);
     // boot: shaft that follows the calf, folded cuff, then a heel part (foot) and a toe cap (toe) that bends at the ball
-    const bootTop = -L2 * 0.38, bc = legs.boots, sole = shadeOf(bc, 0.32);
-    const shaft = lathe([[0.0001, -L2 - 0.03], [lr * 0.74, -L2 - 0.03], [lr * 0.76, -L2 * 0.9], [lr * 0.8, -L2 * 0.7], [lr * 0.9, -L2 * 0.5], [lr * 0.95, bootTop + 0.004], [lr * 0.9, bootTop + 0.012]], 14);
-    warp(shaft, (x, y, z) => [x, y, z * (z < 0 ? 1 + 0.12 * Math.max(0, 1 - Math.abs(y + L2 * 0.5) / (L2 * 0.3)) : 1)]);
-    B.add('shin' + s, shaft, bc);
-    B.add('shin' + s, at(torus(lr * 0.95, 0.014, 5, 16), 0, bootTop, 0, Math.PI / 2, 0, 0, 1, 1, 1), lightOf(bc, 0.14));
+    const bootTop = -L2 * (legs.shoes ? 0.84 : 0.38), bc = legs.boots, sole = legs.bare ? shadeOf(bc, 0.08) : shadeOf(bc, 0.32);
+    if (!legs.bare) { // (bare feet: no shaft, no cuff; shoes: a low collar at the ankle)
+      const shaft = legs.shoes ? lathe([[0.0001, -L2 - 0.03], [lr * 0.74, -L2 - 0.03], [lr * 0.76, -L2 * 0.92], [lr * 0.74, bootTop + 0.004], [lr * 0.7, bootTop + 0.01]], 14)
+        : lathe([[0.0001, -L2 - 0.03], [lr * 0.74, -L2 - 0.03], [lr * 0.76, -L2 * 0.9], [lr * 0.8, -L2 * 0.7], [lr * 0.9, -L2 * 0.5], [lr * 0.95, bootTop + 0.004], [lr * 0.9, bootTop + 0.012]], 14);
+      if (!legs.shoes) warp(shaft, (x, y, z) => [x, y, z * (z < 0 ? 1 + 0.12 * Math.max(0, 1 - Math.abs(y + L2 * 0.5) / (L2 * 0.3)) : 1)]);
+      B.add('shin' + s, shaft, bc);
+      B.add('shin' + s, at(torus(lr * (legs.shoes ? 0.74 : 0.95), legs.shoes ? 0.009 : 0.014, 5, 16), 0, bootTop, 0, Math.PI / 2, 0, 0, 1, 1, 1), lightOf(bc, 0.14));
+    }
     const sc = hipY / 0.765, ball = 0.085 * sc;
     const heelPart = rbox(0.09, 0.07, ball + 0.06, 0.03, 2);
     warp(heelPart, (x, y, z) => { const f = Math.min(1, Math.max(0, (z + 0.01) / (ball * 0.75))); return [x * (1 - 0.06 * f), y > -0.01 ? -0.01 + (y + 0.01) * (1 - 0.55 * f) : y, z]; }); // instep slopes down
@@ -86,7 +91,7 @@ export function buildHumanoid(name, sp) {
   else if (rock) B.add('hips', at(new THREE.IcosahedronGeometry(b.waist * 1.2, 0), 0, 0, 0, 0, 0, 0, 1.2, 0.7, 0.9), shadeOf(sp.rock || '#8d8a86', 0.08), { flat: true });
   else {
     const wp = b.waist * W * (sp.female ? 1.06 : 1);
-    B.add('hips', at(lathe([[0.0001, -0.105], [wp * 0.62, -0.1], [wp * 1.12, -0.065], [wp * 1.27, -0.02], [wp * 1.25, 0.02], [wp * 1.12, 0.07], [wp * 1.02, 0.1], [0.0001, 0.105]], 18), 0, 0, 0, 0, 0, 0, 1, 1, 0.74), legs.pants);
+    B.add('hips', at(lathe([[0.0001, -0.105], [wp * 0.62, -0.1], [wp * 1.12, -0.065], [wp * 1.27, -0.02], [wp * 1.25, 0.02], [wp * 1.12, 0.07], [wp * 1.02, 0.1], [0.0001, 0.105]], 18), 0, 0, 0, 0, 0, 0, 1, 1, 0.74), legs.shorts || legs.pants);
     if (o.belt !== false && !robe) { B.add('hips', at(cyl(wp * 1.19, wp * 1.16, 0.045, 18), 0, 0.062, 0, 0, 0, 0, 1, 1, 0.77), o.belt || '#5a3b2a'); B.add('hips', at(rbox(0.05, 0.04, 0.02, 0.006), 0, 0.065, 0.09 * W), o.trim || '#d6b25a'); }
     if (o.pouch !== false && !robe) B.add('hips', at(rbox(0.06, 0.07, 0.05, 0.015), (sheathL ? -1 : 1) * b.waist * 1.25 * W, 0.0, 0.02), o.pouch || '#7a5236');
   }
@@ -146,7 +151,7 @@ export function buildHumanoid(name, sp) {
     B.add('fore' + s, limbP(b.armF, [[0, ar * 0.8], [0.24, ar * 0.9], [0.55, ar * 0.78], [0.86, ar * 0.62], [1, ar * 0.6]], 12, { sx: 1.06 }), sleeve);
     const bracer = (eq.arms && eq.arms.bracer) || o.bracer;
     if (bracer) B.add('fore' + s, at(cyl(ar * 0.86, ar * 1.0, b.armF * 0.5, 10), 0, -b.armF * 0.62, 0), bracer);
-    else B.add('fore' + s, at(torus(ar * 0.72, 0.014, 5, 14), 0, -b.armF * 0.86, 0, Math.PI / 2), shadeOf(sleeve, 0.12));
+    else if (!o.bareArms) B.add('fore' + s, at(torus(ar * 0.72, 0.014, 5, 14), 0, -b.armF * 0.86, 0, Math.PI / 2), shadeOf(sleeve, 0.12));
     const pd = (eq.arms && eq.arms.pauldron) || (o.pauldron && (s === 'R' || o.bothPauldrons) ? o.pauldron : null);
     if (pd) { B.add('arm' + s, at(sphere(ar * 1.75, 12, 8), 0, 0.012, 0, 0, 0, 0, 1, 0.75, 1), pd); B.add('arm' + s, at(torus(ar * 1.55, 0.012, 4, 14), 0, -ar * 0.6, 0, Math.PI / 2), lightOf(pd, 0.15)); }
     const gl = (eq.hands && eq.hands.color) || o.glove;

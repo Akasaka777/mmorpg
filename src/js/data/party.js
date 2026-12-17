@@ -49,8 +49,9 @@ export function guildRank(s) {
   for (let i = 0; i < GUILD_RANKS.length; i++) if (p >= GUILD_RANKS[i].pts) { cur = GUILD_RANKS[i]; next = GUILD_RANKS[i + 1] || null; }
   return { rank: cur.r, pts: p, next };
 }
-export const GUILD_FOUND_COST = 2000;
-export const GUILD_FOUND_RANK = 'D';
+// v0.5.2: a guild can be founded from Lv1 (any rank; the cost fits a new adventurer's purse). Before: rank D, 2,000 cr
+export const GUILD_FOUND_COST = 100;
+export const GUILD_FOUND_RANK = 'F';
 export const EMBLEM_COLORS = ['#e8c46a', '#e8505a', '#5aa0e8', '#7ad06a', '#c58bff', '#f0f0f0'];
 
 // ---- guilds (v2.2) ---------------------------------------------------------------------------------------------
