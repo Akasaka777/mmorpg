@@ -7,6 +7,7 @@ import { HAIR_COLORS, COAT_COLORS, EYE_COLORS, playerType } from '../data/cast.j
 import { WEAPON_TYPES } from '../data/items.js';
 import { renderPortrait } from '../art/portrait.js';
 import { esc } from './ui.js';
+import { morph } from './morph.js';
 
 export function drawLogo(canvas) {
   const g = canvas.getContext('2d'); const W = canvas.width, H = canvas.height; g.clearRect(0, 0, W, H);
@@ -49,7 +50,7 @@ export function showTitle(ui, { hasSave, onNew, onContinue, onSettings, onQuit }
   const sc = ui.screen;
   sc.innerHTML = `<div class="title"><div class="logo"><canvas id="logoC" width="1280" height="500"></canvas><div class="sub">― 白亜の塔、百層の頂へ ―</div></div>
     <div class="menu">${hasSave ? '<button class="btn" data-a="cont">つづきから</button>' : ''}<button class="btn ${hasSave ? 'sub' : ''}" data-a="new">はじめから</button><button class="btn sub" data-a="set">設定</button>${onQuit ? '<button class="btn sub" data-a="quit">ゲーム終了</button>' : ''}</div>
-    <div class="copy">Ars Gladii v${window.AG_VERSION || '0.5.0.0'}　© Ars Gladii Project ／ 本作はオリジナル作品です。</div></div>`;
+    <div class="copy">Ars Gladii v${window.AG_VERSION || '0.5.1.0'}　© Ars Gladii Project ／ 本作はオリジナル作品です。</div></div>`;
   sc.classList.add('on');
   drawLogo(sc.querySelector('#logoC'));
   sc.querySelectorAll('[data-a]').forEach((b) => b.onclick = () => { ui.audio.unlock(); ui.audio.play('ui_ok'); ({ cont: onContinue, new: onNew, set: onSettings, quit: onQuit })[b.dataset.a](); });
@@ -64,7 +65,7 @@ export function showCreation(ui, onDone, onBack) {
   const render = () => {
     const look = { ...app }; delete look.weapon;
     const img = renderPortrait(playerType(look, { weapon: { uid: 'pv_' + app.weapon, wtype: app.weapon, grade: 0 } }), 'create' + JSON.stringify(app), 520, { full: true, aspect: 0.7, yaw: 0.5 });
-    sc.innerHTML = `<div class="create"><div class="pv"><img src="${img}"></div><div class="opts panel"><h2>剣士の登録</h2>
+    const html = `<div class="create"><div class="pv"><img src="${img}"></div><div class="opts panel"><h2>剣士の登録</h2>
       <div class="o"><b>名前（8文字まで）</b><input type="text" id="cName" maxlength="8" value="${esc(name)}"></div>
       <div class="o"><b>武器（あとから装備で変更できます）</b><div class="sw">${Object.entries(WEAPON_TYPES).map(([k, w]) => `<span class="${app.weapon === k ? 'on' : ''}" data-k="weapon" data-v="${k}">${w.label}</span>`).join('')}</div><small class="wdesc">${WDESC[app.weapon]}</small></div>
       <div class="o"><b>体型</b><div class="sw">${[[false, '少年'], [true, '少女']].map(([v, l]) => `<span class="${app.female === v ? 'on' : ''}" data-k="female" data-v="${v}">${l}</span>`).join('')}</div></div>
@@ -73,6 +74,7 @@ export function showCreation(ui, onDone, onBack) {
       <div class="o"><b>瞳の色</b><div class="sw">${EYE_COLORS.map((c) => `<span class="${app.eyes === c ? 'on' : ''}" data-k="eyes" data-v="${c}" style="background:${c}"></span>`).join('')}</div></div>
       <div class="o"><b>コートの色</b><div class="sw">${COAT_COLORS.map((c) => `<span class="${app.coat === c.c ? 'on' : ''}" data-k="coat" data-v="${c.c}" style="background:${c.c};color:${c.c === '#e8ecf2' ? '#000' : '#fff'};min-width:calc(var(--u)*56)">${c.name}</span>`).join('')}</div></div>
       <div style="display:flex;gap:12px;justify-content:flex-end;margin-top:18px"><button class="btn sub" id="cBack">戻る</button><button class="btn" id="cGo">この姿で塔へ</button></div></div></div>`;
+    if (sc.querySelector('.create')) morph(sc, html); else sc.innerHTML = html; // (re-render in place: no flicker)
     sc.querySelectorAll('[data-k]').forEach((s) => s.onclick = () => { let v = s.dataset.v; if (v === 'true') v = true; if (v === 'false') v = false; app[s.dataset.k] = v; name = sc.querySelector('#cName').value || name; ui.audio.play('ui_ok', { vol: 0.4 }); render(); });
     sc.querySelector('#cName').oninput = (e) => { name = e.target.value; };
     sc.querySelector('#cBack').onclick = () => { ui.audio.play('ui_close'); onBack(); };

@@ -46,6 +46,9 @@ export const ITEMS = {
   gem: { name: '輝石', type: 'mat', tier: 0, rare: true, price: 150, icon: 'gem', color: '#ff7ad0', desc: '強化値+5以上に必要な希少な石。強敵が落とす。' },
   memory: { name: '記憶の欠片', type: 'key', price: 0, icon: 'gem', color: '#d9b24c', desc: '塔の守護者が遺した光。誰かの記憶が宿っている。' },
 };
+// v0.5.1: the item belt holds recovery and buff items (switched in battle with the next / prev keys, used with the use key)
+export const BELT_TYPES = ['potion', 'buff'];
+export const BELT_MAX = 8;
 export const MAT_BY_TIER = { 1: ['jelly', 'fur', 'fang'], 2: ['iron', 'wing', 'core'], 3: ['bone', 'ecto', 'steel'], 4: ['star'], 5: ['scale'], 6: ['aether'], 7: ['mist_fur', 'frost_plume', 'frost_scale', 'silver_core', 'snow_jelly'] };
 export const F50_MATS = MAT_BY_TIER[7];
 export function tierOfFloor(f) { return f <= 1 ? 1 : f <= 2 ? 2 : f <= 3 ? 3 : f <= 30 ? 4 : f <= 65 ? 5 : 6; }
@@ -224,12 +227,12 @@ export function gearMain(item) {
   return { atk: item.atk ? Math.round(item.atk * k) : 0, def: item.def ? Math.round(item.def * k) : 0, hp: item.hp ? Math.round(item.hp * k) : 0 };
 }
 // one upgrade (v5): +1, and 1..10 points go to random parameters (weapons: 5, armour: 3). Sturdiness also mends the item.
+// one upgrade: 1-10 points, all of them into ONE parameter picked at random (v0.5.1; v5 spread them over several)
 export function applyUpgrade(item, rnd = Math.random) {
-  const ids = upIdsOf(item), n = 1 + Math.floor(rnd() * 10) % 10, gains = {};
-  item.plus = (item.plus || 0) + 1; item.up = item.up || {};
-  for (let i = 0; i < n; i++) { const id = ids[Math.floor(rnd() * ids.length) % ids.length]; gains[id] = (gains[id] || 0) + 1; item.up[id] = (item.up[id] || 0) + 1; }
-  if (gains.sturdy) { item.dur = maxDurOf(item); item.warned = 0; }
-  return { n, gains };
+  const ids = upIdsOf(item), n = 1 + Math.floor(rnd() * 10) % 10, id = ids[Math.floor(rnd() * ids.length) % ids.length];
+  item.plus = (item.plus || 0) + 1; item.up = item.up || {}; item.up[id] = (item.up[id] || 0) + n;
+  if (id === 'sturdy') { item.dur = maxDurOf(item); item.warned = 0; }
+  return { n, id, gains: { [id]: n } };
 }
 export function repairCost(item) { const miss = Math.max(0, maxDurOf(item) - (item.dur ?? maxDurOf(item))); return Math.ceil(miss * (0.15 + gearFloor(item.floor || 1) * 0.04) * (0.9 + (item.iv || 50) * 0.004)); }
 export function upgradeCost(item) {

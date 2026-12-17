@@ -1,11 +1,11 @@
-// Player controller: movement, jump (Space), dodge (Shift), weapon-specific combos, guard/parry,
-// four selectable sword skills (keys 1-4), potions.
+// Player controller: movement, jump, dodge, dash, weapon-specific combos, guard/parry, four selectable sword skills,
+// the item belt (recovery / buff items: switch and use). Keys come from the rebindable actions (core/input.js).
 import * as THREE from 'three';
 import { Actor } from './actor.js';
 import { playerType } from '../data/cast.js';
 import { computeStats, equippedItem, STA } from './stats.js';
 import { SKILL_BY_ID, artUsable, artBlockReason } from '../data/skills.js';
-import { ITEMS, WEAPON_TYPES, SLOTS, maxDurOf, addProf, profStage, PROF_XP, AFFIXES } from '../data/items.js';
+import { ITEMS, WEAPON_TYPES, SLOTS, maxDurOf, addProf, profStage, PROF_XP, AFFIXES, BELT_TYPES, BELT_MAX } from '../data/items.js';
 import { clamp, wrapAngle, rand, damp } from '../core/util.js';
 import { afterimage3D } from '../model/fx3d.js';
 import { Projectile } from './enemy.js';
@@ -23,7 +23,8 @@ const DODGE = {
 };
 const dodgeSpeed = (P, x) => (x < P.a ? 0.3 + 0.7 * (x / P.a) : x < P.b ? 1 : Math.pow(Math.max(0, 1 - (x - P.b) / (1 - P.b)), 1.5));
 const PROF_TRAIL = [0xbfe8ff, 0x9ef0a0, 0x8fd0ff, 0xd59bff, 0xffd36b]; // the slash trail takes the weapon's proficiency colour (v5)
-const TIRED_AT = 0.3; // v5: at 0 stamina the player stops until 30% is back
+const TIRED_AT = 0.3; // out of stamina until 30% is back
+const TIRED_MOVE = 0.4, TIRED_ATK = 0.5; // v0.5.1: out of stamina = moving at 40% and swinging at half speed (no dodge / jump / dash / skills)
 const SKILL_ANIM = { thrust: 'arts_thrust', spin: 'arts_spin', flurry: 'arts_flurry', smash: 'arts_smash', cross: 'arts_cross', twin: 'arts_twin', breaker: 'slash4', iai: 'arts_iai', meteor: 'arts_meteor', shadow: 'slash1', bash: 'arts_bash', fortress: 'guard_hold', warcry: 'victory', wave: 'slash1', nova: 'arts_smash', cyclone: 'arts_spin', ultimate: 'arts_flurry' };
 
 export class Player extends Actor {
@@ -50,19 +51,21 @@ export class Player extends Actor {
     this.sta = Math.max(0, this.sta - n * (this.stats.staCost || 1)); this.staDelay = Math.max(this.staDelay, delay); // heavy armour: everything costs more
     if (this.sta <= 0) this.exhaust();
   }
-  // v5: out of stamina -> no moving, swinging, dodging, guarding or jumping until 30% has come back
+  // out of stamina -> until 30% has come back: slow steps and slow swings, no dodging, jumping, dashing or sword skills
   exhaust() {
     if (this.exhausted || this.game.godMode) return;
     this.exhausted = true; this.sprinting = false; this.staDelay = Math.max(this.staDelay, 0.5);
-    if (!this.save.flags.staHint5) { this.save.flags.staHint5 = true; this.game.ui.toast('スタミナ切れ！ 30%回復するまで動けない', 'warn'); }
+    this.game.popText(this, 'スタミナ切れ', 'hurt'); this.game.audio.play('deny', { vol: 0.4, rate: 0.8 });
+    if (this.stats.over > 0 && !this.save.flags.staHintOver) { this.save.flags.staHintOver = true; this.game.ui.toast('重量超過中はスタミナが回復しない！ 装備を軽くしよう', 'warn'); }
+    else if (!this.save.flags.staHint51) { this.save.flags.staHint51 = true; this.game.ui.toast('スタミナ切れ！ 30%回復するまで動きと攻撃が大きく鈍る', 'warn'); }
   }
   staDeny() { this.staFlash = 0.45; this.game.audio.play('deny', { vol: 0.35 }); }
   updateStamina(dt) {
     const S = this.stats; this.staDelay = Math.max(0, this.staDelay - dt); this.staFlash = Math.max(0, this.staFlash - dt);
-    // overloaded (gear heavier than the strength): no recovery, stamina keeps draining
-    // (out of breath, the body recovers even when overloaded: the drain waits until the player can move again)
+    // overloaded (gear heavier than the strength): stamina keeps draining and never comes back, not even when it has
+    // run out, until the load is lightened (v0.5.1)
     if (this.game.godMode) { this.exhausted = false; if (this.sta < S.maxSta) this.sta = Math.min(S.maxSta, this.sta + S.staRegen * dt); return; }
-    if (S.staDrain > 0 && !this.exhausted) { this.sta = Math.max(0, this.sta - S.staDrain * dt); if (this.sta <= 0) this.exhaust(); }
+    if (S.staDrain > 0) { if (this.sta > 0) { this.sta = Math.max(0, this.sta - S.staDrain * dt); if (this.sta <= 0) this.exhaust(); } }
     else if (this.staDelay <= 0 && !this.sprinting && this.sta < S.maxSta) this.sta = Math.min(S.maxSta, this.sta + S.staRegen * (this.state === 'guard' ? 0.35 : 1) * dt);
     if (this.exhausted && this.sta >= S.maxSta * TIRED_AT) this.exhausted = false;
   }
@@ -103,10 +106,11 @@ export class Player extends Actor {
     this.moveDir = has ? [wx, wz] : [0, 0];
     const I = input && input.enabled ? input : null; this._input = input;
     const atkPressed = I && I.mouse.leftPressed, guardHeld = I && I.mouse.right;
-    const dodgePressed = I && I.hit('shiftleft', 'shiftright'), jumpPressed = I && I.hit('space'), shiftHeld = I && I.down('shiftleft', 'shiftright');
+    const dodgePressed = I && I.act('dodge'), jumpPressed = I && I.act('jump'), dashHeld = I && I.held('dash');
     let targetSpeed = 0, allowTurn = true;
-    if (this.exhausted && !g.godMode && !this.airborne && (this.state === 'move' || this.state === 'guard' || this.state === 'draw')) this.startTired();
-    const tired = this.exhausted && !g.godMode;
+    if (this.state === 'tired') this.state = 'move';
+    const tired = this.exhausted && !g.godMode, slow = tired ? TIRED_MOVE : 1;
+    if (I) this.beltKeys(I);
     switch (this.state) {
       case 'move': case 'draw': {
         // a victory pose (after a duel or a boss) ends as soon as the player moves
@@ -115,19 +119,22 @@ export class Player extends Actor {
         if ((has || guardHeld) && this.anim.act.cur && this.anim.act.cur.name.startsWith('dodge')) this.anim.fade(0.12);
         const drawing = this.state === 'draw';
         if (drawing && !this.anim.drawing) { this.state = 'move'; this.runPending(); break; } // the draw finished (or was cut short)
-        if (tired) { targetSpeed = has && this.airborne ? S.moveSpeed * 0.9 : 0; break; } // (in the air: drifting down, then the knees give)
         if (atkPressed) { if (this.needDraw()) this.startDraw({ kind: 'attack' }); else this.startAttack(this.comboWindow > 0 ? this.combo : 0); break; }
         if (dodgePressed) { this.pendAct = null; if (this.startDodge()) break; }
         if (jumpPressed && !this.airborne) { if (this.canSpend(STA.jump)) { this.useSta(STA.jump); this.jump(); } else this.staDeny(); }
         if (guardHeld && !this.airborne) { if (this.needDraw()) this.startDraw({ kind: 'guard' }); else { this.state = 'guard'; break; } }
         const sk = I && this.skillKey(I); if (sk) { if (this.needDraw()) this.startDraw({ kind: 'skill', s: sk }); else { this.startSkill(sk); break; } }
-        if (!drawing && I && I.hit('keyq')) { this.drinkBest(); break; }
+        if (!drawing && I && I.act('itemUse')) { if (this.useBelt()) break; }
         // put the weapon away after 5 s without attacking (each weapon type has its own motion; the legs keep walking)
         if (!drawing && this.calmT > 5 && this.anim.canSheathe && this.anim.armed && !this.anim.acting && !this.airborne) this.anim.sheathe();
-        // sprint: keep Shift held after a dodge (stamina drains; half as fast inside the country)
-        if (this.sprinting && (!shiftHeld || !has || this.exhausted || drawing)) this.sprinting = false;
+        // dash: hold the dash key while moving (stamina drains; half as fast inside the country)
+        if (dashHeld && has && !drawing && !this.sprinting && !tired && this.canSpend(1)) this.sprinting = true;
+        if (this.sprinting && (!dashHeld || !has || this.exhausted || drawing)) this.sprinting = false;
         if (this.sprinting) this.useSta(STA.sprint * (g.inTownNow() ? 0.5 : 1) * dt, 0.5);
-        targetSpeed = has ? S.moveSpeed * (this.sprinting ? SPRINT : this.airborne ? 0.9 : 1) : 0;
+        targetSpeed = has ? S.moveSpeed * (this.sprinting ? SPRINT : this.airborne ? 0.9 : 1) * slow : 0;
+        // out of breath and standing still: bent over the knees (any step or swing ends the pose)
+        const pant = tired && !has && !this.airborne && !drawing, cur = this.anim.act.cur;
+        if (pant && !cur) this.anim.play('tired'); else if (!pant && cur && cur.name === 'tired') this.anim.fade(0.15);
         break;
       }
       case 'guard': {
@@ -136,7 +143,7 @@ export class Player extends Actor {
         if (!guardHeld && this.parryT <= 0 && !(this.anim.act.cur && this.anim.act.cur.name === 'parry')) { this.state = 'move'; break; }
         if (atkPressed && this.parryCd <= 0) { this.parryT = S.parryWin; this.parryCd = 0.55; this.anim.play('parry', { speed: 1 }); g.audio.play('swing', { vol: 0.5, rate: 1.3 }); }
         if (dodgePressed) { this.startDodge(); break; }
-        targetSpeed = has ? S.moveSpeed * 0.38 : 0;
+        targetSpeed = has ? S.moveSpeed * 0.38 * slow : 0;
         break;
       }
       case 'attack': case 'skill': {
@@ -148,7 +155,7 @@ export class Player extends Actor {
           const step = STEP[this.stepAnim] || STEP.slash1;
           if (u < 0.5) { const sp = step.lunge / (c.dur * 0.5); this.moveBy(this.dirX() * sp * dt, this.dirZ() * sp * dt); }
           if (u < 0.3 && has) this.turnTo(Math.atan2(wx, wz), 6, dt);
-          if (u > 0.58 && this.queued && this.combo + 1 < S.combo && !tired) { this.startAttack(this.combo + 1); break; }
+          if (u > 0.58 && this.queued && this.combo + 1 < S.combo) { this.startAttack(this.combo + 1); break; }
           if (u > 0.5 && dodgePressed) { this.startDodge(); break; }
           if (u > 0.6 && guardHeld) { this.state = 'guard'; break; } // the swing's tail blends into the guard
           if (u > 0.6 && !tired) { const sk = I && this.skillKey(I); if (sk) { this.startSkill(sk); break; } }
@@ -165,12 +172,11 @@ export class Player extends Actor {
         // dust where the foot pushes off and where the leading foot lands and brakes
         if (!this.airborne && x0 < 0.12 && x >= 0.12) g.fx.dust(new THREE.Vector3(this.x - this.dodgeDir[0] * 0.3, this.y + 0.05, this.z - this.dodgeDir[1] * 0.3), 3, g.area && g.area.theme ? g.area.theme.path : '#d8ccb0');
         if (!this.airborne && x0 < P.land && x >= P.land) { g.fx.dust(new THREE.Vector3(this.x + this.dodgeDir[0] * 0.3, this.y + 0.05, this.z + this.dodgeDir[1] * 0.3), 5, g.area && g.area.theme ? g.area.theme.path : '#d8ccb0'); g.audio.play('step', { vol: 0.3, rate: 0.85 }); }
-        if (x >= 1) { this.state = 'move'; this.sprinting = !!(shiftHeld && has && !this.exhausted); if (this.sprinting) this.anim.fade(0.1); }
+        if (x >= 1) { this.state = 'move'; this.sprinting = !!(dashHeld && has && !this.exhausted); if (this.sprinting) this.anim.fade(0.1); }
         allowTurn = false; break;
       }
-      case 'drink': { targetSpeed = has ? S.moveSpeed * 0.45 : 0; if (!this.anim.act.cur) this.state = 'move'; break; }
-      case 'hurt': { this.hurtT -= dt; if (this.hurtT <= 0) this.state = guardHeld && !tired ? 'guard' : 'move'; allowTurn = false; break; }
-      case 'tired': { allowTurn = false; if (!tired) { this.state = 'move'; this.anim.stop(); } break; } // bent over, catching breath
+      case 'drink': { targetSpeed = has ? S.moveSpeed * 0.45 * slow : 0; if (!this.anim.act.cur) this.state = 'move'; break; }
+      case 'hurt': { this.hurtT -= dt; if (this.hurtT <= 0) this.state = guardHeld ? 'guard' : 'move'; allowTurn = false; break; }
     }
     if (this.state !== 'move') this.sprinting = false;
     const tvx = this.moveDir[0] * targetSpeed, tvz = this.moveDir[1] * targetSpeed;
@@ -186,8 +192,8 @@ export class Player extends Actor {
   }
   jump() { this.vy = 7.4; this.lift = 0.01; this.game.audio.play('dodge', { vol: 0.5, rate: 1.3 }); this.game.fx.dust(new THREE.Vector3(this.x, this.y + 0.05, this.z), 4); }
   skillKey(I) {
-    const keys = ['digit1', 'digit2', 'digit3', 'digit4'];
-    for (let i = 0; i < 4; i++) if (I.hit(keys[i])) {
+    if (this.exhausted && !this.game.godMode) { for (let i = 1; i <= 4; i++) if (I.act('skill' + i)) { this.staDeny(); break; } return null; } // sword skills need stamina
+    for (let i = 0; i < 4; i++) if (I.act('skill' + (i + 1))) {
       const s = this.skillSlot(i);
       if (!s) { this.game.ui.toast('スキルセットが空です（メニュー → Skills でセット）', 'warn'); return null; }
       if (!artUsable(s, this.stats.wtype, this.stats.hasShield)) { this.game.ui.toast(`《${s.name.replace(/《.*》/, '')}》は発動できません：${artBlockReason(s, this.stats.wtype, this.stats.hasShield)}`, 'warn'); this.game.audio.play('deny'); return null; }
@@ -218,22 +224,17 @@ export class Player extends Actor {
     else if (p.kind === 'skill' && this.skillReady(p.s)) this.startSkill(p.s);
   }
   startAttack(i) {
-    if (this.exhausted && !this.game.godMode) { this.staDeny(); if (this.state !== 'tired') this.state = 'move'; return; } // v5: no swing without stamina
     this.calmT = 0;
-    const S = this.stats; const wt = WEAPON_TYPES[S.wtype] || WEAPON_TYPES.sword;
+    const S = this.stats, tired = this.exhausted && !this.game.godMode; // out of stamina: the swing still comes, at half speed
+    const wt = WEAPON_TYPES[S.wtype] || WEAPON_TYPES.sword;
     const anim = wt.combo[i] || 'slash1'; const step = STEP[anim];
     this.swingId = (this.swingId || 0) + 1; this.state = 'attack'; this.stateWas = 'attack'; this.combo = i; this.queued = false; this.hitSet.clear(); this.stepAnim = anim;
     this.autoAim(S.range + 2.8);
     const air = this.airborne;
     this.useSta(S.atkSta, 0.6); // swings cost a little stamina (but are never refused)
     const fin = i === 3 ? 1 + (S.finisher || 0) : 1;
-    this.anim.play(anim, { speed: S.aspd, onEvent: (ev) => { if (ev === 'hit') this.meleeHit({ mul: step.mul * fin * (air ? 1.2 : 1), knock: step.knock, poise: step.poise, stop: step.stop, aoe: step.aoe }); } });
+    this.anim.play(anim, { speed: S.aspd * (tired ? TIRED_ATK : 1), onEvent: (ev) => { if (ev === 'hit') this.meleeHit({ mul: step.mul * fin * (air ? 1.2 : 1), knock: step.knock, poise: step.poise, stop: step.stop, aoe: step.aoe }); } });
     this.game.audio.play(i >= 2 || S.wtype === 'great' ? 'swing_heavy' : 'swing', { rate: rand(0.95, 1.1) * Math.min(1.25, S.aspd) });
-  }
-  startTired() {
-    this.state = 'tired'; this.sprinting = false; this.pendAct = null; this.queued = false; this.parryT = 0;
-    if (!this.anim.play('tired')) this.anim.stop();
-    this.game.popText(this, 'スタミナ切れ', 'hurt'); this.game.audio.play('deny', { vol: 0.4, rate: 0.8 });
   }
   // v5: weapon proficiency, from battle only: every blow that lands, more for the kill (elites and bosses much more)
   gainProf(e) {
@@ -263,7 +264,7 @@ export class Player extends Actor {
     return true;
   }
   startSkill(s) {
-    if (this.exhausted && !this.game.godMode) { this.staDeny(); if (this.state !== 'tired') this.state = 'move'; return; }
+    if (this.exhausted && !this.game.godMode) { this.staDeny(); this.state = 'move'; return; } // sword skills need stamina
     this.calmT = 0;
     const g = this.game; this.swingId = (this.swingId || 0) + 1; this.state = 'skill'; this.stateWas = 'skill'; this.skill = s; this.cd[s.id] = s.cd * (1 - this.stats.cdr); this.hitSet.clear();
     const S = this.stats;
@@ -376,6 +377,29 @@ export class Player extends Actor {
   wearArmor(guarded) {
     if (guarded) { const sh = this.stats.shield; if (sh) this.wear(sh, 1); else { const w = equippedItem(this.save, 'weapon'); if (w) this.wear(w, 1); } return; }
     for (const slot of ['head', 'body', 'arms', 'hands', 'legs']) { const it = equippedItem(this.save, slot); if (it) this.wear(it, 1); }
+  }
+  // ---- item belt (v0.5.1): recovery / buff items set in the Items menu; switch with next / prev, use with the use key
+  belt() {
+    const s = this.save; if (!Array.isArray(s.belt)) s.belt = [];
+    s.belt = s.belt.filter((id) => ITEMS[id] && BELT_TYPES.includes(ITEMS[id].type)).slice(0, BELT_MAX);
+    if (!(s.beltI >= 0) || s.beltI >= s.belt.length) s.beltI = 0;
+    return s.belt;
+  }
+  beltItem() { const b = this.belt(); return b.length ? b[this.save.beltI] : null; }
+  beltKeys(I) {
+    const n = I.act('itemNext') ? 1 : I.act('itemPrev') ? -1 : 0; if (!n) return;
+    const b = this.belt(); if (b.length < 2) { if (!b.length) this.game.ui.toast('アイテムベルトが空です（メニュー → Items でセット）', 'warn'); this.game.audio.play('deny', { vol: 0.3 }); return; }
+    this.save.beltI = (this.save.beltI + n + b.length) % b.length; this.game.audio.play('ui_ok', { vol: 0.25, rate: n > 0 ? 1.2 : 1.05 });
+    this.game.ui.beltSwitched(this.beltItem(), n);
+  }
+  useBelt() {
+    const id = this.beltItem(), g = this.game;
+    if (!id) { g.ui.toast('アイテムベルトが空です（メニュー → Items でセット）', 'warn'); g.audio.play('deny'); return false; }
+    const it = ITEMS[id];
+    if (!(this.save.inv[id] > 0)) { g.ui.toast(`${it.name}を持っていない`, 'warn'); g.audio.play('deny'); return false; }
+    if (it.type === 'potion') { if (this.hp >= this.stats.maxHp) { g.ui.toast('HPは満タンです'); return false; } return this.drink(id); }
+    if (it.type === 'buff') { if (this.state !== 'move' && this.state !== 'guard') return false; this.useBuff(id); g.ui.toast(`${it.name}を使った`); g.popText(this, it.name, 'parry', 0.3); return true; }
+    return false;
   }
   drinkBest() {
     const inv = this.save.inv; const miss = this.stats.maxHp - this.hp;

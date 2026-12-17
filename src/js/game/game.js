@@ -78,7 +78,7 @@ export class Game {
     this.applySettings(settings);
   }
   get godMode() { return this.devFlag('god'); }
-  applySettings(s) { this.settings = s; this.cam.sens = s.sens; this.cam.invertY = s.invertY; this.cam.shakeScale = s.shake === 'off' ? 0 : s.shake === 'low' ? 0.5 : 1; }
+  applySettings(s) { this.settings = s; this.input.setBinds(s.keys); this.cam.sens = s.sens; this.cam.invertY = s.invertY; this.cam.shakeScale = s.shake === 'off' ? 0 : s.shake === 'low' ? 0.5 : 1; }
   // ======================================================================= lifecycle
   async start(save, isNew) {
     this.save = save; this.running = true;
@@ -967,8 +967,8 @@ export class Game {
     this.stepScene(dt);
     // interaction prompt
     const it = (!paused && !this.cutscene) ? this.findInteract() : null; this.interactTarget = it;
-    this.ui.prompt(it ? `<b>F</b> ${it.prompt}<span>${it.label}</span>` : null);
-    if (it && I.hit('keyf')) this.interact(it);
+    this.ui.prompt(it ? `<b>${I.label('interact')}</b> ${it.prompt}<span>${it.label}</span>` : null);
+    if (it && I.act('interact')) this.interact(it);
     // battle result popup after 1.5s without hitting a new enemy
     if (this.pending && this.time - this.lastPlayerHit > 1.5) { this.ui.result(this.pending); this.pending = null; this.questCheckCollect(); this.ui.refreshQuest(); }
     // fx, shadows, camera
@@ -995,6 +995,7 @@ export class Game {
     // autosave in town
     this.autosaveT += dt; if (this.autosaveT > 45 && this.inTownNow()) { this.autosaveT = 0; this.saveGame(); }
     if (I.hitAny('escape') && !this.cutscene) this.ui.toggleMenu();
+    else if (I.actAny('map') && !this.cutscene) { const M = this.ui.menus; if (M.pop === 'map' && this.ui.modal.classList.contains('on')) M.close(); else if (!this.ui.modalOpen()) M.openPopup('map', true); }
     this.ui.updateHud(this);
     if (this.devFlag('info')) { this._fpsN = (this._fpsN || 0) + 1; this._fpsT = (this._fpsT || 0) + dt; if (this._fpsT > 0.5) { this._fps = Math.round(this._fpsN / this._fpsT); this._fpsN = 0; this._fpsT = 0; } const ri = this.R.renderer.info.render; this.ui.devInfo(`FPS ${this._fps || '-'}　draw ${ri.calls}　tri ${Math.round(ri.triangles / 1000)}k\nx ${p.x.toFixed(1)}　z ${p.z.toFixed(1)}　y ${p.y.toFixed(1)}${this.inTower ? '　迷宮楼 ' + (this.towerK + 1) + '階' : ''}\n敵 ${this.enemies.filter((e) => !e.dead).length}　ゾーン稼働 ${(this.zones || []).filter((z) => z.active).length}/${(this.zones || []).length}`); } else this.ui.devInfo(null);
   }
@@ -1117,7 +1118,13 @@ export class Game {
     const lab = this.area.lab;
     if (lab) { lab.animDoor(lab.gate, dt); lab.animDoor(lab.bossDoor, dt); const bm = lab.bossDoor.barrier.material; if (bm.opacity > 0) bm.opacity = 0.45 + Math.sin(t * 3) * 0.12; }
     if (this.area.exit && this.area.exit.beam) this.area.exit.beam.material.opacity = 0.13 + Math.sin(t * 1.4) * 0.04;
-    if (this.area.sealMesh && this.area.seal.visible) { this.area.sealMesh.rotation.z = t * 0.35; this.area.sealMesh.material.opacity = 0.75 + Math.sin(t * 2.2) * 0.2; }
+    if (this.area.sealMesh && this.area.seal.visible) {
+      // the camera between the circle and the gate (backing away from it) looked out through the additive circle and the
+      // whole view turned pink: fade the circle out as the camera gets behind it (v0.5.1)
+      const S = this.area.sealMesh, sp = lab.sealPos, T = this.area.tower, cp = this.cam.camera.position;
+      const behind = Math.hypot(cp.x - sp[0], cp.z - sp[1]) < 7 ? clamp(Math.hypot(sp[0] - T[0], sp[1] - T[1]) + 1 - Math.hypot(cp.x - T[0], cp.z - T[1]), 0, 1) : 0;
+      S.rotation.z = t * 0.35; S.material.opacity = (0.75 + Math.sin(t * 2.2) * 0.2) * (1 - behind);
+    }
     if (this.stairs) { this.stairs.portal.rotation.z = t * 0.8; this.stairs.beam.material.opacity = 0.22 + Math.sin(t * 2.2) * 0.06; }
     for (const b of this.beacons) if (b.lit) b.fire.scale.setScalar(1.7 + Math.sin(t * 11 + b.pos[0]) * 0.2);
   }

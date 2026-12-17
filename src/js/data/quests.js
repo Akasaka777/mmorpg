@@ -14,7 +14,7 @@ export const QUESTS = {
   s2_2: { floor: 2, title: '良質な鉄を求む', giver: 'garrd', desc: '鉄鉱石を4つガルドに届ける。', obj: { type: 'collect', item: 'iron', n: 4 }, reward: { exp: 260, cr: 400, items: { gem: 1 } } },
   s2_3: { floor: 2, title: '動く岩', giver: 'board', desc: 'ストーンゴーレムを3体破壊せよ。', obj: { type: 'kill', targets: ['golem_small'], n: 3 }, reward: { exp: 360, cr: 520, items: { core: 2 } } },
   m3_1: { floor: 3, main: true, title: '霧の向こうへ', desc: '墓所から溢れたスケルトン兵を6体倒す。', obj: { type: 'kill', targets: ['skeleton'], n: 6 }, reward: { exp: 1100, cr: 1200, items: { potion_m: 2 } }, next: 'm3_2' },
-  m3_2: { floor: 3, main: true, title: '灯火を掲げよ', desc: '森に点在する3つの古い篝火に火を灯し、古城への道を照らす。', obj: { type: 'beacon', n: 3 }, reward: { exp: 1200, cr: 1500, items: { gem: 1 } }, next: 'm3_3', hint: '篝火はミニマップの◆印。近づいてFキー。' },
+  m3_2: { floor: 3, main: true, title: '灯火を掲げよ', desc: '森に点在する3つの古い篝火に火を灯し、古城への道を照らす。', obj: { type: 'beacon', n: 3 }, reward: { exp: 1200, cr: 1500, items: { gem: 1 } }, next: 'm3_3', hint: '篝火はミニマップの◆印。近づいて「調べる」（初期設定はFキー）。' },
   m3_3: { floor: 3, main: true, title: '霧城の守護者', desc: '霧の森に隠れた迷宮楼を探し、最上階の《亡霊騎士王ヴァルガ》を討て。', obj: { type: 'boss', floor: 3 }, reward: { exp: 2000, cr: 3000 }, next: null },
   s3_1: { floor: 3, title: '迷い火の浄化', giver: 'board', desc: 'ウィスプを6体鎮めてほしい。', obj: { type: 'kill', targets: ['wisp', 'wisp_dark'], n: 6 }, reward: { exp: 900, cr: 900, items: { ecto: 2 } } },
   s3_2: { floor: 3, title: '彷徨う近衛騎士', giver: 'board', desc: '古城の外郭を彷徨う近衛騎士を眠らせてほしい。', obj: { type: 'elite', floor: 3 }, reward: { exp: 1500, cr: 1600, items: { gem: 2 } } },

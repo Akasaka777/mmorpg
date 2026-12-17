@@ -3,7 +3,8 @@
 // Clicking an icon opens a context list beside it; each entry opens its own popup window.
 // Also hosts the town services (guild, blacksmith, shop, inn, travel gate) and small choice dialogs.
 // Every change applies to the real player stats immediately.
-import { ITEMS, WEAPON_TYPES, WTYPE_IDS, AFFIXES, SLOTS, SLOT_LABEL, gearMain, upgradeCost, MAX_PLUS, genEquipment, MAT_BY_TIER, gearWeight, maxDurOf, UP_DEFS, applyUpgrade, repairCost, gradeOf, upIdsOf, upDesc, addProf, profNext, PROF_MAX, PROF_EFFECT_LV, MAX_EFFECTS } from '../data/items.js';
+import { ITEMS, WEAPON_TYPES, WTYPE_IDS, AFFIXES, SLOTS, SLOT_LABEL, gearMain, upgradeCost, MAX_PLUS, genEquipment, MAT_BY_TIER, gearWeight, maxDurOf, UP_DEFS, applyUpgrade, repairCost, gradeOf, upIdsOf, upDesc, addProf, profNext, PROF_MAX, PROF_EFFECT_LV, MAX_EFFECTS, BELT_TYPES, BELT_MAX } from '../data/items.js';
+import { ACTIONS, DEFAULT_BINDS, RESERVED_KEYS, keyLabel } from '../core/input.js';
 import { SKILLS, ARTS, BRANCHES, BRANCH_BY_ID, TREES, TREE_BY_ID, WT_LABEL, SKILL_BY_ID, skillsOfTree, treeLayout, rootOf, rankOf, baseSkills, reqMet, artUsable, artBlockReason } from '../data/skills.js';
 import { STAT_DEFS, STAT_CAP, computeStats, expToNext, MAX_LEVEL, equippedItem, canLearn } from '../game/stats.js';
 import { QUESTS } from '../data/quests.js';
@@ -16,6 +17,7 @@ import { renderPortrait } from '../art/portrait.js';
 import { playerType, gearKey, getType } from '../data/cast.js';
 import { RNG, fmt, clamp } from '../core/util.js';
 import { esc } from './ui.js';
+import { morph } from './morph.js';
 import { exportSaveText, importSaveText, deleteSave } from '../game/game.js';
 
 const $ = (s, el = document) => el.querySelector(s);
@@ -78,7 +80,8 @@ export class Menus {
   }
   close() {
     if (this._tvOff) this._tvOff();
-    this.el.classList.remove('on', 'ring'); this.el.innerHTML = ''; this.ui.audio.play('ui_close', { vol: 0.4 });
+    this.cancelKeyWait(); this._frameT = null;
+    this.el.classList.remove('on', 'ring', 'top'); this.el.innerHTML = ''; this.ui.audio.play('ui_close', { vol: 0.4 });
     if (this.game) this.game.input.enabled = true;
     this.mode = null; this.pop = null; this.group = null;
     if (this._choiceRes) { const r = this._choiceRes; this._choiceRes = null; r(-1); }
@@ -88,11 +91,14 @@ export class Menus {
     if (this.mode === 'ring') { if (this.pop) return this.closePopup(); if (this.group) return this.hideCtx(); return this.close(); }
     return this.close();
   }
-  frame(title, tabs, cur, body, onTab) {
-    this.el.classList.remove('ring');
-    this.el.innerHTML = `<div class="win panel"><div class="head"><h2>${esc(title)}</h2>${tabs.map(([k, l]) => `<div class="tab ${k === cur ? 'on' : ''}" data-tab="${k}">${l}</div>`).join('')}<button class="btn small sub x" data-close>閉じる (Esc)</button></div><div class="body">${body}</div></div>`;
+  // a window with tabs; re-rendering the same window patches it in place (no flicker, scroll positions kept)
+  frame(title, tabs, cur, body, onTab, cls = '') {
+    const html = `<div class="win panel ${cls}"><div class="head"><h2>${esc(title)}</h2>${tabs.map(([k, l]) => `<div class="tab ${k === cur ? 'on' : ''}" data-tab="${k}">${l}</div>`).join('')}<button class="btn small sub x" data-close>閉じる (Esc)</button></div><div class="body">${body}</div></div>`;
+    const same = this.el.classList.contains('on') && !this.el.classList.contains('ring') && this._frameT === title && $('.win', this.el);
+    this.el.classList.remove('ring'); this._frameT = title;
+    if (same) morph(this.el, html); else this.el.innerHTML = html;
     this.el.classList.add('on');
-    this.el.querySelectorAll('[data-tab]').forEach((t) => t.onclick = () => { this.ui.audio.play('ui_ok', { vol: 0.3 }); onTab(t.dataset.tab); });
+    this.el.querySelectorAll('[data-tab]').forEach((t) => t.onclick = () => { this.ui.audio.play('ui_ok', { vol: 0.3 }); const was = t.dataset.tab !== cur; onTab(t.dataset.tab); const b = $('.win > .body', this.el); if (was && b) b.scrollTop = 0; });
     this.el.querySelector('[data-close]').onclick = () => this.close();
     this.game.input.exitLock();
   }
@@ -174,13 +180,14 @@ export class Menus {
     if (id === 'message') { this.ui.unread = 0; this.el.querySelectorAll('.badge, .rctx .ci em').forEach((b) => b.remove()); }
     this.layout(); this.renderPopup(true);
   }
-  render() { this.renderPopup(false); }
+  render() { if (this.mode === 'title_set') return this.openTitleSettings(this._titleClose); this.renderPopup(false); }
   renderPopup(anim) {
     const id = this.pop; const host = $('#rPop', this.el); if (!host || !id) return;
-    const scroll = host.querySelector('.body') ? host.querySelector('.body').scrollTop : 0;
     const P = this['pop_' + id]();
-    host.innerHTML = `<div class="win panel pop ${anim ? 'anim' : ''} ${P.cls || ''}"><div class="head"><h2>${P.title}</h2>${(P.tabs || []).map(([k, l]) => `<div class="tab ${k === P.cur ? 'on' : ''}" data-ptab="${k}">${l}</div>`).join('')}<button class="btn small sub x" data-close>✕</button></div><div class="body">${P.body}</div></div>`;
-    if (!anim) host.querySelector('.body').scrollTop = scroll;
+    // a fresh popup pops in; re-rendering the same one patches it in place (keeps its classes, so no animation replays)
+    const live = host.querySelector('.win'), same = !anim && live && live.dataset.pop === id;
+    const html = `<div class="win panel pop ${anim || (same && live.classList.contains('anim')) ? 'anim' : ''} ${P.cls || ''}" data-pop="${id}"><div class="head"><h2>${P.title}</h2>${(P.tabs || []).map(([k, l]) => `<div class="tab ${k === P.cur ? 'on' : ''}" data-ptab="${k}">${l}</div>`).join('')}<button class="btn small sub x" data-close>✕</button></div><div class="body">${P.body}</div></div>`;
+    if (same) morph(host, html); else host.innerHTML = html;
     host.querySelectorAll('[data-ptab]').forEach((t) => t.onclick = (e) => { e.stopPropagation(); this.ui.audio.play('ui_ok', { vol: 0.3 }); P.onTab(t.dataset.ptab); this.renderPopup(false); });
     host.querySelector('[data-close]').onclick = (e) => { e.stopPropagation(); this.closePopup(); };
     host.querySelector('.win').onclick = (e) => e.stopPropagation();
@@ -188,7 +195,7 @@ export class Menus {
     if (P.after) P.after(host);
   }
   closePopup() {
-    if (this._tvOff) this._tvOff();
+    if (this._tvOff) this._tvOff(); this.cancelKeyWait();
     if (this.mode !== 'ring') return this.close();
     this.pop = null; const host = $('#rPop', this.el); if (host) host.innerHTML = ''; this.layout();
     if (this.ctxSub) { this.ctxSub = null; this.renderCtx(true); }
@@ -279,7 +286,7 @@ export class Menus {
     const unit = () => view.getBoundingClientRect().width / SV_W; // screen pixels per UI unit
     const keep = () => { const S = L.size * v.z; v.x = clamp(v.x, SV_W / 2 - S, SV_W / 2); v.y = clamp(v.y, SV_H / 2 - S, SV_H / 2); };
     const zoomAt = (f, cx, cy) => { const nz = clamp(v.z * f, v.fit * 0.8, 2.4); v.x = cx - (cx - v.x) * nz / v.z; v.y = cy - (cy - v.y) * nz / v.z; v.z = nz; keep(); apply(); };
-    view.addEventListener('wheel', (e) => { e.preventDefault(); e.stopPropagation(); const r = view.getBoundingClientRect(), k = unit(); zoomAt(e.deltaY < 0 ? 1.15 : 1 / 1.15, (e.clientX - r.left) / k, (e.clientY - r.top) / k); }, { passive: false });
+    view.onwheel = (e) => { e.preventDefault(); e.stopPropagation(); const r = view.getBoundingClientRect(), k = unit(); zoomAt(e.deltaY < 0 ? 1.15 : 1 / 1.15, (e.clientX - r.left) / k, (e.clientY - r.top) / k); };
     view.oncontextmenu = (e) => { e.preventDefault(); e.stopPropagation(); };
     let drag = null;
     view.onmousedown = (e) => {
@@ -323,7 +330,7 @@ export class Menus {
       const tmp = { ...s, equipped: { ...s.equipped, [slot]: sel.uid } }; const after = computeStats(tmp, this.p.buffValues());
       const cmp = (label, a, b, f = (v) => v, lessIsBetter = false) => `<div class="kv"><span>${label}</span><b>${f(a)}${a !== b ? ` → <span class="${(b > a) !== lessIsBetter ? 'up' : 'dn'}">${f(b)}</span>` : ''}</b></div>`;
       const w = sel.wtype && WEAPON_TYPES[sel.wtype];
-      detail = `<div class="card"><h3 class="${gc(sel)}">${esc(sel.name)}${sel.plus ? ` +${sel.plus}` : ''}</h3><div style="color:var(--sub);margin-bottom:6px">${slotName[sel.slot]}${w ? ' / ' + w.label : ''}　第${sel.floor}層${this.game.settings.dev ? `　<span class="tagok">個体値 ${sel.iv}</span>` : ''}</div>
+      detail = `<div class="card"><h3 class="${gc(sel)}">${esc(sel.name)}${sel.plus ? ` +${sel.plus}` : ''}</h3><div style="color:var(--sub);margin-bottom:6px">${slotName[sel.slot]}${w ? ' / ' + w.label : ''}　第${sel.floor}層${this.showIV() ? `　<span class="tagok">個体値 ${sel.iv}</span>` : ''}</div>
         <div style="margin-bottom:8px">${gearLine(sel, sel.slot !== 'weapon')}</div>${profHtml(sel)}${w ? `<div class="wt">速度×${w.speed}　射程${w.range}m　威力×${w.mul}${w.shield ? '' : '　<b>両手武器（盾不可）</b>'}</div>` : ''}
         ${upLine(sel) ? `<div class="wt">強化：${upLine(sel)}</div>` : ''}
         <h3 style="margin-top:10px">装備した場合</h3>${cmp('攻撃力', S.atk, after.atk)}${cmp('防御力', S.def, after.def)}${cmp('最大HP', S.maxHp, after.maxHp)}${cmp('攻撃速度', Math.round(S.aspd * 100), Math.round(after.aspd * 100), (v) => v + '%')}${cmp('ガード軽減', Math.round(S.guard * 100), Math.round(after.guard * 100), (v) => v + '%')}${cmp('移動速度', Math.round(S.moveSpeed * 10) / 10, Math.round(after.moveSpeed * 10) / 10, (v) => v + ' m/s')}${cmp('装備重量', S.load, after.load, undefined, true)}${after.over > 0 ? `<div class="warn">重量超過（${after.load} / 筋力 ${after.strength}）：移動・攻撃が遅くなり、スタミナが減り続けます。</div>` : ''}
@@ -548,27 +555,52 @@ export class Menus {
       : `<div class="kv"><span>現在地</span><b>迷宮楼 ${g.towerK + 1}階 / 全${A.lab.levels}階</b></div><div class="kv"><span>この階の探索率</span><b>${pctE}%</b></div>`;
     return {
       title: 'Map　マップ', cls: 'wide',
-      body: `<div class="mapwrap"><canvas id="bigMap" width="1040" height="1040"></canvas><div class="mside"><div class="card">${info}</div><div class="card legend"><h3>凡例</h3><div><i style="background:#fff"></i>現在地</div><div><i style="background:#ffd84a"></i>目的地</div><div><i style="background:#9fd8ff"></i>迷宮楼／階段</div><div><i style="background:#ffd36b;border-radius:2px"></i>宝箱</div><div><i style="background:#ff9a3a"></i>強敵の縄張り</div><div><i style="background:#1b2036"></i>未踏の地</div></div><small class="note">霧に覆われた場所は、近づくと地図に記録されます。</small></div></div>`,
-      after: (host) => this.ui.drawBigMap($('#bigMap', host), this.game),
+      body: `<div class="mapwrap"><div class="mview"><canvas id="bigMap" width="1040" height="1040"></canvas><div class="mhint">ホイール：拡大・縮小　ドラッグ：移動</div><div class="mzoom"><span>×1.0</span><button class="btn small sub" data-mzfit title="全体表示">⟲</button></div></div><div class="mside"><div class="card">${info}</div><div class="card legend"><h3>凡例</h3><div><i style="background:#fff"></i>現在地</div><div><i style="background:#ffd84a"></i>目的地</div><div><i style="background:#9fd8ff"></i>迷宮楼／階段</div><div><i style="background:#ffd36b;border-radius:2px"></i>宝箱</div><div><i style="background:#ff9a3a"></i>強敵の縄張り</div><div><i style="background:#1b2036"></i>未踏の地</div></div><small class="note">霧に覆われた場所は、近づくと地図に記録されます。</small></div></div>`,
+      after: (host) => this.bindMap(host),
     };
+  }
+  // map zoom (v0.5.1): mouse wheel zooms at the cursor (x1-x6), dragging moves the zoomed map; kept per floor / tower level
+  mapView() { const g = this.game, key = `${g.floorN}:${g.inTower ? 't' + g.towerK : 'f'}`; if (!this._mv || this._mv.key !== key) this._mv = { key, z: 1, cx: null, cz: null }; return this._mv; }
+  bindMap(host) {
+    const cv = $('#bigMap', host); if (!cv) return; const v = this.mapView(), g = this.game, view = cv.parentElement;
+    const draw = () => { this.ui.drawBigMap(cv, g, v); const t = $('.mzoom span', host); if (t) t.textContent = `×${v.z.toFixed(1)}`; };
+    const px = (e) => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) / r.width * cv.width, (e.clientY - r.top) / r.height * cv.height, cv.width / r.width]; };
+    const zoomAt = (f, x, y) => {
+      const d = g.mapData(), s = cv.width / d.world; this.ui.mapClamp(v, d);
+      const wx = v.cx + (x - cv.width / 2) / (s * v.z), wz = v.cz + (y - cv.height / 2) / (s * v.z);
+      v.z = clamp(v.z * f, 1, 6); v.cx = wx - (x - cv.width / 2) / (s * v.z); v.cz = wz - (y - cv.height / 2) / (s * v.z); draw();
+    };
+    cv.onwheel = (e) => { e.preventDefault(); e.stopPropagation(); const [x, y] = px(e); zoomAt(e.deltaY < 0 ? 1.25 : 1 / 1.25, x, y); };
+    let drag = null;
+    cv.onpointerdown = (e) => { if (e.button !== 0 && e.button !== 2) return; drag = { x: e.clientX, y: e.clientY }; cv.setPointerCapture(e.pointerId); view.classList.add('drag'); };
+    cv.onpointermove = (e) => {
+      if (!drag) return; const k = px(e)[2], s = cv.width / g.mapData().world * v.z;
+      v.cx -= (e.clientX - drag.x) * k / s; v.cz -= (e.clientY - drag.y) * k / s; drag.x = e.clientX; drag.y = e.clientY; draw();
+    };
+    cv.onpointerup = cv.onpointercancel = () => { drag = null; view.classList.remove('drag'); };
+    cv.oncontextmenu = (e) => e.preventDefault();
+    this.bind('[data-mzfit]', () => { v.z = 1; v.cx = v.cz = null; draw(); this.ui.audio.play('ui_ok', { vol: 0.2 }); });
+    draw();
   }
   // ================================================================ SETTINGS group
   pop_system() {
     const t = this.sysTab; const st = this.game.settings;
     let body;
     if (t === 'settings') body = this.tab_settings();
-    else if (t === 'controls') body = `<div class="card"><h3>操作</h3><div class="ctl">${[['移動', 'W A S D / 方向キー（斜めでも速度一定）'], ['視点', 'マウス（画面クリックで視点ロック）　ホイール：ズーム　上下で見上げる・見下ろす'], ['攻撃', '左クリック（連打でコンボ。武器種ごとにモーションが変化）'], ['ガード', '右クリック長押し'], ['パリィ', 'ガード中、敵の攻撃が当たる瞬間に左クリック'], ['ジャンプ', 'Space（地面を走る衝撃波はジャンプでかわせる。スタミナ10）'], ['回避', 'Shift（無敵時間あり。スタミナ25）'], ['ダッシュ', 'Shift 長押し（回避のあと押したままにする。スタミナを使い続ける）'], ['スタミナ', 'HPの下の黄緑のゲージ。ガードで攻撃を受けても減り、足りないとガードブレイク'], ['ソードスキル', '1〜4（Skillsでセットしたもの）'], ['回復薬', 'Q（最適なものを自動選択）'], ['話す・調べる', 'F'], ['メニュー', 'Esc（もう一度押すと一段階戻る）']].map(([a, b]) => `<div class="kv"><span>${a}</span><b>${b}</b></div>`).join('')}</div></div><div class="card"><h3>ヒント</h3><p style="color:var(--sub);line-height:1.8">敵の攻撃範囲は地面に赤く表示され、満ちる瞬間がパリィのタイミング。ピンク色はガード不能。<br>迷宮楼は島のどこかに隠れている。霧の晴れていない場所を探そう。</p></div>`;
+    else if (t === 'keys') body = this.tab_keys();
+    else if (t === 'controls') { const L = (a) => esc(this.game.input.label(a)); body = `<div class="card"><h3>操作 <small style="color:var(--sub);font-weight:500">（キーは「キー配置」タブで変更できます）</small></h3><div class="ctl">${[['移動', `${L('up')} ${L('left')} ${L('down')} ${L('right')} / 方向キー（斜めでも速度一定）`], ['視点', 'マウス（画面クリックで視点ロック）　ホイール：ズーム　上下で見上げる・見下ろす'], ['攻撃', '左クリック（連打でコンボ。武器種ごとにモーションが変化）'], ['ガード', '右クリック長押し'], ['パリィ', 'ガード中、敵の攻撃が当たる瞬間に左クリック'], ['ジャンプ', `${L('jump')}（地面を走る衝撃波はジャンプでかわせる。スタミナ10）`], ['回避', `${L('dodge')}（無敵時間あり。スタミナ25）`], ['ダッシュ', `${L('dash')} 長押し（移動中に押し続ける。スタミナを使い続ける）`], ['スタミナ', 'HPの下の黄緑のゲージ。尽きると30%回復するまで移動・攻撃が大きく鈍り、回避・ジャンプ・ダッシュ・ソードスキルが使えない。重量超過中は回復しない'], ['ソードスキル', `${L('skill1')} ${L('skill2')} ${L('skill3')} ${L('skill4')}（Skillsでセットしたもの）`], ['アイテム', `${L('itemUse')}：手に持つアイテムを使う　${L('itemPrev')}／${L('itemNext')}：前／次に切り替え（Itemsでベルトにセット）`], ['マップ', L('map')], ['話す・調べる', L('interact')], ['メニュー', 'Esc（もう一度押すと一段階戻る）']].map(([a, b]) => `<div class="kv"><span>${a}</span><b>${b}</b></div>`).join('')}</div></div><div class="card"><h3>ヒント</h3><p style="color:var(--sub);line-height:1.8">敵の攻撃範囲は地面に赤く表示され、満ちる瞬間がパリィのタイミング。ピンク色はガード不能。<br>迷宮楼は島のどこかに隠れている。霧の晴れていない場所を探そう。</p></div>`; }
     else if (t === 'dev') body = this.tab_dev();
     else body = `<div class="card"><h3>セーブ</h3><p style="color:var(--sub)">街に入る・クエスト報告・ボス撃破・宿屋・安息の結晶・階の移動で自動セーブされます。</p><button class="btn" data-save>今すぐセーブ</button></div>
       <div class="card"><h3>書き出し・読み込み</h3><p style="color:var(--sub)">新しいバージョンを別のフォルダに展開したときなど、進行状況を引き継ぐためにセーブデータをファイルに書き出せます。</p><div class="acts"><button class="btn sub" data-export>ファイルに書き出す</button> <button class="btn sub" data-import>ファイルから読み込む</button></div><input type="file" id="svFile" accept=".json,application/json" style="display:none"></div>
       <div class="card"><h3>セーブデータの削除</h3><p style="color:var(--sub)">セーブデータを削除してタイトルに戻ります。元に戻せません。</p><button class="btn red" data-delsave>セーブデータを削除する</button></div>
-      <div class="card"><h3>保存場所</h3><p style="color:var(--sub)">${window.agNative ? 'デスクトップ版では、ゲームを展開したフォルダ内の <b>userdata</b> フォルダに保存されます。フォルダごと削除するとセーブデータも消えます。' : 'ブラウザ版では、このブラウザのサイトデータ（localStorage）に保存されます。'}</p><p>Ars Gladii v${window.AG_VERSION || '0.5.0.0'}</p></div>`;
+      <div class="card"><h3>保存場所</h3><p style="color:var(--sub)">${window.agNative ? 'デスクトップ版では、ゲームを展開したフォルダ内の <b>userdata</b> フォルダに保存されます。フォルダごと削除するとセーブデータも消えます。' : 'ブラウザ版では、このブラウザのサイトデータ（localStorage）に保存されます。'}</p><p>Ars Gladii v${window.AG_VERSION || '0.5.1.0'}</p></div>`;
     void st;
-    return { title: 'System　システム', tabs: [['settings', '設定'], ['controls', '操作'], ['dev', '開発者モード'], ['data', 'データ']], cur: t, onTab: (k) => { this.sysTab = k; }, body };
+    return { title: 'System　システム', tabs: [['settings', '設定'], ['keys', 'キー配置'], ['controls', '操作'], ['dev', '開発者モード'], ['data', 'データ']], cur: t, onTab: (k) => { this.cancelKeyWait(); this.sysTab = k; }, body };
   }
   bind_system() {
     const t = this.sysTab;
     if (t === 'settings') this.bind_settings();
+    if (t === 'keys') this.bind_keys();
     if (t === 'dev') this.bind_dev();
     this.bind('[data-save]', () => { this.game.saveGame(); this.ui.toast('セーブしました', 'good'); });
     if (t === 'data') this.bind_data();
@@ -601,12 +633,14 @@ export class Menus {
     if (!st.dev) return `<div class="card"><h3>開発者モード</h3><p style="color:var(--sub);line-height:1.8">動作確認・デバッグ用の機能（無敵、一撃撃破、マップ全開放、ワープ、装備生成など）を使えるようにします。<br>通常のプレイでは無効のままにしてください。</p><button class="btn" data-devon>開発者モードを有効にする</button></div>`;
     const tg = (k, l) => `<div class="set"><label>${l}</label><div class="seg"><span class="${dv[k] ? '' : 'on'}" data-dtg="${k}" data-v="0">オフ</span><span class="${dv[k] ? 'on' : ''}" data-dtg="${k}" data-v="1">オン</span></div></div>`;
     const b = (k, l, cls = 'sub') => `<button class="btn small ${cls}" data-dact="${k}">${l}</button>`;
-    return `<div class="card"><h3>開発者モード <span class="tagok">有効</span></h3>${tg('god', '無敵')}${tg('oneHit', '一撃撃破')}${tg('reveal', 'マップ全開放')}${tg('info', 'FPS・座標表示')}${tg('fast', '移動速度 ×2')}</div>
+    return `<div class="card"><h3>開発者モード <span class="tagok">有効</span></h3>${tg('god', '無敵')}${tg('oneHit', '一撃撃破')}${tg('reveal', 'マップ全開放')}${tg('info', 'FPS・座標表示')}${tg('fast', '移動速度 ×2')}${tg('ivShow', '個体値を表示')}<small class="note">個体値は武器・防具ごとの隠しステータス（1〜100）です。「個体値を表示」をオンにすると、装備画面・鍛冶屋・装備生成で数値を確認できます。</small></div>
       <div class="card"><h3>キャラクター</h3><div class="dbtns">${b('lv1', 'レベル +1')}${b('lv10', 'レベル +10')}${b('cr', '10000 クラウン')}${b('sp', 'スキルpt +5')}${b('mats', '素材・回復薬セット')}${b('heal', '全回復')}</div></div>
-      <div class="card"><h3>装備生成</h3><div class="set"><label>部位</label><select id="dvSlot">${SLOTS.map((k) => `<option value="${k}">${slotName[k]}</option>`).join('')}</select><label style="width:auto">武器種</label><select id="dvWt">${WTYPE_IDS.map((k) => `<option value="${k}">${WEAPON_TYPES[k].label}</option>`).join('')}</select><label style="width:auto">個体値</label><select id="dvIv">${['r', 1, 25, 50, 75, 100].map((v) => `<option value="${v}">${v === 'r' ? 'ランダム' : v}</option>`).join('')}</select>${b('gear', '生成する', '')}</div><div class="dbtns" style="margin-top:8px">${b('prof10', '武器の熟練度 +10')}${b('prof100', '武器の熟練度を最大に')}</div></div>
+      <div class="card"><h3>装備生成</h3><div class="set"><label>部位</label><select id="dvSlot">${SLOTS.map((k) => `<option value="${k}">${slotName[k]}</option>`).join('')}</select><label style="width:auto">武器種</label><select id="dvWt">${WTYPE_IDS.map((k) => `<option value="${k}">${WEAPON_TYPES[k].label}</option>`).join('')}</select>${dv.ivShow ? `<label style="width:auto">個体値</label><select id="dvIv">${['r', 1, 25, 50, 75, 100].map((v) => `<option value="${v}">${v === 'r' ? 'ランダム' : v}</option>`).join('')}</select>` : ''}${b('gear', '生成する', '')}</div><div class="dbtns" style="margin-top:8px">${b('prof10', '武器の熟練度 +10')}${b('prof100', '武器の熟練度を最大に')}</div></div>
       <div class="card"><h3>ワープ・進行</h3><div class="dbtns">${b('town', '街へ')}${b('tower', '迷宮楼の前へ')}${b('top', '塔の最上階へ')}${b('next', '次の層へ')}${b('unlock', '全層を解放')}${b('kill', '周囲の敵を全滅')}${b('boss1', 'ボスHPを1に')}</div></div>
       <div class="card"><button class="btn small red" data-devoff>開発者モードを無効にする</button></div>`;
   }
+  // individual values are hidden; developer mode can show them (switch 「個体値を表示」)
+  showIV() { const g = this.game; return !!(g && g.settings && g.settings.dev && g.dev && g.dev.ivShow); }
   bind_dev() {
     const g = this.game, s = this.s, st = g.settings, p = this.p;
     this.bind('[data-devon]', () => { st.dev = true; this.applySettings(); this.ui.toast('開発者モードを有効にしました', 'good'); this.render(); });
@@ -619,7 +653,7 @@ export class Menus {
         case 'lv1': lvUp(1); break; case 'lv10': lvUp(10); break;
         case 'cr': s.cr += 10000; break; case 'sp': s.skillPoints += 5; break; case 'heal': p.hp = p.stats.maxHp; break;
         case 'mats': { for (const t of [1, 2, 3, 4]) for (const m of MAT_BY_TIER[t]) s.inv[m] = (s.inv[m] || 0) + 10; s.inv.gem = (s.inv.gem || 0) + 10; s.inv.potion_s = (s.inv.potion_s || 0) + 20; s.inv.potion_m = (s.inv.potion_m || 0) + 10; break; }
-        case 'gear': { const slot = this._dvSlot || 'weapon', wt = this._dvWt || 'sword', iv = !this._dvIv || this._dvIv === 'r' ? null : Number(this._dvIv); const it = genEquipment(Math.max(1, g.floorN), slot, iv, new RNG(Math.random() * 1e9), slot === 'weapon' ? wt : undefined); s.gear.push(it); this.ui.toast(`生成：${it.name}（個体値 ${it.iv}）`, 'good'); break; }
+        case 'gear': { const slot = this._dvSlot || 'weapon', wt = this._dvWt || 'sword', iv = !g.dev.ivShow || !this._dvIv || this._dvIv === 'r' ? null : Number(this._dvIv); const it = genEquipment(Math.max(1, g.floorN), slot, iv, new RNG(Math.random() * 1e9), slot === 'weapon' ? wt : undefined); s.gear.push(it); this.ui.toast(`生成：${it.name}${this.showIV() ? `（個体値 ${it.iv}）` : ''}`, 'good'); break; }
         case 'prof10': case 'prof100': { const w = equippedItem(s, 'weapon'); if (!w) break; const P = w.prof || (w.prof = { lv: 1, xp: 0, atk: 0, wt: 0, dur: 0 }); const to = k === 'prof10' ? Math.min(PROF_MAX, P.lv + 10) : PROF_MAX; while (P.lv < to) addProf(w, profNext(P.lv) - P.xp); p.recompute(); p.lookDirty = true; if (p.refreshTrail) p.refreshTrail(); this.ui.toast(`${w.name}：熟練度 Lv${P.lv}（効果 ${w.affixes.length}）`, 'good'); break; }
         case 'town': this.close(); g.goTown(); return;
         case 'tower': this.close(); g.towerInfo().found = true; g.ui.fade(1, () => { g.loadFloor(g.floorN, 'entrance'); g.ui.fade(0); }); return;
@@ -661,17 +695,42 @@ export class Menus {
   }
   resetCost() { return 50 * this.s.level; }
   bind_status() {
-    this.bind('[data-alloc]', (d) => { const s = this.s; if (s.statPoints <= 0) return; const before = this.snapshot(); s.stats[d.alloc]++; s.statPoints--; this.p.recompute(); if (d.alloc === 'vit') this.p.hp = Math.min(this.p.stats.maxHp, this.p.hp + Math.max(0, this.p.stats.maxHp - before['最大HP'])); this.preview = before; this.ui.audio.play('upgrade', { vol: 0.5, rate: 1.3 }); this.render(); });
+    this.bind('[data-alloc]', (d) => { const s = this.s; if (s.statPoints <= 0) return; const before = this.snapshot(); s.stats[d.alloc]++; s.statPoints--; this.p.recompute(); if (d.alloc === 'vit') { this.p.hp = Math.min(this.p.stats.maxHp, this.p.hp + Math.max(0, this.p.stats.maxHp - before['最大HP'])); this.p.sta = Math.min(this.p.stats.maxSta, this.p.sta + Math.max(0, this.p.stats.maxSta - before['最大スタミナ'])); } this.preview = before; this.ui.audio.play('upgrade', { vol: 0.5, rate: 1.3 }); this.render(); });
     this.bind('[data-reset]', () => { const s = this.s, c = this.resetCost(); const spent = Object.values(s.stats).reduce((a, b) => a + b, 0); if (!spent) return this.ui.toast('振り直すポイントがありません'); if (s.cr < c) return this.ui.toast('クラウンが足りません', 'warn'); s.cr -= c; s.statPoints += spent; for (const k in s.stats) s.stats[k] = 0; this.p.recompute(); this.preview = null; this.render(); });
   }
-  snapshot() { const S = this.p.stats; return { '最大HP': S.maxHp, '攻撃力': S.atk, '筋力': S.strength, '防御力': S.def, '攻撃速度': pct(S.aspd), '移動速度': `${S.moveSpeed.toFixed(1)} m/s`, 'クリティカル率': pct(S.crit), 'クリティカル倍率': `×${S.critMul.toFixed(2)}`, 'クリティカル威力': `×${S.critPow.toFixed(2)}`, '弱点ダメージ': `×${S.weak.toFixed(2)}`, 'ドロップ率': `+${Math.round(S.drop * 100)}%` }; }
+  snapshot() { const S = this.p.stats; return { '最大HP': S.maxHp, '攻撃力': S.atk, '筋力': S.strength, '防御力': S.def, '攻撃速度': pct(S.aspd), '移動速度': `${S.moveSpeed.toFixed(1)} m/s`, '最大スタミナ': S.maxSta, 'スタミナ回復時間': `${S.staFull.toFixed(1)} 秒`, 'クリティカル率': pct(S.crit), 'クリティカル倍率': `×${S.critMul.toFixed(2)}`, 'クリティカル威力': `×${S.critPow.toFixed(2)}`, '弱点ダメージ': `×${S.weak.toFixed(2)}`, 'ドロップ率': `+${Math.round(S.drop * 100)}%` }; }
   tab_items() {
     const inv = this.s.inv;
     const ids = Object.keys(inv).filter((k) => inv[k] > 0 && ITEMS[k]).sort((a, b) => ['potion', 'buff', 'warp', 'mat', 'key'].indexOf(ITEMS[a].type) - ['potion', 'buff', 'warp', 'mat', 'key'].indexOf(ITEMS[b].type));
     const usable = (t) => t === 'potion' || t === 'buff' || t === 'warp';
-    return `<div class="grid">${ids.map((id) => { const it = ITEMS[id]; return `<div class="li" ${usable(it.type) ? `data-use="${id}"` : ''} title="${esc(it.desc)}"><img src="${itemIcon(id, it)}"><div class="d"><b>${esc(it.name)}</b><small>${esc(it.desc)}</small></div><div class="n">×${inv[id]}</div></div>`; }).join('') || '<div>何も持っていない。</div>'}</div><div style="margin-top:12px;color:var(--sub)">回復薬はクリックで使用（戦闘中はQキーで最適な回復薬を自動使用）。素材は鍛冶屋で武器・防具の強化に使います。</div>`;
+    const I = this.game.input, belt = this.p.belt(), cur = this.s.beltI;
+    // the item belt: up to BELT_MAX recovery / buff items; the highlighted one is used with the use key in battle
+    const slots = Array.from({ length: BELT_MAX }, (_, i) => {
+      const id = belt[i]; if (!id) return `<div class="bslot empty"><span>${i + 1}</span></div>`;
+      const it = ITEMS[id], n = inv[id] || 0;
+      return `<div class="bslot ${i === cur ? 'cur' : ''} ${n ? '' : 'none'}" data-bsel="${i}" title="${esc(it.name)}${i === cur ? '（使用中）' : ''}"><img src="${itemIcon(id, it)}"><em>${n}</em><div class="bact"><i data-bmove="${i}" data-dir="-1" class="${i > 0 ? '' : 'off'}">◀</i><i data-bdel="${id}">✕</i><i data-bmove="${i}" data-dir="1" class="${i < belt.length - 1 ? '' : 'off'}">▶</i></div></div>`;
+    }).join('');
+    const curId = belt[cur];
+    return `<div class="card beltcard"><h3>アイテムベルト<small>使う <b>${esc(I.label('itemUse'))}</b>　切り替え <b>${esc(I.label('itemNext'))}</b>（次）<b>${esc(I.label('itemPrev'))}</b>（前）</small></h3>
+      <div class="beltrow">${slots}<div class="bcur">${curId ? `<small>手に持っているアイテム</small><b>${esc(ITEMS[curId].name)}</b><small>所持 ${inv[curId] || 0}</small>` : '<small>ベルトが空です</small>'}</div></div>
+      <small class="note">回復アイテム・バフアイテムを最大${BELT_MAX}個までセットできます。クリックで手に持つアイテムを選び、◀▶で並べ替え、✕で外します。</small></div>
+      <div class="grid">${ids.map((id) => { const it = ITEMS[id]; const inB = belt.includes(id); return `<div class="li ${inB ? 'inbelt' : ''}" ${usable(it.type) ? `data-use="${id}"` : ''} title="${esc(it.desc)}"><img src="${itemIcon(id, it)}"><div class="d"><b>${esc(it.name)}</b><small>${esc(it.desc)}</small></div><div class="n">×${inv[id]}</div>${BELT_TYPES.includes(it.type) ? `<button class="btn small ${inB ? 'sub' : ''}" data-belt="${id}">${inB ? '外す' : 'セット'}</button>` : ''}</div>`; }).join('') || '<div>何も持っていない。</div>'}</div><div style="margin-top:12px;color:var(--sub)">アイテムはクリックで使用。回復・バフアイテムは「セット」でベルトに入れると、戦闘中に${esc(I.label('itemNext'))}（次）／${esc(I.label('itemPrev'))}（前）で切り替え、${esc(I.label('itemUse'))}で使えます。素材は鍛冶屋で武器・防具の強化に使います。</div>`;
   }
   bind_items() {
+    const s = this.s, belt = () => this.p.belt();
+    this.bind('[data-bsel]', (d) => { s.beltI = Number(d.bsel); this.ui.audio.play('ui_ok', { vol: 0.3 }); this.render(); });
+    this.bind('[data-bmove]', (d, b) => {
+      if (b.classList.contains('off')) return; const B = belt(), i = Number(d.bmove), j = i + Number(d.dir); if (j < 0 || j >= B.length) return;
+      const curId = B[s.beltI]; [B[i], B[j]] = [B[j], B[i]]; s.beltI = Math.max(0, B.indexOf(curId)); this.ui.audio.play('ui_ok', { vol: 0.25 }); this.render();
+    });
+    const drop = (id) => { const B = belt(), curId = B[s.beltI], i = B.indexOf(id); if (i < 0) return; B.splice(i, 1); s.beltI = Math.max(0, B.indexOf(curId === id ? B[Math.min(i, B.length - 1)] : curId)); };
+    this.bind('[data-bdel]', (d) => { drop(d.bdel); this.ui.audio.play('ui_close', { vol: 0.3 }); this.render(); });
+    this.bind('[data-belt]', (d) => {
+      const B = belt();
+      if (B.includes(d.belt)) { drop(d.belt); this.ui.audio.play('ui_close', { vol: 0.3 }); }
+      else { if (B.length >= BELT_MAX) return this.ui.toast(`ベルトがいっぱいです（最大${BELT_MAX}個）`, 'warn'); B.push(d.belt); this.ui.audio.play('ui_ok', { vol: 0.35 }); this.ui.toast(`${ITEMS[d.belt].name}をベルトにセットした`); }
+      this.render();
+    });
     this.bind('[data-use]', (d) => {
       const it = ITEMS[d.use];
       if (it.type === 'potion') { if (this.p.hp >= this.p.stats.maxHp) return this.ui.toast('HPは満タンです'); this.close(); this.p.drink(d.use); }
@@ -696,6 +755,43 @@ export class Menus {
     this.el.querySelectorAll('[data-range]').forEach((r) => r.oninput = () => { st[r.dataset.range] = Number(r.value); this.applySettings(); });
     this.bind('[data-set]', (d) => { let v = d.v; if (v === 'true') v = true; if (v === 'false') v = false; st[d.set] = v; this.applySettings(); this.render(); });
   }
+  // ---- key config: click an action, then press the key for it (Esc cancels); a key already in use swaps the two
+  tab_keys() {
+    const I = this.game.input, wait = this._keyWait;
+    const grps = [...new Set(ACTIONS.map((a) => a.grp))];
+    const row = (a) => `<div class="kb ${wait === a.id ? 'wait' : ''} ${I.binds[a.id] !== DEFAULT_BINDS[a.id] ? 'chg' : ''}" data-kb="${a.id}"><span>${a.label}</span><b>${wait === a.id ? 'キーを押してください…（Escで取り消し）' : esc(keyLabel(I.binds[a.id]))}</b></div>`;
+    return `<div class="card keycfg"><h3>キー配置</h3><p class="note">変更したい操作をクリックして、割り当てるキーを押してください。すでに使われているキーを選ぶと、その操作とキーが入れ替わります。</p>
+      <div class="kgrid">${grps.map((g) => `<div class="kgrp"><h4>${g}</h4>${ACTIONS.filter((a) => a.grp === g).map(row).join('')}</div>`).join('')}</div>
+      <div class="kfix"><b>固定の操作</b>　攻撃：左クリック　ガード：右クリック長押し　視点：マウス　メニュー：Esc　（方向キーでも移動できます）</div>
+      <div style="margin-top:10px"><button class="btn small sub" data-kreset>すべて初期設定に戻す</button></div></div>`;
+  }
+  bind_keys() {
+    const I = this.game.input, st = this.game.settings;
+    const save = (binds) => { I.setBinds(binds); st.keys = Object.fromEntries(Object.entries(I.binds).filter(([a, k]) => DEFAULT_BINDS[a] !== k)); this.applySettings(); };
+    this.bind('[data-kb]', (d) => {
+      const id = d.kb; this._keyWait = id; this.render(); this.ui.audio.play('ui_ok', { vol: 0.3 });
+      I.onCapture = (k) => {
+        this._keyWait = null;
+        if (k === 'escape') { this.ui.audio.play('ui_close', { vol: 0.3 }); return this.render(); }
+        if (RESERVED_KEYS.includes(k)) { this.ui.toast(`${keyLabel(k)} は割り当てられません`, 'warn'); this.ui.audio.play('deny'); return this.render(); }
+        const b = { ...I.binds }, old = b[id], pair = (x) => x.replace(/right$/, 'left');
+        const other = Object.keys(b).find((a) => a !== id && b[a] && pair(b[a]) === pair(k));
+        if (other) { b[other] = old; this.ui.toast(`「${ACTIONS.find((a) => a.id === other).label}」と入れ替えました（${keyLabel(old)}）`); }
+        b[id] = k; save(b); this.ui.audio.play('ui_ok', { vol: 0.4 }); this.render();
+      };
+    });
+    this.bind('[data-kreset]', () => { this.cancelKeyWait(); save({}); this.ui.toast('キー配置を初期設定に戻しました', 'good'); this.render(); });
+  }
+  cancelKeyWait() { this._keyWait = null; const I = this.game && this.game.input; if (I) I.onCapture = null; }
+  // settings from the title screen: its own window (above the title, which steps aside), tabs 設定 / キー配置
+  openTitleSettings(onClose) {
+    this.mode = 'title_set'; this._titleClose = onClose; const t = this.tsTab === 'keys' ? 'keys' : 'settings';
+    this.frame('設定', [['settings', '設定'], ['keys', 'キー配置']], t, t === 'keys' ? this.tab_keys() : this.tab_settings(), (k) => { this.cancelKeyWait(); this.tsTab = k; this.openTitleSettings(onClose); }, 'tset');
+    this.el.classList.add('top');
+    if (t === 'keys') this.bind_keys(); else this.bind_settings();
+    this.el.querySelector('[data-close]').onclick = () => this.closeTitleSettings();
+  }
+  closeTitleSettings() { const f = this._titleClose; this._titleClose = null; this.close(); this.mode = null; if (f) f(); }
   applySettings() { const st = this.game.settings; this.game.audio.setVolumes(st.bgm, st.sfx); this.game.applySettings(st); this.game.R.setQuality(st.quality); if (window.agNative) window.agNative.setFullscreen(!!st.fullscreen); try { localStorage.setItem('ars-gladii-settings', JSON.stringify(st)); } catch (e) {} }
   // ================================================================ guild
   availableQuests() {
@@ -737,18 +833,20 @@ export class Menus {
       return `<div class="li ${sel && x.uid === sel.uid ? 'sel' : ''}" data-sg="${x.uid}"><img src="${gearIcon(x)}"><div class="d"><b class="${gc(x)}">${esc(x.name)}${x.plus ? ` +${x.plus}` : ''}</b><small>${sub}</small></div>${isEq(x) ? '<span class="eq">装備中</span>' : ''}</div>`; }).join('') || '<div class="empty">装備品を持っていない。</div>';
     let detail = '', say;
     if (tab === 'up') {
-      say = sel ? 'どれを鍛える？ 一回打つたびに1〜10ポイント伸びる。何がどれだけ伸びるかは、打ってみてのお楽しみだ。' : 'まずは装備を持ってきな。';
+      say = sel ? 'どれを鍛える？ 一回打つたびに、どれか一つの性能が1〜10ポイント伸びる。何がどれだけ伸びるかは、打ってみてのお楽しみだ。' : 'まずは装備を持ってきな。';
       if (sel) {
         const w = sel.slot === 'weapon', u = sel.up || {};
-        const params = upIdsOf(sel).map((k) => `<div class="kv upk"><span>${UP_DEFS[k].label}<small>${upDesc(k, w)}</small></span><b>${u[k] || 0}pt${u[k] ? `<small>${UP_DEFS[k].fmt(u[k], w)}</small>` : ''}</b></div>`).join('');
-        const last = this.lastUp && this.lastUp.uid === sel.uid ? `<div class="card upres"><h3>強化結果：+${this.lastUp.n} ポイント</h3><div class="effs">${Object.entries(this.lastUp.gains).map(([k, n]) => `<span>${UP_DEFS[k].label} +${n}</span>`).join('')}</div></div>` : '';
+        const L = this.lastUp && this.lastUp.uid === sel.uid ? this.lastUp : null;
+        const params = upIdsOf(sel).map((k) => `<div class="kv upk ${L && L.id === k ? 'hit' : ''}"><span>${UP_DEFS[k].label}<small>${upDesc(k, w)}</small></span><b>${u[k] || 0}pt${L && L.id === k ? ` <em>+${L.n}</em>` : ''}${u[k] ? `<small>${UP_DEFS[k].fmt(u[k], w)}</small>` : ''}</b></div>`).join('');
+        // the last result sits beside the button, so the button never moves away from under the cursor
+        const res = `<div class="upres ${L ? 'on' : ''}">${L ? `<small>強化結果（+${sel.plus}）</small><b>${UP_DEFS[L.id].label} +${L.n}pt</b>` : '<small>強化結果</small><b>―</b>'}</div>`;
         const head = `<h3 class="${gc(sel)}">${esc(sel.name)} +${sel.plus || 0}${sel.plus >= MAX_PLUS ? '' : ` → +${(sel.plus || 0) + 1}`}</h3>`;
-        if (sel.plus >= MAX_PLUS) detail = `${last}<div class="card">${head}${params}<p>これ以上は鍛えられない。最高の仕上がりだ。</p></div>`;
+        if (sel.plus >= MAX_PLUS) detail = `<div class="card">${head}<div class="uprow"><span class="psub">これ以上は鍛えられない。最高の仕上がりだ。</span>${res}</div>${params}</div>`;
         else {
           const c = upgradeCost(sel); const okCr = s.cr >= c.cr; const okM = c.mats.every((m) => (s.inv[m.id] || 0) >= m.n);
-          detail = `${last}<div class="card">${head}<div class="psub" style="margin-bottom:6px">1回の強化で <b>1〜10ポイント</b> が下の${w ? '5' : '3'}項目にランダムに振り分けられる${w ? '' : '（防具は防御・HPも +10%）'}。</div>${params}
-            <h3 style="margin-top:12px">必要なもの</h3><div class="cost"><span class="${okCr ? '' : 'ng'}">✦ ${fmt(c.cr)} クラウン（所持 ${fmt(s.cr)}）</span>${c.mats.map((m) => `<span class="${(s.inv[m.id] || 0) >= m.n ? '' : 'ng'}">${ITEMS[m.id].name} ${s.inv[m.id] || 0}/${m.n}</span>`).join('')}</div>
-            <button class="btn" data-upgrade="${sel.uid}" ${okCr && okM ? '' : 'disabled'}>強化する</button></div>`;
+          detail = `<div class="card">${head}<div class="cost"><span class="${okCr ? '' : 'ng'}">✦ ${fmt(c.cr)} クラウン（所持 ${fmt(s.cr)}）</span>${c.mats.map((m) => `<span class="${(s.inv[m.id] || 0) >= m.n ? '' : 'ng'}">${ITEMS[m.id].name} ${s.inv[m.id] || 0}/${m.n}</span>`).join('')}</div>
+            <div class="uprow"><button class="btn" data-upgrade="${sel.uid}" ${okCr && okM ? '' : 'disabled'}>強化する</button>${res}</div>
+            <div class="psub" style="margin:6px 0">1回の強化で、下の${w ? '5' : '3'}項目のうち<b>どれか1つ</b>が<b>1〜10ポイント</b>伸びる${w ? '' : '（防具は防御・HPも +10%）'}。</div>${params}</div>`;
         }
       }
     } else if (tab === 'repair') {
@@ -771,7 +869,7 @@ export class Menus {
     const body = `<div class="smith"><div class="npchead"><img src="${this.ui.portrait('garrd')}"><div class="say">${say}</div></div>
       ${tab === 'quest' ? questBody : `<div class="smcols"><div class="smlist"><div class="list">${rows}</div></div><div class="smdet">${detail}</div></div>`}</div>`;
     const qn = garrdReady.length + (offers ? 1 : 0);
-    this.frame('鍛冶屋', [['up', '強化'], ['repair', '修理'], ['quest', `クエスト${qn ? '<i class="bd"></i>' : ''}`]], tab, body, (t) => { this.openSmith(t); });
+    this.frame('鍛冶屋', [['up', '強化'], ['repair', '修理'], ['quest', `クエスト${qn ? '<i class="bd"></i>' : ''}`]], tab, body, (t) => { this.openSmith(t); }, 'big');
     // keep both scroll positions while the menu re-renders
     const L = $('.smlist', this.el), D = $('.smdet', this.el);
     if (L && this._smScroll) { L.scrollTop = this._smScroll[0]; if (D) D.scrollTop = this._smScroll[1]; }
@@ -784,7 +882,7 @@ export class Menus {
       if (s.cr < c.cr || !c.mats.every((m) => (s.inv[m.id] || 0) >= m.n)) return;
       s.cr -= c.cr; for (const m of c.mats) { s.inv[m.id] -= m.n; if (s.inv[m.id] <= 0) delete s.inv[m.id]; }
       const r = applyUpgrade(it); this.lastUp = { uid: it.uid, ...r }; this.p.recompute(); this.ui.audio.play('anvil'); setTimeout(() => this.ui.audio.play('upgrade'), 180);
-      this.ui.toast(`${it.name} を +${it.plus} に強化！ ${r.n}pt（${Object.entries(r.gains).map(([k, n]) => `${UP_DEFS[k].label}+${n}`).join('、')}）`, 'good'); g.questCheckCollect(); g.saveGame(); keep(); this._smScroll[1] = 0; this.openSmith('up');
+      this.ui.toast(`${it.name} を +${it.plus} に強化！ ${UP_DEFS[r.id].label} +${r.n}pt`, 'good'); g.questCheckCollect(); g.saveGame(); keep(); this.openSmith('up');
     });
     const mend = (it) => { const c = repairCost(it); if (c <= 0 || s.cr < c) return false; s.cr -= c; it.dur = maxDurOf(it); it.warned = 0; return true; };
     this.bind('[data-repair]', (d) => {

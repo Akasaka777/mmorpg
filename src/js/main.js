@@ -38,7 +38,7 @@ async function boot() {
   R.setQuality(settings.quality);
   bootBar(0.25, 'サウンドを準備中…');
   const audio = new Audio(); await audio.init(); audio.setVolumes(settings.bgm, settings.sfx);
-  const input = new Input(R.canvas);
+  const input = new Input(R.canvas); input.setBinds(settings.keys);
   const ui = new UI(audio);
   bootBar(0.45, 'キャラクターを描画中…'); await frameWait();
   for (const id of ['mira', 'garrd', 'elna', 'rio', 'guard', 'slime', 'rabbit', 'wolf']) { getType(id); }
@@ -113,18 +113,15 @@ function askConfirm(ui, text, onYes) {
 }
 function migrate(s) { s.chests = s.chests || {}; s.beacons = s.beacons || {}; s.flags = s.flags || {}; s.kills = s.kills || {}; return s; }
 
+// settings from the title: the title's own buttons step aside (hidden) and the settings window takes the screen
+// until it is closed (button or Esc)
 function titleSettings(app) {
-  const { ui } = app; const st = app.settings;
-  const fake = { settings: st, applySettings: () => {}, R: app.R, audio: app.audio, input: app.input, save: null };
-  ui.menus.game = fake;
-  const render = () => {
-    ui.menus.frame('設定', [], '', ui.menus.tab_settings(), () => {});
-    ui.menus.bind_settings = ui.menus.bind_settings.bind(ui.menus);
-    const orig = ui.menus.render; ui.menus.render = () => { render(); ui.menus.render = orig; };
-    ui.menus.bind_settings();
-    ui.menus.el.querySelector('[data-close]').onclick = () => { ui.menus.el.classList.remove('on'); ui.menus.el.innerHTML = ''; ui.menus.render = orig; };
-  };
-  render();
+  const { ui, input } = app; const st = app.settings, M = ui.menus;
+  M.game = { settings: st, applySettings: (s) => input.setBinds(s.keys), R: app.R, audio: app.audio, input, save: null };
+  ui.screen.classList.add('away');
+  const esc = (e) => { if (e.code === 'Escape' && M.mode === 'title_set') { e.preventDefault(); M.closeTitleSettings(); } };
+  window.addEventListener('keydown', esc);
+  M.openTitleSettings(() => { window.removeEventListener('keydown', esc); ui.screen.classList.remove('away'); M.game = null; });
 }
 
 // -------------------------------------------------------------- developer views (used for visual QA)
@@ -174,7 +171,7 @@ function fieldTest(R) {
   else if (view === 'gate') { cam.position.set(tc[0], 8, tc[1] - 60); cam.lookAt(tc[0], 3, tc[1] - 20); }
   R.followShadow(new THREE.Vector3(cam.position.x, 0, cam.position.z - 20)); R.render(); window.__ready = true;
 }
-window.AG_VERSION = '0.5.0.0'; // vW.X.Y.Z (W: 0 until the official release, then 1)
+window.AG_VERSION = '0.5.1.0'; // vW.X.Y.Z (W: 0 until the official release, then 1)
 // debug helpers exposed for automated testing
 window.__dbg = {
   steps: 1,

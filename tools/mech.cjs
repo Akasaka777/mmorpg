@@ -65,15 +65,15 @@ const out = process.argv[2] || '.';
   ok('dodge i-frames avoid damage', r.dodge === 'dodged');
   ok('unblockable ignores guard/parry', r.unblock.startsWith('hit'), r.unblock);
   ok('jumping clears ground shockwaves', r.groundWave === 'dodged', r.groundWave);
-  // --- jump (Space) and dodge (Shift)
+  // --- jump (Space) and dodge (Ctrl; v0.5.1)
   await ev(() => { const P = window.__AG.game.player; P.state = 'move'; P.anim.stop(); });
   await p.keyboard.down('Space'); await p.waitForTimeout(120); await p.keyboard.up('Space'); await p.waitForTimeout(250);
   const jmp = await ev(() => { const P = window.__AG.game.player; return { lift: P.lift, vy: P.vy }; });
   ok('Space jumps', jmp.lift > 0.05, JSON.stringify(jmp));
   await fast(1200);
-  await p.keyboard.down('ShiftLeft'); await p.waitForTimeout(120); await p.keyboard.up('ShiftLeft'); await p.waitForTimeout(100);
+  await p.keyboard.down('ControlLeft'); await p.waitForTimeout(120); await p.keyboard.up('ControlLeft'); await p.waitForTimeout(100);
   const ddg = await ev(() => { const P = window.__AG.game.player; return { state: P.state, iframe: P.iframe, cd: P.dodgeCd }; });
-  ok('Shift dodges with i-frames', ddg.state === 'dodge' || ddg.cd > 0, JSON.stringify(ddg));
+  ok('Ctrl dodges with i-frames', ddg.state === 'dodge' || ddg.cd > 0, JSON.stringify(ddg));
   // --- camera can look up
   const cam = await ev(() => { const g = window.__AG.game; g.cam.input({ mouse: { dx: 0, dy: -900, wheel: 0 } }, 0.016); const pitch = g.cam.pitch; g.cam.update(0.2, new (g.R.camera.position.constructor)(g.player.x, g.player.y, g.player.z), g.area.col, g.area.heightAt); const dir = new (g.R.camera.position.constructor)(); g.R.camera.getWorldDirection(dir); g.cam.pitch = 0.3; return { pitch, lookY: dir.y }; });
   ok('camera can look upward', cam.pitch < 0 && cam.lookY > 0.05, JSON.stringify(cam));
@@ -156,7 +156,7 @@ const out = process.argv[2] || '.';
   await ev(() => { window.__dbg.gear(1, 1, 'sword'); const g = window.__AG.game; g.save.stats.str = 40; g.player.recompute(); }); // v4: strong enough to carry the full test kit
   // --- blacksmith upgrade
   const sm = await ev(() => { const g = window.__AG.game; g.save.cr = 99999; g.save.inv.fur = 9; g.save.inv.fang = 9; g.save.inv.jelly = 9; const w = g.player.stats.weapon; const a0 = g.player.stats.atk; window.__AG.ui.menus.smithSel = w.uid; window.__AG.ui.openSmith(); const btn = document.querySelector('[data-upgrade]'); const dis = btn.disabled; const rnd = Math.random; let k = 0; Math.random = () => (k++ ? 0 : 0.95); btn.click(); Math.random = rnd; return { dis, plus: w.plus, sharp: (w.up || {}).sharp, atk: [a0, g.player.stats.atk] }; }); // (v5: 10 points, all to sharpness)
-  ok('blacksmith upgrade: +1 and 1-10 random points (all 10 to sharpness here) raise attack', !sm.dis && sm.plus === 1 && sm.sharp === 10 && sm.atk[1] > sm.atk[0], JSON.stringify(sm));
+  ok('blacksmith upgrade: +1 and 1-10 points into one random parameter (10 to sharpness here) raise attack', !sm.dis && sm.plus === 1 && sm.sharp === 10 && sm.atk[1] > sm.atk[0], JSON.stringify(sm));
   await p.screenshot({ path: out + '/m_smith.png' });
   // --- smithy can be walked into from the front
   const smf = await ev(() => { const g = window.__AG.game; window.__AG.ui.menus.close(); const n = g.npcs.find((n) => n.role === 'smith'); const P = g.player; const fx = Math.sin(n.face), fz = Math.cos(n.face); const sx = n.x + fx * 7, sz = n.z + fz * 7; P.x = sx; P.z = sz; const path = []; for (let i = 0; i < 40; i++) { P.moveBy(-fx * 0.15, -fz * 0.15); path.push(Math.hypot(P.x - n.x, P.z - n.z)); } const t = g.findInteract(); return { start: 7, end: +path[path.length - 1].toFixed(2), talk: !!t && t.obj === n, target: t && t.label }; });
@@ -166,10 +166,12 @@ const out = process.argv[2] || '.';
   ok('shop purchase works', sh.cr[1] < sh.cr[0] && sh.n[1] === sh.n[0] + 1, JSON.stringify(sh));
   await p.screenshot({ path: out + '/m_shop.png' });
   // --- potion
-  const po = await ev(() => { const g = window.__AG.game; window.__AG.ui.menus.close(); g.player.hp = 20; g.player.state = 'move'; g.player.anim.stop(); g.player.drinkBest(); return g.player.state; });
+  await ev(() => { const g = window.__AG.game; window.__AG.ui.menus.close(); g.save.belt = ['potion_s']; g.save.beltI = 0; g.save.inv.potion_s = 5; g.player.hp = 20; g.player.state = 'move'; g.player.anim.stop(); });
+  await p.keyboard.press('KeyE'); await p.waitForTimeout(150);
+  const po = await ev(() => window.__AG.game.player.state);
   await fast(1500);
   const hp = await ev(() => window.__AG.game.player.hp);
-  ok('potion heals', po === 'drink' && hp > 20, 'hp ' + hp);
+  ok('potion from the item belt (E) heals', po === 'drink' && hp > 20, po + ' hp ' + hp);
   // --- party companion
   const pt = await ev(() => { const g = window.__AG.game; const P = g.player; P.x = g.area.townCenter[0]; P.z = g.area.townCenter[1] - 6; window.__AG.ui.menus.openPopup('party', true); const b = document.querySelector('[data-invite="yukito"]'); const dis = b.disabled; b.click(); const r = { dis, party: g.save.party.slice(), actors: g.party.length }; window.__AG.ui.menus.close(); return r; });
   ok('party: invite a companion in town', !pt.dis && pt.party[0] === 'yukito' && pt.actors === 1, JSON.stringify(pt));
@@ -464,16 +466,16 @@ const out = process.argv[2] || '.';
   await ev(() => { const g = window.__AG.game; g.loadFloor(1, 'town'); });
   await settle();
   const st0 = await ev(() => { const g = window.__AG.game, P = g.player, A = g.area; for (const e of g.enemies) e.x += 5000; const d = A.stations[0].drop; P.x = d[0]; P.z = d[1] - 4; P.face = Math.PI; g.cam.yaw = 0; g.cam.inited = false; P.sta = P.stats.maxSta; P.state = 'move'; P.anim.stop(); return { max: P.stats.maxSta, bar: !!document.querySelector('#hStaBar'), keys: document.querySelector('#hKeys').textContent.includes('ダッシュ') }; });
-  await p.keyboard.down('KeyS'); await p.waitForTimeout(150); await p.keyboard.down('ShiftLeft'); await p.waitForTimeout(150);
+  await p.keyboard.down('KeyS'); await p.waitForTimeout(150); await p.keyboard.down('ControlLeft'); await p.waitForTimeout(120); await p.keyboard.up('ControlLeft');
   const stD = await ev(() => { const P = window.__AG.game.player; return { state: P.state, sta: +P.sta.toFixed(1) }; });
-  await fast(2500, 6);
+  await p.keyboard.down('ShiftLeft'); await fast(2500, 6);
   const stS = await ev(() => { const P = window.__AG.game.player; return { state: P.state, spr: P.sprinting, sta: +P.sta.toFixed(1), v: +Math.hypot(P.vx, P.vz).toFixed(2), ms: P.stats.moveSpeed, run: document.querySelector('#hStaBar').classList.contains('run') }; });
   await p.keyboard.up('ShiftLeft'); await p.keyboard.up('KeyS'); await p.waitForTimeout(150);
   await fast(2500, 6);
   const stR = await ev(() => { const P = window.__AG.game.player; return { spr: P.sprinting, sta: +P.sta.toFixed(1) }; });
-  ok('v2.9 stamina: Shift dodges for 25, holding it sprints (faster, drains), it comes back afterwards', st0.max >= 100 && st0.bar && st0.keys && stD.state === 'dodge' && stD.sta <= st0.max - 24.5 && stS.spr && stS.v > stS.ms * 1.3 && stS.sta < stD.sta && stS.run && !stR.spr && stR.sta > stS.sta, JSON.stringify({ st0, stD, stS, stR }));
+  ok('v2.9 stamina: Ctrl dodges for 25, holding Shift dashes (faster, drains), it comes back afterwards', st0.max >= 100 && st0.bar && st0.keys && stD.state === 'dodge' && stD.sta <= st0.max - 24.5 && stS.spr && stS.v > stS.ms * 1.3 && stS.sta < stD.sta && stS.run && !stR.spr && stR.sta > stS.sta, JSON.stringify({ st0, stD, stS, stR }));
   await ev(() => { const P = window.__AG.game.player; P.sta = 10; P.staDelay = 5; P.state = 'move'; P.dodgeCd = 0; });
-  await p.keyboard.down('ShiftLeft'); await p.waitForTimeout(120); await p.keyboard.up('ShiftLeft'); await p.waitForTimeout(60);
+  await p.keyboard.down('ControlLeft'); await p.waitForTimeout(120); await p.keyboard.up('ControlLeft'); await p.waitForTimeout(60);
   const stN = await ev(() => { const P = window.__AG.game.player; return { state: P.state, sta: +P.sta.toFixed(1), flash: P.staFlash > 0, deny: document.querySelector('#hStaBar').classList.contains('deny') }; });
   await ev(() => { const P = window.__AG.game.player; P.sta = 5; });
   await p.keyboard.down('Space'); await p.waitForTimeout(120); await p.keyboard.up('Space'); await p.waitForTimeout(60);
@@ -958,14 +960,14 @@ const out = process.argv[2] || '.';
       return res;
     });
     ok('v5 proficiency comes from battle: +1 a hit, +3 for the kill; Lv5 brings the first effect (toast + message)', !pb.none && pb.hit === 1 && pb.kill === 5 && pb.dead && pb.lv === 5 && pb.eff === 1 && /熟練度が Lv5/.test(pb.toast) && /新しい効果/.test(pb.toast), JSON.stringify(pb));
-    // upgrades: +1 and 1..10 points spread at random (weapons: 5 parameters, armour: speed / weight / sturdiness)
+    // upgrades: +1 and 1..10 points, all into ONE parameter picked at random (v0.5.1) (weapons: 5 parameters, armour: speed / weight / sturdiness)
     const up = await ev(() => {
       const L = window.__dbg.lvl, V = window.__dbg.v5, res = { ns: {}, wk: {}, ak: {}, sum: true };
-      for (let i = 0; i < 400; i++) { const it = L.genEquipment(5, i % 2 ? 'weapon' : 'legs', 50, undefined, 'sword'); const r = V.applyUpgrade(it); res.ns[r.n] = 1; const tot = Object.values(r.gains).reduce((a, b) => a + b, 0); if (tot !== r.n || it.plus !== 1 || Object.values(it.up).reduce((a, b) => a + b, 0) !== r.n) res.sum = false; for (const k of Object.keys(r.gains)) (i % 2 ? res.wk : res.ak)[k] = 1; }
+      for (let i = 0; i < 400; i++) { const it = L.genEquipment(5, i % 2 ? 'weapon' : 'legs', 50, undefined, 'sword'); const r = V.applyUpgrade(it); res.ns[r.n] = 1; const ks = Object.keys(it.up).filter((k) => it.up[k] > 0); if (Object.keys(r.gains).length !== 1 || r.gains[r.id] !== r.n || it.plus !== 1 || ks.length !== 1 || it.up[r.id] !== r.n) res.sum = false; (i % 2 ? res.wk : res.ak)[r.id] = 1; }
       res.ns = Object.keys(res.ns).map(Number).sort((a, b) => a - b).join(); res.wk = Object.keys(res.wk).sort().join(); res.ak = Object.keys(res.ak).sort().join();
       return res;
     });
-    ok('v5 upgrade: 1-10 points a time to random parameters (weapon: sharp/speed/acc/heavy/sturdy, armour: speed/heavy/sturdy)', up.ns === '1,2,3,4,5,6,7,8,9,10' && up.sum && up.wk === 'acc,heavy,sharp,speed,sturdy' && up.ak === 'heavy,speed,sturdy', JSON.stringify(up));
+    ok('v5 upgrade: 1-10 points a time, all to one random parameter (weapon: sharp/speed/acc/heavy/sturdy, armour: speed/heavy/sturdy)', up.ns === '1,2,3,4,5,6,7,8,9,10' && up.sum && up.wk === 'acc,heavy,sharp,speed,sturdy' && up.ak === 'heavy,speed,sturdy', JSON.stringify(up));
     // armour parameters: speed -> faster attacks / skills; weight -> less damage taken but slower, worse dodges, more stamina used; sturdiness -> durability
     const am = await ev(() => {
       const L = window.__dbg.lvl, res = {};
@@ -977,16 +979,19 @@ const out = process.argv[2] || '.';
       return res;
     });
     ok('v5 armour: weight cuts damage taken but slows moving / dodging and costs stamina (capped); speed quickens attacks and skills; sturdiness = durability', am.heavy.dmg[1] < am.heavy.dmg[0] && am.heavy.ms[1] < am.heavy.ms[0] && am.heavy.dodge[1] < am.heavy.dodge[0] && am.heavy.sta[1] > am.heavy.sta[0] && am.speed[1] > am.speed[0] && am.speed[3] > am.speed[2] && Math.abs(am.cap[0] - 0.65) < 1e-6 && Math.abs(am.cap[1] - 0.7) < 1e-6 && Math.abs(am.cap[2] - 1.5) < 1e-6 && am.sturdy[1] > am.sturdy[0] * 1.25, JSON.stringify(am));
-    // exhaustion: at 0 stamina the player can't move, swing, dodge, guard or jump until 30% is back
-    await ev(() => { const g = window.__AG.game, P = g.player; g.godMode = false; g.settings.dev = false; g.dev = {}; for (const e of g.enemies) e.x += 5000; P.state = 'move'; P.anim.stop(); P.sta = 2; P.exhausted = false; P.vx = P.vz = 0; window.__p0 = [P.x, P.z]; P.useSta(50); });
-    await p.waitForTimeout(250); await p.keyboard.down('KeyW'); await p.waitForTimeout(500);
-    const ex = await ev(() => { const g = window.__AG.game, P = g.player; const r = { ex: P.exhausted, state: P.state, moved: +Math.hypot(P.x - window.__p0[0], P.z - window.__p0[1]).toFixed(2), anim: P.anim.act.cur && P.anim.act.cur.name };
-      P.startAttack(0); r.atk = P.state; r.dodge = P.startDodge(); r.state2 = P.state; r.can = P.canSpend(1); return r; });
-    await p.keyboard.up('KeyW');
+    // exhaustion (v0.5.1): at 0 stamina the player moves at 40% and swings at half speed, can't dodge / jump / dash / use sword skills
+    // until 30% is back; standing still, the tired pose
+    await ev(() => { const g = window.__AG.game, P = g.player; g.godMode = false; g.settings.dev = false; g.dev = {}; for (const e of g.enemies) e.x += 5000; P.state = 'move'; P.anim.stop(); P.sta = 2; P.exhausted = false; P.vx = P.vz = 0; P.useSta(50); P.staDelay = 30; });
+    await fast(1200);
+    const ex0 = await ev(() => { const P = window.__AG.game.player; return { ex: P.exhausted, anim: P.anim.act.cur && P.anim.act.cur.name }; });
+    await p.keyboard.down('KeyW'); await p.keyboard.down('ShiftLeft'); await fast(2500);
+    const ex = await ev(() => { const g = window.__AG.game, P = g.player; const r = { ex: P.exhausted, state: P.state, v: +Math.hypot(P.vx, P.vz).toFixed(2), ms: +P.stats.moveSpeed.toFixed(2), spr: P.sprinting, anim: P.anim.act.cur && P.anim.act.cur.name };
+      r.dodge = P.startDodge(); r.can = P.canSpend(1); P.startAttack(0); r.atk = P.state; r.aspd = +(P.anim.act.cur.dur).toFixed(3); P.anim.stop(); P.state = 'move'; P.exhausted = false; P.startAttack(0); r.aspd1 = +(P.anim.act.cur.dur).toFixed(3); P.anim.stop(); P.state = 'move'; P.exhausted = true; P.sta = 0; P.staDelay = 0; return r; });
+    await p.keyboard.up('ShiftLeft'); await p.keyboard.up('KeyW');
     await ev(() => { window.__dbg.steps = 8; }); for (let i = 0; i < 80 && await ev(() => window.__AG.game.player.exhausted); i++) await p.waitForTimeout(250); // (heavy scenes run slowly here)
     await p.waitForTimeout(300); await ev(() => { window.__dbg.steps = 1; });
-    const ex2 = await ev(() => { const P = window.__AG.game.player; return { ex: P.exhausted, state: P.state, sta: +(P.sta / P.stats.maxSta).toFixed(2) }; });
-    ok('v5 out of stamina: the player stops (tired pose), can\'t swing / dodge, and moves again at 30%', ex.ex && ex.state === 'tired' && ex.moved < 0.05 && ex.anim === 'tired' && ex.atk !== 'attack' && ex.dodge === false && ex.state2 === 'tired' && !ex.can && !ex2.ex && ex2.state === 'move' && ex2.sta >= 0.3, JSON.stringify({ ex, ex2 }));
+    const ex2 = await ev(() => { const P = window.__AG.game.player; return { ex: P.exhausted, state: P.state, sta: +(P.sta / P.stats.maxSta).toFixed(2), anim: P.anim.act.cur && P.anim.act.cur.name }; });
+    ok('v0.5.1 out of stamina: moves at 40% (no dash), swings at half speed, no dodge; tired pose only standing still; back at 30%', ex0.ex && ex0.anim === 'tired' && ex.ex && ex.state === 'move' && !ex.spr && ex.v > ex.ms * 0.3 && ex.v < ex.ms * 0.45 && ex.anim !== 'tired' && ex.dodge === false && !ex.can && ex.atk === 'attack' && Math.abs(ex.aspd / ex.aspd1 - 2) < 0.05 && !ex2.ex && ex2.sta >= 0.3 && ex2.anim !== 'tired', JSON.stringify({ ex0, ex, ex2 }));
     // overloaded: one swing costs half the stamina or more
     const ov = await ev(() => {
       const g = window.__AG.game, P = g.player, L = window.__dbg.lvl, res = {}; const s = g.save; const str0 = s.stats.str;
@@ -1022,6 +1027,134 @@ const out = process.argv[2] || '.';
       return { v: m.v, w: [W.iv, W.grade, W.rarity, W.name, W.up.sharp, W.up.speed, W.prof && W.prof.lv, W.affixes.length, +(W.dur / L.maxDurOf(W)).toFixed(2)], a: [A.iv, A.grade, A.up.sturdy, A.up.sharp, +(A.dur / L.maxDurOf(A)).toFixed(2), A.prof] };
     });
     ok('v5 old saves: rarity -> IV in its band (legend 81-100), look kept; +N -> 5 points each; proficiency Lv1 with old effects; wear ratio kept', mg.v === 6 && mg.w[0] >= 81 && mg.w[0] <= 100 && mg.w[1] === 4 && mg.w[2] === undefined && mg.w[3] === '天空のソード' && mg.w[4] === 10 && mg.w[5] === 5 && mg.w[6] === 1 && mg.w[7] === 2 && Math.abs(mg.w[8] - 0.5) < 0.02 && mg.a[0] >= 41 && mg.a[0] <= 60 && mg.a[1] === 2 && mg.a[2] === 15 && mg.a[3] === undefined && Math.abs(mg.a[4] - 0.25) < 0.02 && mg.a[5] === undefined, JSON.stringify(mg));
+  }
+  // ================================================================ v0.5.1
+  {
+    const clean = async () => ev(() => { const g = window.__AG.game, P = g.player; window.__AG.ui.menus.close(); g.godMode = false; g.settings.dev = false; g.dev = {}; for (const e of g.enemies) e.x += 5000; P.state = 'move'; P.anim.stop(); P.exhausted = false; P.sta = P.stats.maxSta; P.staDelay = 0; P.dodgeCd = 0; P.lift = 0; P.vy = 0; });
+    await clean();
+    // key config: System → キー配置; click an action, press a key; a key in use swaps; saved in the settings; Esc cancels; reset
+    await ev(() => { const M = window.__AG.ui.menus; M.sysTab = 'keys'; M.openPopup('system', true); });
+    await p.waitForTimeout(300);
+    await p.click('[data-kb="dodge"]'); await p.waitForTimeout(150); await p.keyboard.press('KeyV'); await p.waitForTimeout(150);
+    await p.click('[data-kb="jump"]'); await p.waitForTimeout(150); await p.keyboard.press('KeyF'); await p.waitForTimeout(150);
+    await p.click('[data-kb="map"]'); await p.waitForTimeout(150); await p.keyboard.press('Escape'); await p.waitForTimeout(150);
+    const kc = await ev(() => { const I = window.__AG.input, st = JSON.parse(localStorage.getItem('ars-gladii-settings') || '{}'); return { dodge: I.binds.dodge, jump: I.binds.jump, interact: I.binds.interact, map: I.binds.map, saved: st.keys, open: document.querySelector('#modal').classList.contains('on'), wait: !!document.querySelector('.kb.wait'), rows: document.querySelectorAll('[data-kb]').length }; });
+    await ev(() => window.__AG.ui.menus.close()); await p.waitForTimeout(300);
+    await ev(() => { const P = window.__AG.game.player; P.state = 'move'; P.anim.stop(); P.dodgeCd = 0; });
+    await p.keyboard.down('ControlLeft'); await p.waitForTimeout(120); await p.keyboard.up('ControlLeft'); await p.waitForTimeout(80);
+    const kc1 = await ev(() => window.__AG.game.player.state);
+    await p.keyboard.down('KeyV'); await p.waitForTimeout(120); await p.keyboard.up('KeyV'); await p.waitForTimeout(80);
+    const kc2 = await ev(() => ({ st: window.__AG.game.player.state, hud: document.querySelector('#hKeys').textContent }));
+    await fast(800);
+    await ev(() => { const M = window.__AG.ui.menus; M.sysTab = 'keys'; M.openPopup('system', true); }); await p.waitForTimeout(300);
+    await p.click('[data-kreset]'); await p.waitForTimeout(150);
+    const kc3 = await ev(() => { const I = window.__AG.input; return { dodge: I.binds.dodge, jump: I.binds.jump, interact: I.binds.interact, saved: JSON.parse(localStorage.getItem('ars-gladii-settings')).keys }; });
+    await ev(() => window.__AG.ui.menus.close()); await p.waitForTimeout(200);
+    ok('v0.5.1 key config: rebinding (dodge → V), a used key swaps (jump ↔ interact), Esc cancels, saved, HUD follows, reset restores Ctrl/Space/F', kc.dodge === 'keyv' && kc.jump === 'keyf' && kc.interact === 'space' && kc.map === 'keym' && kc.saved && kc.saved.dodge === 'keyv' && kc.open && !kc.wait && kc.rows >= 16 && kc1 !== 'dodge' && kc2.st === 'dodge' && /回避V/.test(kc2.hud) && kc3.dodge === 'controlleft' && kc3.jump === 'space' && kc3.interact === 'keyf' && Object.keys(kc3.saved || {}).length === 0, JSON.stringify({ kc, kc1, kc2, kc3 }));
+    // item belt: set / remove in the Items menu (recovery and buff items only), Q / R switch, E uses the current one; HUD slot
+    await clean();
+    await ev(() => { const s = window.__AG.game.save; s.belt = []; s.beltI = 0; s.inv.potion_s = 4; s.inv.potion_m = 2; s.inv.tonic_atk = 1; s.inv.feather = 1; s.inv.jelly = 3; window.__AG.ui.menus.openPopup('items', true); });
+    await p.waitForTimeout(300);
+    const bl0 = await ev(() => ({ setBtns: [...document.querySelectorAll('[data-belt]')].map((b) => b.dataset.belt).sort().join(), win: (window.__w = document.querySelector('#rPop .win'), 1) }));
+    for (const id of ['potion_s', 'potion_m', 'tonic_atk']) { await p.click(`[data-belt="${id}"]`); await p.waitForTimeout(120); }
+    await p.click('[data-bmove="2"][data-dir="-1"]'); await p.waitForTimeout(120);
+    const bl1 = await ev(() => ({ belt: window.__AG.game.save.belt.join(), slots: document.querySelectorAll('.bslot:not(.empty)').length, same: window.__w === document.querySelector('#rPop .win') }));
+    await ev(() => window.__AG.ui.menus.close()); await p.waitForTimeout(300);
+    await p.keyboard.press('KeyQ'); await p.waitForTimeout(120); const q1 = await ev(() => window.__AG.game.save.beltI);
+    await p.keyboard.press('KeyQ'); await p.waitForTimeout(120); await p.keyboard.press('KeyQ'); await p.waitForTimeout(120); const q3 = await ev(() => window.__AG.game.save.beltI);
+    await p.keyboard.press('KeyR'); await p.waitForTimeout(120); const r1 = await ev(() => ({ i: window.__AG.game.save.beltI, cur: window.__AG.game.player.beltItem(), hud: document.querySelector('.slot.belt img').getAttribute('src') ? 1 : 0, c: document.querySelector('.slot.belt .c').textContent, k: document.querySelector('.slot.belt .k').textContent }));
+    await ev(() => { const P = window.__AG.game.player; P.state = 'move'; P.anim.stop(); });
+    await p.keyboard.press('KeyE'); await p.waitForTimeout(200);
+    const bu = await ev(() => ({ buff: !!window.__AG.game.player.buffs.atk, n: window.__AG.game.save.inv.tonic_atk || 0 }));
+    await p.keyboard.press('KeyQ'); await p.waitForTimeout(120);
+    await ev(() => { const P = window.__AG.game.player; P.hp = 30; P.state = 'move'; P.anim.stop(); });
+    await p.keyboard.press('KeyE'); await p.waitForTimeout(150); const dr = await ev(() => ({ st: window.__AG.game.player.state, cur: window.__AG.game.player.beltItem() }));
+    await fast(1500);
+    const dr2 = await ev(() => ({ hp: window.__AG.game.player.hp, n: window.__AG.game.save.inv.potion_s }));
+    const mig = await ev(() => { const L = window.__dbg.lvl; const m = L.migrateSave({ v: 6, level: 5, exp: 0, statPoints: 0, stats: { str: 0, agi: 0, dex: 0, vit: 0, luk: 0 }, skills: { core: 1 }, gear: [], equipped: {}, inv: { potion_m: 2, tonic_spd: 1, feather: 1 }, flags: {} }); const n = L.newSave('t', { weapon: 'sword' }); return { m: m.belt.join(), n: n.belt.join() }; });
+    ok('v0.5.1 item belt: set potions / buffs in Items (not feathers / materials), reorder; Q next / R previous; E uses the current one (buff, potion); HUD shows it; old saves get their potions', bl0.setBtns === 'potion_m,potion_s,tonic_atk' && bl1.belt === 'potion_s,tonic_atk,potion_m' && bl1.slots === 3 && bl1.same && q1 === 1 && q3 === 0 && r1.i === 2 && r1.cur === 'potion_m' && r1.hud && r1.c === '2' && r1.k === 'E' && bu.n === 1 && dr.st === 'drink' && dr.cur === 'potion_s' && dr2.hp > 30 && dr2.n === 3 && mig.m === 'potion_m,tonic_spd' && mig.n === 'potion_s', JSON.stringify({ bl0, bl1, q1, q3, r1, bu, dr, dr2, mig }));
+    // (R from 0 -> 2 = potion_m: E on a potion at full HP does nothing; the buff check above is the tonic at index 1)
+    await clean();
+    await ev(() => { const s = window.__AG.game.save; s.beltI = 1; const P = window.__AG.game.player; delete P.buffs.atk; P.recompute(); P.state = 'move'; P.anim.stop(); s.inv.tonic_atk = 1; });
+    await p.keyboard.press('KeyE'); await p.waitForTimeout(200);
+    const bu2 = await ev(() => ({ buff: !!window.__AG.game.player.buffs.atk, n: window.__AG.game.save.inv.tonic_atk || 0 }));
+    ok('v0.5.1 item belt: E with a buff item in hand uses it (attack up)', bu2.buff && bu2.n === 0, JSON.stringify(bu2));
+    // VIT: +1 max stamina a point; overloaded: stamina never comes back (not even when out of breath) until the load is lightened
+    const vs = await ev(() => { const L = window.__dbg.lvl; const a = L.newSave('t', { weapon: 'sword' }), b = L.newSave('t', { weapon: 'sword' }); b.stats.vit = 50; return [L.computeStats(a).maxSta, L.computeStats(b).maxSta]; });
+    ok('v0.5.1 VIT: +1 max stamina per point (+50 at 50 VIT)', vs[1] - vs[0] === 50, JSON.stringify(vs));
+    await clean();
+    await ev(() => { const g = window.__AG.game, P = g.player, L = window.__dbg.lvl, s = g.save; const big = L.genEquipment(40, 'weapon', 50, undefined, 'great'); big.weight = 9999; big.uid = 'ovr'; s.gear.push(big); window.__w0 = s.equipped.weapon; s.equipped.weapon = big.uid; P.recompute(); P.sta = 3; });
+    await fast(2500);
+    const ov1 = await ev(() => { const P = window.__AG.game.player; return { over: P.stats.over > 0, sta: +P.sta.toFixed(1), ex: P.exhausted }; });
+    await fast(2500);
+    const ov2 = await ev(() => { const g = window.__AG.game, P = g.player, s = g.save; const r = { sta: +P.sta.toFixed(1), ex: P.exhausted }; s.equipped.weapon = window.__w0; s.gear.splice(s.gear.findIndex((x) => x.uid === 'ovr'), 1); P.recompute(); P.refreshLook(); return r; });
+    await fast(2500);
+    const ov3 = await ev(() => { const P = window.__AG.game.player; return { over: P.stats.over > 0, sta: +P.sta.toFixed(1) }; });
+    ok('v0.5.1 overloaded: stamina drains to 0 and does not come back (still out of breath) until the load is lightened', ov1.over && ov1.sta === 0 && ov1.ex && ov2.sta === 0 && ov2.ex && !ov3.over && ov3.sta > 10, JSON.stringify({ ov1, ov2, ov3 }));
+    // individual values are hidden; only developer mode with 「個体値を表示」 shows them
+    await clean();
+    const ivs = await ev(async () => {
+      const g = window.__AG.game, M = window.__AG.ui.menus, w = g.save.gear.find((x) => x.slot === 'weapon'), res = {}; const has = () => /個体値/.test(document.querySelector('#rPop').textContent);
+      M.sel = w.uid; M.openPopup('equip', true); M.sel = w.uid; M.render(); await new Promise((q) => setTimeout(q, 150)); res.off = has(); M.close();
+      g.settings.dev = true; g.dev = {}; M.openPopup('equip', true); M.sel = w.uid; M.render(); await new Promise((q) => setTimeout(q, 150)); res.dev = has(); M.close();
+      g.dev = { ivShow: true }; M.openPopup('equip', true); M.sel = w.uid; M.render(); await new Promise((q) => setTimeout(q, 150)); res.show = has(); M.close();
+      M.sysTab = 'dev'; M.openPopup('system', true); res.sw = !!document.querySelector('[data-dtg="ivShow"]'); M.close();
+      g.settings.dev = false; g.dev = {}; return res;
+    });
+    ok('v0.5.1 individual values hidden (also in developer mode) unless 「個体値を表示」 is on', !ivs.off && !ivs.dev && ivs.show && ivs.sw, JSON.stringify(ivs));
+    // map: M opens it; the mouse wheel zooms at the cursor (x1-x6), dragging moves the zoomed map, ⟲ shows it all; M closes it
+    await clean();
+    await p.keyboard.press('KeyM'); await p.waitForTimeout(500);
+    const mb = await ev(() => { const c = document.querySelector('#bigMap'); if (!c) return null; const r = c.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; });
+    let mz = null;
+    if (mb) {
+      await p.mouse.move(mb[0] + 80, mb[1] + 50); for (let i = 0; i < 5; i++) { await p.mouse.wheel(0, -120); await p.waitForTimeout(60); }
+      const z1 = await ev(() => ({ ...window.__AG.ui.menus._mv }));
+      await p.mouse.down(); await p.mouse.move(mb[0] - 40, mb[1] - 20, { steps: 6 }); await p.mouse.up(); await p.waitForTimeout(100);
+      const z2 = await ev(() => ({ ...window.__AG.ui.menus._mv, label: document.querySelector('.mzoom span').textContent }));
+      await p.screenshot({ path: out + '/m_v051_map.png' });
+      for (let i = 0; i < 30; i++) await p.mouse.wheel(0, 120); await p.waitForTimeout(100);
+      const z3 = await ev(() => ({ ...window.__AG.ui.menus._mv }));
+      await p.click('[data-mzfit]'); await p.waitForTimeout(100); const z4 = await ev(() => window.__AG.ui.menus._mv.z);
+      await p.keyboard.press('KeyM'); await p.waitForTimeout(300); const closed = await ev(() => !document.querySelector('#modal').classList.contains('on'));
+      mz = { z1, z2, z3, z4, closed };
+    }
+    ok('v0.5.1 map: M opens it, mouse wheel zooms in at the cursor, drag moves it, zooming out stops at the whole map, M closes', mz && mz.z1.z > 2.5 && mz.z1.z <= 6 && mz.z2.cx !== mz.z1.cx && /×/.test(mz.z2.label) && mz.z3.z === 1 && mz.z4 === 1 && mz.closed, JSON.stringify(mz));
+    // menus re-render in place (no flicker): the window, its pictures and the scroll positions stay
+    await clean();
+    const nf = await ev(async () => {
+      const g = window.__AG.game, s = g.save, M = window.__AG.ui.menus, res = {}; s.statPoints = 5; s.cr = 9e6; for (let i = 0; i < 20; i++) window.__dbg.items();
+      M.openPopup('player', true); await new Promise((q) => setTimeout(q, 150)); const w = document.querySelector('#rPop .win'), img = document.querySelector('#rPop .body img'), anim = getComputedStyle(w).animationName;
+      const str0 = s.stats.str; document.querySelector('[data-alloc="str"]').click(); res.pl = { win: w === document.querySelector('#rPop .win'), img: !!img && img === document.querySelector('#rPop .body img'), str: [str0, s.stats.str] }; res.player = res.pl.win && res.pl.img && s.stats.str === str0 + 1; res.anim = anim; M.close();
+      for (let i = 0; i < 12; i++) s.gear.push(window.__dbg.lvl.genEquipment(3, ['weapon', 'head', 'body', 'legs'][i % 4], null, undefined, 'sword'));
+      M.openSmith('up'); const sw = document.querySelector('#modal .win'), L = document.querySelector('.smlist'); L.scrollTop = 400; const row = [...document.querySelectorAll('[data-sg]')][10]; row.click();
+      const D = document.querySelector('.smdet'); res.big = Math.round(sw.offsetWidth / window.innerWidth * 1280); // (layout width: the opening animation scales it)
+      const L1 = L.scrollTop; const b = document.querySelector('[data-upgrade]'); const by = b.getBoundingClientRect().top; b.click(); await new Promise((q) => setTimeout(q, 50));
+      const b2 = document.querySelector('[data-upgrade]'); res.smith = { same: sw === document.querySelector('#modal .win') && L === document.querySelector('.smlist'), L: [L1, L.scrollTop], D: D.scrollTop, btnMoved: Math.abs(b2.getBoundingClientRect().top - by), res: document.querySelector('.uprow .upres.on') ? document.querySelector('.uprow .upres.on').textContent : '' };
+      const it = s.gear.find((x) => x.uid === b2.dataset.upgrade); res.one = Object.keys(it.up || {}).filter((k) => it.up[k] > 0).length === 1;
+      M.close(); return res;
+    });
+    ok('v0.5.1 menus re-render in place (no flicker): status (+), smith (upgrade keeps both scrolls, the button stays put, the result beside it, one parameter; bigger window)', nf.player && nf.smith.same && nf.smith.L[0] > 0 && nf.smith.L[1] === nf.smith.L[0] && nf.smith.D === 0 && nf.smith.btnMoved < 2 && /強化結果/.test(nf.smith.res) && nf.one && nf.big >= 1190, JSON.stringify(nf));
+    // the sealed gate's magic circle: seen from the front; fades out once the camera gets between it and the gate
+    // (backing away from the gate used to look out through the additive circle and turn the whole view pink)
+    const sl = await ev(() => {
+      const g = window.__AG.game, A = g.area; if (!A.lab) return { noLab: true };
+      g.towerLocked = () => true; g.updateTowerSeal();
+      const lab = A.lab, sp = lab.sealPos, T = A.tower, cp = g.cam.camera.position, keep = cp.clone(), ux = sp[0] - T[0], uz = sp[1] - T[1], L = Math.hypot(ux, uz);
+      const at = (k) => { cp.set(sp[0] + ux / L * k, lab.sealY, sp[1] + uz / L * k); g.animateArea(0.016); return +A.sealMesh.material.opacity.toFixed(2); };
+      const res = { front: at(6), near: at(0.5), behind: at(-1), side: (() => { cp.set(sp[0] - uz / L * 9, lab.sealY, sp[1] + ux / L * 9); g.animateArea(0.016); return +A.sealMesh.material.opacity.toFixed(2); })() };
+      cp.copy(keep); delete g.towerLocked; g.updateTowerSeal(); return res;
+    });
+    ok('v0.5.1 sealed gate: the magic circle shows from the front and fades out with the camera behind it (no pink screen)', !sl.noLab && sl.front > 0.5 && sl.side > 0.5 && sl.near < sl.front && sl.behind === 0, JSON.stringify(sl));
+    // title: 設定 hides the title's buttons and takes the screen (above it, clickable); Esc / 閉じる brings the title back
+    await ev(() => { window.__AG.game.saveGame(); window.dispatchEvent(new CustomEvent('ag-title')); }); await p.waitForTimeout(1500);
+    await p.click('.title [data-a="set"]'); await p.waitForTimeout(400);
+    const ti = await ev(() => { const el = document.elementFromPoint(640, 330); return { onTop: !!(el && el.closest('#modal')), title: getComputedStyle(document.querySelector('.title')).visibility, tabs: [...document.querySelectorAll('#modal .tab')].map((t) => t.textContent).join() }; });
+    await p.click('#modal .tab[data-tab="keys"]'); await p.waitForTimeout(200); const tk = await ev(() => document.querySelectorAll('#modal [data-kb]').length);
+    await p.screenshot({ path: out + '/m_v051_title_set.png' });
+    await p.keyboard.press('Escape'); await p.waitForTimeout(300);
+    const ti2 = await ev(() => ({ open: document.querySelector('#modal').classList.contains('on'), title: getComputedStyle(document.querySelector('.title')).visibility, btn: !!document.elementFromPoint(...(() => { const r = document.querySelector('.title [data-a="set"]').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()).closest('[data-a="set"]') }));
+    ok('v0.5.1 title settings: its own screen above the title (buttons hidden), tabs 設定 / キー配置, Esc returns to the title', ti.onTop && ti.title === 'hidden' && ti.tabs === '設定,キー配置' && tk >= 16 && !ti2.open && ti2.title === 'visible' && ti2.btn, JSON.stringify({ ti, tk, ti2 }));
   }
   console.log(errs.join('\n') || 'no errors');
   console.log(fails ? `${fails} FAILED` : 'ALL PASSED');

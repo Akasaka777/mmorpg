@@ -29,7 +29,7 @@ export class UI {
         <div class="qt panel" id="hQuest"></div>
         <div class="chat" id="hChat"></div>
         <div class="skills" id="hSkills"></div>
-        <div class="keys" id="hKeys"><div>移動<b>WASD</b> 攻撃<b>左クリック</b> ガード<b>右長押し</b> ソードスキル<b>1〜4</b></div><div>ジャンプ<b>Space</b> 回避・ダッシュ<b>Shift</b> 回復<b>Q</b> 調べる<b>F</b> メニュー<b>Esc</b></div></div>
+        <div class="keys" id="hKeys"></div>
         <pre class="devinfo" id="hDev"></pre>
         <div class="bossbar" id="hBoss"><div class="bn" id="hBossN"></div><div class="bar"><i class="trail" id="hBossT"></i><i class="fill" id="hBossF"></i></div></div>
         <div class="prompt panel" id="hPrompt"></div>
@@ -169,41 +169,52 @@ export class UI {
   towerGlyph(g, s) { g.scale(s, s); g.fillStyle = '#9fd8ff'; g.strokeStyle = '#1b1424'; g.lineWidth = 3; g.beginPath(); g.moveTo(-6, 10); g.lineTo(-4, -8); g.lineTo(0, -15); g.lineTo(4, -8); g.lineTo(6, 10); g.closePath(); g.stroke(); g.fill(); }
   stairGlyph(g, up) { g.fillStyle = up ? '#9fd8ff' : '#c8b0ff'; g.strokeStyle = '#1b1424'; g.lineWidth = 3; g.beginPath(); if (up) { g.moveTo(0, -11); g.lineTo(10, 7); g.lineTo(-10, 7); } else { g.moveTo(0, 11); g.lineTo(10, -7); g.lineTo(-10, -7); } g.closePath(); g.stroke(); g.fill(); }
   // full map (Map popup): north-up, whole floor / tower level, with fog of war
-  drawBigMap(cv, game) {
+  // the full map; view = { z: zoom (1 = whole map), cx, cz: world point at the centre } (mouse-wheel zoom, v0.5.1).
+  // Ground, fog and areas scale with the zoom; marks and names keep their size and sit at the same pixel offsets.
+  mapClamp(view, data) {
+    const W = data.world, ox = data.ox || 0, oz = data.oz || 0, h = W / 2 - W / (2 * view.z);
+    view.cx = clamp(view.cx ?? ox, ox - h, ox + h); view.cz = clamp(view.cz ?? oz, oz - h, oz + h); return view;
+  }
+  drawBigMap(cv, game, view = { z: 1 }) {
     if (!cv) return;
     const A = game.area, data = game.mapData(), g = cv.getContext('2d'), N = cv.width, p = game.player, fog = data.fog, lab = A.lab, inT = game.inTower && lab, k = game.towerK;
-    const W = data.world, ox = data.ox || 0, oz = data.oz || 0, s = N / W;
-    const tx = (x) => (x - ox + W / 2) * s, tz = (z) => (z - oz + W / 2) * s;
+    const W = data.world, ox = data.ox || 0, oz = data.oz || 0, s0 = N / W, Z = view.z || 1, s = s0 * Z;
+    this.mapClamp(view, data); const cx = view.cx, cz = view.cz;
+    const tx = (x) => N / 2 + (x - cx) * s, tz = (z) => N / 2 + (z - cz) * s;
     const seen = (x, z) => !fog || fog.explored(x, z);
     g.fillStyle = '#141a2e'; g.fillRect(0, 0, N, N); g.imageSmoothingEnabled = true;
+    g.save(); g.translate(N / 2 - (cx - ox + W / 2) * s, N / 2 - (cz - oz + W / 2) * s); g.scale(Z, Z);
     g.drawImage(data.canvas, 0, 0, N, N);
     if (fog) g.drawImage(fog.canvas, 0, 0, N, N);
+    g.restore();
     if (!inT) { g.strokeStyle = 'rgba(232,196,106,0.35)'; g.lineWidth = 3; g.setLineDash([6, 8]); if (A.drawOutline) A.drawOutline(g, tx, tz, s, -2); else { g.beginPath(); g.arc(tx(0), tz(0), 398 * s, 0, 7); } g.stroke(); g.setLineDash([]); }
-    g.strokeStyle = 'rgba(255,255,255,0.05)'; g.lineWidth = 1; for (let i = 1; i < 10; i++) { g.beginPath(); g.moveTo(i * N / 10, 0); g.lineTo(i * N / 10, N); g.moveTo(0, i * N / 10); g.lineTo(N, i * N / 10); g.stroke(); }
-    const label = (x, z, t, col = '#fff6dc', size = 22) => { g.font = `800 ${size}px AGRound, sans-serif`; g.textAlign = 'center'; g.lineWidth = 6; g.strokeStyle = 'rgba(20,14,26,0.9)'; g.strokeText(t, tx(x), tz(z)); g.fillStyle = col; g.fillText(t, tx(x), tz(z)); };
+    // grid every tenth of the map (in world space, so it moves with the zoom)
+    g.strokeStyle = 'rgba(255,255,255,0.05)'; g.lineWidth = 1; for (let i = 1; i < 10; i++) { const wx = ox - W / 2 + i * W / 10, wz = oz - W / 2 + i * W / 10; g.beginPath(); g.moveTo(tx(wx), 0); g.lineTo(tx(wx), N); g.moveTo(0, tz(wz)); g.lineTo(N, tz(wz)); g.stroke(); }
+    // dy: a pixel offset (at the unzoomed scale) so names keep their place beside their marks at any zoom
+    const label = (x, z, t, col = '#fff6dc', size = 22, dy = 0) => { const X = tx(x), Y = tz(z) + dy * s0; g.font = `800 ${size}px AGRound, sans-serif`; g.textAlign = 'center'; g.lineWidth = 6; g.strokeStyle = 'rgba(20,14,26,0.9)'; g.strokeText(t, X, Y); g.fillStyle = col; g.fillText(t, X, Y); };
     const glyph = (x, z, fn, sc = 1.4) => { g.save(); g.translate(tx(x), tz(z)); g.scale(sc, sc); fn(); g.restore(); };
     if (!inT) {
       for (const l of A.mapLabels || []) label(l.x, l.z, l.t, l.col, l.size);
-      label(A.townCenter[0], A.townCenter[1] + 4, A.floor.town, '#ffe7a6', 24);
+      label(A.townCenter[0], A.townCenter[1], A.floor.town, '#ffe7a6', 24, 4);
       for (const lm of A.landmarks || []) if (seen(lm.pos[0], lm.pos[1])) label(lm.pos[0], lm.pos[1], lm.name, '#e8f0ff', 19);
       for (const z of game.zones || []) if (z.tier === 4 && seen(z.c[0], z.c[1])) { g.strokeStyle = 'rgba(255,154,58,0.85)'; g.lineWidth = 3; g.setLineDash([8, 6]); g.beginPath(); g.arc(tx(z.c[0]), tz(z.c[1]), z.r * s, 0, 7); g.stroke(); g.setLineDash([]); }
-      if (game.towerFound()) { glyph(A.tower[0], A.tower[1], () => this.towerGlyph(g, 1.3)); label(A.tower[0], A.tower[1] + 26, '迷宮楼', '#9fd8ff', 22); }
-      if (A.exitAt) label(A.exitAt[0], A.exitAt[1] + 24, '迷宮楼の出口（下の層へ）', '#e8ecf4', 18);
+      if (game.towerFound()) { glyph(A.tower[0], A.tower[1], () => this.towerGlyph(g, 1.3)); label(A.tower[0], A.tower[1], '迷宮楼', '#9fd8ff', 22, 26); }
+      if (A.exitAt) label(A.exitAt[0], A.exitAt[1], '迷宮楼の出口（下の層へ）', '#e8ecf4', 18, 24);
       for (const b of game.beacons) glyph(b.pos[0], b.pos[1], () => { g.fillStyle = b.lit ? '#ffb040' : '#7a6a5a'; g.rotate(Math.PI / 4); g.fillRect(-6, -6, 12, 12); });
     } else {
       const u = lab.upAt(k), dn = lab.downAt(k);
-      if (u && seen(u[0], u[1])) { glyph(u[0], u[1], () => this.stairGlyph(g, true)); label(u[0], u[1] - 3, '上り階段', '#9fd8ff', 20); }
+      if (u && seen(u[0], u[1])) { glyph(u[0], u[1], () => this.stairGlyph(g, true)); label(u[0], u[1], '上り階段', '#9fd8ff', 20, -3); }
       if (dn) glyph(dn[0], dn[1], () => this.stairGlyph(g, false));
       if (k === 0) label(lab.gatePos[0], lab.gatePos[1], '大扉', '#9fd8ff', 20);
       if (k === lab.top) { if (seen(lab.arena.x, lab.arena.z)) label(lab.arena.x, lab.arena.z, '守護者の間', '#ff9a8a', 22); if (seen(lab.sanct.x, lab.sanct.z)) label(lab.sanct.x, lab.sanct.z, '安息の間', '#2a8a5a', 20); }
-      label(lab.x, lab.z - 50, `迷宮楼 ${k + 1}階 / 全${lab.levels}階`, '#e8c46a', 22);
+      label(lab.x, lab.z - 50, `迷宮楼 ${k + 1}階 / 全${lab.levels}階`, '#e8c46a', 22); // (above the walls: scales with the zoom)
     }
     for (const ch of game.chests) if (!ch.opened && (!inT || Math.abs(ch.y - p.y) < 3.5) && seen(ch.pos[0], ch.pos[1])) { g.fillStyle = '#ffd36b'; g.strokeStyle = '#1b1424'; g.lineWidth = 3; g.fillRect(tx(ch.pos[0]) - 6, tz(ch.pos[1]) - 5, 12, 10); g.strokeRect(tx(ch.pos[0]) - 6, tz(ch.pos[1]) - 5, 12, 10); }
     const ob = game.objective();
     if (ob) {
       if (ob.area) { g.setLineDash([10, 7]); g.strokeStyle = '#ffd84a'; g.lineWidth = 3; g.beginPath(); g.arc(tx(ob.x), tz(ob.z), ob.area * s, 0, 7); g.stroke(); g.setLineDash([]); g.fillStyle = 'rgba(255,216,74,0.12)'; g.fill(); }
       else glyph(ob.x, ob.z, () => { g.rotate(Math.PI / 4); g.fillStyle = '#ffd84a'; g.strokeStyle = '#1b1424'; g.lineWidth = 3; g.fillRect(-7, -7, 14, 14); g.strokeRect(-7, -7, 14, 14); });
-      label(ob.x, ob.z - (ob.area || 6) - 4, ob.label, '#ffd84a', 20);
+      label(ob.x, ob.z - (ob.area || 0), ob.label, '#ffd84a', 20, -(ob.area ? 4 : 10));
     }
     glyph(p.x, p.z, () => { g.rotate(Math.PI - p.face); g.fillStyle = '#ffffff'; g.strokeStyle = '#1b1424'; g.lineWidth = 3; g.beginPath(); g.moveTo(0, -12); g.lineTo(8, 9); g.lineTo(0, 4); g.lineTo(-8, 9); g.closePath(); g.stroke(); g.fill(); }, 1.5);
     g.font = '900 30px AGTitle, serif'; g.textAlign = 'center'; g.fillStyle = '#e8c46a'; g.strokeStyle = '#1b1424'; g.lineWidth = 6; g.strokeText('N', N / 2, 40); g.fillText('N', N / 2, 40);
@@ -214,8 +225,37 @@ export class UI {
     const el = $('#hSkills'); el.innerHTML = '';
     const set = game.save.skillSet || [null, null, null, null];
     this.skillEls = set.map((id, i) => { const sk = id && SKILL_BY_ID[id]; const d = h(`<div class="slot ${sk ? '' : 'empty'}">${sk ? `<img src="${skillIcon(id)}">` : ''}<div class="cd"></div><div class="k">${i + 1}</div><div class="t"></div></div>`); if (sk) d.title = sk.name; el.appendChild(d); return { s: sk, d, cd: d.querySelector('.cd'), t: d.querySelector('.t') }; });
-    const pot = h(`<div class="slot big" style="margin-left:calc(var(--u)*10)"><img src="${itemIcon('potion_s', ITEMS.potion_s)}"><div class="k">Q</div><div class="c" id="hPot">0</div></div>`); el.appendChild(pot);
-    this.potEl = pot.querySelector('#hPot');
+    const I = game.input;
+    for (let i = 0; i < 4; i++) this.skillEls[i].d.querySelector('.k').textContent = I.label('skill' + (i + 1));
+    // the item belt: the item in hand (use key), switched with next / prev
+    const pot = h(`<div class="slot big belt" style="margin-left:calc(var(--u)*10)"><img alt=""><div class="k"></div><div class="c">0</div><div class="sw"><i></i><i></i></div><div class="bn"></div><div class="dots"></div></div>`); el.appendChild(pot);
+    this.beltEl = { d: pot, img: pot.querySelector('img'), k: pot.querySelector('.k'), c: pot.querySelector('.c'), sw: pot.querySelectorAll('.sw i'), bn: pot.querySelector('.bn'), dots: pot.querySelector('.dots') };
+    this._beltKey = null;
+  }
+  // name of the item just switched to, shown above the belt slot for a moment
+  beltSwitched(id, dir) {
+    const b = this.beltEl; if (!b || !id) return; b.bn.textContent = ITEMS[id].name; b.bn.classList.remove('on'); void b.bn.offsetWidth; b.bn.classList.add('on');
+    b.d.classList.remove('l', 'r'); void b.d.offsetWidth; b.d.classList.add(dir > 0 ? 'r' : 'l');
+  }
+  updateBelt(game) {
+    const b = this.beltEl, p = game.player, s = game.save, I = game.input; if (!b) return;
+    const id = p.beltItem(), belt = s.belt || [], n = id ? s.inv[id] || 0 : 0;
+    const key = `${id}|${belt.join(',')}|${s.beltI}|${I.label('itemUse')}|${I.label('itemPrev')}|${I.label('itemNext')}`;
+    if (key !== this._beltKey) {
+      this._beltKey = key;
+      if (id) { b.img.src = itemIcon(id, ITEMS[id]); b.img.style.visibility = 'visible'; b.d.title = ITEMS[id].name; } else { b.img.removeAttribute('src'); b.img.style.visibility = 'hidden'; b.d.title = 'アイテムベルト（メニュー → Items でセット）'; }
+      b.k.textContent = I.label('itemUse'); b.sw[0].textContent = I.label('itemPrev'); b.sw[1].textContent = I.label('itemNext');
+      b.dots.innerHTML = belt.length > 1 ? belt.map((x, i) => `<i class="${i === s.beltI ? 'on' : ''}"></i>`).join('') : '';
+      b.d.classList.toggle('empty', !id);
+    }
+    if (b._n !== n || b._id !== id) { b._n = n; b._id = id; b.c.textContent = id ? n : ''; b.d.classList.toggle('none', !!id && n <= 0); }
+  }
+  // the key hints under the skills follow the key config
+  updateKeys(I) {
+    const L = (a) => I.label(a); const mv = [L('up'), L('left'), L('down'), L('right')];
+    const sk = [1, 2, 3, 4].map((i) => L('skill' + i)), mvs = mv.join('') === 'WASD' ? 'WASD' : mv.join(' '), sks = sk.join('') === '1234' ? '1〜4' : sk.join(' ');
+    const html = `<div>移動<b>${mvs}</b> 攻撃<b>左クリック</b> ガード<b>右長押し</b> スキル<b>${sks}</b></div><div>ジャンプ<b>${L('jump')}</b> 回避<b>${L('dodge')}</b> ダッシュ<b>${L('dash')}長押し</b> 調べる<b>${L('interact')}</b></div><div>アイテム<b>${L('itemUse')}</b> 切替<b>${L('itemNext')}/${L('itemPrev')}</b> マップ<b>${L('map')}</b> メニュー<b>Esc</b></div>`;
+    if (html !== this._keysHtml) { this._keysHtml = html; $('#hKeys').innerHTML = html; if (this.skillEls) for (let i = 0; i < 4; i++) this.skillEls[i].d.querySelector('.k').textContent = L('skill' + (i + 1)); }
   }
   updateHud(game) {
     const p = game.player, s = game.save; if (!p) return;
@@ -237,7 +277,7 @@ export class UI {
       const ok = s.skills[e.s.id] > 0 && artUsable(e.s, p.stats.wtype, p.stats.hasShield); e.d.classList.toggle('lock', !ok);
       const cd = p.cd[e.s.id] || 0; const cdMax = e.s.cd * (1 - (p.stats.cdr || 0)); e.cd.style.setProperty('--p', (ok ? Math.min(1, cd / cdMax) * 100 : 0) + '%'); e.t.textContent = ok && cd > 0 ? Math.ceil(cd) : '';
     }
-    this.potEl.textContent = (s.inv.potion_s || 0) + (s.inv.potion_m || 0) + (s.inv.potion_l || 0);
+    this.updateBelt(game); this.updateKeys(game.input);
     $('#hFloor').textContent = `${game.floorDef.name}　${game.inTower ? `迷宮楼 ${game.towerK + 1}F` : game.floorDef.title}`;
     if (this.boss) { const b = this.boss; const br = clamp(b.hp / b.maxHp, 0, 1); $('#hBossF').style.width = br * 100 + '%'; this.bossShown = Math.max(br, this.bossShown - 0.003); $('#hBossT').style.width = this.bossShown * 100 + '%'; $('#hBoss').classList.toggle('rage', b.phase === 2); if (b.dead) this.bossBar(null); }
     if (!this._qtT || game.time - this._qtT > 0.5) { this._qtT = game.time; this.refreshQuest(); }

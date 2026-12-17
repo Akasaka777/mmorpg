@@ -382,7 +382,7 @@ BIPED_ACTIONS.guard_break = { dur: 0.85, blendIn: 0.02, blendOut: 0.22, swOut: 0
   sw: [gk('sword', 0), [0.12, [0.34, 0.06, 0.55], [0.55, -0.3, 0.78], 4, [0.85, -0.2, 0.2]], [0.36, [0.36, 0.0, 0.52], [0.66, -0.42, 0.62], 1, [0.85, -0.3, 0.1]],
     [0.7, [0.24, 0.14, 0.16], [0.35, 0.7, -0.6], 0], [1, [0.17, 0.17, 0], [0.21, 0.88, -0.43]]] };
 
-// ---------------- dodges (Shift). Four directions, each a real step: a load, a push off one foot, a short flight, a
+// ---------------- dodges (the dodge key, Ctrl by default). Four directions, each a real step: a load, a push off one foot, a short flight, a
 // landing that brakes, then the stance again. The game moves the body (player.js DODGE: the speed follows these keys).
 // dodge: a low dash forward (the weapon trails behind, the planted front foot skids); dodge_b: a hop back, eyes and
 // weapon kept on the foe; dodge_r / dodge_l: a side step, the far foot pushing off and the near one landing wide.
