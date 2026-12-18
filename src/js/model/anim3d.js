@@ -46,7 +46,7 @@ function evalK(tr, u, v0, vN) {
   return val(n - 1);
 }
 const SCALED = (k) => k === 'rootX' || k === 'rootY' || k.startsWith('foot') || k.startsWith('lift') || k.startsWith('side');
-const SPECIAL = { aim: 1, ik: 1, ikL: 1, two: 1, shR: 1, shF: 1, shU: 1 };
+const SPECIAL = { aim: 1, ik: 1, ikL: 1, two: 1, shR: 1, shF: 1, shU: 1, aimL: 1, ik2: 1 };
 // sheathe / draw motion set per weapon type, the off hand's place on a two-handed grip (weapon-local y)
 const MOTION_SET = { sword: 'sword', katana: 'katana', rapier: 'rapier', dagger: 'dagger', mace: 'mace', hammer: 'mace', axe: 'mace', club: 'mace', great: 'great', cursed: 'great', spear: 'spear', staff: 'spear' };
 const TWO_HAND = { great: -0.135, cursed: -0.135, katana: -0.125, spear: 0.36 };
@@ -119,6 +119,10 @@ const GUARD = {
   spear: { h: [0.2, 0.22, 0.12], d: [-0.55, 0.4, 0.73], e: [0, 1, -0.3], p: [0.6, -0.4, -0.6],
     body: { torso: -0.1, head: 0.05, twist: -0.25, hipTurn: -0.18, rootY: -0.1, footF: -0.12, footB: 0.17, pitchF: -0.25, toeF: 0.25, upperArmF: 0.6, foreArmF: 1.2, armZ: -0.1, upperArmB: 1.1, foreArmB: 1.2, armLZ: -0.2 } },
 };
+// 二刀流 (v0.6): the two blades crossed before the face. dual = the right hand; dualL = the left hand, written as the
+// right hand would hold it (the animator mirrors it): a little lower and nearer the chest, so the blades cross clear
+GUARD.dual = { h: [0.11, 0.34, 0.36], d: [-0.6, 0.28, 0.75], e: [0.12, 1, 0.22], p: [0.85, -0.1, -0.5], body: { ...GUARD.sword.body, twist: 0.04, hipTurn: 0.02 } };
+GUARD.dualL = { h: [0.11, 0.27, 0.33], d: [-0.62, 0.2, 0.76], e: [0.12, 1, 0.22], p: [0.85, -0.1, -0.5] };
 const GUARD_SET = { sword: 'sword', mace: 'sword', hammer: 'sword', axe: 'sword', club: 'sword', rapier: 'rapier', dagger: 'dagger', great: 'great', cursed: 'great', katana: 'katana', spear: 'spear', staff: 'spear' };
 function guardFrame(G) {
   if (G._k) return G._k;
@@ -155,6 +159,14 @@ function swKeys(D) {
   }
   K.forEach((k, i) => { k.q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(edges[i], k.d, new THREE.Vector3().crossVectors(edges[i], k.d))); });
   return (D._sw = K);
+}
+// 二刀流: the left hand's swing is written as the right hand's (in the right hand's terms) and mirrored across the body
+// (model x). A quaternion under that mirror: (x, -y, -z, w)
+const mirQ = (q) => { q.y = -q.y; q.z = -q.z; return q; };
+function swKeysL(D) {
+  if (!D.swL) return swKeys(D); // no path of its own: the left hand mirrors the right
+  if (D._swLK) return D._swLK;
+  return (D._swLK = swKeys({ sw: D.swL, events: { hit: D.hitL !== undefined ? D.hitL : D.events && D.events.hit } }));
 }
 const _sh = new THREE.Vector3(), _sq = new THREE.Quaternion(), _sp = new THREE.Vector3();
 // a weapon that looks the same rolled half a turn about its blade (a spear: swSym) starts its swing from whichever of
@@ -197,6 +209,15 @@ export class HumanoidAnimator {
     this.guard = GUARD[this.shield && this.twoGrip === undefined ? 'shield' : GUARD_SET[this.meta.weaponType] || 'sword'];
     this.blockT = 0; this.blockK = 0; this.offW = 0; this.offAdd = new THREE.Vector3(); this.gH = new THREE.Vector3(); this.gQ = new THREE.Quaternion(); this.gEnd = { h: new THREE.Vector3(), q: new THREE.Quaternion() };
     const b = this.b; if (b.weapon && b.handR && b.weapon.parent !== b.handR) { b.handR.add(b.weapon); b.weapon.position.copy(b.weapon.userData.rest); b.weapon.scale.set(1, 1, 1); }
+    // 二刀流 (v0.6): a second sword in the left hand. The left side keeps its own swing / guard / grip state (L), in the
+    // right hand's terms, and is mirrored onto the left arm
+    this.dual = !!(this.meta.hasWeapon2 && b.weapon2 && b.handL && this.oneGrip);
+    if (this.dual) {
+      const s2 = this.meta.sheath2; this.sh2 = s2 && b.sheath2 && this.sh ? { ...s2, q: new THREE.Quaternion(...s2.q) } : null; if (this.sh2 && this.hold.flip) this.sh2.q.multiply(FLIP_Y);
+      this.L = { H: new THREE.Vector3(), Q: new THREE.Quaternion(), P: new THREE.Vector3(), W: 0, now: null, base: null, gEnd: { h: new THREE.Vector3(), q: new THREE.Quaternion() }, wr: [0, 0, 0], hj: null, fitW: 0, wb: null, pend: null, ikT: new THREE.Vector3(), spinW: 0, spinY: 0 };
+      this.motionSet = 'dual'; this.guard = GUARD.dual; this.guardL = GUARD.dualL;
+      if (b.weapon2.parent !== b.handL) { b.handL.add(b.weapon2); b.weapon2.position.copy(b.weapon2.userData.rest); b.weapon2.scale.set(1, 1, 1); }
+    }
   }
   play(name, o = {}) {
     let d = BIPED_ACTIONS[name]; if (!d) return null;
@@ -207,12 +228,20 @@ export class HumanoidAnimator {
     c.name = name; c.from = !d.keep && !c.loop && this.lastCh ? { ...this.lastCh } : null;
     c.swFrom = d.sw && this.swNow ? { h: this.swNow.h.clone(), q: this.swNow.q.clone() } : null;
     if (c.swFrom && d.swSym) { const K = swKeys(d); if (edgeDot(c.swFrom.q, K[1].q) < 0) c.swFrom.q.multiply(FLIP_Y); }
+    if (this.dual && this.sh2 && !d.stow && !d.grab && !this.L.wb && !this.L.pend && (this.b.weapon2.parent === this.b.sheath2) === this.armed) this.setArmedL(this.armed); // (a sheathe / draw cut short: the left sword catches up)
+    c.swFromL = this.dual && (d.swL || d.sw) && this.L.now ? { h: this.L.now.h.clone(), q: this.L.now.q.clone() } : null;
     return c;
   }
   actEvent(c, ev) {
     if (!this.sh) return;
     if (ev === 'stow' && this.armed) this.pend = { mode: 'stow', c };
     else if (ev === 'grab' && !this.armed) this.pend = { mode: 'out', c };
+    // the left hand's sword: its own beat (stow2 / grab2), or with the right one when the motion has none
+    if (this.dual && this.sh2) {
+      const L = this.L, w2 = this.b.weapon2, own = !!(c.def.stow2 || c.def.grab2);
+      if ((ev === 'stow2' || (ev === 'stow' && !own)) && w2.parent !== this.b.sheath2) L.pend = { mode: 'stow', c };
+      else if ((ev === 'grab2' || (ev === 'grab' && !own)) && w2.parent === this.b.sheath2) L.pend = { mode: 'out', c };
+    }
   }
   // put the weapon away / take it out with the weapon type's own motion; setArmed switches instantly (no motion)
   get canSheathe() { return !!this.sh; }
@@ -225,6 +254,12 @@ export class HumanoidAnimator {
     this.armed = on; this.armW = on ? 1 : 0; this.wb = null; this.pend = null; this.twoW = 0;
     if (on) { b.handR.add(w); w.position.copy(w.userData.rest); } else { b.sheath.add(w); w.position.set(0, 0, 0); w.quaternion.copy(this.sh.q); }
     w.scale.set(1, 1, 1);
+    this.setArmedL(on);
+  }
+  setArmedL(on) {
+    if (!this.dual || !this.sh2) return; const b = this.b, w2 = b.weapon2; this.L.wb = null; this.L.pend = null;
+    if (on) { b.handL.add(w2); w2.position.copy(w2.userData.rest); } else { b.sheath2.add(w2); w2.position.set(0, 0, 0); w2.quaternion.copy(this.sh2.q); }
+    w2.scale.set(1, 1, 1);
   }
   stop() { this.act.cur = null; }
   // let the current action go over t seconds (its pose blends into whatever the body does now)
@@ -235,6 +270,8 @@ export class HumanoidAnimator {
   block(k = 1) { this.blockT = 1; this.blockK = clamp(k, 0.3, 1.4); }
   die() { this.deadT = 0; this.act.cur = null; }
   trailActive() { const c = this.act.cur; if (!c || !c.def.trail) return false; const u = c.map ? this.act.pt(c, c.u) : c.u; return u >= c.def.trail[0] && u <= c.def.trail[1]; }
+  // the left hand's blade (二刀流): its own window, or the right one's when it mirrors the right hand
+  trailActiveL() { const c = this.act.cur; if (!c || !this.dual) return false; const tr = c.def.trailL || (c.def.swL ? null : c.def.trail); if (!tr) return false; const u = c.map ? this.act.pt(c, c.u) : c.u; return u >= tr[0] && u <= tr[1]; }
   update(dt, st = {}) {
     const b = this.b, s = this.s, M = this.meta; this.t += dt;
     const speed = st.speed || 0;
@@ -259,6 +296,7 @@ export class HumanoidAnimator {
       footF: 0.06 * s, footB: -0.06 * s, liftF: 0, liftB: 0, pitchF: 0, pitchB: 0, toeF: 0, toeB: 0,
       twist: 0, armZ: lerp(0.12, ST.z, aw) + Math.sin(w - 0.2) * 0.02, armLZ: 0.12 + Math.sin(w - 0.9) * 0.02, hipYaw: 0, hipRoll: 0, hipX: 0, hipTurn: 0, spinW: 0, spinY: 0,
       sideF: 0, sideB: 0, lean: 0, // feet out to the side (+ = to the right), the upper body leaning sideways (+ = to the right)
+      handYawL: 0, weaponL: 0, spinWL: 0, spinYL: 0, // (二刀流: the left hand's wrist yaw / blade pitch / turns in the hand)
     };
     ch.weapon = aimWeapon(ch, ST.W + Math.sin(w - 1.0) * 0.04);
     // ---- locomotion: a gait cycle that blends from a walk (long stance, heel strike, rolling over the foot) to a run
@@ -335,12 +373,16 @@ export class HumanoidAnimator {
     }
     // airborne (jump): one knee drawn up, toes pointed
     if (this.airW > 0.001) { const g = this.airW; const ap = { handYaw: -0.15 * aw, torso: -0.12, upperArmF: 0.7, foreArmF: 0.9, upperArmB: 0.9, foreArmB: 0.8, footF: 0.14 * s, footB: -0.1 * s, liftF: 0.32 * s, liftB: 0.16 * s, pitchF: -0.3, pitchB: -0.5, toeF: 0, toeB: 0, rootY: 0, hipYaw: 0, hipRoll: 0, hipX: 0 }; for (const k in ap) ch[k] = lerp(ch[k], ap[k], g); }
+    // 二刀流: the left arm holds its sword the way the right one does (mirrored); the actions and the swings below
+    // move it from there
+    if (this.dual) { ch.upperArmB = ch.upperArmF; ch.foreArmB = ch.foreArmF; ch.armLZ = ch.armZ; ch.handYawL = ch.handYaw; ch.weaponL = ch.weapon; }
+    const aimWeaponL = (c, W) => this.weaponRest - W - c.pelvis - c.torso - c.upperArmB - c.foreArmB;
     // actions
     const c = this.act.update(dt);
-    let yaw = 0, ikR = 0, ikL = 0, twoOv;
+    let yaw = 0, ikR = 0, ikL = 0, ik2 = 0, twoOv;
     if (c) {
       const wg = this.act.weight(c), D = c.def, T = D.tracks, u = c.map ? this.act.pt(c, c.u) : c.u, end = c.map ? 3 : 1, from = D.keep ? null : c.from, add = D.add;
-      const base = this._base || (this._base = {}); Object.assign(base, ch); base.aim = this.weaponRest - ch.weapon - ch.pelvis - ch.torso - ch.upperArmF - ch.foreArmF;
+      const base = this._base || (this._base = {}); Object.assign(base, ch); base.aim = this.weaponRest - ch.weapon - ch.pelvis - ch.torso - ch.upperArmF - ch.foreArmF; base.aimL = this.weaponRest - ch.weaponL - ch.pelvis - ch.torso - ch.upperArmB - ch.foreArmB;
       // upper-body actions (sheathe, draw) leave the legs and hips to the gait
       if (!D.upper) for (const k of ['pitchF', 'pitchB', 'toeF', 'toeB', 'hipYaw', 'hipRoll', 'hipX']) ch[k] *= 1 - wg;
       if (!T.handYaw) ch.handYaw *= 1 - wg;
@@ -355,13 +397,16 @@ export class HumanoidAnimator {
       // a shield stays up in front while the sword arm works (the off arm's counter-swing is kept small)
       if (this.shield && D.sw) { const k = 0.7 * wg; ch.upperArmB = lerp(ch.upperArmB, 0.95, k); ch.foreArmB = lerp(ch.foreArmB, 1.05, k); ch.armLZ = lerp(ch.armLZ, 0.02, k); }
       if (T.aim) ch.weapon = lerp(ch.weapon, aimWeapon(ch, smp(T.aim, 'aim')), wg);
-      if (T.ik) ikR = evalK(T.ik, u) * wg; if (T.ikL) ikL = evalK(T.ikL, u) * wg; if (T.two) twoOv = evalK(T.two, u);
+      if (T.aimL) ch.weaponL = lerp(ch.weaponL, aimWeaponL(ch, smp(T.aimL, 'aimL')), wg);
+      if (T.ik) ikR = evalK(T.ik, u) * wg; if (T.ikL) ikL = evalK(T.ikL, u) * wg; if (T.two) twoOv = evalK(T.two, u); if (T.ik2) ik2 = evalK(T.ik2, u) * wg;
       // a shield's parry moves the raised shield (offsets to the guard's off-hand target, [right, forward, up])
       if (T.shF) this.offAdd.set(-evalK(T.shR, u), evalK(T.shU, u), evalK(T.shF, u)).multiplyScalar(wg); else this.offAdd.set(0, 0, 0);
       if (D.sw) this.evalSwing(c, D, u, D.swArm ? wg * this.armW : wg); // swArm: only with the weapon in hand (put away, the arms swing free)
+      if (this.dual && (D.swL || D.sw)) this.evalSwingL(c, D, u, D.swArm ? wg * this.armW : wg);
       if (D.spin) { const [s0, s1, n] = D.spin; const uu = c.u; if (uu > s0 && uu < s1) yaw = ((uu - s0) / (s1 - s0)) * TAU * Math.ceil(n / 2); }
     }
     if (!c || !c.def.sw) this.swW = 0;
+    if (this.dual && (!c || !(c.def.sw || c.def.swL))) this.L.W = 0;
     if (!c) this.offAdd.set(0, 0, 0);
     // the guard's weapon arm and blade: a swing held still (IK), under any swing that plays over it (a parry)
     const actSw = this.swW, gw = b.weapon && this.armed && !this.wb ? this.guardW : 0;
@@ -371,6 +416,14 @@ export class HumanoidAnimator {
       if (bk) { this.gH.z -= 0.11 * bk; this.gH.y += 0.035 * bk; }
       if (actSw > 0.001) { _v.copy(this.swH); this.swH.copy(this.gH).lerp(_v, actSw); _qa.copy(this.swQ); this.swQ.copy(G.q).slerp(_qa, actSw); _v.copy(this.swP); this.swP.copy(G.p).lerp(_v, actSw).normalize(); this.swW = actSw + (1 - actSw) * gw; }
       else { this.swH.copy(this.gH); this.swQ.copy(G.q); this.swP.copy(G.p); this.swW = gw; }
+    }
+    // 二刀流: the left blade crossed over the right one (the left hand's guard, mirrored)
+    const L = this.L, actSwL = this.dual ? L.W : 0, gwL = this.dual && b.weapon2.parent === b.handL && !L.wb ? this.guardW : 0;
+    if (gwL > 0.001) {
+      const G = guardFrame(this.guardL);
+      _v.copy(G.h); _v.y += Math.sin(w - 0.8) * 0.006; if (bk) { _v.z -= 0.1 * bk; _v.y += 0.03 * bk; }
+      if (actSwL > 0.001) { L.H.lerpVectors(_v, L.H, actSwL); _qa.copy(L.Q); L.Q.copy(G.q).slerp(_qa, actSwL); _v2.copy(L.P); L.P.copy(G.p).lerp(_v2, actSwL).normalize(); L.W = actSwL + (1 - actSwL) * gwL; }
+      else { L.H.copy(_v); L.Q.copy(G.q); L.P.copy(G.p); L.W = gwL; }
     }
     this.yaw = yaw;
     const walkTwist = ch.hipYaw; // gait pelvis yaw (faded out during actions)
@@ -390,6 +443,7 @@ export class HumanoidAnimator {
     b.head.rotation.set(-ch.head * 0.65 + (1 - ww) * Math.sin(w * 0.5) * 0.02, -ch.twist * 0.3 + this.look * 0.6 + walkTwist * 0.4, Math.sin(w * 0.7 + 1) * 0.02 * (1 - ww));
     b.armR.rotation.set(-ch.upperArmF, 0, -ch.armZ); b.foreR.rotation.set(-ch.foreArmF, 0, 0); b.handR.rotation.set(0, ch.handYaw + (this.oneGrip ? 0 : ch.spinY), 0); this.spinW = ch.spinW; this.spinY = ch.spinY; // one hand on the grip: the weapon turns in the hand, not the hand
     b.armL.rotation.set(-ch.upperArmB, 0, ch.armLZ); b.foreL.rotation.set(-ch.foreArmB, 0, 0);
+    if (this.dual) { b.handL.rotation.set(0, -ch.handYawL, 0); L.spinW = ch.spinWL; L.spinY = ch.spinYL; }
     // legs: 2-bone IK in the sagittal (z, y) plane; the foot pitches (heel strike / push-off) and the toes bend
     if (!M.longSkirt) {
       const hipH = R(b.hips).y + ch.rootY + (b.thighR.userData.rest.y);
@@ -428,6 +482,12 @@ export class HumanoidAnimator {
       }
     }
     if (this.oneGrip && b.weapon) this.fitWrist(dt, this.sh ? ikR : 0);
+    if (this.dual) { // the left hand and its sword: in its scabbard / on the way / in hand, its swing, its grip
+      this.placeWeapon2(dt, ch);
+      if (L.W > 0.001) this.applySwingL();
+      if (ik2 > 0.001 && this.sh2) this.ikLeft2(ik2, c);
+      this.fitWristL(dt, this.sh2 ? ik2 : 0);
+    }
     // the off hand in guard: its palm against the blade's back, or the shield / a fist raised in front. A swing that
     // needs the arm (a parry's follow-through) takes it away; a shield's parry keeps it and moves it (offAdd)
     this.offW = gw * (c && c.def.keepOff ? 1 : 1 - actSw);
@@ -455,8 +515,8 @@ export class HumanoidAnimator {
       if (this.twoW > 0.001) { b.weapon.updateWorldMatrix(true, false); _v2.set(0, this.twoGrip, 0).applyMatrix4(b.weapon.matrixWorld); this.ik2(b.armL, b.foreL, _v2, [0.45, -0.85, -0.1], this.twoW, 0.035, true); }
     }
     if (ikL > 0.001 && this.sh && this.sh.mouth != null) { b.sheath.updateWorldMatrix(true, false); _v2.set(0, this.sh.mouth, 0).applyQuaternion(this.sh.q).applyMatrix4(b.sheath.matrixWorld); this.ik2(b.armL, b.foreL, _v2, [0.75, -0.25, -0.6], ikL, 0.03); }
-    const LC = this.lastCh || (this.lastCh = {}); Object.assign(LC, ch); LC.aim = this.weaponRest - ch.weapon - ch.pelvis - ch.torso - ch.upperArmF - ch.foreArmF; LC.spinW = 0; LC.spinY = 0;
-    this.measureSwing();
+    const LC = this.lastCh || (this.lastCh = {}); Object.assign(LC, ch); LC.aim = this.weaponRest - ch.weapon - ch.pelvis - ch.torso - ch.upperArmF - ch.foreArmF; LC.aimL = this.weaponRest - ch.weaponL - ch.pelvis - ch.torso - ch.upperArmB - ch.foreArmB; LC.spinW = 0; LC.spinY = 0; LC.spinWL = 0; LC.spinYL = 0;
+    this.measureSwing(); if (this.dual) this.measureSwingL();
     // footsteps (for dust and sounds): a foot touches down
     const prevF = this._contactF ?? ch.liftF; this.stepped = ww > 0.5 && speed > 1 && ((prevF > 0.01 && ch.liftF <= 0.01) || ((this._contactB ?? ch.liftB) > 0.01 && ch.liftB <= 0.01)); this._contactF = ch.liftF; this._contactB = ch.liftB;
     // secondary motion
@@ -502,6 +562,27 @@ HumanoidAnimator.prototype.placeWeapon = function (dt, ch) {
     const k = Math.min(1, W.t / W.dA); const e = EASE[0](k); wpn.position.lerpVectors(W.p0, wpn.userData.rest, e); wpn.quaternion.slerpQuaternions(W.q0, _q, e); if (k >= 1) this.wb = null;
   }
 };
+// the hand's turn on the wrist that holds a weapon at T (the weapon in the forearm's frame) as the hold G says: the exact
+// hold, as far as the wrist reaches; beyond, the nearest pose it can take, following on from the last frame's (one found
+// afresh is taken only when clearly nearer). st keeps one hand's state (wr: the last pose, hj: the jump smoothing)
+function solveHold(st, T, G, w, dt) {
+  const d = _wd.copy(_wY).applyQuaternion(T), e = _we.copy(_wA).applyQuaternion(T);
+  _wE.setFromQuaternion(_wH.copy(T).multiply(G.qi), 'YXZ');
+  const x = _wX; x[0] = _wE.y; x[1] = _wE.x; x[2] = _wE.z; let out = false;
+  for (let k = 0; k < 3; k++) { const v = clamp(x[k], WRIST[k][0], WRIST[k][1]); if (v !== x[k]) { out = true; x[k] = v; } }
+  if (out) {
+    const P = _wP; P[0] = st.wr[0]; P[1] = st.wr[1]; P[2] = st.wr[2];
+    if (wristFit(x, d, e, G) > wristFit(P, d, e, G) - 0.1) { x[0] = P[0]; x[1] = P[1]; x[2] = P[2]; }
+  }
+  st.wr[0] = x[0]; st.wr[1] = x[1]; st.wr[2] = x[2];
+  // and the hand never jumps: a hold that changes much faster than the weapon turns is reached over a moment (the
+  // handle slips meanwhile)
+  wristQ(x, _wH); const F = st.hj || (st.hj = { t: 0, last: new THREE.Quaternion(), raw: new THREE.Quaternion(), lastT: new THREE.Quaternion() });
+  const jump = _wH.angleTo(F.raw) - T.angleTo(F.lastT) > 0.4; F.raw.copy(_wH); F.lastT.copy(T);
+  if (jump && w > 0.5) F.t = 0.12;
+  if (F.t > 0) { const k = Math.min(1, dt / F.t); F.t = Math.max(0, F.t - dt); _wH.copy(_wS.copy(F.last).slerp(_wH, k)); } // (from where the hand is: no jump)
+  F.last.copy(_wH); return _wH;
+}
 // one hand on the grip: the hand turns on the wrist (within reach) so the grip lies across the fist as its hold says, the
 // blade staying where the pose put it; the rest is the handle slipping in the fist. Whole turns of the weapon in the
 // hand (spinW: end over end, spinY: about the forearm) are added last. Fades in as the hand takes the weapon
@@ -513,26 +594,7 @@ HumanoidAnimator.prototype.fitWrist = function (dt, ikR) {
   let T = _wT; // the weapon in the forearm's frame
   if (held) T.copy(h.quaternion).multiply(wpn.quaternion);
   else { if (w < 0.001) return; wpn.getWorldQuaternion(_wH); b.foreR.getWorldQuaternion(T).invert().multiply(_wH); }
-  if (w > 0.001) {
-    const d = _wd.copy(_wY).applyQuaternion(T), e = _we.copy(_wA).applyQuaternion(T);
-    // the exact hold, as far as the wrist reaches; beyond, the nearest pose it can take, following on from the last
-    // frame's (one found afresh is taken only when clearly nearer)
-    const G = this.hold; _wE.setFromQuaternion(_wH.copy(T).multiply(G.qi), 'YXZ');
-    const x = _wX; x[0] = _wE.y; x[1] = _wE.x; x[2] = _wE.z; let out = false;
-    for (let k = 0; k < 3; k++) { const v = clamp(x[k], WRIST[k][0], WRIST[k][1]); if (v !== x[k]) { out = true; x[k] = v; } }
-    if (out) {
-      const P = _wP; P[0] = this.wr[0]; P[1] = this.wr[1]; P[2] = this.wr[2];
-      if (wristFit(x, d, e, G) > wristFit(P, d, e, G) - 0.1) { x[0] = P[0]; x[1] = P[1]; x[2] = P[2]; }
-    }
-    this.wr[0] = x[0]; this.wr[1] = x[1]; this.wr[2] = x[2];
-    // and the hand never jumps: a hold that changes much faster than the weapon turns is reached over a moment (the
-    // handle slips meanwhile)
-    wristQ(x, _wH); const F = this.hj || (this.hj = { t: 0, last: new THREE.Quaternion(), raw: new THREE.Quaternion(), lastT: new THREE.Quaternion() });
-    const jump = _wH.angleTo(F.raw) - T.angleTo(F.lastT) > 0.4; F.raw.copy(_wH); F.lastT.copy(T);
-    if (jump && w > 0.5) F.t = 0.12;
-    if (F.t > 0) { const k = Math.min(1, dt / F.t); F.t = Math.max(0, F.t - dt); _wH.copy(_wS.copy(F.last).slerp(_wH, k)); } // (from where the hand is: no jump)
-    F.last.copy(_wH); h.quaternion.slerp(_wH, w);
-  }
+  if (w > 0.001) h.quaternion.slerp(solveHold(this, T, this.hold, w, dt), w);
   if (!held) return;
   // the weapon in the turned hand: its placement as before, plus the turns in the hand
   wpn.quaternion.copy(h.quaternion).invert().multiply(T);
@@ -608,6 +670,91 @@ HumanoidAnimator.prototype.fitTwoHands = function (T) {
   for (let i = 0; i < 4; i++) {
     const L = _v6.copy(T).addScaledVector(d, g).sub(SL), eL = L.length() - reach; if (eL > 0) T.addScaledVector(L, -eL / L.length());
     const R = _v7.copy(T).sub(SR), eR = R.length() - reach; if (eR > 0) T.addScaledVector(R, -eR / R.length());
+  }
+};
+// ---- 二刀流 (v0.6): the left hand's sword. Everything is worked out as the right hand would do it and mirrored across
+// the body (model x), so both hands hold, swing and sheathe alike
+const _wT2 = new THREE.Quaternion();
+HumanoidAnimator.prototype.placeWeapon2 = function (dt, ch) {
+  const b = this.b, wpn = b.weapon2, L = this.L, sh = this.sh2;
+  if (L.pend && sh) {
+    const p = L.pend, D = p.c.def, dur = p.c.dur; L.pend = null;
+    if (p.mode === 'stow') { const [u0, u1, u2] = D.stow2 || D.stow; this.reparent2(b.sheath2); L.wb = { mode: 'stow', t: 0, dA: Math.max(0.02, (u1 - u0) * dur), dB: Math.max(0.02, (u2 - u1) * dur), p0: wpn.position.clone(), q0: wpn.quaternion.clone(), ease: D.stowEase }; }
+    else { const [u0, u1, u2] = D.grab2 || D.grab; L.wb = { mode: 'out', t: 0, dB: Math.max(0.02, (u1 - u0) * dur), dA: Math.max(0.02, (u2 - u1) * dur) }; }
+  }
+  _e.set(this.weaponRest - ch.weaponL, 0, 0); _q.setFromEuler(_e); _q.multiply(this.hold.roll); mirQ(_q); // the wrist's pose for the sword in hand
+  const W = L.wb;
+  if (!W) { if (wpn.parent !== b.handL) return; wpn.position.copy(wpn.userData.rest); wpn.quaternion.copy(_q); return; }
+  W.t += dt;
+  const ext = _v.set(0, sh.seat * sh.ins, 0).applyQuaternion(sh.q);
+  if (W.mode === 'stow') {
+    if (W.t < W.dA) { const e = EASE[0](W.t / W.dA); wpn.position.lerpVectors(W.p0, ext, e); wpn.quaternion.slerpQuaternions(W.q0, sh.q, e); }
+    else { const k = Math.min(1, (W.t - W.dA) / W.dB); const e = W.ease === 'in' ? k * k * k : EASE[0](k); wpn.position.copy(ext).multiplyScalar(1 - e); wpn.quaternion.copy(sh.q); if (k >= 1) L.wb = null; }
+  } else if (W.mode === 'out') {
+    const k = Math.min(1, W.t / W.dB); wpn.position.copy(ext).multiplyScalar(k * (2 - k)); wpn.quaternion.copy(sh.q);
+    if (k >= 1) { this.reparent2(b.handL); L.wb = { mode: 'hand', t: 0, dA: W.dA, p0: wpn.position.clone(), q0: wpn.quaternion.clone() }; }
+  } else {
+    const k = Math.min(1, W.t / W.dA); const e = EASE[0](k); wpn.position.lerpVectors(W.p0, wpn.userData.rest, e); wpn.quaternion.slerpQuaternions(W.q0, _q, e); if (k >= 1) L.wb = null;
+  }
+};
+HumanoidAnimator.prototype.reparent2 = function (parent) { const w = this.b.weapon2; this.m.root.updateWorldMatrix(true, true); parent.attach(w); w.scale.set(1, 1, 1); };
+// the left hand onto its sword's hilt at the right hip (the mirror of ikRight)
+HumanoidAnimator.prototype.ikLeft2 = function (w, c) {
+  const b = this.b, sh = this.sh2, wpn = b.weapon2, L = this.L;
+  if (wpn.parent === b.sheath2) { wpn.updateWorldMatrix(true, false); L.ikT.set(0, sh.hold, 0).applyMatrix4(wpn.matrixWorld); }
+  else if (c && (c.def.stow2 || c.def.stow)) { b.sheath2.updateWorldMatrix(true, false); L.ikT.set(0, sh.hold + sh.seat * sh.ins, 0).applyQuaternion(sh.q).applyMatrix4(b.sheath2.matrixWorld); }
+  const P = POLE[sh.kind] || POLE.hipL;
+  this.ik2(b.armL, b.foreL, L.ikT, [-P[0], P[1], P[2]], w, 0.045);
+  if (c && (c.def.stow2 || c.def.stow) && wpn.parent === b.handL) { b.handL.getWorldQuaternion(_qa).invert(); b.sheath2.getWorldQuaternion(_qb).multiply(sh.q); wpn.quaternion.slerp(_qa.multiply(_qb), w * w); }
+};
+// the left grip, fitted in the right hand's terms (mirrored in and out)
+HumanoidAnimator.prototype.fitWristL = function (dt, ikW) {
+  const b = this.b, wpn = b.weapon2, h = b.handL, L = this.L;
+  const held = wpn.parent === h;
+  L.fitW = damp(L.fitW, held && (!L.wb || L.wb.mode === 'hand') ? 1 : 0, 12, dt);
+  const w = held ? L.fitW : Math.max(L.fitW, ikW);
+  const T = _wT2;
+  if (held) T.copy(h.quaternion).multiply(wpn.quaternion);
+  else { if (w < 0.001) return; wpn.getWorldQuaternion(_wH); b.foreL.getWorldQuaternion(T).invert().multiply(_wH); }
+  if (w > 0.001) { mirQ(T); const H = mirQ(solveHold(L, T, this.hold, w, dt)); mirQ(T); h.quaternion.slerp(H, w); }
+  if (!held) return;
+  wpn.quaternion.copy(h.quaternion).invert().multiply(T);
+  if (L.spinY) wpn.quaternion.premultiply(_wS.setFromAxisAngle(_wY, -L.spinY));
+  if (L.spinW) wpn.quaternion.multiply(_wS.setFromAxisAngle(_wZ, L.spinW));
+};
+HumanoidAnimator.prototype.evalSwingL = function (c, D, u, wg) {
+  const K = swKeysL(D), n = K.length, L = this.L; let i = 0; while (i < n - 2 && u > K[i + 1].u) i++;
+  const a = K[i], b = K[i + 1], f = c.swFromL;
+  const k = EASE[b.e](clamp((u - a.u) / Math.max(1e-6, b.u - a.u), 0, 1));
+  const e = K[n - 1].u >= 1 - 1e-6 ? (D.toGuard ? this.guardEndL() : L.base) : null;
+  const H = (j) => (j === 0 && f ? f.h : j === n - 1 && e ? e.h : K[j].h), Q = (j) => (j === 0 && f ? f.q : j === n - 1 && e ? e.q : K[j].q);
+  catmull(L.H, H(i - 1 < 0 ? 0 : i - 1), H(i), H(i + 1), H(i + 2 > n - 1 ? n - 1 : i + 2), k);
+  L.Q.slerpQuaternions(Q(i), Q(i + 1), k);
+  L.P.lerpVectors(a.p, b.p, k);
+  const out = D.swOutL ?? D.swOut ?? 0.76;
+  L.W = wg * (f ? 1 : clamp(u / 0.05, 0, 1)) * (u > out ? EASE[0](clamp((1 - u) / (1 - out), 0, 1)) : 1);
+};
+HumanoidAnimator.prototype.guardEndL = function () {
+  const G = guardFrame(this.guardL), L = this.L, B = L.base, E = L.gEnd;
+  if (!B) { E.h.copy(G.h); E.q.copy(G.q); return E; }
+  E.h.copy(B.h).lerp(G.h, this.guardW); E.q.copy(B.q).slerp(G.q, this.guardW); return E;
+};
+HumanoidAnimator.prototype.applySwingL = function () {
+  const b = this.b, L = this.L, w = L.W;
+  b.root.updateWorldMatrix(true, false);
+  _sh.copy(L.H); _sh.x = -_sh.x; _sh.multiplyScalar(this.s).add(b.hips.position); b.root.localToWorld(_sh);
+  this.ik2(b.armL, b.foreL, _sh, [-L.P.x, L.P.y, L.P.z], w, 0);
+  const wpn = b.weapon2; if (wpn.parent !== b.handL || L.wb) return;
+  b.handL.updateWorldMatrix(true, false); b.handL.getWorldQuaternion(_qa).invert(); _sq.copy(L.Q); mirQ(_sq); b.root.getWorldQuaternion(_qb).multiply(_sq);
+  wpn.quaternion.slerp(_qa.multiply(_qb), w);
+};
+HumanoidAnimator.prototype.measureSwingL = function () {
+  const b = this.b, L = this.L;
+  const S = L.now || (L.now = { h: new THREE.Vector3(), q: new THREE.Quaternion() });
+  b.handL.updateWorldMatrix(true, false); b.handL.getWorldPosition(S.h); b.root.worldToLocal(S.h).sub(b.hips.position).divideScalar(this.s); S.h.x = -S.h.x;
+  if (b.weapon2.parent === b.handL) { b.weapon2.updateWorldMatrix(true, false); b.root.getWorldQuaternion(_sq).invert(); b.weapon2.getWorldQuaternion(S.q).premultiply(_sq); mirQ(S.q); }
+  if (!this.act.cur && this.armW > 0.99 && !L.wb && this.walkW < 0.05 && this.guardW < 0.05 && this.airW < 0.05 && this.hurtT <= 0) {
+    const G = L.base || (L.base = { h: new THREE.Vector3(), q: new THREE.Quaternion() }); G.h.copy(S.h); G.q.copy(S.q);
   }
 };
 // where the wrist and the blade are now (the next swing starts from here)

@@ -120,6 +120,7 @@ html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
 .banner.on { animation: ban 3.6s forwards; }
 .banner .t1 { font-family: 'AGTitle', serif; font-weight: 900; font-size: calc(var(--u) * 26); color: var(--gold); letter-spacing: calc(var(--u) * 8); text-shadow: 0 calc(var(--u) * 3) 0 #000; }
 .banner .t2 { font-weight: 900; font-size: calc(var(--u) * 42); text-shadow: 0 calc(var(--u) * 4) 0 #000, 0 0 calc(var(--u) * 16) rgba(0, 0, 0, 0.6); }
+.banner .t2.uq { color: #ffe9b0; font-size: calc(var(--u) * 54); letter-spacing: calc(var(--u) * 10); text-shadow: 0 calc(var(--u) * 4) 0 #000, 0 0 calc(var(--u) * 26) rgba(255, 200, 90, 0.85); }
 .banner .ln { width: calc(var(--u) * 420); height: calc(var(--u) * 3); margin: calc(var(--u) * 8) auto; background: linear-gradient(90deg, transparent, var(--gold), transparent); }
 @keyframes ban { 0% { opacity: 0; transform: scale(1.06); } 12% { opacity: 1; transform: scale(1); } 80% { opacity: 1; } 100% { opacity: 0; } }
 .areaname { position: absolute; left: 50%; top: calc(var(--u) * 62); transform: translateX(-50%); font-weight: 800; font-size: calc(var(--u) * 16); color: #fff; opacity: 0; text-shadow: 0 calc(var(--u) * 2) 0 #000; }
@@ -207,6 +208,12 @@ html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
 .li .d { flex: 1; min-width: 0; } .li .d b { display: block; font-size: calc(var(--u) * 14); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .li .d small { color: var(--sub); font-size: calc(var(--u) * 12); }
 .li .n { font-weight: 900; font-size: calc(var(--u) * 15); }
 .li .eq { font-size: calc(var(--u) * 11); font-weight: 900; color: #2a1d10; background: var(--gold); border-radius: calc(var(--u) * 6); padding: 0 calc(var(--u) * 6); }
+.li .hand { font-size: calc(var(--u) * 11); font-weight: 900; color: #fff; border-radius: calc(var(--u) * 6); padding: 0 calc(var(--u) * 6); background: #3a7bd5; white-space: nowrap; }
+.li .hand.h1 { background: #c0508a; }
+.dualsel { margin: calc(var(--u) * 6) 0; padding: calc(var(--u) * 8) calc(var(--u) * 10); border-radius: calc(var(--u) * 10); background: rgba(255, 200, 120, 0.08); border: calc(var(--u) * 1.5) solid rgba(255, 210, 140, 0.35); line-height: 1.6; }
+.dualsel .btn { margin-top: calc(var(--u) * 6); }
+.elist h3 .uqtag { margin-left: calc(var(--u) * 10); font-size: calc(var(--u) * 11); color: #ffd9a0; font-weight: 800; }
+.eslot.left { border-color: rgba(255, 190, 220, 0.55); }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(calc(var(--u) * 210), 1fr)); gap: calc(var(--u) * 8); }
 .slots3 { display: flex; gap: calc(var(--u) * 10); margin-bottom: calc(var(--u) * 12); }
 .slots3 .li { flex: 1; }
@@ -335,7 +342,12 @@ body:has(#modal.on) #hud:not(.hide) { opacity: 0.12; transition: opacity 0.2s; }
 .svwarn { position: absolute; left: calc(var(--u) * 8); right: calc(var(--u) * 48); top: calc(var(--u) * 8); font-size: calc(var(--u) * 11.5); font-weight: 800; color: #ffd0a6; background: rgba(40, 20, 20, 0.75); border: calc(var(--u) * 1.5) solid rgba(232, 140, 90, 0.6); border-radius: calc(var(--u) * 8); padding: calc(var(--u) * 4) calc(var(--u) * 8); pointer-events: none; }
 .sn u { position: absolute; left: 50%; top: 100%; transform: translateX(-50%); margin-top: calc(var(--u) * 4); white-space: nowrap; text-decoration: none; font-size: calc(var(--u) * 12); font-weight: 800; color: #e8e2d4; text-shadow: 0 calc(var(--u) * 1.5) 0 #000, 0 0 calc(var(--u) * 3) #000; pointer-events: none; }
 .sn.lock u { color: var(--sub); }
-.skillpop .head .tab { padding: calc(var(--u) * 4) calc(var(--u) * 8); font-size: calc(var(--u) * 12.5); }
+.skillpop .head .tab { padding: calc(var(--u) * 4) calc(var(--u) * 10); font-size: calc(var(--u) * 13.5); }
+/* v0.6: unique skill trees, set apart from the weapon's tree */
+.head .tab.uq { color: #ffe0a0; border-color: rgba(232, 185, 78, 0.45); background: rgba(232, 185, 78, 0.08); }
+.head .tab.uq.on { color: #2a1d10; background: linear-gradient(180deg, #fff3c8, #f0c060); border-color: #2b1d29; box-shadow: 0 0 calc(var(--u) * 10) rgba(255, 200, 90, 0.55); }
+.head .tab.uq1 { margin-left: calc(var(--u) * 46); position: relative; }
+.head .tab.uq1::before { content: 'UNIQUE'; position: absolute; right: calc(100% + var(--u) * 7); top: 50%; transform: translateY(-50%); font-size: calc(var(--u) * 9); letter-spacing: calc(var(--u) * 1); color: var(--gold); font-weight: 900; opacity: 0.85; }
 .aslot b small { display: block; font-size: calc(var(--u) * 10); color: var(--sub); font-weight: 700; }
 .stree svg { position: absolute; inset: 0; width: 100%; height: 100%; }
 .stree .rg { fill: none; stroke: rgba(232, 196, 106, 0.13); stroke-width: 1.2; stroke-dasharray: 3 5; }

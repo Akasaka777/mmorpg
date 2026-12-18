@@ -45,10 +45,12 @@ export function buildSheath(B, w, dims, o = {}) {
     const bot = type === 'staff' ? -0.55 : -0.6, top = type === 'staff' ? L + 0.16 : L + 0.3, mid = (bot + top) / 2;
     grip = V(0.0, T * 0.25, -(fz + 0.055)).addScaledVector(d, -mid); ins = 0.2; hold = mid + 0.28; seat = 1;
   }
-  const q = basis(d, zHint);
-  B.bone('sheath', parent, [grip.x, grip.y, grip.z]);
+  // o.mirror: the same carry on the other side (二刀流: the left hand's sword at the right hip, drawn across the body)
+  if (o.mirror) { for (const v of [d, zHint, grip]) v.x = -v.x; }
+  const q = basis(d, zHint), bone = o.bone || 'sheath';
+  B.bone(bone, parent, [grip.x, grip.y, grip.z]);
   // geometry is authored in the sheathed weapon's own frame (grip at origin, blade along +Y)
-  const put = (g, col, opt) => { g.applyQuaternion(q); B.add('sheath', g, col, opt); };
+  const put = (g, col, opt) => { g.applyQuaternion(q); B.add(bone, g, col, opt); };
   if (kind === 'hipL' || kind === 'back') {
     const katana = type === 'katana', rapier = type === 'rapier', dagger = type === 'dagger';
     const g0 = katana ? 0.06 : rapier ? 0.09 : dagger ? 0.055 : 0.08, y1 = L + (rapier ? 0.11 : katana ? 0.09 : 0.03);
@@ -62,7 +64,7 @@ export function buildSheath(B, w, dims, o = {}) {
     if (katana) put(at(torus(0.016, 0.006, 4, 8), -hw * 0.9, g0 + 0.11, 0, 0, Math.PI / 2, 0), w.wrap || '#e8e2d0', { outline: false }); // kurikata knot
     // hanger: a short strap from the belt to the throat
     const top = new THREE.Vector3(0, g0 + 0.03, 0).applyQuaternion(q).add(grip);
-    B.add(parent, at(rbox(0.03, 0.07, 0.012, 0.005), top.x - (kind === 'back' ? 0 : 0.004), top.y + 0.025, top.z), shadeOf(leather, 0.1));
+    B.add(parent, at(rbox(0.03, 0.07, 0.012, 0.005), top.x - (kind === 'back' ? 0 : o.mirror ? -0.004 : 0.004), top.y + 0.025, top.z), shadeOf(leather, 0.1));
     if (kind === 'back') { const t2 = new THREE.Vector3(0, g0 + len * 0.7, 0).applyQuaternion(q).add(grip); B.add(parent, at(rbox(0.026, 0.07, 0.012, 0.005), t2.x, t2.y + 0.03, t2.z), shadeOf(leather, 0.1)); }
   } else if (kind === 'hipR') {
     put(at(torus(0.03, 0.009, 4, 10), 0, L * 0.62, 0, Math.PI / 2), leather);

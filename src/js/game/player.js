@@ -3,16 +3,20 @@
 import * as THREE from 'three';
 import { Actor } from './actor.js';
 import { playerType } from '../data/cast.js';
-import { computeStats, equippedItem, STA } from './stats.js';
+import { computeStats, equippedItem, STA, dualOff } from './stats.js';
 import { SKILL_BY_ID, artUsable, artBlockReason } from '../data/skills.js';
-import { ITEMS, WEAPON_TYPES, SLOTS, maxDurOf, addProf, profStage, PROF_XP, AFFIXES, BELT_TYPES, BELT_MAX } from '../data/items.js';
+import { ITEMS, SLOTS, maxDurOf, addProf, profStage, PROF_XP, AFFIXES, BELT_TYPES, BELT_MAX, weaponTypeDef } from '../data/items.js';
 import { clamp, wrapAngle, rand, damp } from '../core/util.js';
 import { afterimage3D } from '../model/fx3d.js';
 import { Projectile } from './enemy.js';
 import { mitigate } from '../data/levels.js';
 
 const STEP = { slash1: { mul: 1.0, lunge: 0.9, knock: 0.5, poise: 1, stop: 0.05 }, slash2: { mul: 1.1, lunge: 0.8, knock: 0.5, poise: 1, stop: 0.05 }, slash3: { mul: 1.3, lunge: 1.4, knock: 1.0, poise: 2, stop: 0.07 }, slash4: { mul: 1.8, lunge: 1.6, knock: 2.0, poise: 3, stop: 0.1, aoe: 1.2 },
-  thrust: { mul: 1.6, lunge: 1.9, knock: 1.3, poise: 2.5, stop: 0.08 } }; // v0.5.2: the held attack (one lunging thrust)
+  thrust: { mul: 1.6, lunge: 1.9, knock: 1.3, poise: 2.5, stop: 0.08 }, // v0.5.2: the held attack (one lunging thrust)
+  // v0.6 二刀流: hand = which sword strikes (R / L / B: both, one hit each: multi)
+  dual1: { mul: 1.0, lunge: 0.8, knock: 0.4, poise: 1, stop: 0.04, hand: 'R' }, dual2: { mul: 1.0, lunge: 0.8, knock: 0.4, poise: 1, stop: 0.04, hand: 'L' },
+  dual3: { mul: 0.75, lunge: 1.1, knock: 0.8, poise: 1.5, stop: 0.05, hand: 'B', multi: true }, dual4: { mul: 0.95, lunge: 1.5, knock: 2.0, poise: 2.5, stop: 0.09, aoe: 1.0, hand: 'B', multi: true },
+  dual_thrust: { mul: 1.0, lunge: 1.9, knock: 1.2, poise: 2, stop: 0.06, hand: 'B', multi: true } };
 const HOLD_T = 0.3; // v0.5.2: the attack button held this long = a thrust (let go sooner = the next slash of the combo)
 const SPRINT = 1.45; // sprint speed multiplier
 // dodges: t = how long the body travels (s), v = top speed, [a, b] = speeding up until a, full speed until b, then braking;
@@ -27,7 +31,7 @@ const dodgeSpeed = (P, x) => (x < P.a ? 0.3 + 0.7 * (x / P.a) : x < P.b ? 1 : Ma
 const PROF_TRAIL = [0xbfe8ff, 0x9ef0a0, 0x8fd0ff, 0xd59bff, 0xffd36b]; // the slash trail takes the weapon's proficiency colour (v5)
 const TIRED_AT = 0.3; // out of stamina until 30% is back
 const TIRED_MOVE = 0.4, TIRED_ATK = 0.5; // v0.5.1: out of stamina = moving at 40% and swinging at half speed (no dodge / jump / dash / skills)
-const SKILL_ANIM = { thrust: 'arts_thrust', spin: 'arts_spin', flurry: 'arts_flurry', smash: 'arts_smash', cross: 'arts_cross', twin: 'arts_twin', breaker: 'slash4', iai: 'arts_iai', meteor: 'arts_meteor', shadow: 'slash1', bash: 'arts_bash', fortress: 'guard_hold', warcry: 'victory', wave: 'slash1', nova: 'arts_smash', cyclone: 'arts_spin', ultimate: 'arts_flurry' };
+const SKILL_ANIM = { dcross: 'arts_dcross', dspin: 'arts_dspin', drush: 'arts_drush', dguard: 'arts_dguard', dult: 'arts_dult', thrust: 'arts_thrust', spin: 'arts_spin', flurry: 'arts_flurry', smash: 'arts_smash', cross: 'arts_cross', twin: 'arts_twin', breaker: 'slash4', iai: 'arts_iai', meteor: 'arts_meteor', shadow: 'slash1', bash: 'arts_bash', fortress: 'guard_hold', warcry: 'victory', wave: 'slash1', nova: 'arts_smash', cyclone: 'arts_spin', ultimate: 'arts_flurry' };
 
 export class Player extends Actor {
   constructor(game, save) {
@@ -41,7 +45,7 @@ export class Player extends Actor {
     this.sta = this.stats.maxSta; this.staDelay = 0; this.staFlash = 0; this.exhausted = false; this.sprinting = false; // stamina (v2.9)
     this.refreshTrail();
   }
-  static gearOf(save) { const o = {}; for (const s of SLOTS) o[s] = equippedItem(save, s); return o; }
+  static gearOf(save) { const o = {}; for (const s of SLOTS) o[s] = equippedItem(save, s); const w2 = dualOff(save, o.weapon); if (w2) o.weapon2 = w2; return o; } // v0.6: 二刀流 = a second sword in the left hand
   buffValues() { const o = {}; for (const k in this.buffs) { const b = this.buffs[k]; if (!(b.t > 0)) continue; if (b.fx) { for (const f in b.fx) o[f] = (o[f] || 0) + b.fx[f]; } else o[k] = (o[k] || 0) + b.amount; } return o; }
   // a meal from the market stalls (one at a time; a new one replaces the old)
   eat(id, meal, dur) { const hadSta = this.stats.maxSta; this.buffs.meal = { t: dur, name: meal.name, fx: { ...meal.fx }, id }; this.recompute(); if (this.stats.maxSta > hadSta) this.sta += this.stats.maxSta - hadSta; this.game.fx.heal(new THREE.Vector3(this.x, this.y, this.z)); this.game.audio.play('potion', { rate: 0.7 }); }
@@ -71,14 +75,14 @@ export class Player extends Actor {
     else if (this.staDelay <= 0 && !this.sprinting && this.sta < S.maxSta) this.sta = Math.min(S.maxSta, this.sta + S.staRegen * (this.state === 'guard' ? 0.35 : 1) * dt);
     if (this.exhausted && this.sta >= S.maxSta * TIRED_AT) this.exhausted = false;
   }
-  refreshTrail() { const w = this.stats.weapon; if (this.trail) this.trail.setColor(PROF_TRAIL[w ? profStage(w) : 0]); }
+  refreshTrail() { const w = this.stats.weapon, w2 = this.stats.weapon2; if (this.trail) this.trail.setColor(PROF_TRAIL[w ? profStage(w) : 0]); if (this.trail2) this.trail2.setColor(PROF_TRAIL[w2 ? profStage(w2) : 0]); }
   refreshLook() {
     const g = this.game; const type = playerType(this.save.app, Player.gearOf(this.save));
     if (type === this.type) return;
-    g.world.remove(this.root); this.model.dispose(); if (this.trail) this.trail.dispose();
+    g.world.remove(this.root); this.model.dispose(); if (this.trail) this.trail.dispose(); if (this.trail2) this.trail2.dispose();
     const fresh = new Actor(g, type, { radius: 0.45 });
     const wasArmed = this.anim.armed;
-    this.type = type; this.model = this.puppet = fresh.model; this.anim = fresh.anim; this.root = fresh.root; this.trail = fresh.trail; this.weaponLen = fresh.weaponLen; this.height = fresh.height;
+    this.type = type; this.model = this.puppet = fresh.model; this.anim = fresh.anim; this.root = fresh.root; this.trail = fresh.trail; this.trail2 = fresh.trail2; this.weaponLen = fresh.weaponLen; this.height = fresh.height;
     if (!wasArmed && this.anim.setArmed) this.anim.setArmed(false);
     this.refreshTrail();
   }
@@ -241,14 +245,14 @@ export class Player extends Actor {
   startAttack(i) {
     this.calmT = 0;
     const S = this.stats, tired = this.exhausted && !this.game.godMode; // out of stamina: the swing still comes, at half speed
-    const wt = WEAPON_TYPES[S.wtype] || WEAPON_TYPES.sword;
+    const wt = weaponTypeDef(S.wtype);
     const anim = (wt.combo || [])[i] || 'slash1'; const step = STEP[anim];
-    this.swingId = (this.swingId || 0) + 1; this.state = 'attack'; this.stateWas = 'attack'; this.combo = i; this.queued = false; this.hitSet.clear(); this.stepAnim = anim;
+    this.swingId = (this.swingId || 0) + 1; this.state = 'attack'; this.stateWas = 'attack'; this.combo = i; this.queued = false; this.hitSet.clear(); this.stepAnim = anim; this.strikeHand = step.hand || 'R';
     this.autoAim(S.range + 2.8);
     const air = this.airborne;
     this.useSta(S.atkSta, 0.6); // swings cost a little stamina (but are never refused)
     const fin = i === 3 ? 1 + (S.finisher || 0) : 1;
-    this.anim.play(anim, { speed: S.aspd * (tired ? TIRED_ATK : 1), onEvent: (ev) => { if (ev === 'hit') this.meleeHit({ mul: (wt.cmul ? wt.cmul[i] : step.mul) * fin * (air ? 1.2 : 1), knock: step.knock, poise: step.poise, stop: step.stop, aoe: step.aoe }); } });
+    this.anim.play(anim, { speed: S.aspd * (tired ? TIRED_ATK : 1), onEvent: (ev) => { if (ev === 'hit') { if (step.multi) this.hitSet.clear(); this.meleeHit({ mul: (wt.cmul ? wt.cmul[i] : step.mul) * fin * (air ? 1.2 : 1), knock: step.knock, poise: step.poise, stop: step.stop, aoe: step.aoe }); } } });
     this.game.audio.play(i >= 2 || S.wtype === 'great' ? 'swing_heavy' : 'swing', { rate: rand(0.95, 1.1) * Math.min(1.25, S.aspd) });
   }
   // v0.5.2: the held attack: one lunging thrust (the slash3 clip; a spear thrusts from the hip). Longer reach, a narrow
@@ -256,24 +260,31 @@ export class Player extends Actor {
   startThrust() {
     this.calmT = 0;
     const S = this.stats, tired = this.exhausted && !this.game.godMode, step = STEP.thrust;
-    const wt = WEAPON_TYPES[S.wtype] || WEAPON_TYPES.sword, tm = wt.thrust || 1;
-    this.swingId = (this.swingId || 0) + 1; this.state = 'attack'; this.stateWas = 'attack'; this.combo = -1; this.comboWindow = 0; this.queued = false; this.hitSet.clear(); this.stepAnim = 'thrust'; // a tap after it starts the combo afresh
+    const wt = weaponTypeDef(S.wtype), tm = wt.thrust || 1, dual = !!wt.dual;
+    this.swingId = (this.swingId || 0) + 1; this.state = 'attack'; this.stateWas = 'attack'; this.combo = -1; this.comboWindow = 0; this.queued = false; this.hitSet.clear(); this.stepAnim = 'thrust'; this.strikeHand = dual ? 'B' : 'R'; // a tap after it starts the combo afresh
     this.autoAim(S.range + 3.4);
     const air = this.airborne;
     this.useSta(S.atkSta * 1.5, 0.6);
-    this.anim.play('slash3', { speed: S.aspd * (tired ? TIRED_ATK : 1), onEvent: (ev) => { if (ev === 'hit') this.meleeHit({ mul: step.mul * tm * (air ? 1.2 : 1), knock: step.knock, poise: step.poise * tm, stop: step.stop, range: S.range + 0.6, arc: Math.min(S.arc * 2, 70) }); } });
+    // 二刀流: both blades thrust (two hits, each a little over half)
+    this.anim.play(dual ? 'dual_thrust' : 'slash3', { speed: S.aspd * (tired ? TIRED_ATK : 1), onEvent: (ev) => { if (ev === 'hit') { if (dual) this.hitSet.clear(); this.meleeHit({ mul: step.mul * tm * (air ? 1.2 : 1) * (dual ? 0.6 : 1), knock: step.knock, poise: step.poise * tm, stop: step.stop, range: S.range + 0.6, arc: Math.min(S.arc * 2, 70) }); } } });
     this.game.audio.play('swing_heavy', { rate: rand(1.05, 1.18) * Math.min(1.25, S.aspd) });
   }
   // v5: weapon proficiency, from battle only: every blow that lands, more for the kill (elites and bosses much more)
   gainProf(e) {
-    if (!e || e.friendly) return; const w = equippedItem(this.save, 'weapon'); if (!w) return;
+    if (!e || e.friendly) return; const S = this.stats;
+    // 二刀流 (v0.6): the sword that struck (both for a two-bladed blow)
+    const hand = S.dual ? this.strikeHand || 'B' : 'R', ws = [hand !== 'L' && equippedItem(this.save, 'weapon'), hand !== 'R' && S.weapon2].filter(Boolean); if (!ws.length) return;
     let n = PROF_XP.hit; if (e.dead) n += e.isBoss || e.isAreaBoss ? PROF_XP.boss : e.isElite ? PROF_XP.elite : PROF_XP.kill;
-    const st0 = profStage(w), ups = addProf(w, n); if (!ups.length) return;
-    const g = this.game, lv = ups[ups.length - 1].lv; this.recompute();
-    g.popText(this, `熟練度 Lv${lv}`, 'parry', 0.4); g.audio.play('upgrade', { vol: 0.45, rate: 1.2 });
-    g.ui.toast(`${w.name} の熟練度が Lv${lv} に上がった！`, 'good');
-    for (const u of ups) if (u.gained) { const a = AFFIXES.find((x) => x.id === u.gained.id); const t = `${w.name} に新しい効果「${a.label} ${a.fmt(u.gained.v)}」が付いた（熟練度Lv${u.lv}）`; g.ui.toast(t, 'good'); if (g.msg) g.msg('system', t); }
-    if (profStage(w) !== st0) { this.lookDirty = true; this.refreshTrail(); } // the blade's glow follows the proficiency
+    const g = this.game; let any = false;
+    for (const w of ws) {
+      const st0 = profStage(w), ups = addProf(w, n); if (!ups.length) continue;
+      any = true; const lv = ups[ups.length - 1].lv; this.recompute();
+      g.popText(this, `熟練度 Lv${lv}`, 'parry', 0.4); g.audio.play('upgrade', { vol: 0.45, rate: 1.2 });
+      g.ui.toast(`${w.name} の熟練度が Lv${lv} に上がった！`, 'good');
+      for (const u of ups) if (u.gained) { const a = AFFIXES.find((x) => x.id === u.gained.id); const t = `${w.name} に新しい効果「${a.label} ${a.fmt(u.gained.v)}」が付いた（熟練度Lv${u.lv}）`; g.ui.toast(t, 'good'); if (g.msg) g.msg('system', t); }
+      if (profStage(w) !== st0) { this.lookDirty = true; this.refreshTrail(); } // the blade's glow follows the proficiency
+    }
+    if (any && g.checkUniques) g.checkUniques(); // a unique skill may unlock with the proficiency (二刀流: a sword at Lv30)
   }
   startDodge() {
     if (this.dodgeCd > 0) return false;
@@ -306,6 +317,8 @@ export class Player extends Actor {
     g.audio.play('art'); g.ui.artName(s.name);
     if (s.kind === 'warcry') { this.buffs.atk = { amount: 0.3, t: 12, name: '鼓舞' }; this.buffs.aspd = { amount: 0.1, t: 12, name: '鼓舞' }; this.recompute(); g.fx.ring(new THREE.Vector3(this.x, this.y, this.z), { color: '#ff9a5a', r0: 0.5, r1: 6, life: 0.6 }); g.audio.play('roar', { rate: 1.6, vol: 0.5 }); }
     if (s.kind === 'fortress') { this.fortressT = 1.6; this.invuln = 0; g.fx.ring(new THREE.Vector3(this.x, this.y, this.z), { color: '#7fc8ff', r0: 0.4, r1: 2.2, life: 1.6 }); }
+    if (s.kind === 'dguard') { this.fortressT = 1.3; this.invuln = 0; g.fx.ring(new THREE.Vector3(this.x, this.y, this.z), { color: '#ffd9a0', r0: 0.4, r1: 2.0, life: 1.3 }); }
+    this.strikeHand = 'B';
     this.anim.play(SKILL_ANIM[s.kind] || 'slash1', { speed: s.kind === 'meteor' || s.kind === 'twin' ? sp * 1.1 : sp, holdFor: s.kind === 'warcry' ? 0.35 : undefined, onEvent: (ev, idx) => this.skillEvent(ev, idx) });
   }
   skillEvent(ev, idx) {
@@ -320,11 +333,22 @@ export class Player extends Actor {
       case 'shadow': if (ev === 'hit') { this.hitSet.clear(); this.meleeHit({ mul: s.mul, knock: 1.2, poise: 3, stop: 0.08, crit: true }); } break;
       case 'bash': if (ev === 'hit') { this.hitSet.clear(); this.meleeHit({ mul: s.mul, arc: 120, range: 2.4, knock: 2.4, poise: 8, stop: 0.08, stun: 1.6 }); g.audio.play('guard'); } break;
       case 'wave': if (ev === 'hit') { this.fireWave(s.mul, '#9fd8ff', 1.0); g.audio.play('swing_heavy', { rate: 1.3 }); } break;
+      // ---- 二刀流 (v0.6)
+      case 'dcross': case 'drush': case 'dult': if (ev === 'hit') {
+        this.hitSet.clear(); const n = BIP_HITS[s.kind], last = idx === n - 1;
+        this.meleeHit({ mul: last ? s.mul * 1.8 : s.mul, knock: last ? 1.8 : 0.3, poise: 2, stop: last ? 0.09 : 0.03, range: this.stats.range + 0.4, arc: last ? 150 : undefined });
+        g.audio.play(last ? 'swing_heavy' : 'swing', { rate: 1.15 + (idx % 4) * 0.05 });
+        if (s.kind === 'dcross' && last) g.fx.parryFlash(new THREE.Vector3(this.x + this.dirX() * 1.5, this.y + 1.1, this.z + this.dirZ() * 1.5));
+        if (last && s.kind !== 'dcross') { g.shake(0.25); g.fx.ring(new THREE.Vector3(this.x + this.dirX() * 1.2, this.y, this.z + this.dirZ() * 1.2), { color: s.color || '#ffe08a', r0: 0.4, r1: 3.6, life: 0.45 }); }
+        if (last && s.kind === 'dult') { const c = s.color || '#ffd9a0'; this.fireWave(s.mul * 1.4, c, 1.3, false, { side: 0.75, turn: -0.22 }); this.fireWave(s.mul * 1.4, c, 1.3, false, { side: -0.75, turn: 0.22 }); g.slowmo(0.3, 0.35); }
+      } break;
+      case 'dspin': if (ev === 'hit') { this.hitSet.clear(); this.meleeHit({ mul: s.mul, arc: 360, range: 3.8, knock: 1.0, poise: 2.5, stop: 0.05 }); g.fx.slashRing(P, 3.5, '#ffe0b0'); g.audio.play('swing_heavy', { rate: 1.2 + idx * 0.05 }); } break;
+      case 'dguard': if (ev === 'hit') { this.hitSet.clear(); this.meleeHit({ mul: s.mul, arc: 200, range: this.stats.range + 0.9, knock: 2.2, poise: 5, stop: 0.1 }); g.fx.parryFlash(new THREE.Vector3(this.x + this.dirX() * 1.4, this.y + 1.2, this.z + this.dirZ() * 1.4)); g.audio.play('swing_heavy', { rate: 1.1 }); } break;
     }
   }
-  fireWave(mul, color, size = 1, ground = false) {
-    const g = this.game; const S = this.stats;
-    const p = new Projectile(g, { kind: 'pwave', x: this.x + this.dirX() * 0.8, y: this.y + (ground ? 0.3 : 1.1), z: this.z + this.dirZ() * 0.8, ang: this.face, speed: ground ? 14 : 18, dmg: S.atk * mul, owner: this, life: 0.9, color, size });
+  fireWave(mul, color, size = 1, ground = false, o = {}) {
+    const g = this.game; const S = this.stats; const sd = o.side || 0; // o.side: metres to the right, o.turn: radians (the two crossing blades of 双極星)
+    const p = new Projectile(g, { kind: 'pwave', x: this.x + this.dirX() * 0.8 - this.dirZ() * sd, y: this.y + (ground ? 0.3 : 1.1), z: this.z + this.dirZ() * 0.8 + this.dirX() * sd, ang: this.face + (o.turn || 0), speed: ground ? 14 : 18, dmg: S.atk * mul, owner: this, life: 0.9, color, size });
     p.hostile = false; p.pierce = true; g.addProjectile(p);
   }
   updateSkill(dt, u, has, wx, wz) {
@@ -333,7 +357,8 @@ export class Player extends Actor {
       if (this.dashT > 0) { this.dashT -= dt; const sp = 36; this.moveBy(this.dirX() * sp * dt, this.dirZ() * sp * dt); this.ghostT -= dt; if (this.ghostT <= 0) { this.ghostT = 0.035; this.game.addGhost(afterimage3D(this.game.world, this.model, 0x9fd0ff, 0.25)); }
         for (const e of this.game.enemies) { if (e.dead || this.hitSet.has(e) || e.friendly || Math.abs(e.y - this.y) > 3) continue; if (this.distTo(e) < e.radius + 1.6) { this.hitSet.add(e); this.dealDamage(e, { mul: s.mul, knock: 1.6, poise: 4, stop: 0.07 }); } } }
     } else if (s.kind === 'smash' || s.kind === 'nova') { if (u > 0.16 && u < 0.56) { const sp = 3.2 / (this.anim.act.cur.dur * 0.4); this.moveBy(this.dirX() * sp * dt, this.dirZ() * sp * dt); } }
-    else if (s.kind === 'flurry' || s.kind === 'ultimate' || s.kind === 'meteor') { if (has) this.turnTo(Math.atan2(wx, wz), 3, dt); this.moveBy(this.dirX() * 1.2 * dt, this.dirZ() * 1.2 * dt); }
+    else if (s.kind === 'flurry' || s.kind === 'ultimate' || s.kind === 'meteor' || s.kind === 'drush' || s.kind === 'dult') { if (has) this.turnTo(Math.atan2(wx, wz), 3, dt); this.moveBy(this.dirX() * 1.2 * dt, this.dirZ() * 1.2 * dt); }
+    else if (s.kind === 'dcross' && u < 0.6) this.moveBy(this.dirX() * 2.2 * dt, this.dirZ() * 2.2 * dt);
   }
   meleeHit(o) {
     const g = this.game, S = this.stats;
@@ -386,7 +411,11 @@ export class Player extends Actor {
     g.popText(e, '弾いた！', 'break', 0.7);
   }
   // durability: the weapon wears once per swing that lands, armour once per hit taken; at 0 the item breaks and is gone
-  wearSwing() { if (this._worn === this.swingId) return; this._worn = this.swingId; const w = equippedItem(this.save, 'weapon'); if (w) this.wear(w, 1); }
+  wearSwing() {
+    if (this._worn === this.swingId) return; this._worn = this.swingId;
+    const hand = this.stats.dual ? this.strikeHand || 'B' : 'R'; const w = equippedItem(this.save, 'weapon'), w2 = this.stats.dual ? this.stats.weapon2 : null; // (二刀流: the sword that struck)
+    if (w && hand !== 'L') this.wear(w, 1); if (w2 && hand !== 'R') this.wear(w2, 1);
+  }
   wear(it, n) {
     if (this.game.godMode || !it || it.dur == null) return;
     it.dur = Math.max(0, it.dur - n); const mx = maxDurOf(it);
@@ -397,6 +426,7 @@ export class Player extends Actor {
   breakItem(it) {
     const s = this.save, g = this.game;
     for (const k in s.equipped) if (s.equipped[k] === it.uid) s.equipped[k] = null;
+    if (!s.equipped.weapon && s.equipped.weapon2) { s.equipped.weapon = s.equipped.weapon2; s.equipped.weapon2 = null; } // 二刀流: the left sword goes to the right hand
     const i = s.gear.indexOf(it); if (i >= 0) s.gear.splice(i, 1);
     g.audio.play('guard', { rate: 0.55 }); g.popText(this, '装備破損', 'hurt');
     g.ui.toast(`${it.name} が壊れて失われた…`, 'warn'); if (g.msg) g.msg('system', `${it.name} の耐久力が尽きて壊れた。`);
@@ -518,4 +548,4 @@ export class Player extends Actor {
   die() { this.dead = true; this.state = 'dead'; this.anim.die(); this.game.audio.play('down'); this.game.onPlayerDeath(); }
   revive() { this.dead = false; this.state = 'move'; this.hp = this.stats.maxHp; this.sta = this.stats.maxSta; this.exhausted = false; this.model.resetPose(); this.anim = new (this.anim.constructor)(this.model); this.cd = {}; this.invuln = 2; this.lift = 0; this.vy = 0; }
 }
-const BIP_HITS = { flurry: 5, ultimate: 5, meteor: 6, twin: 2, cross: 2 };
+const BIP_HITS = { flurry: 5, ultimate: 5, meteor: 6, twin: 2, cross: 2, dcross: 2, drush: 9, dult: 10 };

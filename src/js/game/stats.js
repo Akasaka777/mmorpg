@@ -1,6 +1,6 @@
 // Player progression: save-data shape, level curve, derived stats from level + allocated points + skills + gear + buffs.
-import { SKILL_BY_ID, reqMet, rankOf, baseSkills, OLD_SKILL_COST } from '../data/skills.js';
-import { gearMain, starterGear, WEAPON_TYPES, SLOTS, gearWeight, upOf, initGearV4, initGearV5, UP_PT, ARM_CAP, ivWeight, ivWeightOld, armorKind } from '../data/items.js';
+import { SKILL_BY_ID, reqMet, rankOf, baseSkills, OLD_SKILL_COST, COMMON_COST, uniqueOn, UNIQUES } from '../data/skills.js';
+import { gearMain, starterGear, WEAPON_TYPES, DUAL_TYPE, OFF_ATK, SLOTS, gearWeight, upOf, initGearV4, initGearV5, UP_PT, ARM_CAP, ivWeight, ivWeightOld, armorKind } from '../data/items.js';
 import { MAX_LEVEL, expToNext } from '../data/levels.js';
 export { MAX_LEVEL, expToNext };
 
@@ -28,9 +28,9 @@ export const PER_POINT = { strAtk: 2, strStr: 10, agiMove: 10, vitHp: 15, vitDef
 export function newSave(name, app) {
   const gear = starterGear(app.weapon || 'sword');
   return {
-    v: 7, name: name || 'カイ', app, level: 1, exp: 0, cr: 120,
+    v: 8, name: name || 'カイ', app, level: 1, exp: 0, cr: 120,
     statPoints: 0, stats: { str: 0, agi: 0, dex: 0, vit: 0, luk: 0 }, skillPoints: 1, skills: baseSkills(), skillSet: [null, null, null, null],
-    inv: { potion_s: 5, feather: 1 }, belt: ['potion_s'], beltI: 0, gear, equipped: { weapon: gear[0].uid, body: gear[1].uid, legs: gear[2].uid, shield: null, head: null, arms: null, hands: null },
+    inv: { potion_s: 5, feather: 1 }, belt: ['potion_s'], beltI: 0, gear, equipped: { weapon: gear[0].uid, weapon2: null, body: gear[1].uid, legs: gear[2].uid, shield: null, head: null, arms: null, hands: null }, uniques: {},
     floor: 1, unlocked: 1, cleared: [], quests: {}, flags: {}, kills: {}, playTime: 0, chests: {}, beacons: {}, explored: {}, towers: {}, party: [], duelWins: 0, messages: [], kingdom: { renown: 0, codex: {} },
     settings: null, created: Date.now(),
   };
@@ -59,7 +59,6 @@ export function migrateSave(s) {
   // the field map changed in v2.3 and again in v2.4, so the old explored grids ('f' / 'w' + floor) are dropped (now 'r' + floor)
   s.explored = s.explored || {}; for (const k of Object.keys(s.explored)) if (/^[fw]\d+$/.test(k) || /^v3t\d+_\d+$/.test(k)) delete s.explored[k]; // v0.5.3: the towers' mazes changed too ('v3t' -> 'v53t')
   s.towers = s.towers || {}; s.party = s.party || []; s.messages = s.messages || []; s.skillSet = s.skillSet || [null, null, null, null]; s.duelWins = s.duelWins || 0;
-  if (!s.skills.core) s.skills.core = 1;
   // v2.9: stamina became an allocatable stat; the kingdom keeps a record of the player's renown
   s.stats = s.stats || {};
   // v3 -> v4 (v4.0): five new attributes replace the old stats -> every allocated point comes back; gear gets weight,
@@ -83,6 +82,16 @@ export function migrateSave(s) {
   // kind (cloth / leather / metal) from its name
   if (s.v === 6) { for (const g of s.gear || []) if (!conv.has(g) && g.weight != null && g.iv != null) g.weight = Math.max(1, Math.round(g.weight / ivWeightOld(g.iv) * ivWeight(g.iv))); s.v = 7; }
   for (const g of s.gear || []) if (g.slot !== 'weapon' && !g.kind) g.kind = armorKind(g);
+  // v7 -> v8 (v0.6): the common skill tree is gone -> the points spent on it come back (the weapon trees are kept);
+  // unique skills (二刀流) and the left-hand weapon slot
+  if (s.v === 7) {
+    let spent = 0; for (const id of Object.keys(s.skills || {})) if (COMMON_COST[id] !== undefined) { spent += (s.skills[id] || 0) * COMMON_COST[id]; delete s.skills[id]; }
+    s.skillPoints = (s.skillPoints || 0) + spent; if (spent > 0) s.flags.commonRefund = spent;
+    s.v = 8;
+  }
+  s.skills = s.skills || {}; for (const id of Object.keys(s.skills)) if (!SKILL_BY_ID[id]) delete s.skills[id];
+  s.skillSet = (s.skillSet || []).map((id) => (id && SKILL_BY_ID[id] ? id : null)); while (s.skillSet.length < 4) s.skillSet.push(null);
+  s.uniques = s.uniques || {}; s.equipped = s.equipped || {}; if (s.equipped.weapon2 === undefined) s.equipped.weapon2 = null;
   s.kingdom = s.kingdom || { renown: 0, codex: {} }; s.kingdom.codex = s.kingdom.codex || {};
   // v0.5.1: the item belt (Q used to drink the best potion) -> the recovery and buff items the player has, potions first
   if (!Array.isArray(s.belt)) { const inv = s.inv || {}; s.belt = ['potion_s', 'potion_m', 'potion_l', 'tonic_atk', 'tonic_spd'].filter((id) => inv[id] > 0); if (!s.belt.length) s.belt = ['potion_s']; s.beltI = 0; }
@@ -94,12 +103,30 @@ export function migrateSave(s) {
 }
 
 export function equippedItem(save, slot) { const uid = save.equipped[slot]; return uid ? save.gear.find((g) => g.uid === uid) || null : null; }
+// the left-hand sword (二刀流): only with the skill unlocked and a one-handed sword in each hand
+export function dualOff(save, w = equippedItem(save, 'weapon')) {
+  const w2 = save.equipped && save.equipped.weapon2 ? equippedItem(save, 'weapon2') : null;
+  return w2 && w && w2 !== w && w.wtype === 'sword' && w2.wtype === 'sword' && uniqueOn(save, 'dual') ? w2 : null;
+}
+// unique skills (v0.6): which locked ones the player now meets the condition of
+export function uniquesMet(save) {
+  const out = [];
+  for (const u of UNIQUES) {
+    if (uniqueOn(save, u.id)) continue; const c = u.cond || {};
+    if (c.lv && save.level < c.lv) continue;
+    if (c.prof && !(save.gear || []).some((g) => g.slot === 'weapon' && g.wtype === c.prof.wtype && ((g.prof && g.prof.lv) || 1) >= c.prof.lv)) continue;
+    out.push(u);
+  }
+  return out;
+}
 
 export function computeStats(save, buffs = {}, hpRatio = 1) {
   const lv = save.level, P = save.stats, B = baseAt(lv), LS = levelScale(lv);
   const str = P.str || 0, agi = P.agi || 0, dex = P.dex || 0, vit = P.vit || 0, luk = P.luk || 0;
   const w = equippedItem(save, 'weapon');
-  const wtype = (w && w.wtype) || 'sword'; const wt = WEAPON_TYPES[wtype] || WEAPON_TYPES.sword;
+  // 二刀流 (v0.6): a second one-handed sword in the left hand, once the unique skill is unlocked
+  const w2 = dualOff(save, w);
+  const itemType = (w && w.wtype) || 'sword', wtype = w2 ? 'dual' : itemType; const wt = w2 ? DUAL_TYPE : WEAPON_TYPES[itemType] || WEAPON_TYPES.sword;
   const pas = { atkP: 0, hpP: 0, crit: 0, critDmg: 0, aspd: 0, mspd: 0, parryWin: 0, guard: 0, parryHeal: 0, parryDmg: 0, lastStand: 0, combo4: 0, dodgeCrit: 0, iframe: 0, leech: 0, poiseP: 0, potion: 0, regen: 0, valor: 0, wmul: 0, cdr: 0 };
   // weapon-tree passives (s.wt) only count while that weapon type is equipped
   for (const id in save.skills) { const s = SKILL_BY_ID[id]; const r = save.skills[id]; if (!s || !r || !s.per) continue; if (s.wt && s.wt !== wtype) continue; for (const k in s.per) pas[k] = (pas[k] || 0) + s.per[k] * r; }
@@ -121,13 +148,14 @@ export function computeStats(save, buffs = {}, hpRatio = 1) {
     load += gearWeight(it);
     if (slot !== 'weapon') { const u = upOf(it); arm.speed += u.speed || 0; arm.heavy += u.heavy || 0; }
   }
+  if (w2) { atk += gearMain(w2).atk * OFF_ATK * (1 + pas.wmul); for (const af of w2.affixes || []) aff[af.id] = (aff[af.id] || 0) + af.v * OFF_ATK; load += gearWeight(w2); }
   // armour weight: less damage taken, but slower on foot and in the dodge, and every action costs more stamina
   const ah = arm.heavy, dmgTaken = 1 - Math.min(ARM_CAP.dmg, ah * UP_PT.armDmg), armMove = 1 - Math.min(ARM_CAP.move, ah * UP_PT.armMove);
   const dodgeMul = 1 - Math.min(ARM_CAP.dodge, ah * UP_PT.armDodge), staCost = 1 + Math.min(ARM_CAP.sta, ah * UP_PT.armSta);
   const spdUp = (wu.speed || 0) * UP_PT.speedW + arm.speed * UP_PT.speedA;
   // weight: carrying more than the strength allows slows everything down and keeps draining stamina
   const over = load > strength ? (load - strength) / load : 0;
-  const ww = w ? gearWeight(w) : 0;
+  const ww = (w ? gearWeight(w) : 0) + (w2 ? gearWeight(w2) : 0);
   // weapon weight vs (strength + AGI, one AGI point counting as much as one STR point): +-0 when equal; heavier weapon -> slower
   // (1% per 10, the smaller the gap the smaller the penalty, down to -30%); stronger -> faster, with no hard cap so AGI always
   // helps (+5% at 100, +15% at 350, up to +30%)
@@ -150,7 +178,7 @@ export function computeStats(save, buffs = {}, hpRatio = 1) {
     weak: 1.2 + dex * PER_POINT.dexWeak, drop: luk * PER_POINT.lukDrop,
     interrupt: Math.min(0.6, (wu.heavy || 0) * UP_PT.heavyInt + (wt.poise || 1) * 0.02 - 0.02), defBreak: Math.min(0.5, (wu.heavy || 0) * UP_PT.heavyBrk),
     dmgTaken, dodgeMul, staCost, armHeavy: ah,
-    leech: aff.leech + pas.leech, weapon: w, wtype, range: wt.range, arc: wt.arc, wmul: wt.mul, poise: (wt.poise || 1) * (1 + pas.poiseP),
+    leech: aff.leech + pas.leech, weapon: w, weapon2: w2, dual: !!w2, itemType, wtype, range: wt.range, arc: wt.arc, wmul: wt.mul, poise: (wt.poise || 1) * (1 + pas.poiseP),
     hasShield: !!shieldItem, shield: shieldItem, cdr: Math.min(0.5, aff.cdr + pas.cdr),
     parryWin: 0.22 * (1 + pas.parryWin), guard: Math.min(0.94, 0.7 + pas.guard + shieldGuard), parryHeal: pas.parryHeal, parryDmg: pas.parryDmg,
     lastStand: pas.lastStand > 0, combo: 4, finisher: pas.combo4 > 0 ? 0.3 : 0, dodgeCrit: pas.dodgeCrit > 0, iframe: 0.24 + pas.iframe,

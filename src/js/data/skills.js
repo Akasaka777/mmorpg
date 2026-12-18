@@ -1,76 +1,44 @@
-// Skill trees (v2.2): one common tree of passive skills + one tree per weapon type.
-// - 共通 (common): six branches of passives around the core node 《剣の心得》.
+// Skill trees (v2.2; v0.6: the common tree is gone): one tree per weapon type, plus the trees of unique skills.
 // - Weapon trees: the root 《〇〇の心得》 in the centre (always owned) and three branches:
 //     攻 = three sword skills, 練 = training passive → sword skill → passive, 極 = passives → the ultimate.
-// Sword skills ("art" nodes) can be set into the 4 slots whatever weapon is equipped,
-// but they only activate while a weapon of their own type (wt) is equipped.
-// Weapon passives (nodes with wt) only apply while that weapon type is equipped.
+// - Unique skills (v0.6): skills unlocked by meeting a hidden condition. Each has its own tree, shown in the skill menu
+//   only once unlocked (the first is 二刀流: a one-handed sword in each hand, with its own swings and tree).
+// The skill menu shows the equipped weapon type's tree and the unlocked unique trees. Sword skills ("art" nodes) only
+// activate while a weapon of their own type (wt) is equipped (二刀流's: while holding two swords; then the one-handed
+// sword's do not, and the other way round). Passives (nodes with wt) only apply under the same rule.
 // lv: player level needed to learn. icon: which skill icon drawing to use (defaults to the id).
 
 export const WEAPON_TREES = [
   ['sword', '片手直剣'], ['dagger', '短剣'], ['great', '両手剣'], ['katana', '刀剣'], ['rapier', '細剣'], ['mace', '片手棍'], ['spear', '槍'],
 ];
-export const TREES = [{ id: 'common', label: '共通' }, ...WEAPON_TREES.map(([id, label]) => ({ id, label, weapon: true }))];
+// unique skills (v0.6). cond: what unlocks it (checked by the game; never shown before it is met)
+export const UNIQUES = [
+  { id: 'dual', name: '二刀流', tree: 'dual', desc: '片手直剣を左右の手に1本ずつ持って戦える。二刀流専用の攻撃モーションとソードスキルを使う。',
+    cond: { lv: 30, prof: { wtype: 'sword', lv: 30 } }, condText: 'Lv30以上で、熟練度Lv30以上の片手直剣を持っている' },
+];
+export const UNIQUE_BY_ID = Object.fromEntries(UNIQUES.map((u) => [u.id, u]));
+const UNIQUE_TREES = [['dual', '二刀流']];
+export const TREES = [...WEAPON_TREES, ...UNIQUE_TREES].map(([id, label]) => ({ id, label, weapon: true, unique: !!UNIQUE_BY_ID[id] }));
 export const TREE_BY_ID = Object.fromEntries(TREES.map((t) => [t.id, t]));
-export const WT_LABEL = Object.fromEntries(WEAPON_TREES);
+export const WT_LABEL = Object.fromEntries([...WEAPON_TREES, ...UNIQUE_TREES]);
+export const uniqueOn = (save, id) => !!(save && save.uniques && save.uniques[id]);
 
 // tree layout (in tree units; the view can be zoomed and panned)
-export const LAYOUT = {
-  common: { size: 780, rad: [0, 128, 232, 330] },
-  weapon: { size: 820, rad: [0, 140, 252, 360] },
-};
-export const treeLayout = (tree) => (tree === 'common' ? LAYOUT.common : LAYOUT.weapon);
+export const LAYOUT = { weapon: { size: 820, rad: [0, 140, 252, 360] } };
+export const treeLayout = () => LAYOUT.weapon;
 
-export const BRANCHES = [
-  { id: 'might', tree: 'common', name: '剛', angle: 0, color: '#ff8a6a' },
-  { id: 'tech', tree: 'common', name: '技', angle: 60, color: '#ffd36b' },
-  { id: 'swift', tree: 'common', name: '速', angle: 120, color: '#7fe0c0' },
-  { id: 'guard', tree: 'common', name: '守', angle: 180, color: '#7fc8ff' },
-  { id: 'life', tree: 'common', name: '命', angle: 240, color: '#8fffa0' },
-  { id: 'arms', tree: 'common', name: '武', angle: 300, color: '#c58bff' },
-];
-for (const [wt] of WEAPON_TREES) {
+export const BRANCHES = [];
+for (const [wt] of [...WEAPON_TREES, ...UNIQUE_TREES]) {
   BRANCHES.push({ id: wt + '_a', tree: wt, name: '攻', angle: 0, color: '#ff9a6a' });
   BRANCHES.push({ id: wt + '_b', tree: wt, name: '練', angle: 120, color: '#7fe0c0' });
   BRANCHES.push({ id: wt + '_c', tree: wt, name: '極', angle: 240, color: '#ffd36b' });
 }
 export const BRANCH_BY_ID = Object.fromEntries(BRANCHES.map((b) => [b.id, b]));
 
-const N = (id, branch, ring, off, o) => ({ id, tree: 'common', branch, ring, off, max: 1, cost: 1, type: 'passive', ...o });
-export const SKILLS = [
-  { id: 'core', tree: 'common', branch: null, ring: 0, off: 0, type: 'root', name: '剣の心得', max: 1, cost: 0, desc: 'すべての剣技の始まり。共通スキルは、どの武器を装備していても効果がある。' },
-  // ---- 剛 (might)
-  N('atk_up', 'might', 1, 0, { name: '剛力', max: 3, per: { atkP: 0.05 }, req: ['core'], desc: '攻撃力 +5% / Lv' }),
-  N('heavy', 'might', 2, -15, { name: '重撃', max: 2, per: { poiseP: 0.5 }, req: ['atk_up'], desc: '敵の体勢を崩す力 +50% / Lv' }),
-  N('atk_up2', 'might', 2, 15, { name: '剛剣', max: 2, per: { atkP: 0.08 }, req: ['atk_up'], desc: '攻撃力 +8% / Lv' }),
-  N('might_cap', 'might', 3, 0, { name: '剛の極み', cost: 3, lv: 20, per: { atkP: 0.1 }, req: ['heavy', 'atk_up2'], any: true, icon: 'skyfall', desc: '攻撃力 +10%' }),
-  // ---- 技 (tech)
-  N('crit_up', 'tech', 1, 0, { name: '見切り', max: 3, per: { crit: 0.04 }, req: ['core'], desc: 'クリティカル率 +4% / Lv' }),
-  N('critdmg', 'tech', 2, -15, { name: '急所狙い', max: 2, per: { critDmg: 0.15 }, req: ['crit_up'], desc: 'クリティカル威力 +15% / Lv' }),
-  N('dodge_up', 'tech', 2, 15, { name: '見切りの歩法', max: 2, per: { iframe: 0.05 }, req: ['crit_up'], desc: '回避の無敵時間 +0.05秒 / Lv' }),
-  N('tech_cap', 'tech', 3, 0, { name: '急所の極意', cost: 3, lv: 20, per: { crit: 0.05, critDmg: 0.2 }, req: ['critdmg', 'dodge_up'], any: true, icon: 'dodge_crit', desc: 'クリティカル率 +5%、クリティカル威力 +20%' }),
-  // ---- 速 (swift)
-  N('aspd_up', 'swift', 1, 0, { name: '速剣', max: 3, per: { aspd: 0.05 }, req: ['core'], desc: '攻撃速度 +5% / Lv' }),
-  N('spd_up', 'swift', 2, -15, { name: '疾走', max: 2, per: { mspd: 0.06 }, req: ['aspd_up'], desc: '移動速度 +6% / Lv' }),
-  N('combo4', 'swift', 2, 15, { name: '連撃の心得', cost: 2, per: { combo4: 1 }, req: ['aspd_up'], desc: '通常攻撃4段目の威力 +30%' }),
-  N('swift_cap', 'swift', 3, 0, { name: '疾風の極み', cost: 3, lv: 20, per: { aspd: 0.08, mspd: 0.05 }, req: ['spd_up', 'combo4'], any: true, icon: 'gale', desc: '攻撃速度 +8%、移動速度 +5%' }),
-  // ---- 守 (guard)
-  N('guard_up', 'guard', 1, 0, { name: '鉄壁', max: 2, per: { guard: 0.07 }, req: ['core'], desc: 'ガード時の被ダメージ -7% / Lv' }),
-  N('parry_up', 'guard', 2, -15, { name: '受け流しの極意', max: 2, per: { parryWin: 0.35 }, req: ['guard_up'], desc: 'パリィ受付時間 +35% / Lv' }),
-  N('parry_heal', 'guard', 2, 15, { name: '返し刃', cost: 2, per: { parryHeal: 0.06, parryDmg: 1 }, req: ['guard_up'], desc: 'パリィ成功でHP6%回復し、敵に反撃ダメージ。' }),
-  N('last_stand', 'guard', 3, 0, { name: '不屈', cost: 3, lv: 15, per: { lastStand: 1 }, req: ['parry_up', 'parry_heal'], any: true, desc: '致命傷を一度だけHP1で耐える（60秒毎）。' }),
-  // ---- 命 (life)
-  N('hp_up', 'life', 1, 0, { name: '頑健', max: 3, per: { hpP: 0.06 }, req: ['core'], desc: '最大HP +6% / Lv' }),
-  N('pharma', 'life', 2, -15, { name: '薬学', max: 2, per: { potion: 0.25 }, req: ['hp_up'], desc: '回復薬の効果 +25% / Lv' }),
-  N('regen', 'life', 2, 15, { name: '自然治癒', max: 2, per: { regen: 0.006 }, req: ['hp_up'], desc: '戦闘していない時、毎秒HPが0.6%回復 / Lv' }),
-  N('valor', 'life', 3, -10, { name: '闘志', cost: 3, lv: 15, per: { valor: 1 }, req: ['pharma'], desc: 'HPが40%以下の時、攻撃力+20%。' }),
-  N('leech', 'life', 3, 10, { name: '生命吸収', max: 2, per: { leech: 0.02 }, req: ['regen'], desc: '与ダメージの2%をHPとして吸収 / Lv' }),
-  // ---- 武 (arms)
-  N('mastery', 'arms', 1, 0, { name: '武器熟練', max: 2, per: { wmul: 0.08 }, req: ['core'], desc: '武器の威力 +8% / Lv' }),
-  N('focus', 'arms', 2, -15, { name: '集中', max: 2, per: { cdr: 0.06 }, req: ['mastery'], icon: 'aspd_up', desc: 'ソードスキルの再使用時間 -6% / Lv' }),
-  N('tough', 'arms', 2, 15, { name: '鉄の肌', max: 2, per: { hpP: 0.04, guard: 0.03 }, req: ['mastery'], icon: 'guard_up', desc: '最大HP +4%、ガード時の被ダメージ -3% / Lv' }),
-  N('arms_cap', 'arms', 3, 0, { name: '万能の才', cost: 3, lv: 20, per: { wmul: 0.1, cdr: 0.05 }, req: ['focus', 'tough'], any: true, icon: 'mastery', desc: '武器の威力 +10%、再使用時間 -5%' }),
-];
+export const SKILLS = [];
+// v0.6: the common tree (剛・技・速・守・命・武) was removed; what each of its nodes cost per rank, to refund the points once
+export const COMMON_COST = { core: 0, atk_up: 1, heavy: 1, atk_up2: 1, might_cap: 3, crit_up: 1, critdmg: 1, dodge_up: 1, tech_cap: 3, aspd_up: 1, spd_up: 1, combo4: 2, swift_cap: 3,
+  guard_up: 1, parry_up: 1, parry_heal: 2, last_stand: 3, hp_up: 1, pharma: 1, regen: 1, valor: 3, leech: 1, mastery: 1, focus: 1, tough: 1, arms_cap: 3 };
 
 // ---- weapon trees -------------------------------------------------------------------------------------------
 // a: [A1, A2, A3] sword skills / b: [B1 passive, B2 sword skill, B3 passive] / c: [C1 passive, C2 passive, C3 ultimate]
@@ -154,10 +122,23 @@ const WEAPON_SKILLS = {
       PAS('spear_hp', '不退', { hpP: 0.06 }, '【槍装備時】最大HP +6%', { cost: 2, icon: 'hp_up' }),
       ART('spear_ult', '奥義・天穿《スカイピアサー》', 'ultimate', 30, 1.15, { icon: 'ultimate', color: '#9fd8ff', desc: '天を穿つ五連突きから、光の槍を放つ奥義。' })],
   },
+  // 二刀流 (unique, v0.6): a one-handed sword in each hand
+  dual: {
+    a: [ART('dual_cross', '双閃《ツインクロス》', 'dcross', 6, 1.25, { icon: 'cross', desc: '二本の剣を交差させて斬り抜ける二連撃。' }),
+      ART('dual_spin', '双旋風《ツインサイクロン》', 'dspin', 9, 1.0, { icon: 'circle', desc: '二刀を広げて回転し、周囲の敵を四回斬りつける。' }),
+      ART('dual_rush', '乱れ双剣《ブレードストーム》', 'drush', 12, 0.72, { icon: 'gale', desc: '左右の剣で交互に斬りつける八連撃。最後の一撃は二刀で斬り下ろす。' })],
+    b: [PAS('dual_mast', '双剣の鍛錬', { atkP: 0.04 }, '【二刀流装備時】攻撃力 +4% / Lv', { max: 3, icon: 'mastery' }),
+      ART('dual_guard', '十字受け《クロスガード》', 'dguard', 13, 1.8, { icon: 'fortress', desc: '二本の剣を十字に構え、1.3秒間 受けた攻撃をすべて自動でパリィして、交差斬りで反撃する。' }),
+      PAS('dual_sync', '左右一体', { aspd: 0.06, crit: 0.03 }, '【二刀流装備時】攻撃速度 +6%、クリティカル率 +3%', { cost: 2, icon: 'aspd_up' })],
+    c: [PAS('dual_crit', '双眼の見切り', { critDmg: 0.1 }, '【二刀流装備時】クリティカル威力 +10% / Lv', { max: 2, icon: 'critdmg' }),
+      PAS('dual_cdr', '双剣の冴え', { cdr: 0.1 }, '【二刀流装備時】ソードスキルの再使用時間 -10%', { cost: 2, icon: 'aspd_up' }),
+      ART('dual_ult', '奥義・双極星《ツインポラリス》', 'dult', 32, 0.85, { icon: 'ultimate', color: '#ffd9a0', desc: '左右の剣による十連撃から、交差する二筋の光刃を放つ奥義。' })],
+  },
 };
-for (const [wt, label] of WEAPON_TREES) {
+for (const [wt, label] of [...WEAPON_TREES, ...UNIQUE_TREES]) {
   const root = wt + '_root';
-  SKILLS.push({ id: root, tree: wt, wt, branch: null, ring: 0, off: 0, type: 'root', name: `${label}の心得`, max: 1, cost: 0, desc: `${label}の技の始まり。ここから「攻・練・極」の三方向へ習得を広げる。この木のソードスキルは${label}を装備している時だけ発動できる。` });
+  const when = wt === 'dual' ? '二刀流（片手直剣を左右の手に1本ずつ持っている時）だけ発動できる。二刀流の間は、片手直剣のソードスキルは使えない' : `${label}を装備している時だけ発動できる`;
+  SKILLS.push({ id: root, tree: wt, wt, branch: null, ring: 0, off: 0, type: 'root', name: `${label}の心得`, max: 1, cost: 0, desc: `${label}の技の始まり。ここから「攻・練・極」の三方向へ習得を広げる。この木のソードスキルは${when}。` });
   const W = WEAPON_SKILLS[wt];
   for (const [key, list] of [['a', W.a], ['b', W.b], ['c', W.c]]) {
     list.forEach((k, i) => {
@@ -176,15 +157,17 @@ export const SKILL_BY_ID = Object.fromEntries(SKILLS.map((s) => [s.id, s]));
 export const ARTS = SKILLS.filter((s) => s.type === 'art');
 export const ROOT_IDS = SKILLS.filter((s) => s.type === 'root').map((s) => s.id);
 export const skillsOfTree = (tree) => SKILLS.filter((s) => s.tree === tree);
-export const rootOf = (tree) => (tree === 'common' ? 'core' : tree + '_root');
+export const rootOf = (tree) => tree + '_root';
 // roots are always owned
 export function rankOf(save, id) { const s = SKILL_BY_ID[id]; if (s && s.type === 'root') return 1; return save.skills[id] || 0; }
-export function baseSkills() { return { core: 1 }; }
+export function baseSkills() { return {}; }
 // requirement: any:true -> one of req is enough; otherwise all
 export function reqMet(save, s) { if (!s.req) return true; const ok = s.req.map((q) => rankOf(save, q) > 0); return s.any ? ok.some(Boolean) : ok.every(Boolean); }
 // a sword skill fires only with a weapon of its own type (and a shield when it needs one)
 export function artUsable(s, wtype, hasShield) { if (s.needShield && !hasShield) return false; if (s.wt && s.wt !== wtype) return false; return true; }
 export function artBlockReason(s, wtype, hasShield) {
+  if (s.wt === 'sword' && wtype === 'dual') return '二刀流の間は、片手直剣のソードスキルは使えません';
+  if (s.wt === 'dual' && wtype === 'sword') return '二刀流のスキルです（片手直剣を2本装備すると使えます）';
   if (s.wt && s.wt !== wtype) return `${WT_LABEL[s.wt]}のスキルです（現在の武器：${WT_LABEL[wtype] || wtype}）`;
   if (s.needShield && !hasShield) return '盾を装備している時だけ使えます';
   return '';

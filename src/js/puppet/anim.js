@@ -551,6 +551,113 @@ Object.assign(BIPED_ACTIONS, {
     ik: [[0, 0], [0.23, 1], [0.38, 1], [0.52, 0], [1, 0]], two: [[0, 0], [0.6, 0], [0.8, 1], [1, 1]] }),
 });
 
+// ---------------- 二刀流 (v0.6): a one-handed sword in each hand. sw = the right hand's path; swL = the left hand's,
+// written as the right hand would move it (anim3d mirrors it across the body). The two hands take turns (each cut
+// winds up where the other one's ended, the shoulders turning back and forth), or strike together.
+const IDLE_W = [[0.17, 0.17, 0], [0.21, 0.88, -0.43]]; // the hand's place in the ready stance (replaced by the real one)
+const READY = [[0.2, 0.25, 0.2], [-0.22, 0.82, 0.52], 1, [0.6, -0.3, -0.75], [0, 0.2, -1]]; // the free hand: blade up and forward, edge down
+const ARM_CH = new Set(['upperArmF', 'foreArmF', 'armZ', 'upperArmB', 'foreArmB', 'armLZ', 'handYaw']);
+const MIR_NEG = new Set(['twist', 'hipTurn', 'lean', 'hipRoll', 'sideF', 'sideB']);
+const SWAP_FB = { ...SWAP, footF: 'footB', footB: 'footF' };
+const bodyOf = (T, drop) => { const o = {}; for (const k in T) if (!ARM_CH.has(k) && !(drop && drop.includes(k))) o[k] = T[k]; return o; };
+const mirrorBody = (T) => { const o = {}; for (const k in T) { if (ARM_CH.has(k)) continue; o[SWAP_FB[k] || k] = MIR_NEG.has(k) ? neg(T[k]) : T[k]; } return o; };
+// keys moved by d ([right, forward, up]) and later by du (the first and last keys stay: they are the real poses)
+const shiftK = (keys, d, du = 0) => keys.map((k) => (k[0] > 0 && k[0] < 1 ? [Math.min(0.99, k[0] + du), k[1].map((v, i) => v + d[i]), ...k.slice(2)] : k));
+const holdK = (a, b) => [[0, ...IDLE_W], [a, ...READY], [b, ...READY], [1, ...IDLE_W]];
+const A = BIPED_ACTIONS;
+Object.assign(BIPED_ACTIONS, {
+  // 1: the right hand cuts down from high right (slash1), the left blade held ready
+  dual1: { dur: 0.4, events: { hit: 0.45 }, trail: A.slash1.trail, tracks: bodyOf(A.slash1.tracks), sw: A.slash1.sw, swL: holdK(0.3, 0.7) },
+  // 2: the left hand answers from high left (slash1 mirrored), the shoulders turning back
+  dual2: { dur: 0.4, events: { hit: 0.45 }, trailL: A.slash1.trail, tracks: mirrorBody(A.slash1.tracks), sw: holdK(0.3, 0.7), swL: A.slash1.sw },
+  // 3: both blades cut down across each other (an X; the left a beat later and nearer the chest, so they pass clear)
+  dual3: { dur: 0.48, events: { hit: [0.45, 0.51] }, trail: [0.34, 0.62], trailL: [0.38, 0.68], hitL: 0.51, tracks: bodyOf(A.slash1.tracks, ['twist', 'hipTurn']),
+    sw: A.slash1.sw, swL: shiftK(A.slash1.sw, [0, -0.07, 0.02], 0.05) },
+  // 4: a leaping cleave with both swords side by side (the finisher)
+  dual4: { dur: 0.64, events: { hit: [0.55, 0.58] }, trail: [0.44, 0.7], trailL: [0.46, 0.72], hitL: 0.58, tracks: bodyOf(A.slash4.tracks),
+    sw: shiftK(A.slash4.sw, [0.11, 0, 0]), swL: shiftK(A.slash4.sw, [0.11, -0.02, 0], 0.02) },
+  // held attack: both blades thrust, the left following the right
+  dual_thrust: { dur: 0.54, events: { hit: [0.42, 0.5] }, trail: [0.34, 0.6], trailL: [0.4, 0.66], hitL: 0.5, tracks: bodyOf(A.slash3.tracks, ['twist', 'hipTurn']),
+    sw: A.slash3.sw, swL: shiftK(A.slash3.sw, [0, -0.03, 0.05], 0.07) },
+});
+// sword skills: steps [hand, slash] ('R' right, 'L' left (mirrored), 'B' both side by side). Each step keeps its slash's
+// wind-up .. follow-through; a hand with nothing to do holds still (or ready, at the start and the end)
+const DCW = { slash1: [0.24, 0.66], slash2: [0.22, 0.64], slash3: [0.26, 0.72], slash4: [0.3, 0.74] };
+function dualChain(steps, dur, o = {}) {
+  const n = steps.length, tracks = {}, hits = [], sw = [], swL = [], chans = new Set(); let hitL;
+  const bodies = steps.map(([h, nm]) => { const T = A[nm].tracks; return h === 'L' ? mirrorBody(T) : bodyOf(T, h === 'B' ? ['twist', 'hipTurn'] : null); });
+  bodies.forEach((T) => { for (const k in T) chans.add(k); });
+  const rest = {}; chans.forEach((k) => { const T = bodies.find((x) => x[k]); rest[k] = T[k][0][1]; });
+  const uses = (h, side) => h === 'B' || h === side;
+  steps.forEach(([h, nm], i) => {
+    const d = A[nm], T = bodies[i], t0 = i / n, span = 1 / n;
+    const w0 = i === 0 ? 0 : DCW[nm][0], w1 = i === n - 1 ? 1 : DCW[nm][1];
+    const map = (u) => t0 + ((u - w0) / (w1 - w0)) * span;
+    const hu = map(d.events.hit); hits.push(hu); if (hitL === undefined && h !== 'R') hitL = hu;
+    chans.forEach((k) => {
+      const tr = T[k], out = tracks[k] || (tracks[k] = []);
+      if (!tr) { out.push([map(w0), rest[k]], [map(w1), rest[k]]); return; }
+      out.push([map(w0), evalTrack(tr, w0)]);
+      for (const key of tr) if (key[0] > w0 + 1e-6 && key[0] < w1 - 1e-6) out.push([map(key[0]), key[1], key[2]]);
+      out.push([map(w1), evalTrack(tr, w1), 2]);
+    });
+    const lo = i === 0 ? -1 : w0, hi = i === n - 1 ? 2 : w1;
+    const keys = (dx) => d.sw.filter((key) => key[0] > lo && key[0] < hi).map((key) => [map(key[0]), key[0] > 0 && key[0] < 1 ? key[1].map((v, j) => v + (j === 0 ? dx : 0)) : key[1], ...key.slice(2)]);
+    for (const [side, out] of [['R', sw], ['L', swL]]) {
+      if (uses(h, side)) { out.push(...keys(h === 'B' ? 0.1 : 0)); continue; }
+      if (i === 0) out.push([0, ...IDLE_W], [t0 + span * 0.5, ...READY]);
+      if (i === n - 1) out.push([t0 + span * 0.5, ...READY], [1, ...IDLE_W]);
+    }
+  });
+  // where one step ends and the next begins, both give a key at the same moment: meet half way (no jump)
+  for (const k in tracks) {
+    const tr = tracks[k], o2 = [];
+    for (let j = 0; j < tr.length; j++) { const a = tr[j], b = tr[j + 1]; if (b && b[0] - a[0] < 1e-6) { o2.push([b[0], (a[1] + b[1]) / 2, b[2]]); j++; } else o2.push(a); }
+    tracks[k] = o2;
+  }
+  return { dur, events: { hit: hits }, hitL, trail: [0.04, 0.98], trailL: [0.04, 0.98], tracks, sw, swL, ...o };
+}
+const GDD = [[0.11, 0.34, 0.36], [-0.6, 0.28, 0.75]], GDL = [[0.11, 0.27, 0.33], [-0.62, 0.2, 0.76]]; // (anim3d GUARD.dual / dualL)
+// the outward cut from the crossed guard (each blade sweeps out to its own side)
+const OPEN = [[0.72, [-0.04, 0.36, 0.34], [-0.85, 0.35, 0.4], 3, [0.3, 0.5, -0.4]], [0.8, [0.12, 0.46, 0.38], [0.15, 0.98, 0.12], 2, [0.6, 0.1, -0.6]],
+  [0.86, [0.3, 0.32, 0.46], [0.88, 0.25, 0.4], 2, [0.8, -0.2, -0.5]], [0.94, [0.34, 0.12, 0.52], [0.6, -0.45, 0.6], 1, [0.85, -0.3, -0.2]], [1, ...IDLE_W]];
+Object.assign(BIPED_ACTIONS, {
+  arts_dcross: dualChain([['R', 'slash1'], ['L', 'slash1']], 0.6),
+  arts_drush: dualChain([['R', 'slash1'], ['L', 'slash1'], ['L', 'slash2'], ['R', 'slash2'], ['R', 'slash1'], ['L', 'slash1'], ['L', 'slash2'], ['R', 'slash2'], ['B', 'slash4']], 2.0),
+  arts_dult: dualChain([['R', 'slash1'], ['L', 'slash1'], ['L', 'slash2'], ['R', 'slash2'], ['B', 'slash3'], ['R', 'slash1'], ['L', 'slash1'], ['L', 'slash2'], ['R', 'slash2'], ['B', 'slash4']], 2.3),
+  // spinning with both arms flung out (4 hits): the arms cross in front, then open as the body whirls round twice
+  arts_dspin: { dur: 0.8, events: { hit: [0.3, 0.44, 0.58, 0.72] }, trail: [0.2, 0.8], trailL: [0.2, 0.8], spin: [0.18, 0.8, 4], tracks: bodyOf(A.arts_spin.tracks),
+    sw: [[0, ...IDLE_W], [0.15, [-0.1, 0.22, 0.3], [-0.6, 0.3, 0.75], 0, [0.4, 0.5, -0.5]], [0.25, [0.32, 0.3, 0.42], [0.92, 0.38, 0], 3, [0.85, -0.2, -0.4], [0, 1, 0]],
+      [0.8, [0.32, 0.28, 0.42], [0.95, 0.3, -0.05], 0, [0.85, -0.2, -0.4], [0, 1, 0]], [1, ...IDLE_W]],
+    swL: [[0, ...IDLE_W], [0.15, [-0.06, 0.16, 0.26], [-0.62, 0.2, 0.76], 0, [0.4, 0.5, -0.5]], [0.25, [0.32, 0.3, 0.4], [0.92, 0.38, 0], 3, [0.85, -0.2, -0.4], [0, 1, 0]],
+      [0.8, [0.32, 0.28, 0.4], [0.95, 0.3, -0.05], 0, [0.85, -0.2, -0.4], [0, 1, 0]], [1, ...IDLE_W]] },
+  // the crossed guard held (every blow is turned aside, see player 'dguard'), then both blades sweep outward
+  arts_dguard: { dur: 1.9, events: { hit: 0.82 }, trail: [0.7, 0.96], trailL: [0.72, 0.98], swOut: 0.9, tracks: {
+    torso: [[0, -0.03], [0.06, -0.1], [0.66, -0.1], [0.74, 0.08], [0.84, -0.25, 4], [0.95, -0.2], [1, -0.03]], head: [[0, 0.03], [0.06, 0.06], [0.84, 0.1], [1, 0.03]],
+    rootY: [[0, 0], [0.06, -0.08], [0.66, -0.09], [0.74, -0.05], [0.84, -0.1, 4], [1, 0]], rootX: [[0, 0], [0.66, -0.02], [0.84, 0.16, 4], [0.95, 0.14], [1, 0]],
+    footF: [[0, 0.06], [0.06, 0.16], [0.66, 0.16], [0.84, 0.36, 4], [1, 0.06]], footB: [[0, -0.06], [0.06, -0.16], [0.84, -0.2], [1, -0.06]], pitchB: [[0, 0], [0.74, 0], [0.84, -0.25], [1, 0]] },
+    sw: [[0, ...IDLE_W], [0.06, ...GDD, 1, [0.85, -0.1, -0.5]], [0.66, ...GDD, 0, [0.85, -0.1, -0.5]], ...OPEN],
+    swL: [[0, ...IDLE_W], [0.06, ...GDL, 1, [0.85, -0.1, -0.5]], [0.66, ...GDL, 0, [0.85, -0.1, -0.5]], ...shiftK(OPEN, [0, -0.04, -0.02], 0.02)] },
+});
+// sheathe / draw both swords: the right one first (to the left hip), then the left one (to the right hip), each the
+// one-handed sword's own motion (the left hand's mirrored: its turns, its aim, its reach for the hilt)
+const R2L = { upperArmF: 'upperArmB', foreArmF: 'foreArmB', armZ: 'armLZ', handYaw: 'handYawL', aim: 'aimL', spinW: 'spinWL', spinY: 'spinYL', ik: 'ik2' };
+const squeeze = (tr, a, b) => { const o = tr.map((k) => [a + k[0] * (b - a), ...k.slice(1)]); if (a > 0) o.unshift([0, tr[0][1]]); if (b < 1) o.push([1, tr[tr.length - 1][1]]); return o; };
+const sumTr = (a, b) => [...new Set([...a, ...b].map((k) => k[0]))].sort((x, y) => x - y).map((t) => [t, evalTrack(a, t) + evalTrack(b, t)]);
+function dualSheath(D, ra, la, o) {
+  const T = {};
+  for (const k in D.tracks) {
+    if (k === 'ikL') continue; // (the left hand is busy with its own sword)
+    const tr = D.tracks[k], r = squeeze(tr, ra[0], ra[1]);
+    if (R2L[k]) { T[k] = r; T[R2L[k]] = squeeze(tr, la[0], la[1]); } else T[k] = sumTr(r, squeeze(k === 'twist' ? neg(tr) : tr, la[0], la[1]));
+  }
+  const at = (arr, sp) => arr.map((u) => sp[0] + u * (sp[1] - sp[0]));
+  return { ...D, ...o, tracks: T, add: { ...D.add, spinWL: 1, spinYL: 1 }, stow: D.stow && at(D.stow, ra), stow2: D.stow && at(D.stow, la), grab: D.grab && at(D.grab, ra), grab2: D.grab && at(D.grab, la),
+    events: D.stow ? { stow: ra[0] + D.events.stow * (ra[1] - ra[0]), stow2: la[0] + D.events.stow * (la[1] - la[0]) } : { grab: ra[0] + D.events.grab * (ra[1] - ra[0]), grab2: la[0] + D.events.grab * (la[1] - la[0]), ready: la[0] + D.events.ready * (la[1] - la[0]) } };
+}
+BIPED_ACTIONS.sheathe_dual = dualSheath(A.sheathe_sword, [0, 0.56], [0.44, 1], { dur: 2.0 });
+BIPED_ACTIONS.draw_dual = dualSheath(A.draw_sword, [0, 0.64], [0.36, 1], { dur: 0.95 });
+
 export class BipedAnimator {
   constructor(puppet) {
     this.p = puppet; this.m = puppet.type.meta;

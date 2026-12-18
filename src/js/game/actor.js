@@ -18,6 +18,7 @@ export class Actor {
     this.flashT = 0; this.flashColor = '#ffffff'; this.dead = false; this.remove = false;
     this.root = this.model.root; game.world.add(this.root);
     if (type.meta.hasWeapon && o.trail !== false) { this.trail = new Trail3D(game.world, o.trailColor || 0xbfe8ff); this.weaponLen = type.meta.weaponLen || 0.75; }
+    if (type.meta.hasWeapon2 && o.trail !== false) this.trail2 = new Trail3D(game.world, o.trailColor || 0xbfe8ff); // 二刀流: the left blade's trail
     this.height = type.meta.height * this.scale;
   }
   get pos() { return new THREE.Vector3(this.x, this.y, this.z); }
@@ -52,9 +53,14 @@ export class Actor {
       if (on) { const wb = this.model.b.weapon; this.root.updateMatrixWorld(true); _b.set(0, this.weaponLen * 0.2, 0); _t.set(0, this.weaponLen + 0.05, 0); wb.localToWorld(_b); wb.localToWorld(_t); this.trail.push(_b, _t); }
       this.trail.update(dt);
     }
+    if (this.trail2) {
+      const on = this.anim.trailActiveL(); this.trail2.active = on;
+      if (on) { const wb = this.model.b.weapon2; this.root.updateMatrixWorld(true); _b.set(0, this.weaponLen * 0.2, 0); _t.set(0, this.weaponLen + 0.05, 0); wb.localToWorld(_b); wb.localToWorld(_t); this.trail2.push(_b, _t); }
+      this.trail2.update(dt);
+    }
   }
   weaponTip(out = new THREE.Vector3()) { const wb = this.model.b.weapon; out.set(0, (this.weaponLen || 0.7), 0); return wb.localToWorld(out); }
   shadowR() { return this.radius * 1.1; }
-  dispose() { this.game.world.remove(this.root); this.model.dispose(); if (this.trail) this.trail.dispose(); }
+  dispose() { this.game.world.remove(this.root); this.model.dispose(); if (this.trail) this.trail.dispose(); if (this.trail2) this.trail2.dispose(); }
 }
 export { damp };

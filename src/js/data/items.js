@@ -67,6 +67,12 @@ export const WEAPON_TYPES = {
   spear: { label: '槍', speed: 0.95, range: 3.7, mul: 1.05, arc: 40, thrust: 1.2, combo: ['slash2', 'slash1', 'slash2', 'slash4'], cmul: [1.3, 1.3, 1.1, 1.8] },
 };
 export const WTYPE_IDS = Object.keys(WEAPON_TYPES);
+// 二刀流 (v0.6, unique skill): a one-handed sword in each hand. Not an item type: the player's weapon type while holding
+// two swords. Its combo alternates the hands (right, left, both crossing, both overhead); no shield.
+export const DUAL_TYPE = { label: '二刀流', speed: 1.1, range: 2.7, mul: 0.9, arc: 95, dual: true, combo: ['dual1', 'dual2', 'dual3', 'dual4'], cmul: [1.0, 1.0, 0.75, 0.95] }; // steps 3-4 strike with both blades (two hits each)
+export const OFF_ATK = 0.5; // the left-hand sword adds half its attack (and half its effects)
+export const weaponTypeDef = (wt) => WEAPON_TYPES[wt] || (wt === 'dual' ? DUAL_TYPE : WEAPON_TYPES.sword);
+export const weaponTypeLabel = (wt) => weaponTypeDef(wt).label;
 export const SLOTS = ['weapon', 'shield', 'head', 'body', 'arms', 'hands', 'legs'];
 export const SLOT_LABEL = { weapon: '武器', shield: '盾', head: '頭', body: '胴体', arms: '腕', hands: '手', legs: '脚' };
 const SLOT_W = { head: 0.16, body: 0.36, arms: 0.12, hands: 0.1, legs: 0.18, shield: 0.12 };

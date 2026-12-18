@@ -17,7 +17,8 @@ import { ITEMS, genEquipment, genNamed, rollIV, MAT_BY_TIER, F50_MATS, tierOfFlo
 import { QUESTS, genQuests } from '../data/quests.js';
 import { royalBounties, renownRank, RENOWN_RANKS, COACH_FARE } from '../data/kingdom.js';
 import { SCENES, CREDITS } from './story.js';
-import { addExp, computeStats, migrateSave, equippedItem } from './stats.js';
+import { addExp, computeStats, migrateSave, equippedItem, uniquesMet } from './stats.js';
+import { UNIQUE_BY_ID, uniqueOn } from '../data/skills.js';
 import { MAX_LEVEL, defK, mitigate } from '../data/levels.js';
 import { chroniclePages } from '../data/lore.js';
 import { styleOf } from '../world/styles.js';
@@ -93,6 +94,12 @@ export class Game {
       this.msg('system', `能力値が「筋力・敏捷・器用さ・生命力・運」の5種類に変わったため、振っていたステータスポイント${n}を返還した。装備には重さと耐久力が加わった。装備の重さの合計が筋力を超えていると、移動・攻撃が遅くなりスタミナが減り続けるので、まずは筋力（STR）にポイントを振ろう。`);
       setTimeout(() => this.ui.toast(`能力値が新しくなりました。ステータスポイント${n}を返還しました（Esc → STATUS）`, 'good'), 2600);
     }
+    if (save.flags.commonRefund) {
+      const n = save.flags.commonRefund; delete save.flags.commonRefund;
+      this.msg('system', `スキルツリーの「共通」がなくなったため、共通スキルに使っていたスキルポイント${n}を返還した。スキルメニューには、装備している武器のツリーだけが表示される。`);
+      setTimeout(() => this.ui.toast(`「共通」スキルツリーがなくなりました。スキルポイント${n}を返還しました（Esc → STATUS → Skills）`, 'good'), 2200);
+    }
+    setTimeout(() => this.checkUniques(), 3200); // a unique skill whose condition is already met (an older save)
     if (save.flags.skillRefund) {
       const n = save.flags.skillRefund; delete save.flags.skillRefund;
       this.msg('system', `スキルツリーが「共通」と武器ごとのツリーに分かれたため、習得済みのスキルをリセットし、スキルポイント${n}を返還した。`);
@@ -557,6 +564,23 @@ export class Game {
     const p = this.player; p.recompute(); p.hp = p.stats.maxHp;
     this.fx.levelUp(new THREE.Vector3(p.x, p.y, p.z)); this.audio.play('levelup');
     this.ui.levelUp(to, (to - from) * 3, to - from); this.msg('system', `レベル${to}に上がった。ステータスポイント+${(to - from) * 3}、スキルポイント+${to - from}`);
+    setTimeout(() => this.checkUniques(), 1800);
+  }
+  // ---- unique skills (v0.6): unlocked once their hidden condition is met; announced once, then shown in the skill menu
+  checkUniques() {
+    if (!this.running || !this.player || !this.save) return;
+    for (const u of uniquesMet(this.save)) this.unlockUnique(u.id);
+  }
+  unlockUnique(id) {
+    const s = this.save, u = UNIQUE_BY_ID[id]; if (!u || uniqueOn(s, id)) return false;
+    s.uniques = s.uniques || {}; s.uniques[id] = { at: Date.now(), floor: this.floorN };
+    const p = this.player; p.recompute(); this.ui.skillEls = null;
+    this.audio.play('quest'); this.audio.play('levelup', { vol: 0.6, rate: 0.8 }); this.ui.flash('#fff2c8', 0.5);
+    if (p) this.fx.levelUp(new THREE.Vector3(p.x, p.y, p.z));
+    this.ui.uniqueBanner(u.name);
+    this.msg('system', `ユニークスキル《${u.name}》が解放された。${u.desc}${id === 'dual' ? '（装備画面で片手直剣を2本選ぶと、選んだ順に右手・左手に持つ。二刀流のスキルツリーはスキルメニューに表示される）' : ''}`);
+    setTimeout(() => this.ui.toast(`ユニークスキル《${u.name}》を習得！ スキルメニューに${u.name}のツリーが追加されました`, 'good'), 900);
+    this.saveGame(); return true;
   }
   // ======================================================================= quests
   ensureQuests() {
@@ -632,7 +656,7 @@ export class Game {
     // equipment drops (bosses only)
     const rng = new RNG(Math.floor(Math.random() * 1e9));
     const gear = [];
-    const count = first ? 3 : (Math.random() < 0.4 * (1 + (this.player.stats.drop || 0)) ? 2 : 1); const wtNow = this.player.stats.wtype;
+    const count = first ? 3 : (Math.random() < 0.4 * (1 + (this.player.stats.drop || 0)) ? 2 : 1); const wtNow = this.player.stats.itemType;
     for (let i = 0; i < count; i++) {
       let iv = rollIV(rng, (this.player.stats.drop || 0) + (b.fb.echo ? 0 : 0.15)); if (first && i === 0) iv = Math.max(iv, rollIV(rng, 0, 50)); // v5: hidden individual value (LUK helps)
       const slot = first && i === 0 ? 'weapon' : first && i === 1 ? pick(['body', 'head', 'shield']) : pick(SLOTS);

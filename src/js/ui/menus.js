@@ -3,10 +3,10 @@
 // Clicking an icon opens a context list beside it; each entry opens its own popup window.
 // Also hosts the town services (guild, blacksmith, shop, inn, travel gate) and small choice dialogs.
 // Every change applies to the real player stats immediately.
-import { ITEMS, WEAPON_TYPES, WTYPE_IDS, AFFIXES, SLOTS, SLOT_LABEL, gearMain, upgradeCost, MAX_PLUS, genEquipment, MAT_BY_TIER, gearWeight, maxDurOf, UP_DEFS, applyUpgrade, repairCost, gradeOf, upIdsOf, upDesc, addProf, profNext, PROF_MAX, PROF_EFFECT_LV, MAX_EFFECTS, BELT_TYPES, BELT_MAX, armorKind, KIND_LABEL } from '../data/items.js';
+import { ITEMS, WEAPON_TYPES, WTYPE_IDS, weaponTypeLabel, OFF_ATK, AFFIXES, SLOTS, SLOT_LABEL, gearMain, upgradeCost, MAX_PLUS, genEquipment, MAT_BY_TIER, gearWeight, maxDurOf, UP_DEFS, applyUpgrade, repairCost, gradeOf, upIdsOf, upDesc, addProf, profNext, PROF_MAX, PROF_EFFECT_LV, MAX_EFFECTS, BELT_TYPES, BELT_MAX, armorKind, KIND_LABEL } from '../data/items.js';
 import { ACTIONS, DEFAULT_BINDS, RESERVED_KEYS, keyLabel } from '../core/input.js';
-import { SKILLS, ARTS, BRANCHES, BRANCH_BY_ID, TREES, TREE_BY_ID, WT_LABEL, SKILL_BY_ID, skillsOfTree, treeLayout, rootOf, rankOf, baseSkills, reqMet, artUsable, artBlockReason } from '../data/skills.js';
-import { STAT_DEFS, STAT_CAP, computeStats, expToNext, MAX_LEVEL, equippedItem, canLearn } from '../game/stats.js';
+import { ARTS, BRANCHES, BRANCH_BY_ID, TREE_BY_ID, WT_LABEL, SKILL_BY_ID, UNIQUES, UNIQUE_BY_ID, uniqueOn, skillsOfTree, treeLayout, rootOf, rankOf, baseSkills, reqMet, artUsable, artBlockReason } from '../data/skills.js';
+import { STAT_DEFS, STAT_CAP, computeStats, expToNext, MAX_LEVEL, equippedItem, canLearn, dualOff } from '../game/stats.js';
 import { QUESTS } from '../data/quests.js';
 import { getFloor, MAX_FLOOR } from '../data/floors.js';
 import { COMPANIONS, COMPANION_BY_ID, MAX_PARTY, DUELISTS, guildRank, GUILD_RANKS, GUILD_FOUND_COST, GUILD_FOUND_RANK, EMBLEM_COLORS, NPC_GUILDS, NPC_GUILD_BY_ID, GUILD_RECRUIT, GUILD_MIN_LV, GUILD_MAX_MEMBERS, defaultGuildSettings, guildCondList, guildBonus } from '../data/party.js';
@@ -43,10 +43,10 @@ const TWO_HANDED = (wt) => !WEAPON_TYPES[wt] || !WEAPON_TYPES[wt].shield;
 
 // ------------------------------------------------------------------ ring menu definition
 const GROUPS = [
-  { id: 'status', label: 'STATUS', items: [['player', 'Player', 'ステータス'], ['skills', 'Skills', 'スキル'], ['items', 'Items', 'アイテム'], ['equip', 'Equipment', '装備'], ['quests', 'Quests', 'クエスト']] },
+  { id: 'status', label: 'STATUS', items: [['player', 'Player', 'ステータス'], ['skills', 'Skills', 'スキル'], ['items', 'Items', 'アイテム'], ['equip', 'Equipment', '装備']] },
   { id: 'social', label: 'SOCIAL', items: [['party', 'Party', 'パーティ'], ['guild', 'Guild', 'ギルド'], ['duel', 'Duel', '決闘']] },
   { id: 'message', label: 'MESSAGE', items: [['message', 'Message', 'メッセージ']] },
-  { id: 'map', label: 'MAP', items: [['map', 'Map', 'マップ']] },
+  { id: 'map', label: 'MAP', items: [['map', 'Map', 'マップ'], ['quests', 'Quests', 'クエスト']] }, // v0.6: Quests moved here from STATUS
   { id: 'config', label: 'SETTINGS', items: [['system', 'System', 'システム'], ['logout', 'Logout', 'ログアウト']] },
 ];
 const RING_TOP = 112, RING_GAP = 104; // icon column layout (UI units)
@@ -187,7 +187,7 @@ export class Menus {
     const P = this['pop_' + id]();
     // a fresh popup pops in; re-rendering the same one patches it in place (keeps its classes, so no animation replays)
     const live = host.querySelector('.win'), same = !anim && live && live.dataset.pop === id;
-    const html = `<div class="win panel pop ${anim || (same && live.classList.contains('anim')) ? 'anim' : ''} ${P.cls || ''}" data-pop="${id}"><div class="head"><h2>${P.title}</h2>${(P.tabs || []).map(([k, l]) => `<div class="tab ${k === P.cur ? 'on' : ''}" data-ptab="${k}">${l}</div>`).join('')}<button class="btn small sub x" data-close>✕</button></div><div class="body">${P.body}</div></div>`;
+    const html = `<div class="win panel pop ${anim || (same && live.classList.contains('anim')) ? 'anim' : ''} ${P.cls || ''}" data-pop="${id}"><div class="head"><h2>${P.title}</h2>${(P.tabs || []).map(([k, l, c]) => `<div class="tab ${c || ''} ${k === P.cur ? 'on' : ''}" data-ptab="${k}">${l}</div>`).join('')}<button class="btn small sub x" data-close>✕</button></div><div class="body">${P.body}</div></div>`;
     if (same) morph(host, html); else host.innerHTML = html;
     host.querySelectorAll('[data-ptab]').forEach((t) => t.onclick = (e) => { e.stopPropagation(); this.ui.audio.play('ui_ok', { vol: 0.3 }); P.onTab(t.dataset.ptab); this.renderPopup(false); });
     host.querySelector('[data-close]').onclick = (e) => { e.stopPropagation(); this.closePopup(); };
@@ -219,9 +219,17 @@ export class Menus {
   bind_player() { this.bind_status(); }
   pop_items() { return { title: 'Items　アイテム', body: this.tab_items() }; }
   pop_quests() { return { title: 'Quests　クエスト', body: this.tab_quests() }; }
-  // ---------------------------------------------------------------- skills: common tree + one tree per weapon type
+  // ---------------------------------------------------------------- skills: the equipped weapon type's tree + unique trees
+  // v0.6: only the tree of the weapon type in hand is shown (it follows the equipment), and apart from it the trees of
+  // the unique skills unlocked so far (二刀流...), whatever the weapon. The common tree is gone.
   // The tree sits in a viewport that can be zoomed (mouse wheel) and panned (right drag / left drag on empty space).
-  skillTreeOf() { if (!this.skillTree || !TREE_BY_ID[this.skillTree]) this.skillTree = this.p.stats.wtype; return this.skillTree; }
+  skillTabs() { const S = this.p.stats, s = this.s; return [S.itemType || 'sword', ...UNIQUES.filter((u) => uniqueOn(s, u.id)).map((u) => u.tree)]; }
+  skillTreeOf() {
+    const tabs = this.skillTabs(), S = this.p.stats;
+    if (this._skillWt !== S.wtype) { this._skillWt = S.wtype; this.skillTree = null; } // the equipment changed: open on what is in hand now
+    if (!this.skillTree || !tabs.includes(this.skillTree)) this.skillTree = tabs.includes(S.wtype) ? S.wtype : tabs[0];
+    return this.skillTree;
+  }
   skillPos(k) {
     const L = treeLayout(k.tree), C = L.size / 2;
     if (!k.branch) return [C, C];
@@ -242,7 +250,7 @@ export class Menus {
     const links = [];
     for (const k of list) for (const q of k.req || []) { const a = this.skillPos(SKILL_BY_ID[q]), b = this.skillPos(k); const on = rankOf(s, q) > 0 && rankOf(s, k.id) > 0; links.push(`<line x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}" class="${on ? 'on' : rankOf(s, q) > 0 ? 'half' : ''}"/>`); }
     const brs = BRANCHES.filter((b) => b.tree === tree);
-    const brLabels = brs.map((b) => { const a = (b.angle + (tree === 'common' ? 30 : 22)) * Math.PI / 180; const r = tree === 'common' ? (L.rad[1] + L.rad[2]) * 0.42 : (L.rad[1] + L.rad[2]) / 2; const x = C + Math.sin(a) * r, y = C - Math.cos(a) * r; return `<div class="brl" style="left:${U(x - 17)};top:${U(y - 17)};color:${b.color}">${b.name}</div>`; }).join('');
+    const brLabels = brs.map((b) => { const a = (b.angle + 22) * Math.PI / 180; const r = (L.rad[1] + L.rad[2]) / 2; const x = C + Math.sin(a) * r, y = C - Math.cos(a) * r; return `<div class="brl" style="left:${U(x - 17)};top:${U(y - 17)};color:${b.color}">${b.name}</div>`; }).join('');
     const nodes = list.map((k) => {
       const [x, y] = this.skillPos(k); const r = rankOf(s, k.id); const can = canLearn(s, k); const reqOk = reqMet(s, k);
       const br = BRANCH_BY_ID[k.branch]; const big = k.type === 'root' ? 76 : k.type === 'art' ? 62 : 54;
@@ -267,13 +275,13 @@ export class Menus {
     const arts = ARTS.filter((k) => rankOf(s, k.id) > 0);
     return {
       title: 'Skills', cls: 'skillpop',
-      tabs: TREES.map((t) => [t.id, t.id === S.wtype ? `⚔${t.label}` : t.label]), cur: tree,
+      tabs: this.skillTabs().map((id, i) => { const t = TREE_BY_ID[id]; return [id, `${id === S.wtype ? '⚔' : t.unique ? '✦' : ''}${t.label}`, t.unique ? 'uq' + (i === 1 ? ' uq1' : '') : '']; }), cur: tree,
       onTab: (t) => { this.skillTree = t; this.skillSel = rootOf(t); },
       body: `<div class="skillwrap"><div class="sview" data-tree="${tree}"><div class="stree" style="width:${U(L.size)};height:${U(L.size)};transform:translate(${U(v.x)},${U(v.y)}) scale(${v.z})"><svg viewBox="0 0 ${L.size} ${L.size}">${rings}${links.join('')}</svg>${brLabels}${nodes}</div>
           <div class="svctl"><button class="btn small sub" data-zin title="拡大">＋</button><button class="btn small sub" data-zout title="縮小">－</button><button class="btn small sub" data-zfit title="全体表示">⟲</button></div>
-          <div class="svhint">右ドラッグ：移動　ホイール：拡大・縮小</div>${tree !== 'common' && tree !== S.wtype ? `<div class="svwarn">装備中の武器は${WT_LABEL[S.wtype]}です。このツリーのソードスキルは${WT_LABEL[tree]}装備時のみ発動します</div>` : ''}</div>
+          <div class="svhint">右ドラッグ：移動　ホイール：拡大・縮小</div>${tree !== S.wtype ? `<div class="svwarn">${tree === 'dual' ? '二刀流のソードスキルは、片手直剣を2本（右手・左手）装備している時だけ発動します' : S.wtype === 'dual' ? '二刀流の間は、片手直剣のソードスキルは発動しません' : `装備中の武器は${WT_LABEL[S.wtype]}です。このツリーのソードスキルは${WT_LABEL[tree]}装備時のみ発動します`}</div>` : ''}</div>
         <div class="sside"><div class="pts">スキルポイント <b>${s.skillPoints}</b></div>${detail}
-        <div class="card"><h3>ソードスキル・セット（1〜4キー）</h3><div class="aset">${set}</div><small class="note">どの武器のスキルもセットできますが、発動できるのは装備中の武器（${WT_LABEL[S.wtype]}）のスキルだけです。発動できないスキルは赤く表示されます。</small>
+        <div class="card"><h3>ソードスキル・セット（1〜4キー）</h3><div class="aset">${set}</div><small class="note">どの武器のスキルもセットできますが、発動できるのは装備中の武器（${WT_LABEL[S.wtype]}）のスキルだけです。発動できないスキルは赤く表示されます。${uniqueOn(s, 'dual') ? '二刀流の間は片手直剣のスキルは使えず、片手直剣1本の時は二刀流のスキルは使えません。' : ''}</small>
         ${arts.length ? `<div class="artlist">${arts.map((k) => `<img src="${skillIcon(k.id)}" title="${esc(k.name)}（${WT_LABEL[k.wt]}）" data-quick="${k.id}" class="${s.skillSet.includes(k.id) ? 'in' : ''} ${artUsable(k, S.wtype, S.hasShield) ? '' : 'ng'}">`).join('')}</div>` : ''}</div>
         <div style="text-align:right"><button class="btn small sub" data-sreset>すべて振り直す（${fmt(this.skillResetCost())} クラウン）</button></div></div></div>`,
       after: (host) => this.bindTreeView(host, tree),
@@ -320,38 +328,80 @@ export class Menus {
   }
   // ---------------------------------------------------------------- equipment: 7 slots around a full-body view
   pop_equip() {
-    const s = this.s; const slot = this.slotSel || 'weapon'; const S = this.p.stats; const wt = S.wtype;
-    const slotBtn = (k) => { const it = equippedItem(s, k); const off = k === 'shield' && TWO_HANDED(wt); return `<div class="eslot ${k === slot ? 'sel' : ''} ${off ? 'off' : ''}" data-slot="${k}">${it ? `<img src="${gearIcon(it)}">` : '<div class="ph"></div>'}<small>${slotName[k]}</small>${it ? `<b class="${gc(it)}">${it.plus ? '+' + it.plus : ''}</b>` : ''}</div>`; };
+    const s = this.s; const S = this.p.stats; const wt = S.wtype; const dualOn = uniqueOn(s, 'dual');
+    const slot = this.slotSel || 'weapon';
+    const w2 = S.dual ? S.weapon2 : null;
+    // 二刀流を習得済みなら、武器は2本まで選べる（選んだ順に 右手・左手）
+    const multi = dualOn && slot === 'weapon';
+    if (multi && !this.wsel) this.wsel = [s.equipped.weapon, w2 && w2.uid].filter(Boolean);
+    const wsel = multi ? this.wsel : null;
+    const slotBtn = (k) => {
+      if (k === 'shield' && w2) return `<div class="eslot left ${slot === 'weapon' ? 'sel' : ''}" data-slot="weapon"><img src="${gearIcon(w2)}"><small>左手</small><b class="${gc(w2)}">${w2.plus ? '+' + w2.plus : ''}</b></div>`;
+      const it = equippedItem(s, k); const off = k === 'shield' && TWO_HANDED(wt);
+      return `<div class="eslot ${k === slot ? 'sel' : ''} ${off ? 'off' : ''}" data-slot="${k}">${it ? `<img src="${gearIcon(it)}">` : '<div class="ph"></div>'}<small>${k === 'weapon' && w2 ? '右手' : slotName[k]}</small>${it ? `<b class="${gc(it)}">${it.plus ? '+' + it.plus : ''}</b>` : ''}</div>`;
+    };
     const mv = (g) => { const m = gearMain(g); return m.atk || m.def + m.hp / 10; }; const list = s.gear.filter((g) => g.slot === slot).sort((a, b) => b.floor - a.floor || mv(b) - mv(a));
     const sel = list.find((g) => g.uid === this.sel) || equippedItem(s, slot) || list[0];
     const eqUid = s.equipped[slot];
-    const items = list.map((g) => `<div class="li ${sel && g.uid === sel.uid ? 'sel' : ''}" data-gear="${g.uid}"><img src="${gearIcon(g)}"><div class="d"><b class="${gc(g)}">${esc(g.name)}${g.plus ? ` +${g.plus}` : ''}</b><small>${g.wtype ? WEAPON_TYPES[g.wtype].label + ' / ' : ''}${g.prof ? `熟練Lv${g.prof.lv} / ` : ''}${gearLine(g, false)}</small></div>${g.uid === eqUid ? '<span class="eq">E</span>' : ''}</div>`).join('') || `<div class="empty">${slotName[slot]}の装備品を持っていない。<br>装備はボスを倒すと手に入る。</div>`;
+    const eqMark = (g) => (g.uid === eqUid ? `<span class="eq">E${w2 ? '右' : ''}</span>` : w2 && g.uid === w2.uid ? '<span class="eq">E左</span>' : '');
+    const handMark = (g) => { const i = wsel ? wsel.indexOf(g.uid) : -1; return i < 0 ? '' : `<span class="hand h${i}">${wsel.length > 1 ? (i ? '左手' : '右手') : '選択'}</span>`; };
+    const isSel = (g) => (wsel ? wsel.includes(g.uid) : sel && g.uid === sel.uid);
+    const items = list.map((g) => `<div class="li ${isSel(g) ? 'sel' : ''}" data-gear="${g.uid}"><img src="${gearIcon(g)}"><div class="d"><b class="${gc(g)}">${esc(g.name)}${g.plus ? ` +${g.plus}` : ''}</b><small>${g.wtype ? weaponTypeLabel(g.wtype) + ' / ' : ''}${g.prof ? `熟練Lv${g.prof.lv} / ` : ''}${gearLine(g, false)}</small></div>${handMark(g)}${eqMark(g)}</div>`).join('') || `<div class="empty">${slotName[slot]}の装備品を持っていない。<br>装備はボスを倒すと手に入る。</div>`;
     let detail = '<div class="card"><h3>装備の入手</h3><p style="color:var(--sub)">装備品は各層の迷宮楼の守護者（ボス）だけが落とす。上の層ほど強い品が手に入る。同じ装備でも一つひとつ性能が違う。</p></div>';
-    if (sel) {
-      const tmp = { ...s, equipped: { ...s.equipped, [slot]: sel.uid } }; const after = computeStats(tmp, this.p.buffValues());
+    const show = wsel ? list.find((g) => g.uid === this.sel) || list.find((g) => g.uid === wsel[wsel.length - 1]) || sel : sel;
+    if (show) {
+      const eq2 = wsel ? { ...s.equipped, weapon: wsel[0] || s.equipped.weapon, weapon2: wsel[1] || null } : { ...s.equipped, [slot]: show.uid };
+      const tmp = { ...s, equipped: eq2 }; const after = computeStats(tmp, this.p.buffValues());
       const cmp = (label, a, b, f = (v) => v, lessIsBetter = false) => `<div class="kv"><span>${label}</span><b>${f(a)}${a !== b ? ` → <span class="${(b > a) !== lessIsBetter ? 'up' : 'dn'}">${f(b)}</span>` : ''}</b></div>`;
-      const w = sel.wtype && WEAPON_TYPES[sel.wtype];
-      detail = `<div class="card"><h3 class="${gc(sel)}">${esc(sel.name)}${sel.plus ? ` +${sel.plus}` : ''}</h3><div style="color:var(--sub);margin-bottom:6px">${slotName[sel.slot]}${w ? ' / ' + w.label : ''}　第${sel.floor}層${this.showIV() ? `　<span class="tagok">個体値 ${sel.iv}</span>` : ''}</div>
-        <div style="margin-bottom:8px">${gearLine(sel, sel.slot !== 'weapon')}</div>${profHtml(sel)}${w ? `<div class="wt">速度×${w.speed}　射程${w.range}m　威力×${w.mul}${w.shield ? '' : '　<b>両手武器（盾不可）</b>'}</div>` : ''}
-        ${upLine(sel) ? `<div class="wt">強化：${upLine(sel)}</div>` : ''}
-        <h3 style="margin-top:10px">装備した場合</h3>${cmp('攻撃力', S.atk, after.atk)}${cmp('防御力', S.def, after.def)}${cmp('最大HP', S.maxHp, after.maxHp)}${cmp('攻撃速度', Math.round(S.aspd * 100), Math.round(after.aspd * 100), (v) => v + '%')}${cmp('ガード軽減', Math.round(S.guard * 100), Math.round(after.guard * 100), (v) => v + '%')}${cmp('移動速度', Math.round(S.moveSpeed * 10) / 10, Math.round(after.moveSpeed * 10) / 10, (v) => v + ' m/s')}${cmp('装備重量', S.load, after.load, undefined, true)}${after.over > 0 ? `<div class="warn">重量超過（${after.load} / 筋力 ${after.strength}）：移動・攻撃が遅くなり、スタミナが減り続けます。</div>` : ''}
-        <div style="margin-top:10px">${eqUid === sel.uid ? (slot === 'weapon' ? '<span style="color:var(--sub)">装備中</span>' : '<button class="btn sub small" data-unequip>外す</button>') : `<button class="btn small" data-equip="${sel.uid}">装備する</button>`}</div></div>`;
-      if (slot === 'shield' && TWO_HANDED(wt)) detail += '<div class="warn">両手武器を装備中のため、盾の効果は無効です。</div>';
+      const w = show.wtype && WEAPON_TYPES[show.wtype];
+      const same = wsel && wsel[0] === s.equipped.weapon && (wsel[1] || null) === (w2 ? w2.uid : null);
+      const nm = (uid) => { const g = s.gear.find((x) => x.uid === uid); return g ? esc(g.name) + (g.plus ? ` +${g.plus}` : '') : ''; };
+      let btn;
+      if (wsel) btn = !wsel.length ? '<span style="color:var(--sub)">武器を選んでください</span>' : same ? '<span style="color:var(--sub)">装備中</span>' : `<button class="btn small" data-equipsel>${wsel.length > 1 ? '二刀流で装備する' : '装備する'}</button>`;
+      else btn = eqUid === show.uid ? (slot === 'weapon' ? '<span style="color:var(--sub)">装備中</span>' : '<button class="btn sub small" data-unequip>外す</button>') : `<button class="btn small" data-equip="${show.uid}">装備する</button>`;
+      const dualNote = wsel ? `<div class="dualsel"><b>✦ 二刀流</b>：片手直剣を2本選ぶと、選んだ順に <b>右手・左手</b> に持つ。1本だけなら片手直剣として持つ。<br>${wsel.length > 1 ? `右手：${nm(wsel[0])}<br>左手：${nm(wsel[1])}<br><span style="color:var(--sub)">左手の剣は攻撃力・効果の${Math.round(OFF_ATK * 100)}%が上乗せされる。</span>` : wsel.length ? (() => { const g0 = s.gear.find((x) => x.uid === wsel[0]) || {}; return g0.wtype === 'sword' ? `右手：${nm(wsel[0])}（1本だけなので片手直剣として持つ）` : `${nm(wsel[0])}（${weaponTypeLabel(g0.wtype)}）を持つ。二刀流にできるのは片手直剣だけ。`; })() : ''}${wsel.length ? '<br><button class="btn sub small" data-wclear>選択をやり直す</button>' : ''}</div>` : '';
+      detail = `<div class="card"><h3 class="${gc(show)}">${esc(show.name)}${show.plus ? ` +${show.plus}` : ''}</h3><div style="color:var(--sub);margin-bottom:6px">${slotName[show.slot]}${w ? ' / ' + w.label : ''}　第${show.floor}層${this.showIV() ? `　<span class="tagok">個体値 ${show.iv}</span>` : ''}</div>
+        <div style="margin-bottom:8px">${gearLine(show, show.slot !== 'weapon')}</div>${profHtml(show)}${w ? `<div class="wt">速度×${w.speed}　射程${w.range}m　威力×${w.mul}${w.shield ? '' : '　<b>両手武器（盾不可）</b>'}</div>` : ''}
+        ${upLine(show) ? `<div class="wt">強化：${upLine(show)}</div>` : ''}${dualNote}
+        <h3 style="margin-top:10px">装備した場合${after.dual ? '（二刀流）' : ''}</h3>${cmp('攻撃力', S.atk, after.atk)}${cmp('防御力', S.def, after.def)}${cmp('最大HP', S.maxHp, after.maxHp)}${cmp('攻撃速度', Math.round(S.aspd * 100), Math.round(after.aspd * 100), (v) => v + '%')}${cmp('ガード軽減', Math.round(S.guard * 100), Math.round(after.guard * 100), (v) => v + '%')}${cmp('移動速度', Math.round(S.moveSpeed * 10) / 10, Math.round(after.moveSpeed * 10) / 10, (v) => v + ' m/s')}${cmp('装備重量', S.load, after.load, undefined, true)}${after.over > 0 ? `<div class="warn">重量超過（${after.load} / 筋力 ${after.strength}）：移動・攻撃が遅くなり、スタミナが減り続けます。</div>` : ''}
+        <div style="margin-top:10px">${btn}</div></div>`;
+      if (slot === 'shield' && TWO_HANDED(wt)) detail += `<div class="warn">${S.dual ? '二刀流の間は、盾は使えません。' : '両手武器を装備中のため、盾の効果は無効です。'}</div>`;
     }
     return {
       title: 'Equipment　装備', cls: 'wide',
       body: `<div class="equip3"><div class="doll"><div class="scol">${['head', 'body', 'arms'].map(slotBtn).join('')}</div><img class="fig" src="${this.playerFull()}"><div class="scol">${['weapon', 'shield', 'hands', 'legs'].map(slotBtn).join('')}</div>
-        <div class="dstat">攻撃 <b>${S.atk}</b>　防御 <b>${S.def}</b>　HP <b>${S.maxHp}</b><br>${WEAPON_TYPES[wt].label}${S.hasShield ? '＋盾' : ''}</div></div>
-        <div class="elist"><h3>${slotName[slot]}</h3><div class="list">${items}</div></div><div class="edet">${detail}</div></div>`,
+        <div class="dstat">攻撃 <b>${S.atk}</b>　防御 <b>${S.def}</b>　HP <b>${S.maxHp}</b><br>${weaponTypeLabel(wt)}${S.hasShield ? '＋盾' : ''}</div></div>
+        <div class="elist"><h3>${slotName[slot]}${multi ? '<small class="uqtag">✦ 二刀流：2本まで選べる</small>' : ''}</h3><div class="list">${items}</div></div><div class="edet">${detail}</div></div>`,
     };
   }
+  // apply a new weapon set (right hand, optional left hand), with the weapon-type toast
+  equipWeapons(r, l) {
+    const s = this.s; const before = this.p.stats.wtype;
+    s.equipped.weapon = r; s.equipped.weapon2 = l || null;
+    this.p.recompute(); this.p.refreshLook(); this.ui.audio.play('equip');
+    const S = this.p.stats; const it = s.gear.find((g) => g.uid === r);
+    this.ui.toast(S.dual ? `二刀流：右手に ${S.weapon.name}、左手に ${S.weapon2.name}` : `${it.name} を装備した`);
+    if (S.wtype !== before) { const lb = weaponTypeLabel(S.wtype); this.ui.toast(`武器種が「${lb}」に変わった。攻撃モーションと、発動できるソードスキル（${lb}のツリー）が変わる`, 'good'); this.ui.skillEls = null; this.skillTree = S.wtype; }
+    this.wsel = null; this.game.saveGame(); this.render();
+  }
   bind_equip() {
-    this.bind('[data-slot]', (d) => { this.slotSel = d.slot; this.sel = null; this.render(); });
-    this.bind('[data-gear]', (d) => { this.sel = d.gear; this.render(); });
+    this.bind('[data-slot]', (d) => { this.slotSel = d.slot; this.sel = null; this.wsel = null; this.render(); });
+    this.bind('[data-gear]', (d) => {
+      this.sel = d.gear;
+      if (this.wsel && (this.slotSel || 'weapon') === 'weapon') { // dual-capable: toggle, in click order (1st = right, 2nd = left)
+        const g = this.s.gear.find((x) => x.uid === d.gear); const ws = this.wsel; const sword = (uid) => (this.s.gear.find((x) => x.uid === uid) || {}).wtype === 'sword';
+        if (ws.includes(d.gear)) this.wsel = ws.filter((u) => u !== d.gear);
+        else if (g.wtype !== 'sword' || ws.length >= 2 || !ws.every(sword)) this.wsel = [d.gear];
+        else this.wsel = [...ws, d.gear];
+      }
+      this.render();
+    });
+    this.bind('[data-wclear]', () => { this.wsel = []; this.render(); });
+    this.bind('[data-equipsel]', () => { const [r, l] = this.wsel || []; if (r) this.equipWeapons(r, l); });
     this.bind('[data-equip]', (d) => {
-      const it = this.s.gear.find((g) => g.uid === d.equip); const before = this.p.stats.wtype;
+      const it = this.s.gear.find((g) => g.uid === d.equip);
+      if (it.slot === 'weapon') return this.equipWeapons(it.uid, null);
       this.s.equipped[it.slot] = it.uid; this.p.recompute(); this.p.refreshLook(); this.ui.audio.play('equip'); this.ui.toast(`${it.name} を装備した`);
-      if (it.slot === 'weapon' && it.wtype !== before) { this.ui.toast(`武器種が「${WEAPON_TYPES[it.wtype].label}」に変わった。攻撃モーションと、発動できるソードスキル（${WEAPON_TYPES[it.wtype].label}のツリー）が変わる`, 'good'); this.ui.skillEls = null; this.skillTree = it.wtype; }
       this.game.saveGame(); this.render();
     });
     this.bind('[data-unequip]', () => { const sl = this.slotSel || 'weapon'; if (sl === 'weapon') return; this.s.equipped[sl] = null; this.p.recompute(); this.p.refreshLook(); this.render(); });
@@ -365,7 +415,7 @@ export class Menus {
     const locked = COMPANIONS.filter((c) => !c.need(s)).length;
     return {
       title: 'Party　パーティ',
-      body: `<div class="card"><h3>パーティメンバー（${mem.length + 1}/${MAX_PARTY + 1}）</h3><div class="pm me"><img src="${this.ui.portrait('player')}"><div class="d"><b>${esc(s.name)}　<span class="tagok">リーダー</span></b><small>Lv${s.level}／${WEAPON_TYPES[this.p.stats.wtype].label}</small></div></div>${mem.map((c) => card(c, true)).join('') || '<div class="empty">仲間はいない。街の冒険者を誘ってみよう。</div>'}</div>
+      body: `<div class="card"><h3>パーティメンバー（${mem.length + 1}/${MAX_PARTY + 1}）</h3><div class="pm me"><img src="${this.ui.portrait('player')}"><div class="d"><b>${esc(s.name)}　<span class="tagok">リーダー</span></b><small>Lv${s.level}／${weaponTypeLabel(this.p.stats.wtype)}</small></div></div>${mem.map((c) => card(c, true)).join('') || '<div class="empty">仲間はいない。街の冒険者を誘ってみよう。</div>'}</div>
         <div class="card"><h3>声をかけられる冒険者</h3>${inTown ? '' : '<div class="warn">仲間を誘えるのは街の中にいる時だけです。</div>'}${cands.map((c) => card(c, false)).join('') || '<div class="empty">今は誘える冒険者がいない。</div>'}${locked ? `<small class="note">攻略を進めると、新たな冒険者と知り合える（あと${locked}人）。</small>` : ''}</div>
         <small class="note">仲間はあなたについて来て、近くの敵と戦う。与ダメージはあなたの攻撃力に比例する。</small>`,
     };
@@ -399,7 +449,7 @@ export class Menus {
     } else {
       const st = G.settings || defaultGuildSettings(); const mem = G.members || [];
       mine = `<div class="card"><h3>所属ギルド（あなたがマスター）</h3><div class="gcard">${this.gEmb(G.color, G.name)}<div class="d"><b>${esc(G.name)}</b><small>ギルドマスター：${esc(s.name)}　設立：第${G.floor}層　メンバー：${mem.length + 1}/${GUILD_MAX_MEMBERS + 1}人</small><small>募集条件：${this.guildCondText(st)}</small>${st.note ? `<p>「${esc(st.note)}」</p>` : ''}<div class="tagok">ギルドボーナス：獲得EXP・クラウン +${bonus}%（メンバー1人につき +1%、最大 +10%）</div></div></div>
-        <h3 style="margin-top:10px">メンバー</h3><div class="gml"><div class="gm"><b>${esc(s.name)}</b><span class="tagok">マスター</span><small>Lv${s.level}・${WEAPON_TYPES[this.p.stats.wtype].label}</small></div>${mem.map((m, i) => `<div class="gm"><b>${esc(m.name)}</b><small>Lv${m.lv}・${WEAPON_TYPES[m.wtype] ? WEAPON_TYPES[m.wtype].label : '?'}</small><button class="btn small sub" data-gkick="${i}">除名</button></div>`).join('')}</div>
+        <h3 style="margin-top:10px">メンバー</h3><div class="gml"><div class="gm"><b>${esc(s.name)}</b><span class="tagok">マスター</span><small>Lv${s.level}・${weaponTypeLabel(this.p.stats.wtype)}</small></div>${mem.map((m, i) => `<div class="gm"><b>${esc(m.name)}</b><small>Lv${m.lv}・${WEAPON_TYPES[m.wtype] ? WEAPON_TYPES[m.wtype].label : '?'}</small><button class="btn small sub" data-gkick="${i}">除名</button></div>`).join('')}</div>
         ${mem.length ? '' : '<small class="note">まだメンバーはいない。条件を設定して募集すると、冒険者から加入申請が届く（パーティの仲間が自動で入ることはない）。</small>'}
         <div class="gbtns"><button class="btn small" data-gopen="guild_found">ギルド設定</button><button class="btn small" data-gopen="guild_join">加入申請${(G.applicants || []).length ? `（${G.applicants.length}件）` : ''}</button><button class="btn small sub" data-gleave>ギルドを解散する</button></div></div>`;
     }
@@ -594,7 +644,7 @@ export class Menus {
     else body = `<div class="card"><h3>セーブ</h3><p style="color:var(--sub)">街に入る・クエスト報告・ボス撃破・宿屋・安息の結晶・階の移動で自動セーブされます。</p><button class="btn" data-save>今すぐセーブ</button></div>
       <div class="card"><h3>書き出し・読み込み</h3><p style="color:var(--sub)">新しいバージョンを別のフォルダに展開したときなど、進行状況を引き継ぐためにセーブデータをファイルに書き出せます。</p><div class="acts"><button class="btn sub" data-export>ファイルに書き出す</button> <button class="btn sub" data-import>ファイルから読み込む</button></div><input type="file" id="svFile" accept=".json,application/json" style="display:none"></div>
       <div class="card"><h3>セーブデータの削除</h3><p style="color:var(--sub)">セーブデータを削除してタイトルに戻ります。元に戻せません。</p><button class="btn red" data-delsave>セーブデータを削除する</button></div>
-      <div class="card"><h3>保存場所</h3><p style="color:var(--sub)">${window.agNative ? 'デスクトップ版では、ゲームを展開したフォルダ内の <b>userdata</b> フォルダに保存されます。フォルダごと削除するとセーブデータも消えます。' : 'ブラウザ版では、このブラウザのサイトデータ（localStorage）に保存されます。'}</p><p>Ars Gladii v${window.AG_VERSION || '0.5.3.0'}</p></div>`;
+      <div class="card"><h3>保存場所</h3><p style="color:var(--sub)">${window.agNative ? 'デスクトップ版では、ゲームを展開したフォルダ内の <b>userdata</b> フォルダに保存されます。フォルダごと削除するとセーブデータも消えます。' : 'ブラウザ版では、このブラウザのサイトデータ（localStorage）に保存されます。'}</p><p>Ars Gladii v${window.AG_VERSION || '0.6.0.0'}</p></div>`;
     void st;
     return { title: 'System　システム', tabs: [['settings', '設定'], ['keys', 'キー配置'], ['controls', '操作'], ['dev', '開発者モード'], ['data', 'データ']], cur: t, onTab: (k) => { this.cancelKeyWait(); this.sysTab = k; }, body };
   }
@@ -636,6 +686,7 @@ export class Menus {
     const b = (k, l, cls = 'sub') => `<button class="btn small ${cls}" data-dact="${k}">${l}</button>`;
     return `<div class="card"><h3>開発者モード <span class="tagok">有効</span></h3>${tg('god', '無敵')}${tg('oneHit', '一撃撃破')}${tg('reveal', 'マップ全開放')}${tg('info', 'FPS・座標表示')}${tg('fast', '移動速度 ×2')}${tg('ivShow', '個体値を表示')}<small class="note">個体値は武器・防具ごとの隠しステータス（1〜100）です。「個体値を表示」をオンにすると、装備画面・鍛冶屋・装備生成で数値を確認できます。</small></div>
       <div class="card"><h3>キャラクター</h3><div class="dbtns">${b('lv1', 'レベル +1')}${b('lv10', 'レベル +10')}${b('cr', '10000 クラウン')}${b('sp', 'スキルpt +5')}${b('mats', '素材・回復薬セット')}${b('allItems', '全素材・回復・バフ ×99')}${b('heal', '全回復')}</div></div>
+      <div class="card"><h3>ユニークスキル</h3><div class="dbtns">${UNIQUES.map((u) => (uniqueOn(this.s, u.id) ? b('uqoff_' + u.id, `《${u.name}》を未習得に戻す`) : b('uq_' + u.id, `《${u.name}》を解放`, ''))).join('')}${b('swords', '片手直剣を2本生成')}</div><small class="note">通常は条件（${UNIQUES.map((u) => `${u.name}：${u.condText}`).join(' / ')}）を満たすと解放される。</small></div>
       <div class="card"><h3>装備生成</h3><div class="set"><label>部位</label><select id="dvSlot">${SLOTS.map((k) => `<option value="${k}">${slotName[k]}</option>`).join('')}</select><label style="width:auto">武器種</label><select id="dvWt">${WTYPE_IDS.map((k) => `<option value="${k}">${WEAPON_TYPES[k].label}</option>`).join('')}</select>${dv.ivShow ? `<label style="width:auto">個体値</label><select id="dvIv">${['r', 1, 25, 50, 75, 100].map((v) => `<option value="${v}">${v === 'r' ? 'ランダム' : v}</option>`).join('')}</select>` : ''}${b('gear', '生成する', '')}</div><div class="dbtns" style="margin-top:8px">${b('prof10', '武器の熟練度 +10')}${b('prof100', '武器の熟練度を最大に')}</div></div>
       <div class="card"><h3>層を選んで移動</h3><div class="set"><label>層</label><select id="dvFloor">${Array.from({ length: MAX_FLOOR }, (_, i) => i + 1).map((n) => `<option value="${n}" ${n === (this._dvFloorN || g0.floorN) ? 'selected' : ''}>第${n}層${n === g0.floorN ? '（現在）' : ''}</option>`).join('')}</select><label style="width:auto">行き先</label><select id="dvWhere">${[['town', '街'], ['entrance', '迷宮楼の前'], ['towerTop', '塔の最上階（ボス）']].map(([k, l]) => `<option value="${k}" ${k === (this._dvWhere || 'town') ? 'selected' : ''}>${l}</option>`).join('')}</select>${b('floor', '移動する', '')}</div><small class="note">1〜${MAX_FLOOR}層のどこへでも移動できます（その層までを解放済みにします）。</small></div>
       <div class="card"><h3>ワープ・進行</h3><div class="dbtns">${b('town', '街へ')}${b('tower', '迷宮楼の前へ')}${b('top', '塔の最上階へ')}${b('next', '次の層へ')}${b('unlock', '全層を解放')}${b('kill', '周囲の敵を全滅')}${b('boss1', 'ボスHPを1に')}</div></div>
@@ -662,13 +713,18 @@ export class Menus {
         // v0.5.2: travel to any floor 1-100 (town / the labyrinth tower's door / its top)
         case 'floor': { const n = Math.max(1, Math.min(MAX_FLOOR, this._dvFloorN || g.floorN)), where = this._dvWhere || 'town'; s.unlocked = Math.max(s.unlocked, n); if (where !== 'town') g.towerInfo(n).found = true; this.close(); g.ui.fade(1, () => { g.loadFloor(n, where); if (where === 'towerTop') g.bossSkip = false; p.hp = p.stats.maxHp; g.saveGame(); g.ui.fade(0); }); return; }
         case 'gear': { const slot = this._dvSlot || 'weapon', wt = this._dvWt || 'sword', iv = !g.dev.ivShow || !this._dvIv || this._dvIv === 'r' ? null : Number(this._dvIv); const it = genEquipment(Math.max(1, g.floorN), slot, iv, new RNG(Math.random() * 1e9), slot === 'weapon' ? wt : undefined); s.gear.push(it); this.ui.toast(`生成：${it.name}${this.showIV() ? `（個体値 ${it.iv}）` : ''}`, 'good'); break; }
-        case 'prof10': case 'prof100': { const w = equippedItem(s, 'weapon'); if (!w) break; const P = w.prof || (w.prof = { lv: 1, xp: 0, atk: 0, wt: 0, dur: 0 }); const to = k === 'prof10' ? Math.min(PROF_MAX, P.lv + 10) : PROF_MAX; while (P.lv < to) addProf(w, profNext(P.lv) - P.xp); p.recompute(); p.lookDirty = true; if (p.refreshTrail) p.refreshTrail(); this.ui.toast(`${w.name}：熟練度 Lv${P.lv}（効果 ${w.affixes.length}）`, 'good'); break; }
+        case 'prof10': case 'prof100': { const w = equippedItem(s, 'weapon'); if (!w) break; const P = w.prof || (w.prof = { lv: 1, xp: 0, atk: 0, wt: 0, dur: 0 }); const to = k === 'prof10' ? Math.min(PROF_MAX, P.lv + 10) : PROF_MAX; while (P.lv < to) addProf(w, profNext(P.lv) - P.xp); p.recompute(); p.lookDirty = true; if (p.refreshTrail) p.refreshTrail(); this.ui.toast(`${w.name}：熟練度 Lv${P.lv}（効果 ${w.affixes.length}）`, 'good'); g.checkUniques(); break; }
+        case 'swords': for (let i = 0; i < 2; i++) { const it = genEquipment(Math.max(1, g.floorN), 'weapon', null, new RNG(Math.random() * 1e9), 'sword'); s.gear.push(it); } this.ui.toast('片手直剣を2本生成した', 'good'); break;
         case 'town': this.close(); g.goTown(); return;
         case 'tower': this.close(); g.towerInfo().found = true; g.ui.fade(1, () => { g.loadFloor(g.floorN, 'entrance'); g.ui.fade(0); }); return;
         case 'top': this.close(); g.towerInfo().found = true; g.ui.fade(1, () => { g.loadFloor(g.floorN, 'towerTop'); g.bossSkip = false; g.ui.fade(0); }); return;
         case 'next': this.close(); g.nextFloor(); return;
         case 'unlock': s.unlocked = MAX_FLOOR; this.ui.toast(`全${MAX_FLOOR}層を解放しました（天輪門から移動）`, 'good'); break;
         case 'kill': for (const e of g.enemies) if (!e.dead && !e.isBoss && !e.duelist && Math.hypot(e.x - p.x, e.z - p.z) < 60) e.takeDamage(e.hp, { dir: [0, 0] }); break;
+        default:
+          if (k.startsWith('uq_')) { this.close(); g.unlockUnique(k.slice(3)); return; }
+          if (k.startsWith('uqoff_')) { const id = k.slice(6); delete s.uniques[id]; if (id === 'dual') s.equipped.weapon2 = null; p.recompute(); p.refreshLook(); this.ui.skillEls = null; this.ui.toast(`《${UNIQUE_BY_ID[id].name}》を未習得に戻した`); }
+          break;
         case 'boss1': if (g.boss && !g.boss.dead) g.boss.hp = 1; else this.ui.toast('ボスがいません'); break;
       }
       this.ui.audio.play('ui_ok', { vol: 0.4 }); g.saveGame(); this.render();

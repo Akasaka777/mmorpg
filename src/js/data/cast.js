@@ -61,13 +61,13 @@ export function playerSpec(app, gear = {}) {
   if (bodyKind === 'leather') outfit = { type: 'leather', main: shadeOf(coat, 0.18), trim: tier >= 3 ? '#f2cf6a' : '#c8a050', strap: '#3a2a20', belt: '#4a3222', glove: '#4e3a30', bracer: '#5a3f2e', scarf: lightOf(coat, 0.35) };
   if (!bodyKind) outfit = { type: 'under', main: UNDER, sleeve: SKIN_C, bareArms: true, belt: false, pouch: false };
   const legs = legsKind === 'cloth' ? { pants: '#4a4256', boots: '#6a5240', shoes: true } : legsKind ? { pants: '#3b3346', boots: '#5a3f33' } : { pants: SKIN_C, boots: SKIN_C, bare: true, shorts: SHORTS };
-  const twoHanded = ['great', 'spear', 'katana'].includes(gear.weapon && gear.weapon.wtype);
+  const twoHanded = ['great', 'spear', 'katana'].includes(gear.weapon && gear.weapon.wtype) || !!gear.weapon2; // (二刀流: no shield)
   const eq = equipLook({ ...gear, shield: twoHanded ? null : gear.shield });
   return {
     body: BODY[app.female ? 'female' : 'hero'], female: !!app.female, skin: SKIN_C,
     hair: { style: app.hair || 'spiky', color: app.hairColor || HAIR_COLORS[0].c }, eyes: app.eyes || EYE_COLORS[0], hairTie: '#e04a5a',
     outfit, legs, equip: eq,
-    weapon: weaponLook(gear.weapon), sheath: true, cape: tier >= 4 ? { color: shadeOf(coat, 0.1), lining: '#f2cf6a', len: 0.72, w: 0.14 } : null,
+    weapon: weaponLook(gear.weapon), weapon2: gear.weapon2 ? weaponLook(gear.weapon2) : undefined, sheath: true, cape: tier >= 4 ? { color: shadeOf(coat, 0.1), lining: '#f2cf6a', len: 0.72, w: 0.14 } : null,
   };
 }
 
