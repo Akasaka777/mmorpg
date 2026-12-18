@@ -31,7 +31,7 @@ export function genQuests(floor, f) {
   out['g' + floor + '_scout'] = { floor, main: true, title: `${f.name}の調査`, desc: `北門の外に広がる島の魔物を12体討伐し、ギルドに報告して迷宮楼の封印を解く許可を得よう。`, obj: { type: 'kill', targets: f.zones.flatMap((z) => z.enemies), n: 12 }, reward: { exp: ex(zl, 5), cr: cr(zl, 8), items: { potion_m: 1 } }, next: 'g' + floor + '_boss' };
   const t = f.zones[1].enemies[0];
   out['g' + floor + '_hunt'] = { floor, title: '討伐依頼：' + f.zones[1].name, giver: 'board', desc: `周辺の魔物を10体討伐する。`, obj: { type: 'kill', targets: f.zones.flatMap((z) => z.enemies), n: 10 }, reward: { exp: ex(zl, 4), cr: cr(zl, 6), items: { potion_m: 2 } } };
-  out['g' + floor + '_elite'] = { floor, title: '強敵出現：' + (f.zones[4].elite ? f.zones[4].elite.name : f.zones[4].areaBoss ? f.zones[4].areaBoss.name : ''), giver: 'board', desc: `${f.zones[4].name}に現れた強敵を倒せ。`, obj: { type: 'elite', floor }, reward: { exp: ex(el, 6), cr: cr(el, 10), items: { gem: 1 } } };
+  out['g' + floor + '_elite'] = { floor, title: '強敵出現：' + (f.zones[4].elite ? f.zones[4].elite.name : f.zones[4].areaBoss ? f.zones[4].areaBoss.name : ''), giver: 'board', desc: `${(f.zones[4].areaBoss && f.zones[4].areaBoss.lair) || f.zones[4].name}に現れた強敵を倒せ。`, obj: { type: 'elite', floor }, reward: { exp: ex(el, 6), cr: cr(el, 10), items: { gem: 1 } } };
   void t;
   return out;
 }

@@ -556,7 +556,7 @@ export class Menus {
       : `<div class="kv"><span>現在地</span><b>迷宮楼 ${g.towerK + 1}階 / 全${A.lab.levels}階</b></div><div class="kv"><span>この階の探索率</span><b>${pctE}%</b></div>`;
     return {
       title: 'Map　マップ', cls: 'wide',
-      body: `<div class="mapwrap"><div class="mview"><canvas id="bigMap" width="1040" height="1040"></canvas><div class="mhint">ホイール：拡大・縮小　ドラッグ：移動</div><div class="mzoom"><span>×1.0</span><button class="btn small sub" data-mzfit title="全体表示">⟲</button></div></div><div class="mside"><div class="card">${info}</div><div class="card legend"><h3>凡例</h3><div><i style="background:#fff"></i>現在地</div><div><i style="background:#ffd84a"></i>目的地</div><div><i style="background:#9fd8ff"></i>迷宮楼／階段</div><div><i style="background:#ffd36b;border-radius:2px"></i>宝箱</div><div><i style="background:#ff9a3a"></i>強敵の縄張り</div><div><i style="background:#1b2036"></i>未踏の地</div></div><small class="note">霧に覆われた場所は、近づくと地図に記録されます。</small></div></div>`,
+      body: `<div class="mapwrap"><div class="mview"><canvas id="bigMap" width="1040" height="1040"></canvas><div class="mhint">ホイール：拡大・縮小　ドラッグ：移動</div><div class="mzoom"><span>×1.0</span><button class="btn small sub" data-mzfit title="全体表示">⟲</button></div></div><div class="mside"><div class="card">${info}</div><div class="card legend"><h3>凡例</h3><div><i style="background:#fff"></i>現在地</div><div><i style="background:#ffd84a"></i>目的地</div><div><i style="background:#9fd8ff"></i>迷宮楼／階段</div><div><i style="background:#ffd36b;border-radius:2px"></i>宝箱</div><div><i style="background:#ff9a3a"></i>強敵の縄張り</div>${A && A.lair && !inT ? '<div><i style="background:#ff5a5a"></i>エリアボスの領域</div>' : ''}<div><i style="background:#1b2036"></i>未踏の地</div></div><small class="note">霧に覆われた場所は、近づくと地図に記録されます。</small></div></div>`,
       after: (host) => this.bindMap(host),
     };
   }
@@ -594,7 +594,7 @@ export class Menus {
     else body = `<div class="card"><h3>セーブ</h3><p style="color:var(--sub)">街に入る・クエスト報告・ボス撃破・宿屋・安息の結晶・階の移動で自動セーブされます。</p><button class="btn" data-save>今すぐセーブ</button></div>
       <div class="card"><h3>書き出し・読み込み</h3><p style="color:var(--sub)">新しいバージョンを別のフォルダに展開したときなど、進行状況を引き継ぐためにセーブデータをファイルに書き出せます。</p><div class="acts"><button class="btn sub" data-export>ファイルに書き出す</button> <button class="btn sub" data-import>ファイルから読み込む</button></div><input type="file" id="svFile" accept=".json,application/json" style="display:none"></div>
       <div class="card"><h3>セーブデータの削除</h3><p style="color:var(--sub)">セーブデータを削除してタイトルに戻ります。元に戻せません。</p><button class="btn red" data-delsave>セーブデータを削除する</button></div>
-      <div class="card"><h3>保存場所</h3><p style="color:var(--sub)">${window.agNative ? 'デスクトップ版では、ゲームを展開したフォルダ内の <b>userdata</b> フォルダに保存されます。フォルダごと削除するとセーブデータも消えます。' : 'ブラウザ版では、このブラウザのサイトデータ（localStorage）に保存されます。'}</p><p>Ars Gladii v${window.AG_VERSION || '0.5.2.0'}</p></div>`;
+      <div class="card"><h3>保存場所</h3><p style="color:var(--sub)">${window.agNative ? 'デスクトップ版では、ゲームを展開したフォルダ内の <b>userdata</b> フォルダに保存されます。フォルダごと削除するとセーブデータも消えます。' : 'ブラウザ版では、このブラウザのサイトデータ（localStorage）に保存されます。'}</p><p>Ars Gladii v${window.AG_VERSION || '0.5.3.0'}</p></div>`;
     void st;
     return { title: 'System　システム', tabs: [['settings', '設定'], ['keys', 'キー配置'], ['controls', '操作'], ['dev', '開発者モード'], ['data', 'データ']], cur: t, onTab: (k) => { this.cancelKeyWait(); this.sysTab = k; }, body };
   }

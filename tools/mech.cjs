@@ -856,7 +856,7 @@ const out = process.argv[2] || '.';
     ok('v4.2 the five new monsters: spawn, chase and use their attacks (bear maul/charge, owl ice, lizard tail/spit, elemental shards, snow slime)', mons.names.join() === '白霧ベア,凍オウル,霜リザード,銀エレメンタル,雪スライム' && new Set(mons.atk.map((a) => a.split(':')[0])).size === 5, JSON.stringify(mons));
     // --- area boss lair
     const ab1 = await ev(async () => {
-      const g = window.__AG.game, P = g.player, z = g.zones.find((z) => z.tier === 4); const res = {};
+      const g = window.__AG.game, P = g.player, z = g.zones.find((z) => z.areaBoss); const res = {};
       P.x = z.c[0] + 60; P.z = z.c[1]; P.y = g.area.heightAt(P.x, P.z); g.activateZone(z, true);
       const AB = g.areaBoss, H = AB.home; res.lairD = Math.round(Math.hypot(H[0] - z.c[0], H[1] - z.c[1])); res.spawned = !!(AB && AB.boss && !AB.boss.dead); res.state = AB && AB.boss.state; res.name = AB && AB.boss.name; res.zoneName = z.def.name; res.target = z.target; res.elite = !!z.elite;
       res.area = g.area.areaName(z.c[0], z.c[1]); res.wild = (() => { const A = g.area; for (let i = 0; i < 400; i++) { const a = i * 0.37, r = 200 + (i % 9) * 60, x = Math.cos(a) * r, zz = (A.islandCenter ? A.islandCenter[1] : 0) + Math.sin(a) * r; if (!A.onIsland(x, zz) || A.isTown(x, zz)) continue; const n = A.areaName(x, zz); if (n === '氷結の雪原') return n; } return 'none'; })();
@@ -870,11 +870,11 @@ const out = process.argv[2] || '.';
       const AB2 = g.areaBoss; res.reset = AB2 && AB2 !== AB && !AB2.fight && AB2.boss.state === 'dormant' && AB2.boss.hp === AB2.boss.maxHp && AB.boss.dead;
       return res;
     });
-    ok('v4.2 area boss: waits dormant in the deepest zone (no elite there), wakes when approached, goes back whole when the player runs off', ab1.spawned && ab1.state === 'dormant' && ab1.name === 'コアリス・ザ・アイス・コア・ドラゴン' && !ab1.elite && ab1.target === 2 && ab1.fight && ab1.awake && ab1.reset, JSON.stringify(ab1));
+    ok('v4.2 area boss: waits dormant on its own ground (v0.5.3: no other monster there), wakes when approached, goes back whole when the player runs off', ab1.spawned && ab1.state === 'dormant' && ab1.name === 'コアリス・ザ・アイス・コア・ドラゴン' && !ab1.elite && ab1.target === 0 && ab1.lairD === 0 && ab1.fight && ab1.awake && ab1.reset, JSON.stringify(ab1));
     ok('v4.2 names: the floor is 第50層 氷核の心臓部, the wild is 氷結の雪原', hud.includes('第50層') && hud.includes('氷核の心臓部') && ab1.zoneName.startsWith('氷結の雪原') && ab1.area === '氷結の雪原　氷帝の巣' && ab1.wild === '氷結の雪原', JSON.stringify({ hud, z: ab1.zoneName, a: ab1.area, w: ab1.wild }));
     // fight it for a while (no errors), then defeat it
     const ab2 = await ev(async () => {
-      const g = window.__AG.game, P = g.player, z = g.zones.find((z) => z.tier === 4); const res = {}; g.settings.dev = true; g.dev = Object.assign(g.dev || {}, { god: true });
+      const g = window.__AG.game, P = g.player, z = g.zones.find((z) => z.areaBoss); const res = {}; g.settings.dev = true; g.dev = Object.assign(g.dev || {}, { god: true });
       const AB = g.areaBoss; P.x = AB.home[0] + 15; P.z = AB.home[1]; P.y = g.area.heightAt(P.x, P.z); window.__dbg.steps = 4; const moves = {};
       for (let i = 0; i < 90; i++) { await new Promise((q) => setTimeout(q, 120)); if (AB.boss.cur && AB.boss.cur.anim) moves[AB.boss.cur.anim + (AB.boss.cur.special ? '/' + AB.boss.cur.special : '')] = 1; if (i === 45) AB.boss.hp = AB.boss.maxHp * 0.45; }
       window.__dbg.steps = 1; res.moves = Object.keys(moves); res.phase = AB.boss.phase;
@@ -902,6 +902,39 @@ const out = process.argv[2] || '.';
       return res;
     });
     ok('v4.2 named gear: 13 pieces each (7 weapons incl. the katana + 6 armour), every kill picks one of the 13 at random; Valgrim weapons start with 2 effects (IV 70+, proficiency Lv1) and own colours', nt.valgrim.n === 13 && nt.coaris.n === 13 && nt.valgrim.keys === 13 && nt.valgrim.min > 10 && nt.kat[0] === '星屑を断つ始原竜太刀《プライモーディアル・カタナ》' && nt.kat[1] === 'katana' && nt.kat[2] === 4 && nt.kat[3] === 2 && nt.kat[5] >= 70 && nt.kat[6] === 1 && ['mist_fur', 'frost_plume', 'frost_scale', 'silver_core', 'snow_jelly'].includes(nt.mats[0]), JSON.stringify(nt));
+    // --- v0.5.3: the area boss's own ground (氷帝の巣): beside the deepest zone, cliffs all round, one gate, the boss alone inside
+    const lr = await ev(async () => {
+      const g = window.__AG.game, A = g.area, L = A.lair, P = g.player, keep = [P.x, P.z, P.y], res = {}; if (!L) return { none: true };
+      const z4 = g.zones.find((z) => z.tier === 4), zl = g.zones.find((z) => z.ground), ux = Math.sin(L.ga), uz = Math.cos(L.ga);
+      res.r = L.r; res.z4 = [z4.def.name, z4.target, !!z4.areaBoss, !!z4.elite]; res.zl = [zl.def.name, zl.target, zl.def.enemies.length, zl.areaBoss.id, zl.tier];
+      res.d4 = Math.round(Math.hypot(L.c[0] - z4.c[0], L.c[1] - z4.c[1])); res.mobs = g.enemies.filter((e) => !e.dead && !e.isBoss && L.inside(e.x, e.z)).length;
+      const walk = (r0, sgn, n) => { P.x = L.c[0] + ux * r0; P.z = L.c[1] + uz * r0; P.y = A.heightAt(P.x, P.z); for (let i = 0; i < n; i++) P.moveBy(sgn * ux * 0.3, sgn * uz * 0.3); return +Math.hypot(P.x - L.c[0], P.z - L.c[1]).toFixed(1); };
+      res.in = walk(L.r + 20, -1, 200); // in through the gate all the way to the middle
+      res.far = walk(-(L.r - 6), -1, 60); // the far side: into the cliffs
+      { const a = L.ga + 0.6; P.x = L.c[0] + Math.sin(a) * (L.r + 22); P.z = L.c[1] + Math.cos(a) * (L.r + 22); P.y = A.heightAt(P.x, P.z); for (let i = 0; i < 120; i++) P.moveBy(-Math.sin(a) * 0.3, -Math.cos(a) * 0.3); res.wall = +Math.hypot(P.x - L.c[0], P.z - L.c[1]).toFixed(1); } // from outside, not by the gate
+      res.names = [A.areaName(L.c[0], L.c[1]), A.areaName(L.c[0] + ux * (L.r + 30), L.c[1] + uz * (L.r + 30))];
+      // standing outside the gate does not wake it; the fight is for whoever comes in
+      const AB = g.areaBoss; P.x = L.c[0] + ux * (L.r + 7); P.z = L.c[1] + uz * (L.r + 7); P.y = A.heightAt(P.x, P.z);
+      window.__dbg.steps = 4; for (let i = 0; i < 10; i++) await new Promise((q) => setTimeout(q, 120)); window.__dbg.steps = 1;
+      res.outside = !!(AB && AB.boss && !AB.boss.dead && !AB.fight && AB.boss.state === 'dormant');
+      window.__AG.ui.menus.openPopup('map', true); await new Promise((q) => setTimeout(q, 300)); res.legend = document.querySelector('#modal .legend').textContent.includes('エリアボスの領域'); window.__AG.ui.menus.close();
+      [P.x, P.z, P.y] = keep; return res;
+    });
+    ok('v0.5.3 area boss ground: 氷帝の巣 beside 氷帝の参道 (now a plain hunting zone), ringed by cliffs with one gate; the boss alone inside, asleep until someone comes in', !lr.none && lr.r === 40 && lr.z4[0] === '氷結の雪原　氷帝の参道' && lr.z4[1] === 4 && !lr.z4[2] && !lr.z4[3] && lr.zl[0] === '氷結の雪原　氷帝の巣' && lr.zl[1] === 0 && lr.zl[2] === 0 && lr.zl[3] === 'coaris' && lr.d4 > 100 && lr.mobs === 0 && lr.in < 1.5 && lr.far < 40.5 && lr.wall > 48 && lr.names[0] === '氷結の雪原　氷帝の巣' && lr.names[1] !== lr.names[0] && lr.outside && lr.legend, JSON.stringify(lr));
+    // --- v0.5.3: the guardian's arena is wider (r 17.5 -> 24): from the sanctuary through the vestibule, the doors hold until opened
+    const ar = await ev(() => {
+      const g = window.__AG.game, P = g.player, lab = g.area.lab, a = lab.arena, keep = [P.x, P.z, P.y], res = { r: a.r };
+      const ang = Math.atan2(lab.bdPos[0] - a.x, lab.bdPos[1] - a.z), ux = Math.sin(ang), uz = Math.cos(ang);
+      res.sanct = Math.round(Math.hypot(lab.sanct.x - a.x, lab.sanct.z - a.z)); res.door = Math.round(Math.hypot(lab.bdPos[0] - a.x, lab.bdPos[1] - a.z));
+      const walk = (r0, dx, dz, n) => { P.x = a.x + ux * r0; P.z = a.z + uz * r0; P.y = a.y; for (let i = 0; i < n; i++) P.moveBy(dx * 0.25, dz * 0.25); return +Math.hypot(P.x - a.x, P.z - a.z).toFixed(1); };
+      lab.setDoor(lab.bossDoor, false); res.shut = walk(res.sanct - 3.5, -ux, -uz, 80);
+      lab.setDoor(lab.bossDoor, true); res.open = walk(res.sanct - 3.5, -ux, -uz, 118); // 29.5 m: to the middle
+      { P.x = a.x + ux * 26; P.z = a.z + uz * 26; P.y = a.y; for (let i = 0; i < 60; i++) P.moveBy(uz * 0.25, -ux * 0.25); res.side = +Math.hypot(P.x - (a.x + ux * 26), P.z - (a.z + uz * 26)).toFixed(1); } // the vestibule's side wall
+      res.arenaAt = [lab.arenaAt(a.x + ux * 22, a.z + uz * 22, a.y), lab.arenaAt(a.x + ux * 26, a.z + uz * 26, a.y)];
+      res.name = lab.areaName(a.x + ux * 20, a.z + uz * 20, a.y);
+      lab.setDoor(lab.bossDoor, false); [P.x, P.z, P.y] = keep; return res;
+    });
+    ok('v0.5.3 guardian arena: radius 24 (was 17.5), sanctuary 33 m out; shut doors stop you at ~25 m, open ones let you walk to the middle; the vestibule is walled', ar.r === 24 && ar.sanct === 33 && ar.door === 28 && ar.shut > 24.6 && ar.shut < 27 && ar.open < 1.5 && ar.side > 7 && ar.side < 8.7 && ar.arenaAt[0] && !ar.arenaAt[1] && ar.name.endsWith('の間'), JSON.stringify(ar));
     // --- the floor guardian in the labyrinth
     const fg = await ev(async () => {
       const g = window.__AG.game, P = g.player, lab = g.area.lab, res = {}; g.settings.dev = true; g.dev = Object.assign(g.dev || {}, { god: true });

@@ -16,7 +16,9 @@ export const LAB_R = 46; // outer radius of the tower wall
 const WALL = 2.4, RIN = LAB_R - WALL; // wall thickness, inner radius
 const CS = 6, N = 15, MID = 7, CELL_R = 39.5; // maze cell size, grid size, centre index, cells whose centre lies within CELL_R
 const LH = 10, SLAB = 0.6, WT = 1, WH = LH - SLAB, FLOOR0 = 0.45; // level height, floor slab, maze wall thickness / height, raised ground floor
-export const ARENA_R = 17.5; // the guardian's arena (inner radius of its wall)
+export const ARENA_R = 24; // the guardian's arena (inner radius of its wall; v0.5.3: 17.5 -> 24, almost twice the floor)
+const SANCT_M = 5; // the sanctuary's first row of cells, counted from the centre along its axis (v0.5.3: one row further out)
+const SANCT_IN = SANCT_M * CS - CS / 2, SANCT_C = SANCT_M * CS + CS / 2; // where the sanctuary begins (axis) and its middle
 const GATE_HALF = 5, BAND = 9.6; // the gate opening (half width, height)
 const RUN = 3 * CS, RISE = LH; // a flight of stairs: 3 cells long, one level high
 const STEPS = 20, TREAD = RUN / STEPS;
@@ -28,6 +30,8 @@ const idxOf = (i, j) => (i < 0 || j < 0 || i >= N || j >= N ? -1 : i + j * N);
 const ij = (k) => [k % N, Math.floor(k / N)];
 const VALID = (() => { const v = new Uint8Array(N * N); for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) v[i + j * N] = Math.hypot(cx(i), cx(j)) <= CELL_R ? 1 : 0; return v; })();
 const EK = (a, b) => (a < b ? a * 4096 + b : b * 4096 + a);
+// how close a cell comes to the tower's axis (its nearest point): cells too close to the arena are left out on top
+const nearO = (i, j) => Math.hypot(Math.max(0, Math.abs(cx(i)) - CS / 2), Math.max(0, Math.abs(cx(j)) - CS / 2));
 
 // ---------------------------------------------------------------------------------------------------------------- plan
 // st[k][cell]: 0 void, 1 walkable, 2 hole (stairwell of the flight below), 3 stair (the flight up to the next level)
@@ -40,11 +44,11 @@ function plan(floor, L, seed) {
   // the entrance hall (level 0, at the gate) and, on top, the sanctuary before the arena
   const hall = []; for (let m = 5; m <= 6; m++) for (let q = -1; q <= 1; q++) hall.push(idxOf(MID + q, MID + m));
   for (const c of hall) res[0][c] = 1; rooms[0].push({ kind: 'hall', cells: hall });
-  for (let c = 0; c < N * N; c++) { const [i, j] = ij(c); if (VALID[c] && Math.hypot(cx(i), cx(j)) < 22.2) st[top][c] = 0; }
+  for (let c = 0; c < N * N; c++) { const [i, j] = ij(c); if (VALID[c] && nearO(i, j) < ARENA_R + 2) st[top][c] = 0; }
   const sa = r.int(0, 3), [ai, aj] = DIRS[sa], li = -aj, lj = ai;
-  const sanct = []; for (let m = 4; m <= 5; m++) for (let q = -1; q <= 1; q++) sanct.push(idxOf(MID + ai * m + li * q, MID + aj * m + lj * q));
+  const sanct = []; for (let m = SANCT_M; m <= SANCT_M + 1; m++) for (let q = -1; q <= 1; q++) sanct.push(idxOf(MID + ai * m + li * q, MID + aj * m + lj * q));
   for (const c of sanct) res[top][c] = 1; rooms[top].push({ kind: 'sanct', cells: sanct });
-  const sanctC = [ai * 27, aj * 27];
+  const sanctC = [ai * SANCT_C, aj * SANCT_C];
   // stairs: each flight climbs from level k (cells s1..s3, entered from s0) to level k+1 (arriving on s4); the next one
   // starts far from where the last one arrived
   const stairs = []; let arrive = [0, 33];
@@ -70,7 +74,7 @@ function plan(floor, L, seed) {
   for (let k = 0; k < L; k++) {
     const want = k === top ? ['battle'] : k === 0 ? ['battle', 'treasure'] : ['battle', 'battle', 'treasure'];
     for (const kind of want) {
-      for (let tries = 0; tries < 60; tries++) {
+      for (let tries = 0; tries < (k === top ? 400 : 60); tries++) { // the top level is a narrow ring round the arena (v0.5.3)
         const i = r.int(0, N - 2), j = r.int(0, N - 2); const cells = [idxOf(i, j), idxOf(i + 1, j), idxOf(i, j + 1), idxOf(i + 1, j + 1)];
         if (cells.some((c) => st[k][c] !== 1 || res[k][c])) continue;
         for (const c of cells) res[k][c] = 1; rooms[k].push({ kind, cells }); break;
@@ -202,7 +206,7 @@ export function buildLabyrinth(o) {
   const rampY = (f, u) => Math.max(base(f.k), Math.min(base(f.k + 1), base(f.k) + (u / TREAD) * (RISE / STEPS) + 0.25));
   const sanctRoom = rooms[top].find((rm) => rm.kind === 'sanct');
   const [ai, aj] = DIRS[sa], ali = -aj, alj = ai; // sanctuary axis and its lateral
-  const sanctEdge = new Set(); for (let q = -1; q <= 1; q++) sanctEdge.add(EK(idxOf(MID + ai * 4 + ali * q, MID + aj * 4 + alj * q), idxOf(MID + ai * 3 + ali * q, MID + aj * 3 + alj * q)));
+  const sanctEdge = new Set(); for (let q = -1; q <= 1; q++) sanctEdge.add(EK(idxOf(MID + ai * SANCT_M + ali * q, MID + aj * SANCT_M + alj * q), idxOf(MID + ai * (SANCT_M - 1) + ali * q, MID + aj * (SANCT_M - 1) + alj * q)));
   const hallEdge = new Set(); for (let q = -1; q <= 1; q++) hallEdge.add(EK(idxOf(MID + q, MID + 6), idxOf(MID + q, MID + 7)));
   const stairTop = new Set(stairs.map((S) => EK(S.s[3], S.s[4])));
   // what stands on each cell edge of a level: 'full' wall, 'rail' (around a stairwell) or nothing
@@ -264,11 +268,13 @@ export function buildLabyrinth(o) {
       for (const sx of [-1, 1]) wallBox(sx * 7.25, 39, 4.5, WT, WH, y, wallM, { ly: lo });
       for (const sx of [-1, 1]) colBox(sx * 5.5, 42.5, 0.5, 4.0, { h: 10.4, y0: y0 });
     }
-    if (k === top) {
-      const lw = (lat, ax) => [ali * lat + ai * ax, alj * lat + aj * ax];
+    if (k === top) { // v0.5.3: the vestibule spans the sanctuary's width, from the arena wall to the sanctuary
+      const lw = (lat, ax) => [ali * lat + ai * ax, alj * lat + aj * ax], LAT = CS * 1.5;
+      const a0 = Math.sqrt((ARENA_R + 1) ** 2 - LAT * LAT) - 0.4, len = SANCT_IN + 0.5 - a0, xw = LAT - 4.0;
       for (const sx of [-1, 1]) {
-        const [px, pz] = lw(sx * 6.75, 21); wallBox(px, pz, Math.abs(ai) ? WT : 5.5, Math.abs(ai) ? 5.5 : WT, WH, y, wallM, { ly: lo });
-        const [qx, qz] = lw(sx * 4.5, 18.8); wallBox(qx, qz, Math.abs(ai) ? 4.6 : WT, Math.abs(ai) ? WT : 4.6, WH, y, wallM, { ly: lo });
+        // (wallBox takes the local x / z extents: along the axis is x when the sanctuary lies along x)
+        const [px, pz] = lw(sx * LAT, a0 + len / 2); wallBox(px, pz, Math.abs(ai) ? len : WT, Math.abs(ai) ? WT : len, WH, y, wallM, { ly: lo });
+        const [qx, qz] = lw(sx * (4.0 + xw / 2), ARENA_R + 1.3); wallBox(qx, qz, Math.abs(ai) ? WT : xw, Math.abs(ai) ? xw : WT, WH, y, wallM, { ly: lo });
       }
     }
     // stairs: a flight of solid steps inside cells s1..s3
@@ -309,11 +315,11 @@ export function buildLabyrinth(o) {
         }
       }
       if (rm.kind === 'sanct') {
-        const [sx, sz] = [ai * 27, aj * 27];
+        const [sx, sz] = [ai * SANCT_C, aj * SANCT_C];
         B.piece(g, new THREE.CylinderGeometry(1.0, 1.2, 0.6, 8), trimM, sx, y + 0.3, sz, 0, { ot: 0.03 });
         const m = new THREE.Mesh(new THREE.OctahedronGeometry(0.75, 0), new THREE.MeshBasicMaterial({ color: D.crystal })); const [x, z] = toWorld(sx, sz); m.position.set(x, y + 1.8, z); g.userData.extra = g.userData.extra || []; g.userData.extra.push(m); anims.push({ type: 'spin', mesh: m, y: y + 1.8 });
         interact.push({ id: 'lab_crystal_top', type: 'crystal', pos: [x, z], y, r: 2.6, label: '安息の結晶', level: k }); col.addCircle(x, z, 1.0, null, 0, [y - 0.5, y + LH - 1]);
-        for (const q of [-1, 1]) for (const ax of [22.5, 31.5]) { const px = ali * q * 7 + ai * ax, pz = alj * q * 7 + aj * ax; torches.push({ c: -1, x: px, z: pz }); B.piece(g, new THREE.CylinderGeometry(0.5, 0.6, 2.4, 8), bandM, px, y + 1.2, pz, 0, { ot: 0.03 }); const [wx, wz] = toWorld(px, pz); col.addCircle(wx, wz, 0.6, null, 0, [y - 0.5, y + LH - 1]); }
+        for (const q of [-1, 1]) for (const ax of [SANCT_IN + 1.5, SANCT_IN + 10.5]) { const px = ali * q * 7 + ai * ax, pz = alj * q * 7 + aj * ax; torches.push({ c: -1, x: px, z: pz }); B.piece(g, new THREE.CylinderGeometry(0.5, 0.6, 2.4, 8), bandM, px, y + 1.2, pz, 0, { ot: 0.03 }); const [wx, wz] = toWorld(px, pz); col.addCircle(wx, wz, 0.6, null, 0, [y - 0.5, y + LH - 1]); }
       }
     }
     // dead ends far from the way in hold a lone monster now and then
@@ -349,10 +355,10 @@ export function buildLabyrinth(o) {
   for (const [rr, side] of [[ARENA_R + 1, THREE.FrontSide], [ARENA_R, THREE.BackSide]]) BA.piece(ag, new THREE.CylinderGeometry(rr, rr, ringH, 72, 1, true, aAng + gapA, Math.PI * 2 - gapA * 2), toonMat({ map: T.stoneBlocks(D.wall, 'labwall'), side }), 0, yT + ringH / 2, 0, 0, { ot: 0.05, outline: side === THREE.FrontSide });
   BA.piece(ag, new THREE.RingGeometry(ARENA_R, ARENA_R + 1, 72, 1, aAng + gapA - Math.PI / 2, Math.PI * 2 - gapA * 2), trimM, 0, yT + ringH, 0, 0, { rx: -Math.PI / 2, outline: false });
   for (let i = 0; i < 24; i++) { const a = (i + 0.5) / 24 * Math.PI * 2; const d2 = Math.atan2(Math.sin(a - aAng), Math.cos(a - aAng)); if (Math.abs(d2) < gapA + 0.1) continue; BA.piece(ag, box(1.6, 1.4, 1.3, 2), trimM, Math.sin(a) * (ARENA_R + 0.5), yT + ringH + 0.7, Math.cos(a) * (ARENA_R + 0.5), a, { ot: 0.03 }); }
-  for (let i = 0; i < 8; i++) { const a = (i / 8) * Math.PI * 2 + Math.PI / 8; const px = Math.sin(a) * 14, pz = Math.cos(a) * 14; BA.piece(ag, new THREE.CylinderGeometry(0.9, 1.1, WH + 2, 12), trimM, px, yT + (WH + 2) / 2, pz, 0, { ot: 0.05 }); BA.piece(ag, box(2.2, 0.5, 2.2, 2), goldM, px, yT + WH + 1.8, pz, 0, { ot: 0.03 }); const [x, z] = toWorld(px, pz); col.addCircle(x, z, 1.1, null, 0, [yT - 0.5, yT + LH - 1]); const [fx, fz] = toWorld(px * 0.9, pz * 0.9); lv[top].add(sprite(fx, yT + 4.6, fz, 1.3)); }
+  for (let i = 0; i < 8; i++) { const a = (i / 8) * Math.PI * 2 + Math.PI / 8; const px = Math.sin(a) * ARENA_R * 0.8, pz = Math.cos(a) * ARENA_R * 0.8; BA.piece(ag, new THREE.CylinderGeometry(0.9, 1.1, WH + 2, 12), trimM, px, yT + (WH + 2) / 2, pz, 0, { ot: 0.05 }); BA.piece(ag, box(2.2, 0.5, 2.2, 2), goldM, px, yT + WH + 1.8, pz, 0, { ot: 0.03 }); const [x, z] = toWorld(px, pz); col.addCircle(x, z, 1.1, null, 0, [yT - 0.5, yT + LH - 1]); const [fx, fz] = toWorld(px * 0.9, pz * 0.9); lv[top].add(sprite(fx, yT + 4.6, fz, 1.3)); }
   BA.place(ag, tx, 0, tz, th);
   const arenaG = BA.batch(); lv[top].add(arenaG);
-  { const sig = new THREE.Mesh(new THREE.RingGeometry(9, 9.6, 64), new THREE.MeshBasicMaterial({ color: D.crystal, transparent: true, opacity: 0.45, depthWrite: false })); sig.rotation.x = -Math.PI / 2; sig.position.set(arenaC[0], yT + 0.05, arenaC[1]); lv[top].add(sig); }
+  { const sig = new THREE.Mesh(new THREE.RingGeometry(ARENA_R * 0.52, ARENA_R * 0.52 + 0.6, 72), new THREE.MeshBasicMaterial({ color: D.crystal, transparent: true, opacity: 0.45, depthWrite: false })); sig.rotation.x = -Math.PI / 2; sig.position.set(arenaC[0], yT + 0.05, arenaC[1]); lv[top].add(sig); }
   for (let i = 0; i < 60; i++) { const a = (i + 0.5) / 60 * Math.PI * 2; const d2 = Math.atan2(Math.sin(a - aAng), Math.cos(a - aAng)); if (Math.abs(d2) < gapA + 0.06) continue; const rr = ARENA_R + 0.5; const [x, z] = toWorld(Math.sin(a) * rr, Math.cos(a) * rr); col.addBox(x, z, (2 * Math.PI * rr / 60) / 2 + 0.1, 0.5, -(th + a), { h: ringH, y0: yT, ly: [yT - 0.5, yT + LH - 1] }); }
   // boss doors in the arena wall
   const bossRoot = new THREE.Group(); bossRoot.position.set(tx, 0, tz); bossRoot.rotation.y = th + aAng; group.add(bossRoot);
@@ -363,7 +369,7 @@ export function buildLabyrinth(o) {
   const barrier = new THREE.Mesh(new THREE.PlaneGeometry(7.6, 8), new THREE.MeshBasicMaterial({ map: barrierTex(), color: 0xff8a7a, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
   barrier.position.set(0, yT + 4, ARENA_R - 0.4); bossRoot.add(barrier);
   const bossDoor = { leaves: bossLeaves, col: bossCol, t: 0, want: 0, swing: 1, barrier };
-  const bdPos = toWorld(ai * 21.5, aj * 21.5);
+  const bdPos = toWorld(ai * (ARENA_R + 4), aj * (ARENA_R + 4));
   interact.push({ id: 'bossdoor', type: 'bossdoor', pos: bdPos, y: yT, r: 4.2, label: '守護者の扉', level: top });
   const gatePos = toWorld(0, 51.5);
   interact.push({ id: 'entrance', type: 'labgate', pos: gatePos, y: y0, r: 7, label: '迷宮楼の大扉', level: -1 });
@@ -462,7 +468,7 @@ export function buildLabyrinth(o) {
     for (let c = 0; c < N * N; c++) { const [lx, lz] = cc(c); if (S[c] === 1 || S[c] === 3) rect(lx - CS / 2, lz - CS / 2, lx + CS / 2, lz + CS / 2, S[c] === 3 ? '#e6dcc4' : light2); else if (S[c] === 2) rect(lx - CS / 2, lz - CS / 2, lx + CS / 2, lz + CS / 2, '#0d0b12'); }
     for (const rm of rooms[k]) for (const c of rm.cells) { const [lx, lz] = cc(c); rect(lx - CS / 2, lz - CS / 2, lx + CS / 2, lz + CS / 2, rm.kind === 'hall' ? '#d8e6f0' : rm.kind === 'sanct' ? '#cdeedb' : rm.kind === 'treasure' ? '#efe0b0' : '#d6cbb6'); }
     if (k === 0) rect(-5, 39, 5, 46, light2);
-    if (k === top) { rect(ali * -4 + ai * 18, alj * -4 + aj * 18, ali * 4 + ai * 21, alj * 4 + aj * 21, light2); g.fillStyle = '#e8c0b0'; g.beginPath(); g.arc(px(arenaC[0]), pz(arenaC[1]), ARENA_R * s, 0, 7); g.fill(); g.strokeStyle = '#3a2a30'; g.lineWidth = 1 * s; g.stroke(); }
+    if (k === top) { rect(ali * -4 + ai * (ARENA_R + 0.5), alj * -4 + aj * (ARENA_R + 0.5), ali * 4 + ai * SANCT_IN, alj * 4 + aj * SANCT_IN, light2); g.fillStyle = '#e8c0b0'; g.beginPath(); g.arc(px(arenaC[0]), pz(arenaC[1]), ARENA_R * s, 0, 7); g.fill(); g.strokeStyle = '#3a2a30'; g.lineWidth = 1 * s; g.stroke(); }
     void fl;
     // walls (rails dashed)
     g.strokeStyle = '#2a2230'; g.lineCap = 'square'; g.lineWidth = Math.max(2, WT * s);
@@ -479,9 +485,9 @@ export function buildLabyrinth(o) {
   return {
     group, shell, lv, levels: L, top, x: tx, z: tz, y0, base, LH, R: LAB_R, rin: RIN, topY, th, toWorld, toLocal, levelOf, inside, heightAt, route, nodeOf,
     gate, bossDoor, setDoor, animDoor, gatePos, sealPos: toWorld(0, 46.9), sealY: base(0) + 4.6, sealRot: th, bdPos,
-    arena: { x: arenaC[0], z: arenaC[1], y: yT, r: ARENA_R }, arenaAt, sanctAt, sanct: (() => { const [x, z] = toWorld(ai * 27, aj * 27); return { x, z, y: yT }; })(),
+    arena: { x: arenaC[0], z: arenaC[1], y: yT, r: ARENA_R }, arenaAt, sanctAt, sanct: (() => { const [x, z] = toWorld(ai * SANCT_C, aj * SANCT_C); return { x, z, y: yT }; })(),
     spawns, chests, interact, arrivals, maps, light, flames, anims, areaName, upAt, downAt, update,
-    fogKey: (k) => 'v3t' + floor.id + '_' + k,
+    fogKey: (k) => 'v53t' + floor.id + '_' + k, // v0.5.3: new mazes (the wider arena), so the explored maps start afresh
   };
 }
 

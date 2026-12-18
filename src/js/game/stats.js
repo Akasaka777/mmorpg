@@ -57,7 +57,7 @@ export function migrateSave(s) {
   // v2.2 guilds: older saves only had an own guild (its members were the party) -> own guild with no members yet
   if (s.guild && !s.guild.kind) s.guild = { ...s.guild, kind: 'own', members: [], applicants: [], settings: { recruit: 'approval', minLv: 1, weapon: 'any', note: '' } };
   // the field map changed in v2.3 and again in v2.4, so the old explored grids ('f' / 'w' + floor) are dropped (now 'r' + floor)
-  s.explored = s.explored || {}; for (const k of Object.keys(s.explored)) if (/^[fw]\d+$/.test(k)) delete s.explored[k];
+  s.explored = s.explored || {}; for (const k of Object.keys(s.explored)) if (/^[fw]\d+$/.test(k) || /^v3t\d+_\d+$/.test(k)) delete s.explored[k]; // v0.5.3: the towers' mazes changed too ('v3t' -> 'v53t')
   s.towers = s.towers || {}; s.party = s.party || []; s.messages = s.messages || []; s.skillSet = s.skillSet || [null, null, null, null]; s.duelWins = s.duelWins || 0;
   if (!s.skills.core) s.skills.core = 1;
   // v2.9: stamina became an allocatable stat; the kingdom keeps a record of the player's renown

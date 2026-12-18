@@ -20,6 +20,7 @@ import { toonMat } from '../render/toon.js';
 import { buildLabyrinth, buildExit, LAB_R } from './labyrinth.js';
 import { buildCastle, CEIL_H } from './castle.js';
 import { buildColosseum, coloExtent } from './colosseum.js';
+import { placeLair, buildLair, LAIR_R } from './lair.js';
 import { getFloor, MAX_FLOOR } from '../data/floors.js';
 import * as T from '../render/textures.js';
 
@@ -157,10 +158,20 @@ export function buildField(floor, quality = 'high') {
   }
   const eliteAt = Math.hypot(L.ruins[0] - GATE[0], L.ruins[1] - GATE[1]) > Math.hypot(L.rocks[0] - GATE[0], L.rocks[1] - GATE[1]) ? L.ruins : L.rocks;
   zones.push({ c: [eliteAt[0], eliteAt[1] + 8], r: 30, def: 4 });
+  // v0.5.3: an area boss lives on ground of its own (lair.js) beside the deepest zone, a trail running from the zone to its gate
+  const ab = floor.zones[4] && floor.zones[4].areaBoss;
+  const lairAt = !ab ? null : placeLair(zones[zones.length - 1],
+    (c) => inIsland(c[0], c[1], LAIR_R + 45) && countryEdge(c[0], c[1]) > LAIR_R + 160 && Math.hypot(c[0] - tower[0], c[1] - tower[1]) > LAB_R + LAIR_R + 60 && !(exitAt && Math.hypot(c[0] - exitAt[0], c[1] - exitAt[1]) < LAIR_R + 50)
+      && !villages.some((v) => Math.hypot(c[0] - v.c[0], c[1] - v.c[1]) < v.r + LAIR_R + 50) && !wildMarks.some((q) => Math.hypot(c[0] - q[0], c[1] - q[1]) < LAIR_R + 45) && !nearAny(c, [L.lake], 34 + LAIR_R + 20)
+      && !allPaths.some((pth) => distToPath(pth, c[0], c[1]) < LAIR_R + 16) && !zones.some((zn) => Math.hypot(c[0] - zn.c[0], c[1] - zn.c[1]) < zn.r + LAIR_R + 25),
+    (tr) => distToPath(tr, tower[0], tower[1]) > LAB_R + 24 && !villages.some((v) => distToPath(tr, v.c[0], v.c[1]) < v.r + 12) && !(exitAt && distToPath(tr, exitAt[0], exitAt[1]) < 30),
+    (c) => Math.hypot(c[0] - GATE[0], c[1] - GATE[1]));
+  if (lairAt) { trails.push(lairAt.trail); allPaths.push(lairAt.trail); }
+  const nearLair = (x, z, pad = 0) => !!lairAt && Math.hypot(x - lairAt.c[0], z - lairAt.c[1]) < LAIR_R + 11 + pad; // the floor and its cliffs
   for (let i = 0; i < 2200 && zones.length < 44; i++) {
     const c = [rng.range(-ISLAND_R + 40, ISLAND_R - 40), rng.range(ISLAND_Z - ISLAND_R + 40, ISLAND_Z + ISLAND_R - 40)]; const r = rng.range(26, 34);
     if (!inIsland(c[0], c[1], r + 20) || countryEdge(c[0], c[1]) < r + 45 || Math.hypot(c[0] - tower[0], c[1] - tower[1]) < LAB_R + 50 || (exitAt && Math.hypot(c[0] - exitAt[0], c[1] - exitAt[1]) < 70)) continue;
-    if (villages.some((v) => Math.hypot(c[0] - v.c[0], c[1] - v.c[1]) < v.r + r + 40)) continue;
+    if (villages.some((v) => Math.hypot(c[0] - v.c[0], c[1] - v.c[1]) < v.r + r + 40) || nearLair(c[0], c[1], r + 20)) continue;
     if (zones.some((z) => Math.hypot(z.c[0] - c[0], z.c[1] - c[1]) < 105) || nearAny(c, [L.camp, L.stones, L.spring, L.watch, L.hunters, L.stonegate], 42)) continue;
     zones.push({ c, r, def: clamp(Math.floor((Math.hypot(c[0] - GATE[0], c[1] - GATE[1]) - 60) / 360), 0, 3) });
   }
@@ -185,7 +196,7 @@ export function buildField(floor, quality = 'high') {
   const plan3 = relief && relief.cityAmp > 0 ? planTerraces({ xs, zs, cellMap, inCountry, countryEdge, rel: (x, z) => (relief.smooth(x, z) - rel0) * 0.45 * relief.cityAmp, seed: floor.seed, TC, townR, MK, mkR, castleRect, lake: L.lake, lakeR, wallZ: WALL_Z, wallR: WALL_R }) : null;
   const terr3 = plan3 && plan3.any ? plan3 : null;
   // ---------------- terrain
-  const flatten = [{ x: tower[0], z: tower[1], r: LAB_R + 9, h: 0, soft: 24 }, ...(exitAt ? [{ x: exitAt[0], z: exitAt[1], r: 26, h: 0, soft: 16 }] : []), ...villages.map((v) => ({ x: v.c[0], z: v.c[1], r: v.r + 6, h: 0.1, soft: 22 })), { x: L.lake[0], z: L.lake[1], r: lakeR - 6, h: -3.6, soft: 14 }, { x: L.spring[0], z: L.spring[1], r: springR - 6, h: -3.6, soft: 14 }, { x: L.camp[0], z: L.camp[1], r: 18, h: 0.4, soft: 12 }, { x: L.ruins[0], z: L.ruins[1], r: 26, h: 0.2, soft: 12 }, { x: L.watch[0], z: L.watch[1], r: 18, h: 0.5, soft: 12 }, { x: L.hunters[0], z: L.hunters[1], r: 18, h: 0.4, soft: 12 }, { x: L.stonegate[0], z: L.stonegate[1], r: 22, h: 0.3, soft: 14 }];
+  const flatten = [{ x: tower[0], z: tower[1], r: LAB_R + 9, h: 0, soft: 24 }, ...(exitAt ? [{ x: exitAt[0], z: exitAt[1], r: 26, h: 0, soft: 16 }] : []), ...villages.map((v) => ({ x: v.c[0], z: v.c[1], r: v.r + 6, h: 0.1, soft: 22 })), { x: L.lake[0], z: L.lake[1], r: lakeR - 6, h: -3.6, soft: 14 }, { x: L.spring[0], z: L.spring[1], r: springR - 6, h: -3.6, soft: 14 }, { x: L.camp[0], z: L.camp[1], r: 18, h: 0.4, soft: 12 }, { x: L.ruins[0], z: L.ruins[1], r: 26, h: 0.2, soft: 12 }, { x: L.watch[0], z: L.watch[1], r: 18, h: 0.5, soft: 12 }, { x: L.hunters[0], z: L.hunters[1], r: 18, h: 0.4, soft: 12 }, { x: L.stonegate[0], z: L.stonegate[1], r: 22, h: 0.3, soft: 14 }, ...(lairAt ? [{ x: lairAt.c[0], z: lairAt.c[1], r: LAIR_R + 4, h: 0, soft: 22 }] : [])];
   if (relief) for (const f of flatten) f.h += relAt(f.x, f.z); // landmarks sit level at the height of their hill
   const cityCol = new THREE.Color(theme.stone).lerp(new THREE.Color('#ffffff'), 0.12);
   const tres = quality === 'low' ? 4.6 : quality === 'mid' ? 4 : 3.6;
@@ -328,7 +339,7 @@ export function buildField(floor, quality = 'high') {
   if (exit) group.add(exit.group);
   // the floating castle around this floor: the floor above as the ceiling, colossal pillars, the rim colonnade
   const castleShell = buildCastle({ theme, seed: floor.seed, R: ISLAND_R, cx: 0, cz: ISLAND_Z, ceilY, H,
-    free: (x, z, r) => inIsland(x, z, r + 60) && countryEdge(x, z) > r + 70 && pathD(x, z) > r + 26 && !wildMarks.some((q) => Math.hypot(x - q[0], z - q[1]) < r + 70) && Math.hypot(x - tower[0], z - tower[1]) > LAB_R + r + 70 && !(exitAt && Math.hypot(x - exitAt[0], z - exitAt[1]) < r + 60) && !zones.some((zn) => Math.hypot(x - zn.c[0], z - zn.c[1]) < zn.r + r + 12) && !villages.some((v) => Math.hypot(x - v.c[0], z - v.c[1]) < v.r + r + 50),
+    free: (x, z, r) => inIsland(x, z, r + 60) && countryEdge(x, z) > r + 70 && pathD(x, z) > r + 26 && !wildMarks.some((q) => Math.hypot(x - q[0], z - q[1]) < r + 70) && Math.hypot(x - tower[0], z - tower[1]) > LAB_R + r + 70 && !(exitAt && Math.hypot(x - exitAt[0], z - exitAt[1]) < r + 60) && !zones.some((zn) => Math.hypot(x - zn.c[0], z - zn.c[1]) < zn.r + r + 12) && !villages.some((v) => Math.hypot(x - v.c[0], z - v.c[1]) < v.r + r + 50) && !nearLair(x, z, r + 30),
     rimFree: (x, z) => countryEdge(x, z) > 9 && pathD(x, z) > 12 });
   group.add(castleShell.group);
   for (const c of castleShell.colliders) col.addCircle(c.x, c.z, c.r, null, c.h);
@@ -348,7 +359,10 @@ export function buildField(floor, quality = 'high') {
     for (let i = -1; i <= 1; i++) { const x = L.stonegate[0] + Math.cos(ga) * i * 9, z = L.stonegate[1] + Math.sin(ga) * i * 9; B.arch(x, H(x, z), z, Math.PI / 2 - ra); }
     for (let i = 0; i < 9; i++) { const a = rng.range(0, Math.PI * 2), r = rng.range(10, 24); const x = L.stonegate[0] + Math.cos(a) * r, z = L.stonegate[1] + Math.sin(a) * r; if (distToPath(roads[9], x, z) < 5) continue; B.pillarRuin(x, H(x, z), z, rng.range(2, 6.5), rng.chance(0.4) ? 1.4 : 1); }
   }
-  for (let i = 0; i < 240; i++) { const x = rng.range(BOX.x0, BOX.x1), z = rng.range(BOX.z0, BOX.z1); if (!inIsland(x, z, 20) || countryEdge(x, z) < 30 || allPaths.some((pth) => distToPath(pth, x, z) < 6) || Math.hypot(x - tower[0], z - tower[1]) < LAB_R + 16 || (exitAt && Math.hypot(x - exitAt[0], z - exitAt[1]) < 30) || nearAny([x, z], [L.spring], springR + 6)) continue; B.pillarRuin(x, H(x, z), z, rng.range(1.5, 5)); }
+  // the area boss's ground (v0.5.3): cliffs, the gate, crystals; its name comes with the boss (floors.js)
+  const lair = lairAt ? buildLair({ theme, col, S, c: lairAt.c, ga: lairAt.ga, H, seed: floor.seed + 61, name: ab.lair || floor.zones[4].name }) : null;
+  if (lair) group.add(lair.group);
+  for (let i = 0; i < 240; i++) { const x = rng.range(BOX.x0, BOX.x1), z = rng.range(BOX.z0, BOX.z1); if (!inIsland(x, z, 20) || countryEdge(x, z) < 30 || allPaths.some((pth) => distToPath(pth, x, z) < 6) || Math.hypot(x - tower[0], z - tower[1]) < LAB_R + 16 || (exitAt && Math.hypot(x - exitAt[0], z - exitAt[1]) < 30) || nearAny([x, z], [L.spring], springR + 6) || nearLair(x, z, 6)) continue; B.pillarRuin(x, H(x, z), z, rng.range(1.5, 5)); }
   // ---------------- villages: houses round a plaza with a well, a fence with a gap towards the trail, a merchant's stall
   for (const v of villages) {
     const [vx, vz] = v.c, vy = H(vx, vz), vr = new RNG(v.seed);
@@ -401,7 +415,7 @@ export function buildField(floor, quality = 'high') {
     for (const p of allPaths) if (distToPath(p, x, z) < 6 + pad) return false;
     if (near(entrance, x, z, 22)) return false;
     for (const pl of pillars) if (near([pl.x, pl.z], x, z, pl.r * 1.6 + pad)) return false;
-    if (villageAt(x, z, 10 + pad)) return false;
+    if (villageAt(x, z, 10 + pad) || nearLair(x, z, 4 + pad)) return false;
     return true;
   };
   const maxTrees = quality === 'low' ? 3100 : quality === 'mid' ? 4300 : 5800;
@@ -494,7 +508,7 @@ export function buildField(floor, quality = 'high') {
   for (const c of lab.chests) chestSpots.push(c);
   const landmarks = [{ name: '旅人の野営地', pos: L.camp }, { name: '古代の遺跡', pos: L.ruins }, { name: '鏡の湖', pos: L.lake }, { name: '巨岩群', pos: L.rocks }, { name: '千年樹', pos: L.bigtree }, { name: '環状列石', pos: L.stones }, { name: '翠の泉', pos: L.spring, r: springR + 36 }, { name: '見張り台の跡', pos: L.watch }, { name: '狩人の宿営地', pos: L.hunters }, { name: '北の石門', pos: L.stonegate }];
   const city = { streets, blocks, castle: castleRect, lake: L.lake, lakeR, MK, mkR, TC, townR, foot: halls.foot };
-  const minimap = drawMap(theme, terrain, allPaths, B, S, L, lakeR, city, springR, { H: relief ? H : null, walls: wallLines, lvAt: terr3 ? (x, z) => Math.round(terr3.levelAt(x, z) / terr3.STEP) : null, villages, pillars, exit, colo });
+  const minimap = drawMap(theme, terrain, allPaths, B, S, L, lakeR, city, springR, { H: relief ? H : null, walls: wallLines, lvAt: terr3 ? (x, z) => Math.round(terr3.levelAt(x, z) / terr3.STEP) : null, villages, pillars, exit, colo, lair });
   const mapLabels = [
     { x: 0, z: 196, t: country, col: '#ffe7a6', size: 30 },
     { x: CASTLE[0], z: CASTLE[1] + 4, t: '王城', col: '#fff6dc', size: 22 },
@@ -575,7 +589,7 @@ export function buildField(floor, quality = 'high') {
     return toWorld(r, cx, cz);
   };
   return {
-    kind: 'field', floor, theme, group, terrain, col, heightAt, spawn: T2(0, -9), spawnFace: Math.PI, townCenter: TC, townR, entrance, tower, path: roads[1], zones, npcSpots, interact, wander, wanderSets, chestSpots, landmarks,
+    kind: 'field', floor, theme, group, terrain, col, heightAt, lair, spawn: T2(0, -9), spawnFace: Math.PI, townCenter: TC, townR, entrance, tower, path: roads[1], zones, npcSpots, interact, wander, wanderSets, chestSpots, landmarks,
     minimap, anims: [...B.anims, ...BC.anims, ...halls.inner.anims, ...lab.anims], flames: [...halls.flames, ...lab.flames], rooms: halls.rooms, patrons: halls.patrons, inLight, roomAt, route: routeVia, mazeRoute: lab.route, clampIn, sea, fogKey: 'v3r' + floor.id, fogWorld: MAP.w, fogOrigin: [MAP.ox, MAP.oz], fogN: 320, beaconSpots: [L.camp, L.ruins, L.stones],
     countryName: country, wallZ: WALL_Z, gate: GATE, stations, lod, towerGroup, towerY, mapLabels, lab, exit, exitAt, pillars, ceilY, chestNS: 'v3', relief: !!relief, terraces: terr3 ? { STEP: terr3.STEP, Lc: terr3.Lc, Lk: terr3.Lk, notches: terr3.notches.length, stairs: terr3.stairs.length, walls: wallLines.length, plan: terr3 } : null,
     villages, villageAt, colo, isTown, onIsland: (x, z) => islandEdge(x, z) < 0, drawOutline: islandPath, islandCenter: MID, islandR: ISLAND_R, countryEdge,
@@ -602,7 +616,8 @@ export function buildField(floor, quality = 'high') {
       const vl = villageAt(x, z, 10); if (vl) return vl.name;
       if (Math.hypot(x - tower[0], z - tower[1]) < LAB_R + 22) return '迷宮楼';
       if (exitAt && Math.hypot(x - exitAt[0], z - exitAt[1]) < 30) return '迷宮楼の出口';
-      for (const zn of zones) if (floor.zones[zn.def] && floor.zones[zn.def].areaBoss && Math.hypot(x - zn.c[0], z - zn.c[1]) < zn.r + 12) return floor.zones[zn.def].name; // v4.2: an area boss's lair
+      if (lair && lair.inside(x, z, 3)) return lair.name; // v0.5.3: the area boss's own ground
+      if (!lair) for (const zn of zones) if (floor.zones[zn.def] && floor.zones[zn.def].areaBoss && Math.hypot(x - zn.c[0], z - zn.c[1]) < zn.r + 12) return floor.zones[zn.def].name; // v4.2: an area boss's lair
       for (const lm of landmarks) if (Math.hypot(x - lm.pos[0], z - lm.pos[1]) < (lm.r || 40)) return lm.name;
       let best = null, bd = 1e9; for (const zn of zones) { const d = Math.hypot(x - zn.c[0], z - zn.c[1]) - zn.r; if (d < bd) { bd = d; best = floor.zones[zn.def] ? floor.zones[zn.def].name : null; } }
       return bd < 25 && best ? best : floor.fieldName || floor.title; // v4.2: a floor may name its wild (floor 50: 氷結の雪原)
@@ -668,6 +683,7 @@ function drawMap(theme, terrain, paths, B, S, L, lakeR, city, springR, ex = {}) 
     g.fillStyle = '#e2cd9e'; g.beginPath(); g.ellipse(0, 0, u(k.A), u(k.B), 0, 0, 7); g.fill(); g.lineWidth = 2; g.stroke(); g.restore();
   }
   for (const p of ex.pillars || []) { g.fillStyle = '#5a5262'; g.beginPath(); g.arc(t(p.x), tz(p.z), u(p.r * 1.45), 0, 7); g.fill(); g.strokeStyle = '#2a2230'; g.lineWidth = 3; g.stroke(); }
+  if (ex.lair) ex.lair.draw(g, t, tz, u, theme);
   if (ex.exit) { g.fillStyle = '#e8ecf4'; g.beginPath(); g.arc(t(ex.exit.x), tz(ex.exit.z), u(15), 0, 7); g.fill(); g.strokeStyle = '#7fb6ff'; g.lineWidth = 3; g.stroke(); }
   // castle
   const K = city.castle; g.fillStyle = '#b8b0c4'; g.fillRect(t(-46), tz(286), u(92), u(72)); g.strokeStyle = '#5a5060'; g.lineWidth = 4; g.strokeRect(t(-46), tz(286), u(92), u(72)); g.fillStyle = '#8a7f96'; g.fillRect(t(-20), tz(317), u(40), u(26)); void K;

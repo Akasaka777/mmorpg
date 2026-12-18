@@ -30,8 +30,9 @@ const BOSS_TEMPLATES = [
 ];
 
 // floor 50 (v4.2): a hand-made floor among the generated ones. The floor is 氷核の心臓部; its wild is the snowfield
-// 氷結の雪原 with its own monsters, and in the deepest zone the ice dragon コアリス (an area boss that comes back a while after
-// it falls) waits instead of a field elite. The guardian of the labyrinth is the ancient dragon ヴァルグリム.
+// 氷結の雪原 with its own monsters, and beyond the deepest zone the ice dragon コアリス (an area boss that comes back a while after
+// it falls) waits instead of a field elite, on ground of its own (v0.5.3: 氷帝の巣, a hollow ringed by cliffs, see lair.js).
+// The guardian of the labyrinth is the ancient dragon ヴァルグリム.
 function floor50(f) {
   const area = '氷結の雪原', cap = (v) => Math.min(MAX_LEVEL, v), alv = cap(f.lv[1] + 1);
   return {
@@ -41,8 +42,8 @@ function floor50(f) {
       { name: area + '　霧氷の丘', enemies: ['frost_owl', 'frost_lizard', 'snow_slime'] },
       { name: area + '　白霧の谷', enemies: ['mist_bear', 'frost_lizard'] },
       { name: area + '　銀晶の森', enemies: ['silver_elemental', 'mist_bear', 'frost_lizard'] },
-      { name: area + '　氷帝の巣', enemies: ['silver_elemental', 'mist_bear'],
-        areaBoss: { id: 'coaris', type: 'ice_dragon', name: 'コアリス・ザ・アイス・コア・ドラゴン', title: `${area}の主`, lv: alv, ai: 'icedragon', scale: 2.2, hp: Math.round(bossHp(alv, 50) * 0.75), expMul: 0.5, drops: 'coaris', respawn: 1800 } },
+      { name: area + '　氷帝の参道', enemies: ['silver_elemental', 'mist_bear'],
+        areaBoss: { id: 'coaris', type: 'ice_dragon', name: 'コアリス・ザ・アイス・コア・ドラゴン', title: `${area}の主`, lv: alv, ai: 'icedragon', scale: 2.2, hp: Math.round(bossHp(alv, 50) * 0.75), expMul: 0.5, drops: 'coaris', respawn: 1800, lair: area + '　氷帝の巣' } },
     ],
     dungeon: { enemies: ['mist_bear', 'frost_lizard', 'silver_elemental', 'frost_owl'], lv: f.dungeon.lv },
     boss: { ...f.boss, id: 'valgrim', type: 'dragon_boss', name: 'ヴァルグリム・ザ・エンシェントドラゴン', title: '氷核に眠る始原の古龍', ai: 'dragon', scale: 2.5, variant: false, drops: 'valgrim' },

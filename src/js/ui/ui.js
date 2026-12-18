@@ -220,7 +220,8 @@ export class UI {
       for (const l of A.mapLabels || []) label(l.x, l.z, l.t, l.col, l.size);
       label(A.townCenter[0], A.townCenter[1], A.floor.town, '#ffe7a6', 24, 4);
       for (const lm of A.landmarks || []) if (seen(lm.pos[0], lm.pos[1])) label(lm.pos[0], lm.pos[1], lm.name, '#e8f0ff', 19);
-      for (const z of game.zones || []) if (z.tier === 4 && seen(z.c[0], z.c[1])) { g.strokeStyle = 'rgba(255,154,58,0.85)'; g.lineWidth = 3; g.setLineDash([8, 6]); g.beginPath(); g.arc(tx(z.c[0]), tz(z.c[1]), z.r * s, 0, 7); g.stroke(); g.setLineDash([]); }
+      for (const z of game.zones || []) if (z.tier === 4 && (z.elite || z.areaBoss) && seen(z.c[0], z.c[1])) { g.strokeStyle = 'rgba(255,154,58,0.85)'; g.lineWidth = 3; g.setLineDash([8, 6]); g.beginPath(); g.arc(tx(z.c[0]), tz(z.c[1]), z.r * s, 0, 7); g.stroke(); g.setLineDash([]); }
+      for (const z of game.zones || []) if (z.ground && seen(z.c[0], z.c[1])) { g.strokeStyle = 'rgba(255,90,90,0.9)'; g.lineWidth = 3; g.setLineDash([10, 6]); g.beginPath(); g.arc(tx(z.c[0]), tz(z.c[1]), (z.r + 6) * s, 0, 7); g.stroke(); g.setLineDash([]); label(z.c[0], z.c[1], z.ground.label, '#ffb3a6', 20, 4); } // v0.5.3: an area boss's own ground
       if (game.towerFound()) { glyph(A.tower[0], A.tower[1], () => this.towerGlyph(g, 1.3)); label(A.tower[0], A.tower[1], '迷宮楼', '#9fd8ff', 22, 26); }
       if (A.exitAt) label(A.exitAt[0], A.exitAt[1], '迷宮楼の出口（下の層へ）', '#e8ecf4', 18, 24);
       for (const b of game.beacons) glyph(b.pos[0], b.pos[1], () => { g.fillStyle = b.lit ? '#ffb040' : '#7a6a5a'; g.rotate(Math.PI / 4); g.fillRect(-6, -6, 12, 12); });
