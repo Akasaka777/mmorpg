@@ -28,7 +28,7 @@ export function buildHumanoid(name, sp) {
   const W = (o.bulk || 1);
   const sleeve = o.sleeve || o.main, glove = (eq.hands && eq.hands.color) || o.handColor || skin;
   const robe = o.type === 'robe', bones = o.type === 'bones', rock = o.type === 'rock';
-  const sheathed = !!(sp.sheath && sp.weapon && !robe && !bones && !rock), sheathL = sheathed && sheathKind(sp.weapon.type) === 'hipL'; // a scabbard on the left hip moves the pouch to the right
+  const sheathed = !!(sp.sheath && sp.weapon && !robe && !bones && !rock), sheathL = sheathed && sheathKind(sp.weapon.type, sp.sheathPos) === 'hipL'; // a scabbard on the left hip moves the pouch to the right
   // ---------------- skeleton
   B.bone('root', null, [0, 0, 0]);
   B.bone('hips', 'root', [0, hipY, 0]);
@@ -197,8 +197,8 @@ export function buildHumanoid(name, sp) {
   let sheath2 = null;
   if (sheathed) {
     const waist = b.waist * W, dims = { wp: waist * (sp.female ? 1.06 : 1), T, sh, fz: Math.max(waist, sh * 0.84) * 0.75 + 0.004, W };
-    sheath = buildSheath(B, sp.weapon, dims, { outfit: o.type, leather: o.sheathColor });
-    if (sp.weapon2) sheath2 = buildSheath(B, sp.weapon2, dims, { outfit: o.type, leather: o.sheathColor, bone: 'sheath2', mirror: true }); // the left hand's sword: on the right hip
+    sheath = buildSheath(B, sp.weapon, dims, { outfit: o.type, leather: o.sheathColor, pos: sp.sheathPos }); // (sheathPos: where the player chose to carry it, v0.6.1)
+    if (sp.weapon2) sheath2 = buildSheath(B, sp.weapon2, dims, { outfit: o.type, leather: o.sheathColor, bone: 'sheath2', mirror: true, pos: sp.sheathPos }); // the left hand's sword: on the right hip
   }
   const height = hipY + T + neckLen + (hc + hr) + 0.02;
   return B.build({ rig: 'biped', hipY, thigh: L1, shin: L2, footH: FH, torso: T, armU: b.armU, armF: b.armF, height, hasWeapon: !!sp.weapon, hasWeapon2: !!sp.weapon2, sheath2, weaponType: sp.weapon && sp.weapon.type, weaponLen: sp.weapon ? (sp.weapon.len || 0.8) : 0, longSkirt: robe, spec: sp, hairChain: !!(sp.hair && (sp.hair.style === 'pony' || sp.hair.style === 'long')), hasCape: !!sp.cape, hasTail: !!o.coatTail, hasSkirt: !!(o.skirt || robe), sheath });
@@ -306,7 +306,15 @@ function buildHelmet(B, sp, hc, hr, kind) {
 
 export function buildShield(B, bone, s) {
   const c = s.color || '#6a4a32', m = s.metal || '#a9b0bb';
-  if (s.type === 'kite' || s.type === 'tower') {
+  if (s.type === 'holy') { // 神聖剣's shield (v0.6.1): white, edged in gold, a golden sun on its face
+    const H = 0.52, Wd = 0.32, pts = (k) => [[-Wd / 2 * k, H * 0.4 * k], [0, H * 0.47 * k], [Wd / 2 * k, H * 0.4 * k], [Wd / 2 * k, -H * 0.04 * k], [0, -H * 0.6 * k], [-Wd / 2 * k, -H * 0.04 * k]];
+    B.add(bone, at(slab(pts(1.09), 0.024, 0.006), -0.004, 0, 0, 0, Math.PI / 2, 0), m); // the rim
+    B.add(bone, at(slab(pts(1), 0.032, 0.006), 0, 0, 0, 0, Math.PI / 2, 0), c);
+    const cy = H * 0.02, gold = s.gem || '#ffd36b';
+    B.add(bone, at(cyl(0.058, 0.058, 0.014, 18), 0.022, cy, 0, 0, 0, Math.PI / 2), gold, { glow: 0.35 });
+    B.add(bone, at(torus(0.078, 0.008, 4, 20), 0.02, cy, 0, 0, Math.PI / 2, 0), m);
+    for (let k = 0; k < 12; k++) { const a = k * Math.PI / 6, r = k % 2 ? 0.1 : 0.115; B.add(bone, at(rbox(0.008, k % 2 ? 0.03 : 0.05, 0.014, 0.003), 0.021, cy + Math.sin(a) * r, Math.cos(a) * r, Math.PI / 2 - a, 0, 0), gold, { outline: false, glow: 0.25 }); }
+  } else if (s.type === 'kite' || s.type === 'tower') {
     const H = s.type === 'tower' ? 0.62 : 0.46, Wd = s.type === 'tower' ? 0.34 : 0.3;
     const g = slab([[-Wd / 2, H * 0.4], [Wd / 2, H * 0.4], [Wd / 2, -H * 0.05], [0, -H * 0.6], [-Wd / 2, -H * 0.05]], 0.03, 0.006);
     B.add(bone, at(g, 0, 0, 0, 0, Math.PI / 2, 0), c);

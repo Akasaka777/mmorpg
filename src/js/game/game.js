@@ -13,7 +13,7 @@ import { Fog } from '../world/fog.js';
 import { getFloor, LAST_STORY_FLOOR, MAX_FLOOR } from '../data/floors.js';
 import { THEMES } from '../data/themes.js';
 import { ENEMIES, eliteOf } from '../data/enemies.js';
-import { ITEMS, genEquipment, genNamed, rollIV, MAT_BY_TIER, F50_MATS, tierOfFloor, SLOTS, WEAPON_TYPES } from '../data/items.js';
+import { ITEMS, genEquipment, genNamed, rollIV, MAT_BY_TIER, F50_MATS, tierOfFloor, SLOTS, WEAPON_TYPES, genHoly, syncHoly } from '../data/items.js';
 import { QUESTS, genQuests } from '../data/quests.js';
 import { royalBounties, renownRank, RENOWN_RANKS, COACH_FARE } from '../data/kingdom.js';
 import { SCENES, CREDITS } from './story.js';
@@ -93,6 +93,11 @@ export class Game {
       const n = save.flags.statRefund; delete save.flags.statRefund;
       this.msg('system', `能力値が「筋力・敏捷・器用さ・生命力・運」の5種類に変わったため、振っていたステータスポイント${n}を返還した。装備には重さと耐久力が加わった。装備の重さの合計が筋力を超えていると、移動・攻撃が遅くなりスタミナが減り続けるので、まずは筋力（STR）にポイントを振ろう。`);
       setTimeout(() => this.ui.toast(`能力値が新しくなりました。ステータスポイント${n}を返還しました（Esc → STATUS）`, 'good'), 2600);
+    }
+    if (save.flags.strRefund) {
+      const n = save.flags.strRefund; delete save.flags.strRefund;
+      this.msg('system', `筋力（STR）1ptで上がる筋力が+10から+2に変わったため、筋力に振っていたステータスポイント${n}を返還した。Esc → STATUS → Player で振り直せる。`);
+      setTimeout(() => this.ui.toast(`筋力の上がり方が変わりました（STR 1pt＝筋力+2）。ステータスポイント${n}を返還しました（Esc → STATUS → Player）`, 'good'), 2600);
     }
     if (save.flags.commonRefund) {
       const n = save.flags.commonRefund; delete save.flags.commonRefund;
@@ -210,7 +215,7 @@ export class Game {
   loadFloor(n, where = 'town') {
     this.clearArea();
     this.floorN = n; this.floorDef = getFloor(n); this.save.floor = n;
-    this.ensureQuests();
+    this.ensureQuests(); this.syncHoly();
     const f = this.floorDef, theme = THEMES[f.theme];
     const t0 = performance.now();
     this.area = buildField(f, this.settings.quality);
@@ -571,14 +576,18 @@ export class Game {
     if (!this.running || !this.player || !this.save) return;
     for (const u of uniquesMet(this.save)) this.unlockUnique(u.id);
   }
+  // 神聖剣 (v0.6.1): the set's strength follows the highest floor reached; it is handed over when the skill unlocks
+  holyFloor() { return Math.max(this.save.unlocked || 1, this.floorN || 1); }
+  syncHoly() { const s = this.save; if (!s) return; let up = false; for (const g of s.gear) if (g.wtype === 'holy' && syncHoly(g, this.holyFloor())) up = true; if (up && this.player) { this.player.recompute(); this.player.lookDirty = true; } }
   unlockUnique(id) {
     const s = this.save, u = UNIQUE_BY_ID[id]; if (!u || uniqueOn(s, id)) return false;
     s.uniques = s.uniques || {}; s.uniques[id] = { at: Date.now(), floor: this.floorN };
+    if (id === 'holy' && !s.gear.some((g) => g.wtype === 'holy')) s.gear.push(genHoly(this.holyFloor()));
     const p = this.player; p.recompute(); this.ui.skillEls = null;
     this.audio.play('quest'); this.audio.play('levelup', { vol: 0.6, rate: 0.8 }); this.ui.flash('#fff2c8', 0.5);
     if (p) this.fx.levelUp(new THREE.Vector3(p.x, p.y, p.z));
     this.ui.uniqueBanner(u.name);
-    this.msg('system', `ユニークスキル《${u.name}》が解放された。${u.desc}${id === 'dual' ? '（装備画面で片手直剣を2本選ぶと、選んだ順に右手・左手に持つ。二刀流のスキルツリーはスキルメニューに表示される）' : ''}`);
+    this.msg('system', `ユニークスキル《${u.name}》が解放された。${u.desc}${id === 'dual' ? '（装備画面で片手直剣を2本選ぶと、選んだ順に右手・左手に持つ。二刀流のスキルツリーはスキルメニューに表示される）' : id === 'holy' ? '（神聖剣《セイクリッド・オース》を手に入れた。装備画面の武器から装備できる。剣と盾が一対のため、盾の枠は使わない。強さは到達した最も高い層に合わせて上がる）' : ''}`);
     setTimeout(() => this.ui.toast(`ユニークスキル《${u.name}》を習得！ スキルメニューに${u.name}のツリーが追加されました`, 'good'), 900);
     this.saveGame(); return true;
   }
@@ -668,7 +677,7 @@ export class Game {
     const mats = MAT_BY_TIER[tierOfFloor(n)]; const m = pick(mats); s.inv[m] = (s.inv[m] || 0) + 3;
     if (!this.pending) this.pending = { exp: 0, cr: 0, items: {}, kills: 0, gear: [] };
     this.pending.gear = gear; this.pending.items.gem = (this.pending.items.gem || 0) + (first ? 2 : 1); this.pending.items[m] = (this.pending.items[m] || 0) + 3; this.pending.boss = true;
-    if (first) { s.cleared.push(n); s.unlocked = Math.max(s.unlocked, Math.min(MAX_FLOOR, n + 1)); s.skillPoints += 2; this.ui.toast('ボス初討伐ボーナス：スキルポイント +2', 'good'); }
+    if (first) { s.cleared.push(n); s.unlocked = Math.max(s.unlocked, Math.min(MAX_FLOOR, n + 1)); this.syncHoly(); s.skillPoints += 2; this.ui.toast('ボス初討伐ボーナス：スキルポイント +2', 'good'); }
     const bossQ = { 1: 'm1_3', 2: 'm2_3', 3: 'm3_3' }[n] || ('g' + n + '_boss');
     for (const id of Object.keys(QUESTS)) { const q = QUESTS[id]; if (q.main && q.floor === n && id !== bossQ && (!this.save.quests[id] || this.save.quests[id].state !== 'done')) { this.save.quests[id] = { state: 'done', n: q.obj.n || 1 }; } }
     if (!this.save.quests[bossQ] || this.save.quests[bossQ].state !== 'done') { this.save.quests[bossQ] = { state: 'active', n: 0 }; this.questDef(bossQ); this.save.quests[bossQ].n = 1; this.completeQuest(bossQ); }

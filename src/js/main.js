@@ -16,9 +16,9 @@ import { styleOf } from './world/styles.js';
 import { SKILL_BY_ID, UNIQUES, artUsable } from './data/skills.js';
 import { QUESTS } from './data/quests.js';
 import { THEMES } from './data/themes.js';
-import { ITEMS, genEquipment, genNamed, NAMED, NAMED_KEYS, upgradeCost, addProf, profNext, profStage, PROF_EFFECT_LV, PROF_MAX, AFFIXES, MAX_EFFECTS, applyUpgrade, rollIV, ivMul, initGearV5, gradeOf, upOf, upIdsOf, gearMain, gearWeight, DUAL_TYPE, OFF_ATK } from './data/items.js';
+import { ITEMS, genEquipment, genNamed, NAMED, NAMED_KEYS, upgradeCost, addProf, profNext, profStage, PROF_EFFECT_LV, PROF_MAX, AFFIXES, MAX_EFFECTS, applyUpgrade, rollIV, ivMul, initGearV5, gradeOf, upOf, upIdsOf, gearMain, gearWeight, DUAL_TYPE, OFF_ATK, HOLY_TYPE, genHoly, syncHoly, holyStats } from './data/items.js';
 import { ENEMIES } from './data/enemies.js';
-import { addExp, MAX_LEVEL, expToNext, migrateSave, computeStats, uniquesMet, dualOff } from './game/stats.js';
+import { addExp, MAX_LEVEL, expToNext, migrateSave, computeStats, uniquesMet, dualOff, SHEATH_POS, sheathPosOf, sheathKey } from './game/stats.js';
 import { maxDurOf, armorKind, ivWeight, ivWeightOld, starterGear, WEAPON_TYPES } from './data/items.js';
 import { GUILD_FOUND_COST, GUILD_FOUND_RANK } from './data/party.js';
 
@@ -172,7 +172,7 @@ function fieldTest(R) {
   else if (view === 'gate') { cam.position.set(tc[0], 8, tc[1] - 60); cam.lookAt(tc[0], 3, tc[1] - 20); }
   R.followShadow(new THREE.Vector3(cam.position.x, 0, cam.position.z - 20)); R.render(); window.__ready = true;
 }
-window.AG_VERSION = '0.6.0.0'; // vW.X.Y.Z (W: 0 until the official release, then 1)
+window.AG_VERSION = '0.6.1.0'; // vW.X.Y.Z (W: 0 until the official release, then 1)
 // debug helpers exposed for automated testing
 window.__dbg = {
   steps: 1,
@@ -188,6 +188,7 @@ window.__dbg = {
   f50: { genNamed, NAMED, NAMED_KEYS, ENEMIES, upgradeCost },
   v52: { armorKind, ivWeight, ivWeightOld, starterGear, WEAPON_TYPES, playerSpec, GUILD_FOUND_COST, GUILD_FOUND_RANK }, // v0.5.2: gear kinds / weight, attack input, guild
   v6: { uniquesMet, dualOff, UNIQUES, artUsable, DUAL_TYPE, OFF_ATK }, // v0.6: unique skills (二刀流)
+  v61: { HOLY_TYPE, genHoly, syncHoly, holyStats, SHEATH_POS, sheathPosOf, sheathKey }, // v0.6.1: 神聖剣, carry spots
   v5: { addProf, profNext, profStage, PROF_EFFECT_LV, PROF_MAX, AFFIXES, MAX_EFFECTS, applyUpgrade, rollIV, ivMul, initGearV5, gradeOf, upOf, upIdsOf, gearMain, gearWeight }, // v5: individual values, proficiency, upgrade points
 };
 

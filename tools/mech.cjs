@@ -8,6 +8,7 @@
 // the villages and the colosseum (v3.0), floor 50: its monsters, the area boss in its lair, the dragon guardian and named drops (v4.2),
 // v5: exhaustion, overloaded swings, individual values, weapon proficiency, upgrade points, armour weight, the smith's tabs, v5 saves.
 // v0.6: the skill menu (equipped weapon tab only, no common tree), Quests under MAP, the unique skill 二刀流 (unlock, two swords, skills).
+// v0.6.1: one STR point = +2 strength (points given back), where a put-away weapon is carried, the 二刀流 fixes, the unique skill 神聖剣.
 const { chromium } = require('playwright');
 const out = process.argv[2] || '.';
 (async () => {
@@ -44,7 +45,9 @@ const out = process.argv[2] || '.';
   const rlSkills = await ev(() => +getComputedStyle(document.querySelector('.ringmenu')).getPropertyValue('--rl'));
   await p.click('.ci[data-p="player"]'); await p.waitForTimeout(400);
   await p.screenshot({ path: out + '/m_ring.png' });
-  await p.keyboard.press('Escape'); await p.waitForTimeout(450); await p.keyboard.press('Escape'); await p.waitForTimeout(900);
+  // (each Esc is read on the next game frame, which can take ~0.7 s under software rendering: wait for one to be handled before the next)
+  await p.keyboard.press('Escape'); await p.waitForFunction(() => !window.__AG.ui.menus.pop, null, { timeout: 8000 }).catch(() => {}); await p.waitForTimeout(450);
+  await p.keyboard.press('Escape'); await p.waitForFunction(() => !window.__AG.ui.menus.group, null, { timeout: 8000 }).catch(() => {}); await p.waitForTimeout(900);
   const xb = await colX();
   await p.keyboard.press('Escape'); await p.waitForTimeout(250);
   const closed = await ev(() => !window.__AG.ui.modalOpen());
@@ -157,7 +160,7 @@ const out = process.argv[2] || '.';
   ok('head/body/arms/hands/legs slots equip and add defence', eqs.def[1] > eqs.def[0] && eqs.equipped.length >= 6, JSON.stringify(eqs));
   const sh2 = await ev(() => { const g = window.__AG.game; window.__dbg.gear(1, 1, 'sword'); const g0 = g.player.stats.guard; const it = window.__dbg.gearSlot('shield', 3); const withShield = g.player.stats.guard; window.__dbg.gear(1, 1, 'great'); const twoH = g.player.stats.guard; return { g0, withShield, twoH, hasShield: g.player.stats.hasShield }; });
   ok('shield raises guard; ignored with two-handed weapons', sh2.withShield > sh2.g0 && sh2.twoH < sh2.withShield && !sh2.hasShield, JSON.stringify(sh2));
-  await ev(() => { window.__dbg.gear(1, 1, 'sword'); const g = window.__AG.game; g.save.stats.str = 40; g.player.recompute(); }); // v4: strong enough to carry the full test kit
+  await ev(() => { window.__dbg.gear(1, 1, 'sword'); const g = window.__AG.game; g.save.stats.str = 80; g.player.recompute(); }); // v4: strong enough to carry the full test kit (190; v0.6.1: 2 strength a point -> 210)
   // --- blacksmith upgrade
   const sm = await ev(() => { const g = window.__AG.game; g.save.cr = 99999; g.save.inv.fur = 9; g.save.inv.fang = 9; g.save.inv.jelly = 9; const w = g.player.stats.weapon; const a0 = g.player.stats.atk; window.__AG.ui.menus.smithSel = w.uid; window.__AG.ui.openSmith(); const btn = document.querySelector('[data-upgrade]'); const dis = btn.disabled; const rnd = Math.random; let k = 0; Math.random = () => (k++ ? 0 : 0.95); btn.click(); Math.random = rnd; return { dis, plus: w.plus, sharp: (w.up || {}).sharp, atk: [a0, g.player.stats.atk] }; }); // (v5: 10 points, all to sharpness)
   ok('blacksmith upgrade: +1 and 1-10 points into one random parameter (10 to sharpness here) raise attack', !sm.dis && sm.plus === 1 && sm.sharp === 10 && sm.atk[1] > sm.atk[0], JSON.stringify(sm));
@@ -497,7 +500,7 @@ const out = process.argv[2] || '.';
   const sa = await ev(() => { const g = window.__AG.game, P = g.player, s = g.save; const m0 = P.stats.strength; s.statPoints++; window.__AG.ui.menus.openPopup('player', true); document.querySelector('[data-alloc="str"]').click(); const m1 = P.stats.strength; const ids = [...document.querySelectorAll('[data-alloc]')].map((b) => b.dataset.alloc); window.__AG.ui.menus.close();
     const mig = window.__dbg.lvl.migrateSave({ v: 3, level: 5, exp: 0, statPoints: 2, stats: { atk: 4, aspd: 2, mspd: 0, hp: 3, sta: 1 }, skills: { core: 1 }, gear: [{ uid: 'x', slot: 'weapon', wtype: 'great', floor: 2, rarity: 1, plus: 3, atk: 30, affixes: [] }], equipped: { weapon: 'x' }, inv: {}, flags: {} });
     const G = mig.gear[0]; return { m0, m1, ids, pts: mig.statPoints, st: mig.stats, refund: mig.flags.statRefund, v: mig.v, gear: { w: G.weight, dur: G.dur, sharp: G.up.sharp }, renown: mig.kingdom && mig.kingdom.renown }; });
-  ok('v4 five attributes (v4.1: STR raises strength by 10); v3 saves get every point back and gear gets weight / durability / sharpness', sa.m1 === sa.m0 + 10 && sa.ids.join() === 'str,agi,dex,vit,luk' && sa.pts === 12 && sa.refund === 10 && sa.v === 8 && Object.values(sa.st).every((v) => v === 0) && sa.gear.w > 50 && sa.gear.dur > 100 && sa.gear.sharp === 15 && sa.renown === 0, JSON.stringify(sa));
+  ok('v4 five attributes (v0.6.1: STR raises strength by 2); v3 saves get every point back and gear gets weight / durability / sharpness', sa.m1 === sa.m0 + 2 && sa.ids.join() === 'str,agi,dex,vit,luk' && sa.pts === 12 && sa.refund === 10 && sa.v === 9 && Object.values(sa.st).every((v) => v === 0) && sa.gear.w > 50 && sa.gear.dur > 100 && sa.gear.sharp === 15 && sa.renown === 0, JSON.stringify(sa));
   // --- v4 base values, crit (multiplier + power on top), weak points, attack stamina, weight / overload, durability, heavy
   const v4 = await ev(() => {
     const L = window.__dbg.lvl, g = window.__AG.game, P = g.player, res = {};
@@ -508,11 +511,11 @@ const out = process.argv[2] || '.';
     res.grow = [at(1).maxHp, at(50).maxHp, at(99).maxHp, at(1).atk, at(50).atk, at(99).atk];
     // overload: a heavy kit on a weak character
     const h = L.newSave('t', { weapon: 'great' }); const big = L.genEquipment(20, 'weapon', 0, undefined, 'great'); h.gear.push(big); h.equipped.weapon = big.uid; for (const sl of ['head', 'body', 'arms', 'hands', 'legs']) { const a = L.genEquipment(20, sl, 0); h.gear.push(a); h.equipped[sl] = a.uid; }
-    const O = L.computeStats(h); h.stats.str = 100; const F = L.computeStats(h);
+    const O = L.computeStats(h); h.stats.str = 100; h.level = 99; const F = L.computeStats(h); // (v0.6.1: 100 STR points alone give 250 now -> a strong character is Lv99 too)
     res.over = { over: O.over, ms: [O.moveSpeed, F.moveSpeed], as: [O.aspd, F.aspd], drain: [O.staDrain, F.staDrain], cost: [O.atkSta, F.atkSta], wm: [O.wMove, F.wMove] };
     // (strength + AGI) equal to the weapon's weight -> no change; heavier strength -> faster
-    const e = L.newSave('t', { weapon: 'sword' }); e.gear[0].weight = 150; const ww = 150; e.stats.str = Math.max(0, (ww - L.computeStats(e).strength) / 10); res.even = L.computeStats(e).wMove;
-    // v4.1: strength 50 at Lv1 (+1.5 a level, +10 per STR point); one AGI point counts as much as one STR point against the weapon
+    const e = L.newSave('t', { weapon: 'sword' }); e.gear[0].weight = 150; const ww = 150; e.stats.str = Math.max(0, (ww - L.computeStats(e).strength) / 2); res.even = L.computeStats(e).wMove;
+    // v4.1: strength 50 at Lv1 (+1.5 a level; v0.6.1: +2 per STR point); one AGI point counts 10 against the weapon
     const a = L.newSave('t', { weapon: 'sword' }); a.gear[0].weight = 150; a.stats.agi = 10; res.agiEven = L.computeStats(a).wMove; a.stats.agi = 20; res.agiUp = L.computeStats(a).wMove;
     const top = L.newSave('t', { weapon: 'sword' }); top.level = 99; res.s99 = L.computeStats(top).strength; top.stats.str = 100; res.s99s = L.computeStats(top).strength;
     res.wt = [L.genEquipment(1, 'weapon', 50, undefined, 'sword').weight, L.genEquipment(1, 'weapon', 50, undefined, 'great').weight, L.genEquipment(1, 'body', 50).weight]; // (v5: an average individual value)
@@ -527,7 +530,7 @@ const out = process.argv[2] || '.';
   ok('v4 growth speeds up at higher levels', v4.grow[2] - v4.grow[1] > v4.grow[1] - v4.grow[0] && v4.grow[5] - v4.grow[4] > v4.grow[4] - v4.grow[3], JSON.stringify(v4.grow));
   ok('v4 overload (gear heavier than strength): slower moves and attacks, stamina drains, attacks cost 1.5x+', v4.over.over > 0 && v4.over.ms[0] < v4.over.ms[1] && v4.over.as[0] < v4.over.as[1] && v4.over.drain[0] > 0 && v4.over.drain[1] === 0 && v4.over.cost[0] >= v4.over.cost[1] * 1.5 && v4.over.wm[1] > v4.over.wm[0], JSON.stringify(v4.over));
   ok('v4 weapon weight = strength + AGI -> movement +-0', Math.abs(v4.even) < 1e-9, String(v4.even));
-  ok('v4.1 strength x10: 50 at Lv1, 197 at Lv99, +10 per STR point, AGI counts the same; weights x10, older saves x10 once', Math.abs(v4.agiEven) < 1e-9 && v4.agiUp > 0 && v4.s99 === 197 && v4.s99s === 1197 && v4.wt[0] === 50 && v4.wt[1] === 130 && v4.wt[2] === 50 && v4.mig.join() === '8,50,50', JSON.stringify({ agi: [v4.agiEven, v4.agiUp], s99: [v4.s99, v4.s99s], wt: v4.wt, mig: v4.mig }));
+  ok('v4.1 strength x10: 50 at Lv1, 197 at Lv99, +2 per STR point (v0.6.1), AGI counts 10; weights x10, older saves x10 once', Math.abs(v4.agiEven) < 1e-9 && v4.agiUp > 0 && v4.s99 === 197 && v4.s99s === 397 && v4.wt[0] === 50 && v4.wt[1] === 130 && v4.wt[2] === 50 && v4.mig.join() === '9,50,50', JSON.stringify({ agi: [v4.agiEven, v4.agiUp], s99: [v4.s99, v4.s99s], wt: v4.wt, mig: v4.mig }));
   ok('v4 attacks use a little stamina', v4.atkCost > 0 && v4.atkCost < 10 && Math.abs(v4.atkCost - v4.atkSta) < 0.01, JSON.stringify(v4));
   const v4b = await ev(() => {
     const g = window.__AG.game, P = g.player, res = {}; g.godMode = false;
@@ -1063,7 +1066,7 @@ const out = process.argv[2] || '.';
       const W = m.gear[0], A = m.gear[1];
       return { v: m.v, w: [W.iv, W.grade, W.rarity, W.name, W.up.sharp, W.up.speed, W.prof && W.prof.lv, W.affixes.length, +(W.dur / L.maxDurOf(W)).toFixed(2)], a: [A.iv, A.grade, A.up.sturdy, A.up.sharp, +(A.dur / L.maxDurOf(A)).toFixed(2), A.prof] };
     });
-    ok('v5 old saves: rarity -> IV in its band (legend 81-100), look kept; +N -> 5 points each; proficiency Lv1 with old effects; wear ratio kept', mg.v === 8 && mg.w[0] >= 81 && mg.w[0] <= 100 && mg.w[1] === 4 && mg.w[2] === undefined && mg.w[3] === '天空のソード' && mg.w[4] === 10 && mg.w[5] === 5 && mg.w[6] === 1 && mg.w[7] === 2 && Math.abs(mg.w[8] - 0.5) < 0.02 && mg.a[0] >= 41 && mg.a[0] <= 60 && mg.a[1] === 2 && mg.a[2] === 15 && mg.a[3] === undefined && Math.abs(mg.a[4] - 0.25) < 0.02 && mg.a[5] === undefined, JSON.stringify(mg));
+    ok('v5 old saves: rarity -> IV in its band (legend 81-100), look kept; +N -> 5 points each; proficiency Lv1 with old effects; wear ratio kept', mg.v === 9 && mg.w[0] >= 81 && mg.w[0] <= 100 && mg.w[1] === 4 && mg.w[2] === undefined && mg.w[3] === '天空のソード' && mg.w[4] === 10 && mg.w[5] === 5 && mg.w[6] === 1 && mg.w[7] === 2 && Math.abs(mg.w[8] - 0.5) < 0.02 && mg.a[0] >= 41 && mg.a[0] <= 60 && mg.a[1] === 2 && mg.a[2] === 15 && mg.a[3] === undefined && Math.abs(mg.a[4] - 0.25) < 0.02 && mg.a[5] === undefined, JSON.stringify(mg));
   }
   // ================================================================ v0.5.1
   {
@@ -1203,7 +1206,7 @@ const out = process.argv[2] || '.';
       Object.assign(s.equipped, keep); P.recompute(); P.refreshLook();
       return res;
     });
-    ok('v0.5.2 gear: a higher IV is heavier (x0.8 .. x1.2); armour kinds 布 / 革 / 金属; start = cloth coat + leather boots; nothing on = underwear; v6 saves rescale the weight', gk.w[1] > gk.w[0] && gk.w[3] > gk.w[2] && gk.mul[0] < 0.81 && gk.mul[1] === 1 && Math.abs(gk.mul[2] - 1.2) < 1e-9 && gk.start.join() === 'cloth,leather' && gk.kinds === 'cloth,leather,metal' && gk.kindOk && gk.look.start.join() === 'coat,false' && gk.look.bare.join() === 'under,true' && gk.look.leather === 'leather' && gk.look.preview === 'coat' && gk.mig[0] === 8 && gk.mig[1] > 92 && gk.mig[2] === 'metal' && gk.mig[3] === 'leather' && gk.bareNow === 'under', JSON.stringify(gk));
+    ok('v0.5.2 gear: a higher IV is heavier (x0.8 .. x1.2); armour kinds 布 / 革 / 金属; start = cloth coat + leather boots; nothing on = underwear; v6 saves rescale the weight', gk.w[1] > gk.w[0] && gk.w[3] > gk.w[2] && gk.mul[0] < 0.81 && gk.mul[1] === 1 && Math.abs(gk.mul[2] - 1.2) < 1e-9 && gk.start.join() === 'cloth,leather' && gk.kinds === 'cloth,leather,metal' && gk.kindOk && gk.look.start.join() === 'coat,false' && gk.look.bare.join() === 'under,true' && gk.look.leather === 'leather' && gk.look.preview === 'coat' && gk.mig[0] === 9 && gk.mig[1] > 92 && gk.mig[2] === 'metal' && gk.mig[3] === 'leather' && gk.bareNow === 'under', JSON.stringify(gk));
     // attack: a tap = the next slash (1-2-3-4, then 1 again), held = one thrust (the combo starts afresh after it);
     // a press in the guard is a parry, not a swing
     const at = await ev(() => {
@@ -1332,7 +1335,7 @@ const out = process.argv[2] || '.';
     ok('v0.6 unique 二刀流: unlocked at Lv30 with a 片手直剣 at proficiency Lv30 (banner); its tab always shows, set apart (UNIQUE)', u6.cond === '-|-|-|dual|dual' && u6.unl && u6.banner && u6.t1 === 'sword,dual*@sword' && u6.tDag2 === 'dagger,dual*@dagger' && u6.gap >= 30 && u6.tDual === 'sword,dual*@dual', JSON.stringify({ cond: u6.cond, unl: u6.unl, banner: u6.banner, t1: u6.t1, tDag2: u6.tDag2, gap: u6.gap, tDual: u6.tDual }));
     ok('v0.6 二刀流 equipment: two swords in click order = right / left hand (a non-sword restarts the pick); one = a plain 片手直剣', u6.init && u6.mixed && u6.order && u6.hands === '右手,左手' && u6.note && u6.eq.R && u6.eq.L && u6.eq.wt === 'dual' && u6.eq.item === 'sword' && u6.eq.dual && u6.eq.b2 && u6.eq.sh2 && u6.eq.ad && u6.eq.ms === 'dual' && !u6.eq.shield && u6.eq.slotL && u6.oneHand === '選択' && u6.one.R && u6.one.L === null && u6.one.wt === 'sword' && !u6.one.b2 && !u6.one.ad && u6.atkDual > u6.atkOne, JSON.stringify({ eq: u6.eq, one: u6.one, hands: u6.hands, oneHand: u6.oneHand, atk: [u6.atkDual, u6.atkOne] }));
     ok('v0.6 二刀流 combat: combo right / left / both / both; dual skills only while dual, sword skills only with one sword; proficiency to the striking sword; a broken right sword hands over the left', u6.combo === 'dual1:R,dual2:L,dual3:B,dual4:B' && u6.artDual.join() === 'true,false,false' && u6.artOne.join() === 'false,true' && u6.prof.every(Boolean) && u6.brk.R && u6.brk.L === null && u6.brk.wt === 'sword', JSON.stringify({ combo: u6.combo, artDual: u6.artDual, artOne: u6.artOne, prof: u6.prof, brk: u6.brk }));
-    ok('v0.6 old saves: the common tree\'s skill points are refunded (weapon trees kept); uniques / left-hand slot added', u6.mig.v === 8 && u6.mig.sp === 1 + 2 + 3 && u6.mig.gone && u6.mig.kept && u6.mig.flag === 5 && u6.mig.uq === 'object' && u6.mig.w2, JSON.stringify(u6.mig));
+    ok('v0.6 old saves: the common tree\'s skill points are refunded (weapon trees kept); uniques / left-hand slot added', u6.mig.v === 9 && u6.mig.sp === 1 + 2 + 3 && u6.mig.gone && u6.mig.kept && u6.mig.flag === 5 && u6.mig.uq === 'object' && u6.mig.w2, JSON.stringify(u6.mig));
     // every 二刀流 sword skill and the combo / thrust / sheathe / draw clips run to the end without errors
     const errs6 = errs.length;
     await ev(() => { const g = window.__AG.game, s = g.save, P = g.player, M = window.__AG.ui.menus, L = window.__dbg.lvl; window.__dbg.steps = 4;
@@ -1349,6 +1352,78 @@ const out = process.argv[2] || '.';
     await p.waitForTimeout(2500);
     const end6 = await ev(() => { const g = window.__AG.game, P = g.player, s = g.save; const r = { state: P.state, wt: P.stats.wtype }; window.__dbg.steps = 1; P.anim.stop(); P.state = 'move'; s.equipped.weapon2 = null; P.recompute(); P.refreshLook(); return r; });
     ok('v0.6 二刀流 sword skills (クロス / 旋回 / 連撃 / 防御反撃 / 奥義) and the dual clips run to the end without errors', Object.values(arts6).every((x) => x === 'skill') && clips6.dual_thrust && clips6.sheathe_dual && clips6.draw_dual && errs.length === errs6 && end6.wt === 'dual', JSON.stringify({ arts6, clips6, end6, errs: errs.slice(errs6) }));
+    // ---- v0.6.1: STR +2 a point (points refunded), carry spots, 二刀流 fixes, unique 神聖剣
+    const errs61 = errs.length;
+    const u61 = await ev(() => { const g = window.__AG.game, s = g.save, P = g.player, M = window.__AG.ui.menus, L = window.__dbg.lvl, V = window.__dbg.v6, H = window.__dbg.v61, SK = window.__AG.SKILL_BY_ID; const r = {};
+      const w0 = s.equipped.weapon, sh0 = s.equipped.shield, lv0 = s.level, sp0 = s.sheathPos;
+      // STR: +2 strength a point; a v8 save gets its STR points back
+      const o8 = L.newSave('t', { weapon: 'sword' }); o8.v = 8; o8.stats.str = 7; o8.statPoints = 2; const m8 = L.migrateSave(o8) || o8;
+      r.str = { v: m8.v, str: m8.stats.str, pts: m8.statPoints, flag: m8.flags.strRefund, per: L.computeStats({ ...m8, stats: { ...m8.stats, str: 10 } }).strength - L.computeStats(m8).strength };
+      M.openPopup('player', true); r.strDesc = /1ptで\+2/.test(document.querySelector('#modal').textContent); M.close();
+      // carry spots: chosen per weapon type in the equipment screen
+      const mk = (wt) => { const it = L.genEquipment(3, 'weapon', 50, undefined, wt); s.gear.push(it); return it; };
+      const sw = mk('sword'), sw2 = mk('sword'), dg = mk('dagger'); s.sheathPos = {};
+      const look = () => ({ k: P.anim.sh && P.anim.sh.kind, k2: P.anim.sh2 ? P.anim.sh2.kind : '-', draw: P.anim.carryClip('draw_'), sh: P.anim.carryClip('sheathe_') });
+      const pick = (v) => { M.close(); M.slotSel = 'weapon'; M.wsel = null; M.openPopup('equip', true); const btns = [...document.querySelectorAll('[data-sheath]')]; const b = btns.find((x) => x.dataset.sheath === v); r.btns = (r.btns || []).concat(btns.map((x) => x.textContent).join('/')); if (b) b.click(); M.close(); };
+      g.unlockUnique('dual');
+      M.equipWeapons(sw.uid, null); r.swHip = look(); pick('back'); r.swBack = look();
+      M.equipWeapons(dg.uid, null); r.dgBack = look(); pick('hip'); r.dgHip = look();
+      M.equipWeapons(sw.uid, sw2.uid); r.dualHip = look(); pick('back'); r.dualBack = look();
+      M.equipWeapons(sw.uid, null); r.swKept = look().k; r.saved = JSON.stringify(s.sheathPos);
+      // 二刀流: both swords go away together; the thrust is one hand's
+      M.equipWeapons(sw.uid, sw2.uid); const A = P.anim; r.dsync = (() => { const c = A.play('sheathe_dual'); const d = c.def; P.anim.stop(); return d.stow[0] === d.stow2[0]; })();
+      P.state = 'move'; P.anim.setArmed(true); P.sta = P.stats.maxSta; P.exhausted = false; P.startThrust(); r.thrust = ((P.anim.act.cur && P.anim.act.cur.name) || '-') + ':' + P.strikeHand; P.anim.stop(); P.state = 'move';
+      // 神聖剣: Lv40 and 100 parries with a shield; a set (sword + shield) in the weapon slot
+      const cm = (lv, n) => V.uniquesMet({ level: lv, uniques: { dual: {} }, gear: [], shieldParries: n }).map((u) => u.id).join() || '-';
+      r.hcond = [cm(39, 200), cm(40, 99), cm(40, 100)].join('|');
+      const shd = L.genEquipment(3, 'shield', 50); s.gear.push(shd); M.equipWeapons(sw.uid, null); s.equipped.shield = shd.uid; P.recompute(); P.refreshLook();
+      s.level = 40; s.shieldParries = 98; P.parrySuccess({}); r.p99 = s.shieldParries; r.early = !!(s.uniques && s.uniques.holy);
+      P.parrySuccess({}); r.unl = !!s.uniques.holy; const hw = s.gear.find((x) => x.wtype === 'holy'); r.item = hw ? { bound: hw.bound, nb: hw.noBreak, fl: hw.floor } : null;
+      const bn = document.querySelector('#hBanner'); r.banner = /神聖剣/.test(bn.textContent);
+      const atkSw = P.stats.atk;
+      M.equipWeapons(hw.uid, null); const S = P.stats;
+      r.eq = { wt: S.wtype, sh: S.hasShield, holy: S.holy, guard: +S.guard.toFixed(2), noOther: !S.shield, ms: P.anim.motionSet, aSh: P.anim.shield, mShield: !!P.model.b.shield, k: P.anim.sh && P.anim.sh.kind };
+      r.tabs = M.skillTabs().join();
+      M.close(); M.slotSel = 'shield'; M.openPopup('equip', true); r.slotSh = (document.querySelector('.eslot[data-slot="shield"] small') || {}).textContent; r.warnSh = /一対/.test(document.querySelector('#modal').textContent); M.close();
+      r.art = [V.artUsable(SK.holy_ram, 'holy', true), V.artUsable(SK.sword_cross, 'holy', true), V.artUsable(SK.holy_ram, 'sword', true)];
+      // never breaks; regains durability from the damage it deals
+      const mx = window.__dbg.lvl.maxDurOf(hw); hw.dur = 1; g.godMode = false; P.wear(hw, 5); r.brk = { still: s.gear.includes(hw), dur: hw.dur, eq: s.equipped.weapon === hw.uid };
+      const z = g.zones.find((z) => z.def.enemies.length); g.activateZone(z, true); let e = g.enemies.find((x) => !x.dead && !x.friendly); for (let i = 0; i < 30 && !e; i++) { g.spawnInZone(z); e = g.enemies.find((x) => !x.dead && !x.friendly); }
+      e.hp = e.maxHp = 1e7; e.invulnT = 0; if (e.state === 'dormant') e.state = 'chase'; P.dealDamage(e, { mul: 3 }); r.drain = hw.dur > 0 && hw.dur <= mx; e.x += 5000;
+      // its strength follows the highest floor reached
+      const a0 = hw.atk; r.sync = [H.syncHoly(hw, (hw.floor || 1) + 10), hw.atk > a0, H.syncHoly(hw, 1)];
+      // it cannot be sold
+      M.equipWeapons(sw.uid, null); M.close(); M.openShop('sell'); const txt = document.querySelector('#modal').textContent; r.sell = !txt.includes(hw.name) && txt.includes(sw2.name); M.close();
+      s.level = lv0; s.equipped.weapon = w0; s.equipped.shield = sh0; s.sheathPos = sp0; P.recompute(); P.refreshLook();
+      return r;
+    });
+    ok('v0.6.1 STR: one point = +2 strength (was +10); a v8 save gets its STR points back to place again', u61.str.v === 9 && u61.str.str === 0 && u61.str.pts === 9 && u61.str.flag === 7 && u61.str.per === 20 && u61.strDesc, JSON.stringify(u61.str));
+    ok('v0.6.1 carry spots: 片手直剣 hip / back (slung), 短剣 back of the waist / hip, 二刀流 both hips / crossed on the back; each with its own draw / sheathe, kept per type', u61.swHip.k === 'hipL' && u61.swBack.k === 'backD' && u61.swBack.draw === 'draw_sword_back' && u61.dgBack.k === 'back' && u61.dgHip.k === 'hipL' && u61.dgHip.sh === 'sheathe_dagger_hip' && u61.dualHip.k === 'hipL' && u61.dualHip.k2 === 'hipL' && u61.dualBack.k === 'backD' && u61.dualBack.k2 === 'backD' && u61.dualBack.sh === 'sheathe_dual_back' && u61.swKept === 'backD' && u61.saved === '{"sword":"back","dagger":"hip","dual":"back"}' && u61.btns.length === 3, JSON.stringify({ swHip: u61.swHip, swBack: u61.swBack, dgBack: u61.dgBack, dgHip: u61.dgHip, dualHip: u61.dualHip, dualBack: u61.dualBack, kept: u61.swKept, saved: u61.saved, btns: u61.btns }));
+    ok('v0.6.1 二刀流: both swords are put away at once; the held thrust is the right hand\'s alone', u61.dsync && u61.thrust === 'dual_thrust:R', JSON.stringify({ sync: u61.dsync, thrust: u61.thrust }));
+    ok('v0.6.1 unique 神聖剣: Lv40 + 100 parries with a shield; the sword-and-shield set is handed over (bound, unbreakable)', u61.hcond === '-|-|holy' && u61.p99 === 99 && !u61.early && u61.unl && u61.banner && u61.item && u61.item.bound && u61.item.nb && u61.item.fl >= 1, JSON.stringify({ hcond: u61.hcond, p99: u61.p99, early: u61.early, unl: u61.unl, banner: u61.banner, item: u61.item }));
+    ok('v0.6.1 神聖剣 equipped: its own shield (guard up, no other shield), sword-and-shield motions; its tree first; its skills only with it and no others', u61.eq.wt === 'holy' && u61.eq.sh && u61.eq.holy && u61.eq.guard >= 0.8 && u61.eq.noOther && u61.eq.ms === 'sword' && u61.eq.aSh && u61.eq.mShield && u61.tabs === 'holy,dual' && u61.slotSh === '盾（一対）' && u61.warnSh && u61.art.join() === 'true,false,false', JSON.stringify({ eq: u61.eq, tabs: u61.tabs, slotSh: u61.slotSh, art: u61.art }));
+    ok('v0.6.1 神聖剣 never breaks, mends itself from the damage it deals, follows the highest floor, cannot be sold', u61.brk.still && u61.brk.dur === 0 && u61.brk.eq && u61.drain && u61.sync.join() === 'true,true,false' && u61.sell, JSON.stringify({ brk: u61.brk, drain: u61.drain, sync: u61.sync, sell: u61.sell }));
+    // every 神聖剣 sword skill (shield thrust included) and the carry-spot clips run to the end without errors
+    await ev(() => { const g = window.__AG.game, s = g.save, M = window.__AG.ui.menus; window.__dbg.steps = 4; const hw = s.gear.find((x) => x.wtype === 'holy'); M.equipWeapons(hw.uid, null); M.close();
+      for (const id of ['holy_root', 'holy_ram', 'holy_edge', 'holy_judge', 'holy_wall', 'holy_ult']) s.skills[id] = 1; });
+    const arts61 = {};
+    for (const id of ['holy_ram', 'holy_edge', 'holy_judge', 'holy_wall', 'holy_ult']) {
+      arts61[id] = await ev((id) => { const P = window.__AG.game.player; P.cd = {}; P.state = 'move'; P.anim.setArmed(true); P.sta = P.stats.maxSta; P.exhausted = false; const k = window.__AG.SKILL_BY_ID[id]; if (!P.skillReady(k)) return 'not ready'; P.startSkill(k); return P.state; }, id);
+      for (let i = 0; i < 40; i++) { const st = await ev(() => window.__AG.game.player.state); if (st !== 'skill') break; await p.waitForTimeout(250); }
+    }
+    const carry61 = {};
+    for (const [wt, pos] of [['sword', 'back'], ['dagger', 'hip'], ['dual', 'back']]) {
+      await ev(([wt, pos]) => { const g = window.__AG.game, s = g.save, P = g.player, M = window.__AG.ui.menus; const sws = s.gear.filter((x) => x.wtype === 'sword'), d = s.gear.find((x) => x.wtype === 'dagger');
+        if (wt === 'dual') M.equipWeapons(sws[0].uid, sws[1].uid); else M.equipWeapons((wt === 'dagger' ? d : sws[0]).uid, null); M.close(); s.sheathPos = { [wt]: pos }; P.refreshLook(); P.anim.stop(); P.state = 'move'; P.anim.setArmed(true); P.anim.sheathe({ speed: 2 }); }, [wt, pos]);
+      await p.waitForTimeout(2500);
+      const a = await ev(() => { const P = window.__AG.game.player, b = P.anim.b; return { armed: P.anim.armed, inS: P.anim.b.weapon.parent === b.sheath, inS2: b.weapon2 ? b.weapon2.parent === b.sheath2 : null }; });
+      await ev(() => { const P = window.__AG.game.player; P.anim.draw({ speed: 2 }); }); await p.waitForTimeout(2000);
+      const d = await ev(() => { const P = window.__AG.game.player, b = P.anim.b; return { armed: P.anim.armed, inH: b.weapon.parent === b.handR, inH2: b.weapon2 ? b.weapon2.parent === b.handL : null }; });
+      carry61[wt + '_' + pos] = { a, d };
+    }
+    await ev(() => { const g = window.__AG.game, s = g.save, P = g.player; window.__dbg.steps = 1; P.anim.stop(); P.state = 'move'; s.sheathPos = {}; s.equipped.weapon2 = null; P.recompute(); P.refreshLook(); });
+    const cOk = Object.values(carry61).every((c) => !c.a.armed && c.a.inS && c.a.inS2 !== false && c.d.armed && c.d.inH && c.d.inH2 !== false);
+    ok('v0.6.1 神聖剣 sword skills (聖盾突 / 二閃 / 光剣 / 聖壁 / 奥義) and the new carry spots\' sheathe / draw run to the end without errors', Object.values(arts61).every((x) => x === 'skill') && cOk && errs.length === errs61, JSON.stringify({ arts61, carry61, errs: errs.slice(errs61) }));
     // title: 設定 hides the title's buttons and takes the screen (above it, clickable); Esc / 閉じる brings the title back
     await ev(() => { window.__AG.game.saveGame(); window.dispatchEvent(new CustomEvent('ag-title')); }); await p.waitForTimeout(1500);
     await p.click('.title [data-a="set"]'); await p.waitForTimeout(400);

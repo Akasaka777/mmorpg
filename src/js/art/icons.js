@@ -45,6 +45,13 @@ export function gearIcon(it) {
     switch (it.slot) {
       case 'weapon': {
         const wt = it.wtype || 'sword';
+        if (wt === 'holy') { // 神聖剣 (v0.6.1): the white sword behind its white-and-gold shield with the sun
+          g.save(); g.translate(58, 50); g.rotate(0.62); P([[-5, -6], [-5, -42], [0, -50], [5, -42], [5, -6]]); fs(g, '#f6f1e2', 4); g.beginPath(); g.roundRect(-14, -9, 28, 6, 3); fs(g, '#e0b040', 3.5); g.beginPath(); g.roundRect(-3, -3, 6, 16, 2); fs(g, '#f4ecd8', 3.5); g.restore();
+          g.beginPath(); g.moveTo(16, 34); g.lineTo(37, 27); g.lineTo(58, 34); g.lineTo(56, 60); g.quadraticCurveTo(50, 78, 37, 88); g.quadraticCurveTo(24, 78, 18, 60); g.closePath(); fs(g, '#f2efe6', 5);
+          g.strokeStyle = '#e0b040'; g.lineWidth = 3; g.beginPath(); g.moveTo(20, 37); g.lineTo(37, 31); g.lineTo(54, 37); g.lineTo(52, 59); g.quadraticCurveTo(47, 74, 37, 82); g.quadraticCurveTo(27, 74, 22, 59); g.closePath(); g.stroke();
+          g.beginPath(); g.arc(37, 54, 7, 0, 7); fs(g, '#ffd36b', 3); g.strokeStyle = '#e0a830'; g.lineWidth = 2.5; for (let k = 0; k < 8; k++) { const a = k * Math.PI / 4; g.beginPath(); g.moveTo(37 + Math.cos(a) * 10, 54 + Math.sin(a) * 10); g.lineTo(37 + Math.cos(a) * 14, 54 + Math.sin(a) * 14); g.stroke(); }
+          break;
+        }
         g.save(); g.translate(48, 50); g.rotate(-0.78);
         if (wt === 'spear') { g.beginPath(); g.roundRect(-3, -30, 6, 76, 3); fs(g, '#8a5a3a', 4); P([[0, -50], [9, -30], [0, -24], [-9, -30]]); fs(g, metal, 4); g.beginPath(); g.roundRect(-7, -27, 14, 5, 2); fs(g, rc, 3); }
         else if (wt === 'mace') { g.beginPath(); g.roundRect(-3.5, -14, 7, 46, 3); fs(g, '#6a4a3a', 4); g.beginPath(); g.arc(0, -26, 15, 0, 7); fs(g, metal, 4.5); for (let k = 0; k < 6; k++) { const a = k * Math.PI / 3; P([[Math.cos(a) * 13, -26 + Math.sin(a) * 13], [Math.cos(a + 0.25) * 22, -26 + Math.sin(a + 0.25) * 22], [Math.cos(a + 0.5) * 13, -26 + Math.sin(a + 0.5) * 13]]); fs(g, rc, 3); } }

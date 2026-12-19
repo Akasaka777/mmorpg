@@ -131,7 +131,7 @@ function guardFrame(G) {
 }
 const _qa = new THREE.Quaternion(), _qb = new THREE.Quaternion();
 // elbow directions (chest space) for the hand reaching the carry point
-const POLE = { hipL: [-0.5, -0.35, 0.8], back: [-0.85, 0.1, -0.5], hipR: [-0.55, -0.1, -0.83], backX: [-0.35, 0.8, 0.5], backS: [-0.35, 0.8, 0.5] };
+const POLE = { hipL: [-0.5, -0.35, 0.8], back: [-0.85, 0.1, -0.5], hipR: [-0.55, -0.1, -0.83], backX: [-0.35, 0.8, 0.5], backS: [-0.35, 0.8, 0.5], backD: [-0.45, 0.75, 0.5] };
 
 // ---- swings: an attack is a path of the right wrist (hips-relative, character frame [right, forward, up], metres)
 // and the blade's direction at each key; the arm follows by IK and the edge leads along the tip's own path.
@@ -247,8 +247,10 @@ export class HumanoidAnimator {
   get canSheathe() { return !!this.sh; }
   get sheathing() { const c = this.act.cur; return !!(c && c.def.stow); }
   get drawing() { const c = this.act.cur; return !!(c && c.def.grab); }
-  sheathe(o = {}) { if (!this.sh || !this.armed || this.wb) return null; return this.play('sheathe_' + this.motionSet, o); }
-  draw(o = {}) { if (!this.sh || this.armed) return null; return this.play('draw_' + this.motionSet, o); }
+  sheathe(o = {}) { if (!this.sh || !this.armed || this.wb) return null; return this.play(this.carryClip('sheathe_'), o); }
+  draw(o = {}) { if (!this.sh || this.armed) return null; return this.play(this.carryClip('draw_'), o); }
+  // the weapon type's own motion, or its variant for another carry spot (v0.6.1: e.g. 'draw_sword_back')
+  carryClip(pre) { const n = pre + this.motionSet; return this.sh.alt && BIPED_ACTIONS[n + '_' + this.sh.alt] ? n + '_' + this.sh.alt : n; }
   setArmed(on) {
     if (!this.sh) return; const b = this.b, w = b.weapon;
     this.armed = on; this.armW = on ? 1 : 0; this.wb = null; this.pend = null; this.twoW = 0;
@@ -375,7 +377,8 @@ export class HumanoidAnimator {
     if (this.airW > 0.001) { const g = this.airW; const ap = { handYaw: -0.15 * aw, torso: -0.12, upperArmF: 0.7, foreArmF: 0.9, upperArmB: 0.9, foreArmB: 0.8, footF: 0.14 * s, footB: -0.1 * s, liftF: 0.32 * s, liftB: 0.16 * s, pitchF: -0.3, pitchB: -0.5, toeF: 0, toeB: 0, rootY: 0, hipYaw: 0, hipRoll: 0, hipX: 0 }; for (const k in ap) ch[k] = lerp(ch[k], ap[k], g); }
     // 二刀流: the left arm holds its sword the way the right one does (mirrored); the actions and the swings below
     // move it from there
-    if (this.dual) { ch.upperArmB = ch.upperArmF; ch.foreArmB = ch.foreArmF; ch.armLZ = ch.armZ; ch.handYawL = ch.handYaw; ch.weaponL = ch.weapon; }
+    // (only with the swords in hand: put away, the arms swing in turn like anyone's, v0.6.1)
+    if (this.dual) { const m = aw; ch.upperArmB = lerp(ch.upperArmB, ch.upperArmF, m); ch.foreArmB = lerp(ch.foreArmB, ch.foreArmF, m); ch.armLZ = lerp(ch.armLZ, ch.armZ, m); ch.handYawL = ch.handYaw * m; ch.weaponL = ch.weapon; }
     const aimWeaponL = (c, W) => this.weaponRest - W - c.pelvis - c.torso - c.upperArmB - c.foreArmB;
     // actions
     const c = this.act.update(dt);
@@ -501,11 +504,12 @@ export class HumanoidAnimator {
     }
     // a raised shield turns its face to the front (it swivels on the strap); a shield's parry turns it outward as it beats
     if (b.shield && this.shield) {
-      if (this.offW > 0.001) {
+      const sf = Math.max(this.offW, ch.shieldF || 0); // (a clip can turn it to the front too: 聖盾突, v0.6.1)
+      if (sf > 0.001) {
         _v2.set(this.offAdd.x * 2.4, 0.2, 1).normalize(); _v3.set(0, 1, 0).addScaledVector(_v2, -_v2.y).normalize(); _v4.crossVectors(_v2, _v3);
         _m4.makeBasis(_v2, _v3, _v4); _qb.setFromRotationMatrix(_m4); b.root.getWorldQuaternion(_qa).multiply(_qb);
         b.foreL.updateWorldMatrix(true, false); b.foreL.getWorldQuaternion(_sq).invert().multiply(_qa);
-        b.shield.quaternion.identity().slerp(_sq, this.offW);
+        b.shield.quaternion.identity().slerp(_sq, sf);
       } else b.shield.quaternion.identity();
     }
     if (this.twoGrip !== undefined) {

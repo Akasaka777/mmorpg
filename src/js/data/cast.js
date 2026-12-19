@@ -9,7 +9,7 @@ const flyerDef = (name, sp) => buildFlyer(name, sp);
 const dragonDef = (name, sp) => buildDragon(name, sp);
 const PuppetType = function (t) { return t; };
 import { hueShift, shadeOf, lightOf } from '../core/util.js';
-import { gradeOf, armorKind } from './items.js';
+import { gradeOf, armorKind, HOLY_TINT, HOLY_SHIELD } from './items.js';
 
 export const HAIR_COLORS = [
   { name: '黒', c: '#3a3446' }, { name: '栗色', c: '#7a4a32' }, { name: '金', c: '#f0c862' },
@@ -25,7 +25,7 @@ export const RARITY_METAL = ['#cfd8e3', '#d8e6dc', '#cfe3f5', '#e2d6f2', '#f5e7c
 
 // weapon look derived from an equipment item (7 player weapon types)
 export function weaponLook(item) {
-  const wt = (item && item.wtype) || 'sword';
+  const holy = !!(item && item.wtype === 'holy'), wt = holy ? 'sword' : (item && item.wtype) || 'sword'; // (神聖剣: its sword, white and gold)
   const r = item ? gradeOf(item) : 0; // v5: look follows the floor grade (or the named set), not a rarity
   const base = { type: wt, metal: RARITY_METAL[r], glow: RARITY_GLOW[r] || undefined, hilt: ['#9a7a4a', '#b99a4a', '#5f8fd0', '#9a5fd0', '#e0b040'][r], grip: '#4b3428', gem: r >= 2 ? RARITY_GLOW[r] : undefined, guard: r >= 3 ? 'wing' : undefined };
   base.len = { sword: 0.74, dagger: 0.36, great: 1.0, katana: 0.84, rapier: 0.84, mace: 0.56, spear: 1.05 }[wt] + Math.min(0.05, r * 0.012);
@@ -33,6 +33,7 @@ export function weaponLook(item) {
   if (wt === 'spear') { base.shaft = ['#8a5a36', '#7a6a4a', '#4a5a7a', '#5a3a6a', '#8a6a2a'][r]; base.tassel = ['#c0453a', '#3a9a5a', '#3a6ac0', '#8a3ac0', '#e0b040'][r]; }
   if (wt === 'mace') base.shaft = '#6a4a32';
   if (item && item.tint) Object.assign(base, item.tint); // named gear (v4.2) has its own colours
+  if (holy) Object.assign(base, HOLY_TINT);
   return base;
 }
 const RCOL = ['#9aa3ad', '#8fb59a', '#7fa6d8', '#a98ad8', '#e8c462'];
@@ -62,12 +63,13 @@ export function playerSpec(app, gear = {}) {
   if (!bodyKind) outfit = { type: 'under', main: UNDER, sleeve: SKIN_C, bareArms: true, belt: false, pouch: false };
   const legs = legsKind === 'cloth' ? { pants: '#4a4256', boots: '#6a5240', shoes: true } : legsKind ? { pants: '#3b3346', boots: '#5a3f33' } : { pants: SKIN_C, boots: SKIN_C, bare: true, shorts: SHORTS };
   const twoHanded = ['great', 'spear', 'katana'].includes(gear.weapon && gear.weapon.wtype) || !!gear.weapon2; // (二刀流: no shield)
-  const eq = equipLook({ ...gear, shield: twoHanded ? null : gear.shield });
+  const holy = !!(gear.weapon && gear.weapon.wtype === 'holy'); // 神聖剣: the set's own shield
+  const eq = equipLook({ ...gear, shield: holy ? HOLY_SHIELD : twoHanded ? null : gear.shield });
   return {
     body: BODY[app.female ? 'female' : 'hero'], female: !!app.female, skin: SKIN_C,
     hair: { style: app.hair || 'spiky', color: app.hairColor || HAIR_COLORS[0].c }, eyes: app.eyes || EYE_COLORS[0], hairTie: '#e04a5a',
     outfit, legs, equip: eq,
-    weapon: weaponLook(gear.weapon), weapon2: gear.weapon2 ? weaponLook(gear.weapon2) : undefined, sheath: true, cape: tier >= 4 ? { color: shadeOf(coat, 0.1), lining: '#f2cf6a', len: 0.72, w: 0.14 } : null,
+    weapon: weaponLook(gear.weapon), weapon2: gear.weapon2 ? weaponLook(gear.weapon2) : undefined, sheath: true, sheathPos: gear.sheathPos, cape: tier >= 4 ? { color: shadeOf(coat, 0.1), lining: '#f2cf6a', len: 0.72, w: 0.14 } : null,
   };
 }
 
@@ -154,7 +156,7 @@ export function variantType(id, hue, key, scale = 1) {
   cache.set(k, t);
   return t;
 }
-export function gearKey(gear) { return Object.keys(gear).sort().map((k) => (gear[k] ? k + gear[k].uid + gradeOf(gear[k]) : '')).join('|'); }
+export function gearKey(gear) { return Object.keys(gear).sort().map((k) => (typeof gear[k] === 'string' ? k + gear[k] : gear[k] ? k + gear[k].uid + gradeOf(gear[k]) : '')).join('|'); } // (sheathPos: a string)
 export function playerType(app, gear) {
   const key = 'player:' + JSON.stringify(app) + ':' + gearKey(gear);
   if (cache.has(key)) return cache.get(key);

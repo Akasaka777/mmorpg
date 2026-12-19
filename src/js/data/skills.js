@@ -15,9 +15,12 @@ export const WEAPON_TREES = [
 export const UNIQUES = [
   { id: 'dual', name: '二刀流', tree: 'dual', desc: '片手直剣を左右の手に1本ずつ持って戦える。二刀流専用の攻撃モーションとソードスキルを使う。',
     cond: { lv: 30, prof: { wtype: 'sword', lv: 30 } }, condText: 'Lv30以上で、熟練度Lv30以上の片手直剣を持っている' },
+  // v0.6.1: a sword and a shield made as one (one item in the weapon slot; never breaks, mends itself on the foes' life)
+  { id: 'holy', name: '神聖剣', tree: 'holy', desc: '剣と盾が一対になった神聖剣を装備できる。盾での突きを含む神聖剣専用のソードスキルを使う。神聖剣は壊れず、斬った敵の命を吸って耐久力が戻る。',
+    cond: { lv: 40, shieldParry: 100 }, condText: 'Lv40以上で、盾を装備した状態でパリィを100回成功させる' },
 ];
 export const UNIQUE_BY_ID = Object.fromEntries(UNIQUES.map((u) => [u.id, u]));
-const UNIQUE_TREES = [['dual', '二刀流']];
+const UNIQUE_TREES = [['dual', '二刀流'], ['holy', '神聖剣']];
 export const TREES = [...WEAPON_TREES, ...UNIQUE_TREES].map(([id, label]) => ({ id, label, weapon: true, unique: !!UNIQUE_BY_ID[id] }));
 export const TREE_BY_ID = Object.fromEntries(TREES.map((t) => [t.id, t]));
 export const WT_LABEL = Object.fromEntries([...WEAPON_TREES, ...UNIQUE_TREES]);
@@ -122,6 +125,18 @@ const WEAPON_SKILLS = {
       PAS('spear_hp', '不退', { hpP: 0.06 }, '【槍装備時】最大HP +6%', { cost: 2, icon: 'hp_up' }),
       ART('spear_ult', '奥義・天穿《スカイピアサー》', 'ultimate', 30, 1.15, { icon: 'ultimate', color: '#9fd8ff', desc: '天を穿つ五連突きから、光の槍を放つ奥義。' })],
   },
+  // 神聖剣 (unique, v0.6.1): the sword-and-shield set. 攻 opens with a thrust of the shield
+  holy: {
+    a: [ART('holy_ram', '聖盾突《ホーリーラム》', 'sram', 8, 1.9, { icon: 'bash', desc: '盾を前に突き出して突進し、ぶつかった敵を盾で突き飛ばす（突進は前の敵にぶつかると止まる）。突き飛ばされた敵は大きく怯む。' }),
+      ART('holy_edge', '聖光二閃《ルミナスエッジ》', 'cross', 7, 1.6, { icon: 'cross', desc: '光をまとう剣で、斬り上げと斬り下ろしの二連撃。' }),
+      ART('holy_judge', '裁きの光剣《ジャッジメント》', 'breaker', 12, 2.7, { icon: 'breaker', color: '#ffe9a0', desc: '振り下ろした剣から、地を走る光の衝撃波を放つ。' })],
+    b: [PAS('holy_mast', '聖盾の加護', { guard: 0.04 }, '【神聖剣装備時】ガード時の被ダメージ -4% / Lv', { max: 3, icon: 'guard_up' }),
+      ART('holy_wall', '聖壁《サンクチュアリ》', 'fortress', 14, 1.8, { icon: 'fortress', dur: 2.0, desc: '盾を掲げて2秒間構え、受けた攻撃をすべて自動でパリィして反撃する。' }),
+      PAS('holy_oath', '不壊の誓い', { hpP: 0.06, parryHeal: 0.03 }, '【神聖剣装備時】最大HP +6%、パリィ成功でHP3%回復', { cost: 2, icon: 'hp_up' })],
+    c: [PAS('holy_light', '聖光の剣', { atkP: 0.04 }, '【神聖剣装備時】攻撃力 +4% / Lv', { max: 2, icon: 'atk_up' }),
+      PAS('holy_cdr', '加護の循環', { cdr: 0.1, parryWin: 0.2 }, '【神聖剣装備時】ソードスキルの再使用時間 -10%、パリィ受付時間 +20%', { cost: 2, icon: 'parry_up' }),
+      ART('holy_ult', '奥義・天聖剣《ヘヴンズレイ》', 'ultimate', 32, 1.15, { icon: 'ultimate', color: '#fff0a8', desc: '聖光をまとう五連撃から、天を照らす光刃を放つ奥義。' })],
+  },
   // 二刀流 (unique, v0.6): a one-handed sword in each hand
   dual: {
     a: [ART('dual_cross', '双閃《ツインクロス》', 'dcross', 6, 1.25, { icon: 'cross', desc: '二本の剣を交差させて斬り抜ける二連撃。' }),
@@ -137,7 +152,7 @@ const WEAPON_SKILLS = {
 };
 for (const [wt, label] of [...WEAPON_TREES, ...UNIQUE_TREES]) {
   const root = wt + '_root';
-  const when = wt === 'dual' ? '二刀流（片手直剣を左右の手に1本ずつ持っている時）だけ発動できる。二刀流の間は、片手直剣のソードスキルは使えない' : `${label}を装備している時だけ発動できる`;
+  const when = wt === 'dual' ? '二刀流（片手直剣を左右の手に1本ずつ持っている時）だけ発動できる。二刀流の間は、片手直剣のソードスキルは使えない' : wt === 'holy' ? '神聖剣を装備している時だけ発動できる。神聖剣の間は、ほかの武器種のソードスキルは使えない' : `${label}を装備している時だけ発動できる`;
   SKILLS.push({ id: root, tree: wt, wt, branch: null, ring: 0, off: 0, type: 'root', name: `${label}の心得`, max: 1, cost: 0, desc: `${label}の技の始まり。ここから「攻・練・極」の三方向へ習得を広げる。この木のソードスキルは${when}。` });
   const W = WEAPON_SKILLS[wt];
   for (const [key, list] of [['a', W.a], ['b', W.b], ['c', W.c]]) {
@@ -168,6 +183,8 @@ export function artUsable(s, wtype, hasShield) { if (s.needShield && !hasShield)
 export function artBlockReason(s, wtype, hasShield) {
   if (s.wt === 'sword' && wtype === 'dual') return '二刀流の間は、片手直剣のソードスキルは使えません';
   if (s.wt === 'dual' && wtype === 'sword') return '二刀流のスキルです（片手直剣を2本装備すると使えます）';
+  if (s.wt === 'holy' && wtype !== 'holy') return '神聖剣のスキルです（神聖剣を装備すると使えます）';
+  if (wtype === 'holy' && s.wt) return '神聖剣の間は、ほかの武器種のソードスキルは使えません';
   if (s.wt && s.wt !== wtype) return `${WT_LABEL[s.wt]}のスキルです（現在の武器：${WT_LABEL[wtype] || wtype}）`;
   if (s.needShield && !hasShield) return '盾を装備している時だけ使えます';
   return '';

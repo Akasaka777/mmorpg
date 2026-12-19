@@ -323,6 +323,15 @@ BIPED_ACTIONS.arts_iai = { dur: 0.95, events: { hit: 0.62 }, trail: [0.56, 0.8],
 BIPED_ACTIONS.arts_bash = { free: true, dur: 0.5, events: { hit: 0.4 }, tracks: {
   torso: [[0, -0.03], [0.3, 0.15], [0.42, -0.3, 4], [1, -0.03]], upperArmB: [[0, -0.08], [0.3, 0.4], [0.42, 1.5, 4], [0.7, 1.4], [1, -0.08]], foreArmB: [[0, 0.3], [0.3, 1.2], [0.42, 0.2, 4], [1, 0.3]],
   rootX: [[0, 0], [0.42, 0.25, 4], [1, 0]], footF: [[0, 0.08], [0.42, 0.35, 4], [1, 0.08]] } };
+// 神聖剣 (v0.6.1) 聖盾突: the shield drawn in, a charge behind it (left shoulder leading, the sword held back), then the
+// shield driven straight out at the end of the run; shieldF turns its face to the front
+BIPED_ACTIONS.arts_sram = { free: true, dur: 0.8, events: { dash: 0.16, hit: 0.42 }, blendOut: 0.18, tracks: {
+  torso: [[0, -0.03], [0.14, 0.08], [0.26, -0.22], [0.42, -0.34, 4], [0.66, -0.3], [1, -0.03]], twist: [[0, 0], [0.14, 0.1], [0.26, -0.3], [0.42, -0.42, 4], [0.66, -0.38], [1, 0]], head: [[0, 0], [0.26, 0.06], [0.42, 0.1], [1, 0]],
+  upperArmB: [[0, -0.08], [0.14, 0.6], [0.26, 0.95], [0.42, 1.55, 4], [0.66, 1.5], [1, -0.08]], foreArmB: [[0, 0.3], [0.14, 1.55], [0.26, 1.2], [0.42, 0.1, 4], [0.66, 0.14], [1, 0.3]], armLZ: [[0, 0.12], [0.14, -0.05], [0.42, 0.06], [1, 0.12]],
+  upperArmF: [[0, 0.16], [0.14, 0.1], [0.42, -0.3], [0.66, -0.26], [1, 0.16]], foreArmF: [[0, 0.55], [0.14, 0.7], [0.42, 0.85], [0.66, 0.8], [1, 0.55]], armZ: [[0, 0.12], [0.42, 0.3], [1, 0.12]],
+  shieldF: [[0, 0], [0.12, 1], [0.72, 1], [0.92, 0]],
+  rootY: [[0, 0], [0.14, -0.07], [0.42, -0.1], [0.66, -0.08], [1, 0]], rootX: [[0, 0], [0.26, 0.08], [0.42, 0.2, 4], [0.66, 0.18], [1, 0]],
+  footF: [[0, 0.08], [0.14, 0.02], [0.42, 0.42, 4], [0.66, 0.4], [1, 0.08]], footB: [[0, -0.08], [0.42, -0.3], [0.66, -0.3], [1, -0.08]], pitchB: [[0, 0], [0.42, -0.3], [0.66, -0.28], [1, 0]] } };
 BIPED_ACTIONS.guard_hold = { dur: 1.6, keep: true, tracks: { torso: [[0, -0.06], [1, -0.06]], upperArmF: [[0, 1.2], [1, 1.2]], foreArmF: [[0, 1.45], [1, 1.45]], weapon: [[0, -2.2], [1, -2.2]], upperArmB: [[0, 0.9], [1, 0.9]], foreArmB: [[0, 1.2], [1, 1.2]], rootY: [[0, -0.06], [1, -0.06]] } };
 
 // ---------------- guard reactions. A parry starts from the held guard (anim3d GUARD) and settles back into it while the
@@ -551,6 +560,25 @@ Object.assign(BIPED_ACTIONS, {
     ik: [[0, 0], [0.23, 1], [0.38, 1], [0.52, 0], [1, 0]], two: [[0, 0], [0.6, 0], [0.8, 1], [1, 1]] }),
 });
 
+// v0.6.1: other carry spots. A one-handed sword slung across the back: a twirl, then raised over the right shoulder and
+// slid down into the scabbard (and drawn back up the same way); a dagger at the left hip: the sword's cross draw
+Object.assign(BIPED_ACTIONS, {
+  sheathe_sword_back: stowA(1.25, [0.5, 0.58, 0.76], {
+    upperArmF: [[0, 0.16], [0.12, 0.75], [0.32, 0.62], [0.48, 2.6], [0.78, 2.55], [1, 0.05]], foreArmF: [[0, 0.55], [0.12, 0.5], [0.32, 0.55], [0.48, 2.05], [0.78, 2.1], [1, 0.2]],
+    armZ: [[0, 0.12], [0.12, 0.4], [0.32, 0.38], [0.48, 0.3], [0.78, 0.3], [1, 0.12]], handYaw: [[0, -0.32], [0.12, -0.2], [0.32, -0.25], [0.48, 0.2], [1, 0]],
+    aim: [[0, 2.05], [0.12, 1.4], [0.32, 1.4], [0.48, -2.4], [1, -2.4]], spinW: [[0, 0], [0.12, 0], [0.32, 6.2832], [1, 6.2832]],
+    twist: [[0, 0], [0.32, -0.05], [0.48, -0.16], [0.78, -0.12], [1, 0]], torso: [[0, 0], [0.32, 0.03], [0.5, -0.04], [0.8, -0.03], [1, 0]], head: [[0, 0], [0.3, -0.06], [0.5, 0.04], [1, 0]],
+    ik: [[0, 0], [0.36, 0], [0.5, 1], [0.8, 1], [0.97, 0]] }),
+  draw_sword_back: drawA(0.7, [0.26, 0.4, 0.56], 0.66, {
+    upperArmF: [[0, 0.05], [0.24, 2.65], [0.4, 2.7], [0.6, 1.0, 4], [1, 0.16]], foreArmF: [[0, 0.2], [0.24, 2.15], [0.4, 2.0], [0.6, 0.45, 4], [1, 0.55]],
+    armZ: [[0, 0.12], [0.24, 0.3], [0.4, 0.3], [0.6, 0.32], [1, 0.12]], handYaw: [[0, 0], [0.24, 0.2], [0.4, 0.15], [0.6, -0.2], [1, -0.32]],
+    aim: [[0, -2.4], [0.4, -2.4], [0.6, 1.3, 4], [1, 2.05]],
+    twist: [[0, 0], [0.24, -0.14], [0.4, -0.14], [0.6, 0.1, 4], [1, 0]], torso: [[0, 0], [0.24, 0.04], [0.4, 0.05], [0.62, -0.06, 4], [1, 0]], head: [[0, 0], [0.24, 0.06], [0.6, -0.03], [1, 0]],
+    ik: [[0, 0], [0.24, 1], [0.4, 1], [0.54, 0], [1, 0]] }),
+});
+BIPED_ACTIONS.sheathe_dagger_hip = { ...BIPED_ACTIONS.sheathe_sword, dur: 1.05 };
+BIPED_ACTIONS.draw_dagger_hip = { ...BIPED_ACTIONS.draw_sword, dur: 0.56 };
+
 // ---------------- 二刀流 (v0.6): a one-handed sword in each hand. sw = the right hand's path; swL = the left hand's,
 // written as the right hand would move it (anim3d mirrors it across the body). The two hands take turns (each cut
 // winds up where the other one's ended, the shoulders turning back and forth), or strike together.
@@ -573,12 +601,8 @@ Object.assign(BIPED_ACTIONS, {
   // 3: both blades cut down across each other (an X; the left a beat later and nearer the chest, so they pass clear)
   dual3: { dur: 0.48, events: { hit: [0.45, 0.51] }, trail: [0.34, 0.62], trailL: [0.38, 0.68], hitL: 0.51, tracks: bodyOf(A.slash1.tracks, ['twist', 'hipTurn']),
     sw: A.slash1.sw, swL: shiftK(A.slash1.sw, [0, -0.07, 0.02], 0.05) },
-  // 4: a leaping cleave with both swords side by side (the finisher)
-  dual4: { dur: 0.64, events: { hit: [0.55, 0.58] }, trail: [0.44, 0.7], trailL: [0.46, 0.72], hitL: 0.58, tracks: bodyOf(A.slash4.tracks),
-    sw: shiftK(A.slash4.sw, [0.11, 0, 0]), swL: shiftK(A.slash4.sw, [0.11, -0.02, 0], 0.02) },
-  // held attack: both blades thrust, the left following the right
-  dual_thrust: { dur: 0.54, events: { hit: [0.42, 0.5] }, trail: [0.34, 0.6], trailL: [0.4, 0.66], hitL: 0.5, tracks: bodyOf(A.slash3.tracks, ['twist', 'hipTurn']),
-    sw: A.slash3.sw, swL: shiftK(A.slash3.sw, [0, -0.03, 0.05], 0.07) },
+  // held attack (v0.6.1): the right blade thrusts alone, the left one held ready
+  dual_thrust: { dur: 0.5, events: { hit: A.slash3.events.hit }, trail: A.slash3.trail, tracks: bodyOf(A.slash3.tracks), sw: A.slash3.sw, swL: holdK(0.22, 0.78) },
 });
 // sword skills: steps [hand, slash] ('R' right, 'L' left (mirrored), 'B' both side by side). Each step keeps its slash's
 // wind-up .. follow-through; a hand with nothing to do holds still (or ready, at the start and the end)
@@ -621,6 +645,17 @@ const GDD = [[0.11, 0.34, 0.36], [-0.6, 0.28, 0.75]], GDL = [[0.11, 0.27, 0.33],
 // the outward cut from the crossed guard (each blade sweeps out to its own side)
 const OPEN = [[0.72, [-0.04, 0.36, 0.34], [-0.85, 0.35, 0.4], 3, [0.3, 0.5, -0.4]], [0.8, [0.12, 0.46, 0.38], [0.15, 0.98, 0.12], 2, [0.6, 0.1, -0.6]],
   [0.86, [0.3, 0.32, 0.46], [0.88, 0.25, 0.4], 2, [0.8, -0.2, -0.5]], [0.94, [0.34, 0.12, 0.52], [0.6, -0.45, 0.6], 1, [0.85, -0.3, -0.2]], [1, ...IDLE_W]];
+const remapK = (keys, a0, a1, b0, b1) => keys.map((k) => [b0 + ((k[0] - a0) / (a1 - a0)) * (b1 - b0), ...k.slice(1)]);
+const OPEN4 = remapK(OPEN, 0.72, 1, 0.4, 1); // the outward cut, from u 0.4
+Object.assign(BIPED_ACTIONS, {
+  // 4 (v0.6.1): the blades cross before the chest, then both sweep out sideways to their own side (the finisher)
+  dual4: { dur: 0.62, events: { hit: [0.58, 0.61] }, trail: [0.42, 0.86], trailL: [0.44, 0.88], hitL: 0.61, swOut: 0.75, tracks: {
+    torso: [[0, 0], [0.3, -0.12], [0.4, 0.06], [0.6, -0.24, 4], [0.84, -0.16], [1, 0]], head: [[0, 0], [0.3, 0.06], [0.6, 0.1], [1, 0]],
+    rootY: [[0, 0], [0.3, -0.07], [0.42, -0.04], [0.6, -0.11, 4], [1, 0]], rootX: [[0, 0], [0.4, -0.02], [0.6, 0.12, 4], [0.84, 0.1], [1, 0]],
+    footF: [[0, 0.06], [0.3, 0.12], [0.6, 0.3, 4], [1, 0.06]], footB: [[0, -0.06], [0.3, -0.12], [0.6, -0.18], [1, -0.06]], pitchB: [[0, 0], [0.45, 0], [0.6, -0.22], [1, 0]] },
+    sw: [[0, ...IDLE_W], [0.28, ...GDD, 1, [0.85, -0.1, -0.5]], [0.4, ...GDD, 0, [0.85, -0.1, -0.5]], ...OPEN4.slice(1)],
+    swL: [[0, ...IDLE_W], [0.28, ...GDL, 1, [0.85, -0.1, -0.5]], [0.42, ...GDL, 0, [0.85, -0.1, -0.5]], ...shiftK(OPEN4.slice(1), [0, -0.04, -0.02], 0.02)] },
+});
 Object.assign(BIPED_ACTIONS, {
   arts_dcross: dualChain([['R', 'slash1'], ['L', 'slash1']], 0.6),
   arts_drush: dualChain([['R', 'slash1'], ['L', 'slash1'], ['L', 'slash2'], ['R', 'slash2'], ['R', 'slash1'], ['L', 'slash1'], ['L', 'slash2'], ['R', 'slash2'], ['B', 'slash4']], 2.0),
@@ -645,18 +680,21 @@ const R2L = { upperArmF: 'upperArmB', foreArmF: 'foreArmB', armZ: 'armLZ', handY
 const squeeze = (tr, a, b) => { const o = tr.map((k) => [a + k[0] * (b - a), ...k.slice(1)]); if (a > 0) o.unshift([0, tr[0][1]]); if (b < 1) o.push([1, tr[tr.length - 1][1]]); return o; };
 const sumTr = (a, b) => [...new Set([...a, ...b].map((k) => k[0]))].sort((x, y) => x - y).map((t) => [t, evalTrack(a, t) + evalTrack(b, t)]);
 function dualSheath(D, ra, la, o) {
-  const T = {};
+  const T = {}, sync = ra[0] === la[0] && ra[1] === la[1]; // both hands at once: the turns cancel out, the rest is the one motion
   for (const k in D.tracks) {
     if (k === 'ikL') continue; // (the left hand is busy with its own sword)
     const tr = D.tracks[k], r = squeeze(tr, ra[0], ra[1]);
-    if (R2L[k]) { T[k] = r; T[R2L[k]] = squeeze(tr, la[0], la[1]); } else T[k] = sumTr(r, squeeze(k === 'twist' ? neg(tr) : tr, la[0], la[1]));
+    if (R2L[k]) { T[k] = r; T[R2L[k]] = squeeze(tr, la[0], la[1]); } else if (sync) { if (!MIR_NEG.has(k)) T[k] = r; } else T[k] = sumTr(r, squeeze(k === 'twist' ? neg(tr) : tr, la[0], la[1]));
   }
   const at = (arr, sp) => arr.map((u) => sp[0] + u * (sp[1] - sp[0]));
   return { ...D, ...o, tracks: T, add: { ...D.add, spinWL: 1, spinYL: 1 }, stow: D.stow && at(D.stow, ra), stow2: D.stow && at(D.stow, la), grab: D.grab && at(D.grab, ra), grab2: D.grab && at(D.grab, la),
     events: D.stow ? { stow: ra[0] + D.events.stow * (ra[1] - ra[0]), stow2: la[0] + D.events.stow * (la[1] - la[0]) } : { grab: ra[0] + D.events.grab * (ra[1] - ra[0]), grab2: la[0] + D.events.grab * (la[1] - la[0]), ready: la[0] + D.events.ready * (la[1] - la[0]) } };
 }
-BIPED_ACTIONS.sheathe_dual = dualSheath(A.sheathe_sword, [0, 0.56], [0.44, 1], { dur: 2.0 });
+BIPED_ACTIONS.sheathe_dual = dualSheath(A.sheathe_sword, [0, 1], [0, 1], { dur: 1.3 }); // both at once (v0.6.1)
 BIPED_ACTIONS.draw_dual = dualSheath(A.draw_sword, [0, 0.64], [0.36, 1], { dur: 0.95 });
+// both slung across the back (crossed): both hands over the shoulders at once
+BIPED_ACTIONS.sheathe_dual_back = dualSheath(A.sheathe_sword_back, [0, 1], [0, 1], { dur: 1.3 });
+BIPED_ACTIONS.draw_dual_back = dualSheath(A.draw_sword_back, [0, 1], [0, 1], { dur: 0.76 });
 
 export class BipedAnimator {
   constructor(puppet) {

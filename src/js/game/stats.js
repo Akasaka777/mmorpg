@@ -1,13 +1,13 @@
 // Player progression: save-data shape, level curve, derived stats from level + allocated points + skills + gear + buffs.
 import { SKILL_BY_ID, reqMet, rankOf, baseSkills, OLD_SKILL_COST, COMMON_COST, uniqueOn, UNIQUES } from '../data/skills.js';
-import { gearMain, starterGear, WEAPON_TYPES, DUAL_TYPE, OFF_ATK, SLOTS, gearWeight, upOf, initGearV4, initGearV5, UP_PT, ARM_CAP, ivWeight, ivWeightOld, armorKind } from '../data/items.js';
+import { gearMain, starterGear, WEAPON_TYPES, DUAL_TYPE, HOLY_TYPE, OFF_ATK, SLOTS, gearWeight, upOf, initGearV4, initGearV5, UP_PT, ARM_CAP, ivWeight, ivWeightOld, armorKind } from '../data/items.js';
 import { MAX_LEVEL, expToNext } from '../data/levels.js';
 export { MAX_LEVEL, expToNext };
 
 // v4: five attributes, each up to 100 points (3 points per level)
 export const STAT_CAP = 100;
 export const STAT_DEFS = [
-  { id: 'str', label: '筋力 STR', desc: '攻撃力と筋力（装備できる重さ。1ptで+10）が上がる', icon: 'sword', cap: STAT_CAP },
+  { id: 'str', label: '筋力 STR', desc: '攻撃力と筋力（装備できる重さ。1ptで+2）が上がる', icon: 'sword', cap: STAT_CAP },
   { id: 'agi', label: '敏捷 AGI', desc: '攻撃速度・ソードスキルの速度・移動速度が上がる', icon: 'bolt', cap: STAT_CAP },
   { id: 'dex', label: '器用さ DEX', desc: 'クリティカル威力と弱点（背後・よろめき）へのダメージが上がる', icon: 'crit', cap: STAT_CAP },
   { id: 'vit', label: '生命力 VIT', desc: '最大HP・防御力が上がる。最大スタミナ+1', icon: 'heart', cap: STAT_CAP },
@@ -17,18 +17,18 @@ export const STAT_IDS = STAT_DEFS.map((d) => d.id);
 // stamina: dodging, jumping, sprinting, blocking hits and (v4) attacking use it; it comes back after a short pause
 export const STA = { base: 100, regen: 30, dodge: 25, jump: 10, sprint: 12, delay: 0.8 };
 // v4 level curve: grows faster the higher the level. v4.1: strength (and every weight) is counted ten times finer:
-// 50 at Lv1, +1.5 per level (197 at Lv99), +10 per STR point
+// 50 at Lv1, +1.5 per level (197 at Lv99), +2 per STR point (v0.6.1: was +10, so better / heavier gear is harder to carry)
 export function baseAt(lv) {
   const n = lv - 1;
   return { hp: 250 + 20 * n + 0.9 * n * n, atk: 10 + 1.5 * n + 0.035 * n * n, def: 5 + 0.8 * n + 0.02 * n * n, str: 50 + Math.floor(n * 1.5), sta: 100 + Math.floor(n * 0.5) };
 }
 export const levelScale = (lv) => 1 + 0.025 * (lv - 1);
-export const PER_POINT = { strAtk: 2, strStr: 10, agiMove: 10, vitHp: 15, vitDef: 0.6, vitSta: 1, agiAspd: 0.005, dexPow: 0.01, dexWeak: 0.01, lukCrit: 0.002, lukMul: 0.005, lukDrop: 0.01 };
+export const PER_POINT = { strAtk: 2, strStr: 2, agiMove: 10, vitHp: 15, vitDef: 0.6, vitSta: 1, agiAspd: 0.005, dexPow: 0.01, dexWeak: 0.01, lukCrit: 0.002, lukMul: 0.005, lukDrop: 0.01 };
 
 export function newSave(name, app) {
   const gear = starterGear(app.weapon || 'sword');
   return {
-    v: 8, name: name || 'カイ', app, level: 1, exp: 0, cr: 120,
+    v: 9, name: name || 'カイ', app, level: 1, exp: 0, cr: 120,
     statPoints: 0, stats: { str: 0, agi: 0, dex: 0, vit: 0, luk: 0 }, skillPoints: 1, skills: baseSkills(), skillSet: [null, null, null, null],
     inv: { potion_s: 5, feather: 1 }, belt: ['potion_s'], beltI: 0, gear, equipped: { weapon: gear[0].uid, weapon2: null, body: gear[1].uid, legs: gear[2].uid, shield: null, head: null, arms: null, hands: null }, uniques: {},
     floor: 1, unlocked: 1, cleared: [], quests: {}, flags: {}, kills: {}, playTime: 0, chests: {}, beacons: {}, explored: {}, towers: {}, party: [], duelWins: 0, messages: [], kingdom: { renown: 0, codex: {} },
@@ -89,6 +89,11 @@ export function migrateSave(s) {
     s.skillPoints = (s.skillPoints || 0) + spent; if (spent > 0) s.flags.commonRefund = spent;
     s.v = 8;
   }
+  // v8 -> v9 (v0.6.1): a STR point gives +2 strength instead of +10 -> the STR points come back to be placed again
+  if (s.v === 8) {
+    const n = (s.stats && s.stats.str) || 0; if (n > 0) { s.stats.str = 0; s.statPoints = (s.statPoints || 0) + n; s.flags.strRefund = n; }
+    s.v = 9;
+  }
   s.skills = s.skills || {}; for (const id of Object.keys(s.skills)) if (!SKILL_BY_ID[id]) delete s.skills[id];
   s.skillSet = (s.skillSet || []).map((id) => (id && SKILL_BY_ID[id] ? id : null)); while (s.skillSet.length < 4) s.skillSet.push(null);
   s.uniques = s.uniques || {}; s.equipped = s.equipped || {}; if (s.equipped.weapon2 === undefined) s.equipped.weapon2 = null;
@@ -108,6 +113,11 @@ export function dualOff(save, w = equippedItem(save, 'weapon')) {
   const w2 = save.equipped && save.equipped.weapon2 ? equippedItem(save, 'weapon2') : null;
   return w2 && w && w2 !== w && w.wtype === 'sword' && w2.wtype === 'sword' && uniqueOn(save, 'dual') ? w2 : null;
 }
+// where a put-away weapon is carried (v0.6.1), chosen per weapon type in the equipment screen; the first is the default
+export const SHEATH_POS = { sword: [['hip', '横の腰'], ['back', '背中（斜め掛け）']], dagger: [['back', '後ろの腰'], ['hip', '横の腰']], dual: [['hip', '両横の腰'], ['back', '背中（交差）']] };
+// the carry set a weapon goes by: 二刀流 has its own, 神聖剣 goes by the one-handed sword's
+export function sheathKey(save, w = equippedItem(save, 'weapon')) { if (!w) return ''; if (dualOff(save, w)) return 'dual'; return w.wtype === 'holy' ? 'sword' : w.wtype; }
+export function sheathPosOf(save, key = sheathKey(save)) { const l = SHEATH_POS[key]; if (!l) return ''; const v = save.sheathPos && save.sheathPos[key]; return l.some((e) => e[0] === v) ? v : l[0][0]; }
 // unique skills (v0.6): which locked ones the player now meets the condition of
 export function uniquesMet(save) {
   const out = [];
@@ -115,6 +125,7 @@ export function uniquesMet(save) {
     if (uniqueOn(save, u.id)) continue; const c = u.cond || {};
     if (c.lv && save.level < c.lv) continue;
     if (c.prof && !(save.gear || []).some((g) => g.slot === 'weapon' && g.wtype === c.prof.wtype && ((g.prof && g.prof.lv) || 1) >= c.prof.lv)) continue;
+    if (c.shieldParry && (save.shieldParries || 0) < c.shieldParry) continue;
     out.push(u);
   }
   return out;
@@ -126,7 +137,7 @@ export function computeStats(save, buffs = {}, hpRatio = 1) {
   const w = equippedItem(save, 'weapon');
   // 二刀流 (v0.6): a second one-handed sword in the left hand, once the unique skill is unlocked
   const w2 = dualOff(save, w);
-  const itemType = (w && w.wtype) || 'sword', wtype = w2 ? 'dual' : itemType; const wt = w2 ? DUAL_TYPE : WEAPON_TYPES[itemType] || WEAPON_TYPES.sword;
+  const itemType = (w && w.wtype) || 'sword', wtype = w2 ? 'dual' : itemType; const wt = w2 ? DUAL_TYPE : itemType === 'holy' ? HOLY_TYPE : WEAPON_TYPES[itemType] || WEAPON_TYPES.sword; // (神聖剣: the set's own shield)
   const pas = { atkP: 0, hpP: 0, crit: 0, critDmg: 0, aspd: 0, mspd: 0, parryWin: 0, guard: 0, parryHeal: 0, parryDmg: 0, lastStand: 0, combo4: 0, dodgeCrit: 0, iframe: 0, leech: 0, poiseP: 0, potion: 0, regen: 0, valor: 0, wmul: 0, cdr: 0 };
   // weapon-tree passives (s.wt) only count while that weapon type is equipped
   for (const id in save.skills) { const s = SKILL_BY_ID[id]; const r = save.skills[id]; if (!s || !r || !s.per) continue; if (s.wt && s.wt !== wtype) continue; for (const k in s.per) pas[k] = (pas[k] || 0) + s.per[k] * r; }
@@ -135,7 +146,7 @@ export function computeStats(save, buffs = {}, hpRatio = 1) {
   let def = B.def + vit * PER_POINT.vitDef * LS;
   const strength = B.str + str * PER_POINT.strStr;
   const own = { hp: Math.round(hp), atk: Math.round(atk), def: Math.round(def) }; // the character's own values (level + points), before gear
-  const shieldItem = wt.shield ? equippedItem(save, 'shield') : null;
+  const shieldItem = wt.shield && !wt.holy ? equippedItem(save, 'shield') : null;
   const aff = { atkP: 0, aspd: 0, mspd: 0, hpP: 0, crit: 0, critDmg: 0, leech: 0, cdr: 0 };
   // upgrade points (v5): the weapon's own five, and armour's three (speed, weight, sturdiness) added over every piece
   const wu = upOf(w || {}), arm = { speed: 0, heavy: 0 };
@@ -144,7 +155,7 @@ export function computeStats(save, buffs = {}, hpRatio = 1) {
     const it = slot === 'shield' ? shieldItem : equippedItem(save, slot); if (!it) continue;
     const m = gearMain(it); atk += m.atk * (slot === 'weapon' ? 1 + pas.wmul : 1); def += m.def; hp += m.hp;
     for (const af of it.affixes || []) aff[af.id] = (aff[af.id] || 0) + af.v;
-    if (slot === 'shield') shieldGuard += it.guard || 0.06;
+    if (slot === 'shield' || it.wtype === 'holy') shieldGuard += it.guard || 0.06;
     load += gearWeight(it);
     if (slot !== 'weapon') { const u = upOf(it); arm.speed += u.speed || 0; arm.heavy += u.heavy || 0; }
   }
@@ -156,7 +167,7 @@ export function computeStats(save, buffs = {}, hpRatio = 1) {
   // weight: carrying more than the strength allows slows everything down and keeps draining stamina
   const over = load > strength ? (load - strength) / load : 0;
   const ww = (w ? gearWeight(w) : 0) + (w2 ? gearWeight(w2) : 0);
-  // weapon weight vs (strength + AGI, one AGI point counting as much as one STR point): +-0 when equal; heavier weapon -> slower
+  // weapon weight vs (strength + AGI x10; v0.6.1: a STR point gives 2, an AGI point still counts 10 here): +-0 when equal; heavier weapon -> slower
   // (1% per 10, the smaller the gap the smaller the penalty, down to -30%); stronger -> faster, with no hard cap so AGI always
   // helps (+5% at 100, +15% at 350, up to +30%)
   const gap = strength + agi * PER_POINT.agiMove - ww;
@@ -179,7 +190,7 @@ export function computeStats(save, buffs = {}, hpRatio = 1) {
     interrupt: Math.min(0.6, (wu.heavy || 0) * UP_PT.heavyInt + (wt.poise || 1) * 0.02 - 0.02), defBreak: Math.min(0.5, (wu.heavy || 0) * UP_PT.heavyBrk),
     dmgTaken, dodgeMul, staCost, armHeavy: ah,
     leech: aff.leech + pas.leech, weapon: w, weapon2: w2, dual: !!w2, itemType, wtype, range: wt.range, arc: wt.arc, wmul: wt.mul, poise: (wt.poise || 1) * (1 + pas.poiseP),
-    hasShield: !!shieldItem, shield: shieldItem, cdr: Math.min(0.5, aff.cdr + pas.cdr),
+    hasShield: !!shieldItem || !!wt.holy, shield: shieldItem, holy: !!wt.holy, cdr: Math.min(0.5, aff.cdr + pas.cdr),
     parryWin: 0.22 * (1 + pas.parryWin), guard: Math.min(0.94, 0.7 + pas.guard + shieldGuard), parryHeal: pas.parryHeal, parryDmg: pas.parryDmg,
     lastStand: pas.lastStand > 0, combo: 4, finisher: pas.combo4 > 0 ? 0.3 : 0, dodgeCrit: pas.dodgeCrit > 0, iframe: 0.24 + pas.iframe,
     potion: 1 + pas.potion, regen: pas.regen, valor: pas.valor > 0,

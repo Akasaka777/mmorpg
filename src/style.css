@@ -399,6 +399,10 @@ body:has(#modal.on) #hud:not(.hide) { opacity: 0.12; transition: opacity 0.2s; }
 .eslot.off { opacity: 0.5; }
 .doll .dstat { position: absolute; left: 0; right: 0; bottom: calc(var(--u) * 6); text-align: center; font-size: calc(var(--u) * 12.5); color: var(--sub); line-height: 1.6; }
 .doll .dstat b { color: #fff; }
+.sheathsel { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: calc(var(--u) * 4); margin-top: calc(var(--u) * 3); font-size: calc(var(--u) * 11.5); }
+.sheathsel .sp { pointer-events: auto; cursor: pointer; padding: calc(var(--u) * 2) calc(var(--u) * 8); border-radius: calc(var(--u) * 10); border: calc(var(--u) * 1.5) solid rgba(255, 255, 255, 0.25); background: rgba(0, 0, 0, 0.35); color: var(--sub); font: inherit; font-weight: 700; }
+.sheathsel .sp:hover { border-color: var(--gold); color: #fff; }
+.sheathsel .sp.on { border-color: var(--gold); color: #fff; background: rgba(255, 200, 110, 0.22); }
 .elist { flex: 1; min-width: 0; overflow: auto; }
 .elist h3 { margin: 0 0 calc(var(--u) * 6); color: var(--gold); font-size: calc(var(--u) * 15); }
 .edet { flex: none; width: calc(var(--u) * 250); overflow: auto; }

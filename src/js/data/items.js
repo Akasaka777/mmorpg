@@ -71,7 +71,14 @@ export const WTYPE_IDS = Object.keys(WEAPON_TYPES);
 // two swords. Its combo alternates the hands (right, left, both crossing, both overhead); no shield.
 export const DUAL_TYPE = { label: '二刀流', speed: 1.1, range: 2.7, mul: 0.9, arc: 95, dual: true, combo: ['dual1', 'dual2', 'dual3', 'dual4'], cmul: [1.0, 1.0, 0.75, 0.95] }; // steps 3-4 strike with both blades (two hits each)
 export const OFF_ATK = 0.5; // the left-hand sword adds half its attack (and half its effects)
-export const weaponTypeDef = (wt) => WEAPON_TYPES[wt] || (wt === 'dual' ? DUAL_TYPE : WEAPON_TYPES.sword);
+// 神聖剣 (v0.6.1, unique skill): a sword and a shield made as one. One item in the weapon slot (its shield comes with it;
+// the shield slot is not used). It never breaks: its durability comes back from the life it draws out of the foes it
+// strikes. Its strength follows the highest floor reached. Swings: the one-handed sword's with a shield.
+export const HOLY_TYPE = { label: '神聖剣', speed: 0.95, range: 2.7, mul: 1.05, arc: 80, poise: 1.4, shield: true, holy: true, combo: ['slash1', 'slash2', 'slash1', 'slash4'], cmul: [1.0, 1.1, 1.3, 1.8] };
+export const HOLY_IV = 80, HOLY_DRAIN = 0.04; // its make; durability regained per point of damage dealt
+export const HOLY_TINT = { metal: '#f6f1e2', glow: '#ffe9a0', hilt: '#e0b040', grip: '#f4ecd8', gem: '#ffe680', guard: 'wing' };
+export const HOLY_SHIELD = { uid: 'holy_shield', slot: 'shield', look: 'holy', color: '#f2efe6', grade: 4 }; // (its look only)
+export const weaponTypeDef = (wt) => WEAPON_TYPES[wt] || (wt === 'dual' ? DUAL_TYPE : wt === 'holy' ? HOLY_TYPE : WEAPON_TYPES.sword);
 export const weaponTypeLabel = (wt) => weaponTypeDef(wt).label;
 export const SLOTS = ['weapon', 'shield', 'head', 'body', 'arms', 'hands', 'legs'];
 export const SLOT_LABEL = { weapon: '武器', shield: '盾', head: '頭', body: '胴体', arms: '腕', hands: '手', legs: '脚' };
@@ -216,6 +223,20 @@ export const NAMED = {
     names: { sword: '氷帝の騎士剣《コアリス・エッジ》', dagger: '氷帝のダガー《コアリス・ダガー》', rapier: '氷帝のレイピア《コアリス・レイピア》', great: '氷帝の大剣《コアリス・ブレード》', mace: '氷帝のメイス《コアリス・メイス》', spear: '氷帝のランス《コアリス・ランス》', katana: '氷帝の刀《コアリス・カタナ》',
       head: '氷帝の頭巾《コアリス・ヘルム》', body: '氷帝の胸当て《コアリス・アーマー》', arms: '氷帝のアームガード《コアリス・ガード》', hands: '氷帝のグローブ《コアリス・ガントレット》', legs: '氷帝のグリーヴ《コアリス・グリーヴ》', shield: '氷帝のシールド《コアリス・シールド》' } },
 };
+// the 神聖剣 set at the given floor's strength (sword: a sword of that floor's make HOLY_IV; shield: a shield's defence, HP
+// and guard). syncHoly raises an existing one to a new floor, keeping its proficiency, upgrades and wear ratio
+export function holyStats(floor) {
+  const sw = genEquipment(floor, 'weapon', HOLY_IV, new RNG(7), 'sword'), sh = genEquipment(floor, 'shield', HOLY_IV, new RNG(7));
+  return { floor, tier: sw.tier, atk: Math.round(sw.atk * HOLY_TYPE.mul), def: sh.def, hp: sh.hp, guard: 0.12, weight: sw.weight + sh.weight, durBase: sw.durBase, value: sw.value + sh.value };
+}
+export function genHoly(floor) {
+  const it = { uid: newUid(), slot: 'weapon', wtype: 'holy', name: '神聖剣《セイクリッド・オース》', iv: HOLY_IV, plus: 0, affixes: [], up: {}, prof: newProf(), noBreak: true, bound: true, grade: 4, tint: { ...HOLY_TINT }, ...holyStats(floor) };
+  it.dur = maxDurOf(it); return it;
+}
+export function syncHoly(it, floor) {
+  if (!it || it.wtype !== 'holy' || (it.floor || 1) >= floor) return false;
+  const r = (it.dur ?? maxDurOf(it)) / Math.max(1, maxDurOf(it)); Object.assign(it, holyStats(floor)); it.dur = Math.max(0, Math.round(maxDurOf(it) * r)); return true;
+}
 export const NAMED_KEYS = [...WTYPE_IDS, 'head', 'body', 'arms', 'hands', 'legs', 'shield']; // 13 pieces
 export function genNamed(set, key, rng = new RNG(Math.random() * 1e9), floor = 50) {
   const N = NAMED[set]; if (!N) return null;
