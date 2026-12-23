@@ -1,6 +1,7 @@
 // WebGL renderer, scene, lights, sky dome and per-theme atmosphere.
 import * as THREE from 'three';
 import { clamp } from '../core/util.js';
+import { anime } from './cel.js';
 import { bodyDetail } from '../model/builder.js';
 
 export class Renderer {
@@ -8,6 +9,7 @@ export class Renderer {
     this.container = container;
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance', alpha: false });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    anime(this.renderer);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.canvas = this.renderer.domElement;
@@ -67,9 +69,18 @@ export class Renderer {
       },
       vertexShader: `varying vec3 vDir; void main(){ vDir = normalize(position); vec4 p = modelViewMatrix * vec4(position,1.0); gl_Position = projectionMatrix * p; gl_Position.z = gl_Position.w * 0.99999; }`,
       fragmentShader: `uniform vec3 top; uniform vec3 horizon; uniform vec3 bottom; uniform vec3 sunDir; uniform vec3 sunColor; varying vec3 vDir;
-        void main(){ float y = vDir.y; vec3 c = y > 0.0 ? mix(horizon, top, pow(smoothstep(0.0, 0.75, y), 0.8)) : mix(horizon, bottom, smoothstep(0.0, -0.35, y));
-          float s = max(dot(normalize(vDir), normalize(sunDir)), 0.0);
-          c += sunColor * (pow(s, 600.0) * 1.2 + pow(s, 24.0) * 0.22);
+        float h2(vec2 p){ p = fract(p * vec2(127.31, 311.77)); p += dot(p, p + 34.53); return fract(p.x * p.y); }
+        float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h2(i), h2(i + vec2(1.0, 0.0)), f.x), mix(h2(i + vec2(0.0, 1.0)), h2(i + vec2(1.0, 1.0)), f.x), f.y); }
+        float puff(vec2 p){ return vn(p) * 0.56 + vn(p * 2.3 + 7.1) * 0.28 + vn(p * 5.1 + 3.7) * 0.16; }
+        void main(){ vec3 d = normalize(vDir); float y = d.y;
+          // a deep, clear blue that thins out in two steps towards a bright horizon
+          vec3 c = y > 0.0 ? mix(mix(horizon, top, smoothstep(0.0, 0.34, y) * 0.74), top * 0.92, smoothstep(0.2, 0.9, y)) : mix(horizon, bottom, smoothstep(0.0, -0.35, y));
+          float s = max(dot(d, normalize(sunDir)), 0.0);
+          if (y > 0.015) { // streaks of high cloud, painted in two tones
+            vec2 q = d.xz / (y + 0.16); float n = puff(q * vec2(0.9, 1.7) + 4.0), k = smoothstep(0.54, 0.7, n) * smoothstep(0.015, 0.16, y); float lit = smoothstep(0.02, 0.14, n - puff(q * vec2(0.9, 1.7) + 4.0 + normalize(sunDir.xz) * 0.16) + 0.06);
+            c = mix(c, mix(mix(horizon, top, 0.28), vec3(1.0), 0.4 + 0.6 * lit), k * 0.82);
+          }
+          c += sunColor * (smoothstep(0.9988, 0.9992, s) * 0.9 + pow(s, 90.0) * 0.3 + pow(s, 9.0) * 0.12);
           gl_FragColor = vec4(c, 1.0);
           #include <colorspace_fragment>
         }`,

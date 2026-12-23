@@ -13,7 +13,7 @@ export const BODY = {
   robe:     { thigh: 0.38, shin: 0.40, torso: 0.44, sh: 0.13, waist: 0.10, armU: 0.27, armF: 0.26, armR: 0.055, legR: 0.06, head: 1.0, neck: 0.04 },
 };
 
-const SKIN = '#f6d6bf';
+const SKIN = '#ffe6d6';
 
 // --------------------------------------------------------------- face & hair
 function drawEye(p, cx, cy, w, h, iris, o) {

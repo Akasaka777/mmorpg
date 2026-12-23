@@ -54,7 +54,7 @@ export function equipLook(gear) {
 // jerkin, metal = the coat under a breastplate; legs: cloth = trousers and shoes, leather = trousers and boots, metal =
 // boots with greaves. With nothing in the body / legs slot the character is in plain underwear (undershirt / shorts,
 // bare arms and feet). A gear object without a 'body' / 'legs' key (previews, companions) wears the starting clothes.
-const SKIN_C = '#f6d6bf', UNDER = '#d4dbe4', SHORTS = '#4c5468'; // undershirt (light grey) and shorts (slate)
+const SKIN_C = '#ffe6d6', UNDER = '#d4dbe4', SHORTS = '#4c5468'; // undershirt (light grey) and shorts (slate)
 export function playerSpec(app, gear = {}) {
   const coat = app.coat || COAT_COLORS[0].c;
   const body = gear.body; const tier = body ? Math.min(4, gradeOf(body)) : -1;
@@ -62,7 +62,7 @@ export function playerSpec(app, gear = {}) {
   let outfit = { type: 'coat', main: coat, sub: '#f1ece2', trim: tier >= 3 ? '#f2cf6a' : '#d6b25a', belt: '#5a3b2a', coatTail: true, tailLen: 0.44, glove: '#4e3a30', bracer: '#6b4a38' };
   if (bodyKind === 'leather') outfit = { type: 'leather', main: shadeOf(coat, 0.18), trim: tier >= 3 ? '#f2cf6a' : '#c8a050', strap: '#3a2a20', belt: '#4a3222', glove: '#4e3a30', bracer: '#5a3f2e', scarf: lightOf(coat, 0.35) };
   if (!bodyKind) outfit = { type: 'under', main: UNDER, sleeve: SKIN_C, bareArms: true, belt: false, pouch: false };
-  const legs = legsKind === 'cloth' ? { pants: '#4a4256', boots: '#6a5240', shoes: true } : legsKind ? { pants: '#3b3346', boots: '#5a3f33' } : { pants: SKIN_C, boots: SKIN_C, bare: true, shorts: SHORTS };
+  const legs = legsKind === 'cloth' ? { pants: '#5a5070', boots: '#8a6a50', shoes: true } : legsKind ? { pants: '#4c4462', boots: '#7a5644' } : { pants: SKIN_C, boots: SKIN_C, bare: true, shorts: SHORTS };
   const twoHanded = ['great', 'spear', 'katana'].includes(gear.weapon && gear.weapon.wtype) || !!gear.weapon2; // (二刀流: no shield)
   const holy = !!(gear.weapon && gear.weapon.wtype === 'holy'); // 神聖剣: the set's own shield
   const eq = equipLook({ ...gear, shield: holy ? HOLY_SHIELD : twoHanded ? null : gear.shield });
@@ -77,7 +77,7 @@ export function playerSpec(app, gear = {}) {
 const SPECS = {
   // ---------------- NPCs
   mira: () => ({ body: BODY.female, female: true, hair: { style: 'bob', color: '#5cc9b4' }, eyes: '#2f8f7f', hairpin: '#ffcf5a', outfit: { type: 'uniform', main: '#3d5a9a', sub: '#ffffff', trim: '#e0b040', skirt: '#2f467a', skirtLen: 0.24, skirtTrim: '#e0b040' }, legs: { pants: '#2f2a3a', boots: '#4a3a3a' } }),
-  garrd: () => ({ body: BODY.burly, hair: { style: 'bald', color: '#6a4030' }, beard: '#8a5a3a', eyeStyle: 'stern', eyes: '#5a3a2a', skin: '#e8b998', headwear: 'bandana', headwearColor: '#c0453a', outfit: { type: 'apron', main: '#6e8a9a', sub: '#7a5232', pocket: true, sleeve: '#e8b998', gloveHand: true, handColor: '#5a3a2a', bracer: '#3d2c22', pouch: false }, legs: { pants: '#3d3a40', boots: '#3a2a22' }, weapon: { type: 'hammer', len: 0.42, rest: -1.62 } }),
+  garrd: () => ({ body: BODY.burly, hair: { style: 'bald', color: '#6a4030' }, beard: '#8a5a3a', eyeStyle: 'stern', eyes: '#5a3a2a', skin: '#f2cdb2', headwear: 'bandana', headwearColor: '#c0453a', outfit: { type: 'apron', main: '#6e8a9a', sub: '#7a5232', pocket: true, sleeve: '#e8b998', gloveHand: true, handColor: '#5a3a2a', bracer: '#3d2c22', pouch: false }, legs: { pants: '#3d3a40', boots: '#3a2a22' }, weapon: { type: 'hammer', len: 0.42, rest: -1.62 } }),
   elna: () => ({ body: BODY.female, female: true, hair: { style: 'long', color: '#c97a3a' }, braid: true, eyes: '#3d9a6a', headwear: 'scarf', headwearColor: '#e7c45a', outfit: { type: 'apron', main: '#8a4f6a', sub: '#f6efe0', skirt: '#8a4f6a', skirtLen: 0.3, skirtTrim: '#f6efe0' }, legs: { pants: '#4a3540', boots: '#5a3f33' }, mouth: 'grin' }),
   rio: () => ({ body: BODY.hero, hair: { style: 'swept', color: '#d2453f' }, eyes: '#c2832a', eyeStyle: 'stern', mouth: 'grin', outfit: { type: 'leather', main: '#4a5a3a', trim: '#d6b25a', scarf: '#e8e2d0', pauldron: '#9aa6b5', strap: '#3a2a20' }, legs: { pants: '#2f2a30', boots: '#4a3428' }, weapon: { type: 'spear', len: 0.9, rest: -1.62, metal: '#d8e2ee', tassel: '#d2453f' }, cape: { color: '#c4473f', len: 0.55, w: 0.12 } }),
   ordo: () => ({ body: BODY.robe, headType: 'hood', hoodColor: '#e9edf5', mask: '#f8f6f0', maskLine: '#d9b24c', outfit: { type: 'robe', main: '#eef0f6', sub: '#1f2440', trim: '#d9b24c', skirtLen: 0.78 }, legs: { pants: '#eef0f6', boots: '#eef0f6' }, cape: { color: '#2a3060', lining: '#d9b24c', len: 1.2, w: 0.2 } }),

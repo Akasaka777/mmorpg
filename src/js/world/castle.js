@@ -3,7 +3,7 @@
 // and by a colonnade of giant columns and arches along the rim. The topmost floor (100) is open to the sky.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { RNG } from '../core/util.js';
+import { RNG, mixHex } from '../core/util.js';
 import { Builder, box, cyl, lathe } from './buildings.js';
 import { toonMat } from '../render/toon.js';
 import * as T from '../render/textures.js';
@@ -20,18 +20,20 @@ export function buildCastle(o) {
   const stoneTex = (rx, ry) => { const t = T.stoneBlocks(theme.stone, 'castle').clone(); t.needsUpdate = true; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rx, ry); return t; };
   // ---------------- the ceiling: the rock underside of the floor above, vaulted by radial ribs, with hanging stone
   const rockT = T.rockTex(theme.cliffDark).clone(); rockT.needsUpdate = true; rockT.wrapS = rockT.wrapT = THREE.RepeatWrapping; rockT.repeat.set(70, 70);
-  const ceil = new THREE.Mesh(new THREE.CircleGeometry(R + 60, 128), new THREE.MeshToonMaterial({ map: rockT, color: 0xb8b0a8 }));
+  // (so far up everything is steeped in the colour of the air, like distant mountains)
+  const air = mixHex(theme.skyTop, theme.skyHorizon, 0.5), haze = (k, side = THREE.FrontSide) => new THREE.MeshToonMaterial({ map: rockT, color: mixHex('#ffffff', air, k), emissive: air, emissiveIntensity: k * 0.72, side });
+  const ceil = new THREE.Mesh(new THREE.CircleGeometry(R + 60, 128), haze(0.62));
   ceil.rotation.x = Math.PI / 2; ceil.position.set(cx, ceilY, cz); group.add(ceil);
-  const edge = new THREE.Mesh(new THREE.CylinderGeometry(R + 60, R + 60, 34, 128, 1, true), new THREE.MeshToonMaterial({ map: rockT, color: 0x9a928a, side: THREE.DoubleSide }));
+  const edge = new THREE.Mesh(new THREE.CylinderGeometry(R + 60, R + 60, 34, 128, 1, true), haze(0.5, THREE.DoubleSide));
   edge.position.set(cx, ceilY + 17, cz); group.add(edge);
-  const ribM = toonMat({ map: stoneTex(1, 60), noCache: true });
+  const ribM = toonMat({ map: stoneTex(1, 60), noCache: true, color: mixHex('#ffffff', air, 0.4), emissive: air, emissiveIntensity: 0.3 });
   const ribs = [];
   for (let i = 0; i < 16; i++) { const a = (i / 16) * Math.PI * 2; const g = box(7, 5, R + 50, 6); g.translate(0, -2.5, (R + 50) / 2); g.rotateY(a); ribs.push(g); }
   for (const rr of [R * 0.35, R * 0.68, R - 6]) { const g = new THREE.TorusGeometry(rr, 3, 6, 160); g.rotateX(Math.PI / 2); g.translate(0, -3, 0); ribs.push(g.toNonIndexed()); }
   { const m = new THREE.Mesh(mergeGeometries(ribs.map((g) => (g.index ? g.toNonIndexed() : g))), ribM); m.position.set(cx, ceilY, cz); group.add(m); }
   const drips = [];
   for (let i = 0; i < 160; i++) { const a = rng.range(0, Math.PI * 2), rr = Math.sqrt(rng.next()) * (R - 20); const h = rng.range(8, 42), r0 = h * rng.range(0.16, 0.3); const g = new THREE.ConeGeometry(r0, h, 6); g.rotateX(Math.PI); g.translate(cx + Math.cos(a) * rr, ceilY - h / 2, cz + Math.sin(a) * rr); drips.push(g.toNonIndexed()); }
-  { const m = new THREE.Mesh(mergeGeometries(drips), new THREE.MeshToonMaterial({ map: rockT, color: 0xa8a098 })); group.add(m); }
+  { const m = new THREE.Mesh(mergeGeometries(drips), haze(0.46)); group.add(m); }
   // ---------------- colossal pillars standing in the wild
   const B = new Builder(theme, rng); const pg = new THREE.Group();
   const pM = toonMat({ map: stoneTex(14, 40), noCache: true }), capM = toonMat({ map: stoneTex(10, 3), noCache: true }), goldM = toonMat({ color: 0xc9a24a });

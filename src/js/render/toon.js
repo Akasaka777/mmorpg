@@ -1,25 +1,26 @@
 // Toon (cel) materials and inverted-hull outlines shared by all 3D environment meshes.
 import * as THREE from 'three';
+import { inkOf, meanOf } from './cel.js';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 
 let gradient = null;
 export function gradientMap() {
   if (gradient) return gradient;
-  // three bands -> restrained shading; their borders are a hair soft (v0.7), so they do not turn into stairs
-  const N = 96, data = new Uint8Array(N * 4), step = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
-  for (let i = 0; i < N; i++) { const x = (i + 0.5) / N, v = Math.round(150 + 55 * step(0.322, 0.345, x) + 50 * step(0.655, 0.678, x)); data.set([v, v, v, 255], i * 4); }
+  // (the tones themselves are worked out in cel.js; the map only switches the toon branch on)
+  const N = 4, data = new Uint8Array(N * 4).fill(255);
   gradient = new THREE.DataTexture(data, N, 1, THREE.RGBAFormat);
   gradient.minFilter = THREE.LinearFilter; gradient.magFilter = THREE.LinearFilter;
   gradient.needsUpdate = true;
   return gradient;
 }
 
-const matCache = new Map();
+const matCache = new Map(), NIGHT = new THREE.Color(0x635c80);
 export function toonMat(opts = {}) {
   const key = JSON.stringify({ c: opts.color, m: opts.map && opts.map.uuid, v: !!opts.vertexColors, e: opts.emissive, t: opts.transparent, s: opts.side });
   if (!opts.noCache && matCache.has(key)) return matCache.get(key);
+  const c = new THREE.Color(opts.color !== undefined ? opts.color : 0xffffff), l = 0.3 * c.r + 0.6 * c.g + 0.1 * c.b; if (!opts.map && l < 0.05) c.lerp(NIGHT, 0.5 * (1 - l / 0.05)); // iron and dark openings are a deep slate, never black
   const m = new THREE.MeshToonMaterial({
-    color: opts.color !== undefined ? opts.color : 0xffffff,
+    color: c,
     map: opts.map || null,
     gradientMap: gradientMap(),
     vertexColors: !!opts.vertexColors,
@@ -54,7 +55,7 @@ export function outlineMat(color = 0x2a1f2b, thickness = 0.035) {
         vec3 wn = normalize(mat3(m) * normal);
         vec4 vp0 = viewMatrix * wp;
         float d = -vp0.z;
-        float t = thickness * clamp(d * 0.045, 1.0, 3.2);
+        float t = thickness * 0.5 * clamp(d * 0.04, 1.0, 2.2);
         wp.xyz += wn * t;
         vec4 mvPosition = viewMatrix * wp;
         gl_Position = projectionMatrix * mvPosition;
@@ -88,8 +89,10 @@ export function hullGeometry(geo) {
   return merged;
 }
 
+// the ink for a material: a deep shade of its own colour (tint: what instances are multiplied with)
+export function inkFor(m, tint) { m = Array.isArray(m) ? m[0] : m; const c = tint ? new THREE.Color(tint) : m.color || { r: 1, g: 1, b: 1 }, t = meanOf(m.map), i = inkOf(c.r * t[0], c.g * t[1], c.b * t[2]); return new THREE.Color(...i).getHex(); }
 // attach an outline hull as a child (works for Mesh and InstancedMesh)
-export function addOutline(mesh, thickness = 0.035, color = 0x2a1f2b) {
+export function addOutline(mesh, thickness = 0.035, color = inkFor(mesh.material)) {
   const hg = hullGeometry(mesh.geometry);
   let o;
   if (mesh.isInstancedMesh) {

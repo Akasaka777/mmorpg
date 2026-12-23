@@ -41,7 +41,7 @@ export function buildLair(o) {
   const gap = Math.asin((GATE_HALF + 1.4) / (R + 1)); // the cliffs stop this far (an angle) either side of the gate
   const a0 = ga + gap, a1 = ga + Math.PI * 2 - gap;
   // ---- the cliffs: one ring of rock with a rough top, open at the gate (its two ends capped)
-  const tex = T.rockTex(theme.cliff).clone(); tex.needsUpdate = true; tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  const tex = T.cliffTex(theme.cliff).clone(); tex.needsUpdate = true; tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
   const rockM = toonMat({ map: tex, noCache: true }), capM = toonMat({ map: tex, noCache: true, side: THREE.DoubleSide });
   const seg = 180, rows = PROF.length, pos = [], uv = [], idx = [], ends = [[], []];
   for (let i = 0; i <= seg; i++) {
@@ -50,7 +50,7 @@ export function buildLair(o) {
     for (let k = 0; k < rows; k++) {
       const [dr, fy] = PROF[k], inner = k > 0 && k < rows - 1, j = inner ? nz.noise(a * 13.3 + k * 0.71, k * 1.93 + 0.4) : 0;
       const [x, z] = at(a, R + dr + j * 1.1), gy = H(x, z), y = fy < 0 ? gy - 2.4 : gy + fy * hA + j * 0.8;
-      pos.push(x, y, z); uv.push(a * (R + 4) / 7, y / 7);
+      pos.push(x, y, z); uv.push(a * (R + 4) / 13, y / 13);
       if (i === 0) ends[0].push([x, y, z]); if (i === seg) ends[1].push([x, y, z]);
     }
   }
@@ -61,7 +61,7 @@ export function buildLair(o) {
     const m = ring.reduce((s, p) => [s[0] + p[0] / ring.length, s[1] + p[1] / ring.length, s[2] + p[2] / ring.length], [0, 0, 0]);
     const cp = []; for (let k = 0; k < ring.length - 1; k++) cp.push(...m, ...ring[k], ...ring[k + 1]);
     cp.push(...m, ...ring[ring.length - 1], ...ring[0]);
-    const cg = new THREE.BufferGeometry(); cg.setAttribute('position', new THREE.Float32BufferAttribute(cp, 3)); { const cu = []; for (let q = 0; q < cp.length; q += 3) cu.push((cp[q] + cp[q + 2]) / 7, cp[q + 1] / 7); cg.setAttribute('uv', new THREE.Float32BufferAttribute(cu, 2)); } cg.computeVertexNormals();
+    const cg = new THREE.BufferGeometry(); cg.setAttribute('position', new THREE.Float32BufferAttribute(cp, 3)); { const cu = []; for (let q = 0; q < cp.length; q += 3) cu.push((cp[q] + cp[q + 2]) / 13, cp[q + 1] / 13); cg.setAttribute('uv', new THREE.Float32BufferAttribute(cu, 2)); } cg.computeVertexNormals();
     B.piece(g, cg, capM, 0, 0, 0, 0, { ot: 0.06 });
   }
   // nobody climbs the cliffs, from inside or out (actors, the camera): a ring of boxes over the rock, up to where its outer

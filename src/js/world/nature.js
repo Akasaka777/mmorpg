@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Noise2D, RNG, clamp, smoothstep, lerp } from '../core/util.js';
-import { toonMat, addOutline } from '../render/toon.js';
+import { toonMat, addOutline, inkFor } from '../render/toon.js';
 import { groundDetail, rockTex, barkTex, grassTuft, flowerTex, leafTex, sprayTex } from '../render/textures.js';
 import { treeKit, rockKit, swayMat, NearTrees } from './flora.js';
 
@@ -68,7 +68,7 @@ export class Terrain {
     tmp.copy(c.g0).lerp(c.g1, k1).lerp(c.g2, k2 * 0.6);
     if (o.rockSlope && ny < 0.9) { const kk = smoothstep(0.9, 0.74, ny); if (kk > 0) tmp.lerp(c.cl, kk * 0.85); } // steep hillsides show bare rock
     if (pd < o.pathW + 4) { const wob = nzs.noise(x * 0.15, z * 0.15) * 1.6; const kk = 1 - smoothstep(o.pathW - 1 + wob, o.pathW + 1.2 + wob, pd); if (kk > 0) tmp.lerp(c.pc, kk * 0.92); }
-    if (o.cityK) { const kk = o.cityK(x, z); if (kk > 0) tmp.lerp(o.cityCol, kk * (0.55 + k1 * 0.15)); }
+    if (o.cityK) { const kk = o.cityK(x, z); if (kk > 0) tmp.lerp(o.cityCol, kk * (0.68 + k1 * 0.16)); }
     (o.paint || []).forEach((pz, i) => { const d = Math.hypot(x - pz.x, z - pz.z); const kk = 1 - smoothstep(pz.r, pz.r + 3, d); if (kk > 0) tmp.lerp(c.paint[i], kk); });
     const e = this.edge(x, z);
     if (e > -1) { const kk = smoothstep(-1, 3, e); tmp.lerp(c.cl, kk); if (y < -6) tmp.lerp(c.cd, smoothstep(-6, -30, y)); }
@@ -146,6 +146,8 @@ export function islandUnderside(R, theme, seed, cx = 0, cz = 0) {
 }
 
 // ---------------------------------------------------------------- scatter helpers
+// tufts take the light of the ground they stand on, whichever way their cards face
+function tuftMat(map) { const m = toonMat({ map, alphaTest: 0.5, side: THREE.DoubleSide, noCache: true }); m.onBeforeCompile = (s) => { s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>', 'vec3 normal = normalize( ( viewMatrix * vec4( 0.0, 1.0, 0.0, 0.0 ) ).xyz );\nvec3 nonPerturbedNormal = normal;'); }; m.customProgramCacheKey = () => 'tuft'; m.alphaToCoverage = true; return m; }
 export class Scatter {
   constructor(group, theme) { this.group = group; this.theme = theme; this.trees = []; this.rocks = []; this.grass = []; this.flowers = []; }
   tree(x, y, z, s = 1, rot = 0, col = null) { this.trees.push({ x, y, z, s, rot, col }); }
@@ -160,9 +162,9 @@ export class Scatter {
     const quadGeo = () => { const a = new THREE.PlaneGeometry(1, 1); a.translate(0, 0.5, 0); const b = a.clone(); b.rotateY(Math.PI / 2); const geo = mergeGeometries([a.toNonIndexed(), b.toNonIndexed()]); return geo; };
     const M = {
       trunk: toonMat({ color: 0xffffff, map: barkTex(th.trunk) }), canopy: kit.canopy ? toonMat({ color: 0xffffff, map: leafTex(th.tree), vertexColors: true, noCache: true }) : null, rock: toonMat({ color: 0xffffff, map: rt, vertexColors: true }),
-      cards: kit.near.cards ? swayMat(toonMat({ color: 0xffffff, map: sprayTex(th.tree), alphaTest: 0.42, vertexColors: true, noCache: true }), 0.022, 'leaf') : null, extra: toonMat({ color: 0xffffff, vertexColors: true, side: THREE.DoubleSide, noCache: true }), snow: toonMat({ color: 0xffffff, vertexColors: true }),
-      quad: quadGeo(), grass: new THREE.MeshLambertMaterial({ map: grassTuft(th.grass), alphaTest: 0.5, side: THREE.DoubleSide, color: 0xffffff }),
-      flower: new THREE.MeshLambertMaterial({ map: flowerTex(th.flowers), alphaTest: 0.5, side: THREE.DoubleSide }),
+      cards: kit.near.cards ? swayMat(toonMat({ color: 0xffffff, map: sprayTex(th.tree), alphaTest: 0.42, vertexColors: true, noCache: true }), 0.022, 'leaf', true) : null, extra: toonMat({ color: 0xffffff, vertexColors: true, side: THREE.DoubleSide, noCache: true }), snow: toonMat({ color: 0xffffff, vertexColors: true }),
+      quad: quadGeo(), grass: tuftMat(grassTuft(th.grass)),
+      flower: tuftMat(flowerTex(th.flowers)),
     };
     this.sets = []; const nearT = () => { if (this.trees.length && o.near) { const g = new THREE.Group(); this.near = new NearTrees(g, th, kit, M, { sets: this.sets, radius: o.near, max: o.nearMax || 120 }); this.group.add(g); } };
     if (!o.tile) { this._buildSet(this.group, this.trees, this.rocks, this.grass, this.flowers, kit, M); nearT(); return []; }
@@ -192,8 +194,8 @@ export class Scatter {
         e.set(0, t.rot, 0); q.setFromEuler(e); sc.setScalar(t.s); v.set(t.x, t.y - 0.1, t.z); m4.compose(v, q, sc);
         tm.setMatrixAt(i, m4); if (cm) { cm.setMatrixAt(i, m4); c.set(t.col || th.leaves[Math.abs((t.x * 7 + t.z * 13) | 0) % th.leaves.length]); cm.setColorAt(i, c); }
       });
-      tm.castShadow = true; tm.receiveShadow = true; g.add(tm); g.add(addOutline(tm, 0.035));
-      if (cm) { cm.castShadow = true; cm.receiveShadow = true; g.add(cm); g.add(addOutline(cm, 0.05)); }
+      tm.castShadow = true; tm.receiveShadow = true; g.add(tm); g.add(addOutline(tm, 0.03));
+      if (cm) { cm.castShadow = true; cm.receiveShadow = true; g.add(cm); g.add(addOutline(cm, 0.036, inkFor(M.canopy, th.leaves[0]))); }
       const set = { trees, meshes: cm ? [tm, cm] : [tm] }; if (kit.snow) { const sm = new THREE.InstancedMesh(kit.snow, M.snow, trees.length); sm.instanceMatrix.copy(tm.instanceMatrix); sm.receiveShadow = true; g.add(sm); set.meshes.push(sm); } this.sets.push(set);
     }
     if (rocks.length) {

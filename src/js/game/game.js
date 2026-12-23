@@ -24,7 +24,7 @@ import { chroniclePages } from '../data/lore.js';
 import { styleOf } from '../world/styles.js';
 import { windU } from '../world/flora.js';
 import { getType } from '../data/cast.js';
-import { RNG, rand, pick, clamp, lerp, damp, wrapAngle } from '../core/util.js';
+import { RNG, rand, pick, clamp, lerp, damp, wrapAngle, mixHex } from '../core/util.js';
 import { bus } from '../core/events.js';
 import { Companion } from './companion.js';
 import { COMPANION_BY_ID, NPC_GUILD_BY_ID, APPLICANT_NAMES, APPLICANT_LINES, GUILD_MAX_MEMBERS, defaultGuildSettings, guildBonus } from '../data/party.js';
@@ -509,7 +509,7 @@ export class Game {
       const base = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.6, 0.75), wood); base.position.y = 0.3; g.add(base);
       const lid = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.28, 0.8), gold); lid.position.y = 0.72; g.add(lid);
       const lock = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.22, 0.05), gold); lock.position.set(0, 0.5, 0.4); g.add(lock);
-      for (const m of [base, lid]) { const o = new THREE.Mesh(m.geometry, new THREE.MeshBasicMaterial({ color: 0x2a1f2b, side: THREE.BackSide })); o.scale.setScalar(1.06); m.add(o); }
+      for (const m of [base, lid]) { const o = new THREE.Mesh(m.geometry, new THREE.MeshBasicMaterial({ color: m === lid ? 0x8a5a1c : 0x54281e, side: THREE.BackSide })); o.scale.setScalar(1.06); m.add(o); }
       const y = this.area.heightAt(s[0], s[1], s[2]); g.position.set(s[0], y, s[1]); g.rotation.y = rand(0, 6);
       this.world.add(g);
       this.chests.push({ key, pos: [s[0], s[1]], y, mesh: g, lid, opened: false });
@@ -1100,7 +1100,7 @@ export class Game {
     const inT = lab.update(p.x, p.z, p.y);
     if (inT !== this.inTower) this.onTowerEnter(inT);
     const want = inT ? 1 : 0, prev = this.towerMix; this.towerMix = Math.abs(prev - want) < 0.01 ? want : damp(prev, want, 2.5, dt);
-    if (this.towerMix !== prev) { const D = this.theme.dungeon; this.R.applyTheme(this.towerMix > 0 ? blendTheme(this.theme, { skyTop: D.fog, skyHorizon: D.fog, skyBottom: D.fog, fog: D.fog, fogNear: 16, fogFar: 95, hemiSky: D.ambient, hemiGround: '#20202a', hemiInt: 1.45, sunLight: D.light, sunInt: 0.6 }, this.towerMix) : this.theme); }
+    if (this.towerMix !== prev) { const D = this.theme.dungeon, air = mixHex(D.fog, D.ambient, 0.42); this.R.applyTheme(this.towerMix > 0 ? blendTheme(this.theme, { skyTop: air, skyHorizon: air, skyBottom: air, fog: air, fogNear: 18, fogFar: 105, hemiSky: mixHex(D.ambient, '#dfe6ff', 0.5), hemiGround: mixHex(D.ambient, '#4a4470', 0.5), hemiInt: 1.75, sunLight: mixHex(D.light, '#ffffff', 0.3), sunInt: 1.2 }, this.towerMix) : this.theme); }
     lab.light.intensity = damp(lab.light.intensity, inT ? 7 : 0, 3, dt);
     this.inArena = false;
     if (inT) {

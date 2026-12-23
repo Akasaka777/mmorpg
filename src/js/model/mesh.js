@@ -2,6 +2,7 @@
 // indices, contact shade per point), joined once at the end. A townsperson has some 200 parts and 35,000 triangles, and a town
 // builds twenty of them while it loads, so nothing in here goes through strings or per-vertex objects.
 import * as THREE from 'three';
+import { inkOf } from '../render/cel.js';
 
 // joins equal rows of whole numbers (w per row): returns the row's number among the different ones, and how many there are
 function distinct(Q, w, n) {
@@ -58,13 +59,13 @@ export function simplify(p, hull, big = 1, coarse = false) { // coarse: the thir
 // all parts [mesh, part description] in one skinned geometry; every point belongs wholly to its part's bone
 export function join(list, outline) {
   list = list.filter((l) => l[0]); if (!list.length) return null; let nv = 0, ni = 0; for (const [m] of list) { nv += m.P.length / 3; ni += m.I.length; }
-  const pos = new Float32Array(nv * 3), nor = new Int16Array(nv * 4), si = new Uint8Array(nv * 4), sw = new Uint8Array(nv * 4), idx = nv > 65535 ? new Uint32Array(ni) : new Uint16Array(ni), col = outline ? null : new Uint16Array(nv * 4), mat = outline ? null : new Uint8Array(nv), ex = new Float32Array(nv); let v = 0, i = 0;
+  const pos = new Float32Array(nv * 3), nor = new Int16Array(nv * 4), si = new Uint8Array(nv * 4), sw = new Uint8Array(nv * 4), idx = nv > 65535 ? new Uint32Array(ni) : new Uint16Array(ni), col = outline ? null : new Uint16Array(nv * 4), ink = outline ? new Uint16Array(nv * 4) : null, mat = outline ? null : new Uint8Array(nv), ex = new Float32Array(nv); let v = 0, i = 0;
   for (const [m, p] of list) {
-    const n = m.P.length / 3; pos.set(m.P, v * 3); for (let k = 0; k < n; k++) for (let c = 0; c < 3; c++) nor[(v + k) * 4 + c] = Math.round(m.N[k * 3 + c] * 32767); for (let k = 0; k < m.I.length; k++) idx[i + k] = m.I[k] + v;
-    for (let k = 0; k < n; k++) { const j = v + k; si[j * 4] = p.bone; sw[j * 4] = 255; ex[j] = outline ? p.ot : p.glow; if (!outline) { const a = m.K ? m.K[k] : 0; mat[j] = p.mat; col[j * 4] = Math.min(1, p.rgb[0] * (1 - 0.46 * a)) * 65535; col[j * 4 + 1] = Math.min(1, p.rgb[1] * (1 - 0.48 * a)) * 65535; col[j * 4 + 2] = Math.min(1, p.rgb[2] * (1 - 0.38 * a)) * 65535; col[j * 4 + 3] = 65535; } }
+    const n = m.P.length / 3, q = outline ? inkOf(...p.rgb) : null; pos.set(m.P, v * 3); for (let k = 0; k < n; k++) for (let c = 0; c < 3; c++) nor[(v + k) * 4 + c] = Math.round(m.N[k * 3 + c] * 32767); for (let k = 0; k < m.I.length; k++) idx[i + k] = m.I[k] + v;
+    for (let k = 0; k < n; k++) { const j = v + k; si[j * 4] = p.bone; sw[j * 4] = 255; ex[j] = outline ? p.ot : p.glow; if (outline) { ink[j * 4] = q[0] * 65535; ink[j * 4 + 1] = q[1] * 65535; ink[j * 4 + 2] = q[2] * 65535; } else { const a = m.K ? m.K[k] : 0; mat[j] = p.mat; col[j * 4] = Math.min(1, p.rgb[0] * (1 - 0.46 * a)) * 65535; col[j * 4 + 1] = Math.min(1, p.rgb[1] * (1 - 0.48 * a)) * 65535; col[j * 4 + 2] = Math.min(1, p.rgb[2] * (1 - 0.38 * a)) * 65535; col[j * 4 + 3] = 65535; } }
     v += n; i += m.I.length;
   }
   const g = new THREE.BufferGeometry(), B = THREE.BufferAttribute; g.setIndex(new B(idx, 1)); g.setAttribute('position', new B(pos, 3)); g.setAttribute('normal', new B(nor, 4, true)); g.setAttribute('skinIndex', new B(si, 4)); g.setAttribute('skinWeight', new B(sw, 4, true));
-  if (outline) g.setAttribute('aThick', new B(ex, 1)); else { g.setAttribute('color', new B(col, 4, true)); g.setAttribute('aMat', new B(mat, 1)); g.setAttribute('aGlow', new B(ex, 1)); }
+  if (outline) { g.setAttribute('aThick', new B(ex, 1)); g.setAttribute('aInk', new B(ink, 4, true)); } else { g.setAttribute('color', new B(col, 4, true)); g.setAttribute('aMat', new B(mat, 1)); g.setAttribute('aGlow', new B(ex, 1)); }
   return g;
 }

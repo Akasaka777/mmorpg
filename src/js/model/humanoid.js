@@ -8,7 +8,7 @@ import { buildWeapon } from './weapons3d.js';
 import { buildSheath, sheathKind } from './sheath.js';
 import { shadeOf, lightOf, mixHex } from '../core/util.js';
 
-const SKIN = '#f6d6bf', PI = Math.PI, H = Math.PI / 2;
+const SKIN = '#ffe6d6', PI = Math.PI, H = Math.PI / 2;
 const dim = (c, k) => mixHex(c, '#2a2230', k * 1.15); // darker metal, without the warm hue shift of shadeOf
 const M = { m: 'metal', ot: 0.75 }, MF = { m: 'metal', fine: true }, LF = { m: 'leather', fine: true }, CF = { m: 'cloth', fine: true };
 const stud = (r = 0.0055) => new THREE.OctahedronGeometry(r, 1);
@@ -41,7 +41,7 @@ export function buildHumanoid(name, sp) {
   const hs = b.head || 1, T = b.torso;
   const HJ = 0.03; // hip joints sit a little below the pelvis centre; the rest pose puts the ankle at FH so standing legs are straight
   const L1 = b.thigh, FH = 0.06, L2 = b.shin - FH - HJ; const hipY = L1 + L2 + FH + HJ;
-  const skin = sp.skin || SKIN; const legs = sp.legs || { pants: '#3b3346', boots: '#5a3f33' };
+  const skin = sp.skin || SKIN; const legs = sp.legs || { pants: '#4c4462', boots: '#7a5644' };
   const eq = sp.equip || {};
   const W = (o.bulk || 1);
   const sleeve = o.sleeve || o.main, glove = (eq.hands && eq.hands.color) || o.handColor || skin;
@@ -454,7 +454,7 @@ function buildHead(B, sp, hc, hr, hs) {
   const W1 = headWarp(hr);
   add(at(warp(sphere(hr, 30, 22), W1), 0, hc, 0.005), skin, { m: 'skin' });
   // face (texture shell) and ears
-  const tex = faceTexture({ skin, eyes: sp.eyes, female: sp.female, style: sp.eyeStyle, mouth: sp.mouth, brow: sp.hair ? shadeOf(sp.hair.color, 0.25) : '#3a3040', stubble: !!sp.beard || undefined });
+  const tex = faceTexture({ skin, eyes: sp.eyes, female: sp.female, style: sp.eyeStyle, mouth: sp.mouth, brow: sp.hair ? mixHex(sp.hair.color, '#5a3448', 0.5) : '#5a4458', stubble: !!sp.beard || undefined });
   B.attach('head', () => makeFaceMesh(tex, hr * 1.007, [0, hc, 0.005], { warp: W1 }));
   for (const s of [-1, 1]) {
     add(at(warp(ellipsoid(hr * 0.1, hr * 0.235, hr * 0.15, 12, 10), (x, y, z) => [x, y, z * (y < 0 ? 1 + y / hr * 1.6 : 1)]), s * hr * 0.975, hc - hr * 0.06, -hr * 0.06, 0, s * 0.3, s * -0.12), skin, { m: 'skin', ot: 0.75 });
@@ -514,7 +514,7 @@ function scalp(r, line, o = {}) {
 
 // v0.7: hair in locks. Every lock follows the skull from its root to its tip and is turned to lie flat on the head
 function buildHair(B, sp, hc, hr, hs, cap) {
-  const hcol = sp.hair.color, st = sp.hair.style, dark = shadeOf(hcol, 0.1), light = lightOf(hcol, 0.07), rr = hr * 1.075, C = V(0, hc + 0.006, -0.002), Hm = { m: 'hair', ot: 0.6 };
+  const hcol = sp.hair.color, st = sp.hair.style, dark = mixHex(hcol, shadeOf(hcol, 0.1), 0.6), light = lightOf(hcol, 0.05), rr = hr * 1.075, C = V(0, hc + 0.006, -0.002), Hm = { m: 'hair', ot: 0.6 };
   const shade = (i) => [hcol, dark, hcol, light][((i % 4) + 4) % 4], cen = () => C;
   const P = (a, e, r) => V(C.x + Math.sin(a) * Math.cos(e) * r * rr, C.y + Math.sin(e) * r * rr, C.z + Math.cos(a) * Math.cos(e) * r * rr);
   // a lock over the skull from (a0, e0) to (a1, e1); r = its height over the scalp at the root, the middle and the tip

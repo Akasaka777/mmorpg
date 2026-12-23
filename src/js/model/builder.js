@@ -77,14 +77,14 @@ let outlineMaterial = null;
 export function skinnedOutlineMat() {
   if (outlineMaterial) return outlineMaterial;
   outlineMaterial = new THREE.ShaderMaterial({
-    uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { color: { value: new THREE.Color(0x231a24) }, thickness: { value: 0.0122 } }]),
+    uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { color: { value: new THREE.Color(0x231a24) }, thickness: { value: 0.0104 } }]),
     vertexShader: /* glsl */`
-      uniform float thickness; attribute float aThick;
+      uniform float thickness; attribute float aThick; attribute vec3 aInk; varying vec3 vInk;
       #include <common>
       #include <skinning_pars_vertex>
       #include <fog_pars_vertex>
       void main() {
-        vec3 objectNormal = normal;
+        vec3 objectNormal = normal; vInk = aInk;
         #include <skinbase_vertex>
         #include <skinnormal_vertex>
         vec3 transformed = position;
@@ -98,10 +98,10 @@ export function skinnedOutlineMat() {
         #include <fog_vertex>
       }`,
     fragmentShader: /* glsl */`
-      uniform vec3 color;
+      varying vec3 vInk;
       #include <common>
       #include <fog_pars_fragment>
-      void main() { gl_FragColor = vec4(color, 1.0);
+      void main() { gl_FragColor = vec4(vInk, 1.0);
         #include <colorspace_fragment>
         #include <fog_fragment>
       }`,
@@ -125,46 +125,31 @@ const BODY_SURFACE = /* glsl */`
       vec2 agUv(vec3 p, vec3 n){ vec3 a = abs(n); return a.y > 0.75 ? p.xz : a.x > a.z ? p.zy : p.xy; }
       // overlapping rows (scales, feathers): x = shade across the plate, y = its dark lower edge
       vec2 agRows(vec2 u){ float r = floor(u.y); u.x += 0.5 * mod(r, 2.0); vec2 f = vec2(fract(u.x) - 0.5, fract(u.y)); float d = length(vec2(f.x, max(0.0, f.y - 0.42) * 1.15)); float e = f.y > 0.42 ? smoothstep(0.38, 0.5, d) : 0.35 * smoothstep(0.42, 0.5, abs(f.x)); return vec2(f.y, e); }
+      // v0.8: broad, soft brush work instead of threads and scratches: a few large shapes per surface, the rest left clean
       float agSurface(int m, vec3 p, vec3 n, float w){
-        if (m == 2) { // cloth: soft folds and a twill weave
-          float f = agN(vec3(p.x * 17.0, p.y * 6.5 + p.x * 5.0, p.z * 17.0)); vec2 u = agUv(p, n);
-          float k = 1.0 - 0.13 * smoothstep(0.52, 0.6, f) + 0.05 * smoothstep(0.34, 0.26, f);
-          return k + 0.11 * agSee(0.006, w) * (sin((u.x + u.y) * 1050.0) * 0.6 + sin((u.x - u.y) * 1050.0) * 0.25);
+        if (m == 2) { // cloth: long soft folds
+          float f = agN(vec3(p.x * 13.0, p.y * 4.2 + p.x * 4.0, p.z * 13.0)); return 1.0 - 0.1 * smoothstep(0.54, 0.66, f) + 0.05 * smoothstep(0.36, 0.24, f);
         }
-        if (m == 3) { // leather: mottled, with fine creases
-          float a = agN(p * 38.0), c = agN(vec3(p.x * 150.0, p.y * 60.0, p.z * 150.0));
-          return 1.0 - 0.16 * smoothstep(0.5, 0.62, a) + 0.09 * smoothstep(0.32, 0.2, a) - 0.13 * agSee(0.012, w) * smoothstep(0.6, 0.72, c);
+        if (m == 3) { float a = agN(p * vec3(20.0, 12.0, 20.0)); return 1.0 - 0.1 * smoothstep(0.52, 0.66, a) + 0.07 * smoothstep(0.34, 0.2, a); } // leather: worn patches
+        if (m == 4) { float a = agN(p * vec3(14.0, 5.0, 14.0)); return 1.0 - 0.05 * smoothstep(0.54, 0.7, a); } // metal: nearly clean, the reflections do the work
+        if (m == 5) { // hair: broad locks
+          float a = agN(vec3(p.x * 46.0, p.y * 4.0, p.z * 46.0)), c = agN(vec3(p.x * 120.0, p.y * 5.0, p.z * 120.0));
+          return 1.0 - 0.13 * smoothstep(0.52, 0.64, a) + 0.08 * smoothstep(0.34, 0.22, a) - 0.05 * agSee(0.012, w) * smoothstep(0.58, 0.7, c);
         }
-        if (m == 4) { // metal: hammer marks and long scratches
-          float a = agN(p * 30.0), c = agN(vec3(p.x * 260.0, p.y * 14.0, p.z * 260.0));
-          return 1.0 - 0.07 * smoothstep(0.55, 0.66, a) + 0.11 * agSee(0.01, w) * smoothstep(0.74, 0.8, c) - 0.09 * agSee(0.01, w) * smoothstep(0.24, 0.18, c);
-        }
-        if (m == 5) { // hair: strands
-          float a = agN(vec3(p.x * 85.0, p.y * 7.0, p.z * 85.0)), c = agN(vec3(p.x * 210.0, p.y * 9.0, p.z * 210.0));
-          return 1.0 - 0.2 * smoothstep(0.54, 0.62, a) + 0.1 * smoothstep(0.32, 0.24, a) - 0.12 * agSee(0.008, w) * smoothstep(0.58, 0.68, c);
-        }
-        if (m == 6) { // fur: tufts lying back along the body
-          vec3 q = vec3(p.x * 34.0, p.y * 21.0 + p.z * 9.0, p.z * 15.0); float a = agN(q), c = agN(q * 2.7 + 7.0);
-          return 1.0 - 0.085 * smoothstep(0.52, 0.62, a) + 0.06 * smoothstep(0.36, 0.28, a) - 0.1 * agSee(0.02, w) * smoothstep(0.58, 0.66, c);
+        if (m == 6) { // fur: large tufts lying back along the body
+          vec3 q = vec3(p.x * 22.0, p.y * 14.0 + p.z * 7.0, p.z * 9.0); float a = agN(q); return 1.0 - 0.08 * smoothstep(0.52, 0.62, a) + 0.06 * smoothstep(0.36, 0.26, a);
         }
         if (m == 7) { // scales
-          vec2 r = agRows(agUv(p, n) * vec2(24.0, 27.0)); float a = agN(p * 9.0);
-          return 1.0 + (0.1 * r.x - 0.05 - 0.3 * r.y) * agSee(0.04, w) - 0.1 * smoothstep(0.52, 0.62, a);
+          vec2 r = agRows(agUv(p, n) * vec2(15.0, 17.0)); float a = agN(p * 7.0);
+          return 1.0 + (0.12 * r.x - 0.05 - 0.17 * r.y) * agSee(0.06, w) - 0.07 * smoothstep(0.52, 0.66, a);
         }
-        if (m == 8) { // rock: strata, speckles and cracks
-          float a = agN(p * 7.0), b = agN(p * 26.0), c = agN(p * vec3(11.0, 15.0, 11.0) + 3.0);
-          return 1.0 - 0.12 * smoothstep(0.52, 0.6, a) - 0.1 * smoothstep(0.6, 0.7, b) + 0.1 * smoothstep(0.3, 0.2, b) - 0.34 * (1.0 - smoothstep(0.012, 0.03, abs(c - 0.5)));
+        if (m == 8) { // rock: broad chiselled planes
+          float a = agN(p * vec3(6.0, 8.0, 6.0)), b = agN(p * 15.0 + 5.0); return 1.0 - 0.15 * smoothstep(0.52, 0.58, a) + 0.1 * smoothstep(0.36, 0.3, a) - 0.07 * smoothstep(0.62, 0.68, b);
         }
-        if (m == 9) { // wood: grain along the shaft
-          float a = agN(vec3(p.x * 120.0, p.y * 8.0, p.z * 120.0)), c = agN(vec3(p.x * 40.0, p.y * 5.0, p.z * 40.0));
-          return 1.0 - 0.17 * smoothstep(0.56, 0.66, a) + 0.08 * smoothstep(0.36, 0.26, c);
-        }
-        if (m == 10) { float a = agN(vec3(p.x * 60.0, p.y * 22.0, p.z * 60.0)); return 1.0 - 0.12 * smoothstep(0.56, 0.68, a); } // bone, horn
-        if (m == 12) { // feathers
-          vec2 u = agUv(p, n) * vec2(20.0, 15.0), r = agRows(u); return 1.0 + (0.12 * r.x - 0.06 - 0.24 * r.y) * agSee(0.05, w);
-        }
-        if (m == 13) { float a = agN(p * vec3(16.0, 16.0, 16.0)); return 1.0 - 0.22 * (1.0 - smoothstep(0.02, 0.05, abs(a - 0.5))) - 0.08 * smoothstep(0.55, 0.7, agN(p * 5.0)); } // wing membrane: veins
-        if (m == 1) return 1.0 - 0.035 * smoothstep(0.55, 0.68, agN(p * 13.0)); // skin
+        if (m == 9) { float a = agN(vec3(p.x * 60.0, p.y * 4.0, p.z * 60.0)); return 1.0 - 0.12 * smoothstep(0.54, 0.68, a) + 0.07 * smoothstep(0.36, 0.24, a); } // wood: a few long streaks
+        if (m == 10) { float a = agN(vec3(p.x * 34.0, p.y * 12.0, p.z * 34.0)); return 1.0 - 0.08 * smoothstep(0.56, 0.7, a); } // bone, horn
+        if (m == 12) { vec2 u = agUv(p, n) * vec2(15.0, 11.0), r = agRows(u); return 1.0 + (0.13 * r.x - 0.05 - 0.15 * r.y) * agSee(0.07, w); } // feathers
+        if (m == 13) { float a = agN(p * vec3(11.0)); return 1.0 - 0.13 * (1.0 - smoothstep(0.02, 0.07, abs(a - 0.5))) - 0.06 * smoothstep(0.55, 0.7, agN(p * 4.0)); } // wing membrane: veins
         return 1.0;
       }`;
 function makeBodyMaterial() {
@@ -181,9 +166,13 @@ function makeBodyMaterial() {
         if (uFade > 0.0 && agH(floor(gl_FragCoord.xy)) < uFade) discard;
         float dn = uDissolve > 0.0 ? agN(vLocal * 9.0) : 1.0;
         if (uDissolve > 0.0 && dn < uDissolve) discard;
-        int agM = int(vMat + 0.5); float agW = length(fwidth(vLocal));`)
+        int agM = int(vMat + 0.5); float agW = length(fwidth(vLocal));
+        // figures are cut in two clean tones; skin turns to a warm rose in the shade, everything else to a cool one
+        agBand = vec2(-0.03, 0.09); agShade = vec3(0.60, 0.60, 0.79); agTurn = vec3(1.08, 0.94, 0.88);
+        if (agM == 1) { agShade = vec3(0.80, 0.56, 0.56); agTurn = vec3(1.12, 0.9, 0.86); } else if (agM == 5) agShade = vec3(0.62, 0.58, 0.78); else if (agM == 11 || agM == 14) { agBand = vec2(-0.3, 0.5); agShade = vec3(0.5, 0.56, 0.72); }`)
       .replace('#include <color_fragment>', `#include <color_fragment>
-        if (uDetail > 0.0 && agM > 0) diffuseColor.rgb *= agSurface(agM, vLocal, normalize(vRestN), agW);`)
+        if (agM == 2 || agM == 3 || agM == 5) diffuseColor.rgb = pow(diffuseColor.rgb, vec3(0.88)); // (no cloth, leather or hair is black)
+        if (uDetail > 0.0 && agM > 0) { float k = agSurface(agM, vLocal, normalize(vRestN), agW); diffuseColor.rgb *= k > 1.0 ? vec3(k, k, 1.0 + (k - 1.0) * 0.6) : vec3(k * 0.97 + 0.03 * k * k, k * k * 0.35 + k * 0.65, k * 0.8 + 0.2); }`)
       .replace('#include <opaque_fragment>', `
         vec3 agVn = normalize(normal), agV = normalize(vViewPosition);
         if (uDetail > 0.0 && vGlow < 0.05) {
@@ -197,8 +186,8 @@ function makeBodyMaterial() {
             outgoingLight *= 0.8 + 0.2 * smoothstep(-0.2, -0.08, up) + 0.16 * smoothstep(0.3, 0.36, up) - 0.14 * (smoothstep(0.02, 0.05, up) - smoothstep(0.13, 0.17, up));
             outgoingLight += (vec3(0.16) + diffuseColor.rgb * 0.34) * (smoothstep(0.935, 0.95, agSp) + 0.4 * (smoothstep(0.85, 0.865, agSp) - smoothstep(0.89, 0.905, agSp)));
           } else if (agM == 5) { // hair: the ring of light
-            float st = agN(vec3(vLocal.x * 70.0, 1.0, vLocal.z * 70.0)); float ring = 1.0 - smoothstep(0.035, 0.06, abs(agVn.y - 0.52 - (st - 0.5) * 0.24));
-            outgoingLight += (diffuseColor.rgb * 0.5 + vec3(0.07)) * ring;
+            float st = agN(vec3(vLocal.x * 44.0, 1.0, vLocal.z * 44.0)), y = agVn.y - 0.52 - (st - 0.5) * 0.15; float ring = (1.0 - smoothstep(0.05, 0.075, abs(y))) + 0.45 * (1.0 - smoothstep(0.012, 0.03, abs(y + 0.13)));
+            outgoingLight += (diffuseColor.rgb * 0.62 + vec3(0.05, 0.045, 0.06)) * ring;
           } else if (agM == 3 || agM == 10) outgoingLight += (diffuseColor.rgb * 0.22 + vec3(0.03)) * smoothstep(0.9, 0.93, agSp); // worn leather, horn
           else if (agM == 7) outgoingLight += (diffuseColor.rgb * 0.2 + vec3(0.04)) * smoothstep(0.86, 0.9, agSp); // scales
           else if (agM == 11) { // slime: light gathers low inside the jelly, bubbles, and a wet highlight
@@ -214,12 +203,12 @@ function makeBodyMaterial() {
         gl_FragColor.rgb = mix(gl_FragColor.rgb, vColor.rgb * 1.15, vGlow);
         // stepped rim light: a thin bright band along the silhouette, the way cel-shaded art separates a figure from the scene
         float agRim = 1.0 - clamp(dot(agVn, agV), 0.0, 1.0);
-        gl_FragColor.rgb += smoothstep(0.7, 0.76, agRim) * 0.13 * vec3(1.0, 0.96, 0.88) * (1.0 - vGlow);
+        gl_FragColor.rgb += smoothstep(0.68, 0.76, agRim) * (diffuseColor.rgb * 0.42 + vec3(0.035, 0.034, 0.04)) * (1.0 - vGlow);
         gl_FragColor.rgb *= uTint;
         gl_FragColor.rgb = mix(gl_FragColor.rgb, uFlashColor, uFlash);
         if (uDissolve > 0.0 && dn < uDissolve + 0.06) gl_FragColor.rgb = uEdgeColor;`);
   };
-  m.customProgramCacheKey = () => 'ag-body2';
+  m.customProgramCacheKey = () => 'ag-body4';
   m.userData.u = u;
   return m;
 }

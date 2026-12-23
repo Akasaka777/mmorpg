@@ -1,13 +1,14 @@
 // Dialogue portraits and the character-creation preview, rendered from the real 3D models
 // with a small offscreen renderer (same toon materials & outlines as in-game).
 import * as THREE from 'three';
+import { anime } from '../render/cel.js';
 import { Model3D } from '../model/builder.js';
 import { makeAnimator3D } from '../model/anim3d.js';
 let R = null, scene, cam;
 function setup() {
   if (R) return;
   R = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
-  R.outputColorSpace = THREE.SRGBColorSpace; R.setPixelRatio(1);
+  R.outputColorSpace = THREE.SRGBColorSpace; R.setPixelRatio(1); anime(R);
   scene = new THREE.Scene();
   scene.add(new THREE.HemisphereLight(0xeef4ff, 0x9a8a7a, 1.4));
   const d = new THREE.DirectionalLight(0xfff4e0, 2.0); d.position.set(-1.5, 2.5, 3); scene.add(d);
