@@ -11,6 +11,8 @@ import { Builder, box, cyl } from './buildings.js';
 import { STEP_UP } from './collision.js';
 import { toonMat, addOutline } from '../render/toon.js';
 import * as T from '../render/textures.js';
+import { stoneKit, dressWall, sconce, pillar, pedestal, crystalCluster, rubble, wallPiece, WALL_KINDS, lancetAt } from './labdeco.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 export const LAB_R = 46; // outer radius of the tower wall
 const WALL = 2.4, RIN = LAB_R - WALL; // wall thickness, inner radius
@@ -134,10 +136,13 @@ export function buildLabyrinth(o) {
   const outerH = topY - (y0 + BAND), shellTex = tex(T.spireTex(), 36, Math.max(1, Math.round(outerH / 16)));
   const shellM = toonMat({ map: shellTex, noCache: true });
   const bandM = toonMat({ map: tex(T.stoneBlocks('#dfe3ec', 'labband'), 64, 2.4), noCache: true });
-  const crystalM = new THREE.MeshBasicMaterial({ color: D.crystal });
   const flameM = new THREE.SpriteMaterial({ map: flameTex(), color: D.light, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
 
+  const K = stoneKit(theme), deco = new RNG(floor.seed * 5 + 77), rnd = () => deco.next(); // (the looks have their own dice: mazes, monsters and chests stay as they were)
   const group = new THREE.Group(); group.name = 'labyrinth';
+  const paleFlute = toonMat({ map: T.fluteTex('#dfe3ec') }), sigilM = toonMat({ map: T.sigilTex('#c89a4a', '#3a3450'), transparent: true, noCache: true }); sigilM.polygonOffset = true; sigilM.polygonOffsetFactor = -2; sigilM.polygonOffsetUnits = -2; sigilM.depthWrite = false;
+  const inlay = (B, g, x, y, z, r) => { const pl = new THREE.CircleGeometry(r, 48); B.piece(g, pl, sigilM, x, y + 0.025, z, 0, { rx: -Math.PI / 2, outline: false, shadow: false }); }; // a round inlay in the floor
+  const jewelM = (c) => toonMat({ color: c, emissive: c, emissiveIntensity: 0.62 });
   const flames = [], anims = [];
   const sprite = (x, y, z, s = 1.2) => { const sp = new THREE.Sprite(flameM); sp.position.set(x, y, z); sp.scale.setScalar(s); flames.push(sp); return sp; };
 
@@ -161,11 +166,20 @@ export function buildLabyrinth(o) {
   }
   if (o.ceilY) BS.piece(sg, new THREE.CylinderGeometry(LAB_R + 12, LAB_R, 18, 96, 1, true), shellM, 0, topY - 9, 0, 0, { ot: 0.1 });
   else for (let i = 0; i < 40; i++) { const a = (i / 40) * Math.PI * 2; BS.piece(sg, box(3.4, 3.2, WALL, 2), bandM, Math.sin(a) * (LAB_R - WALL / 2), topY + 1.6, Math.cos(a) * (LAB_R - WALL / 2), a); } // floor 100: an open crown
+  // rows of tall windows between the pilasters, storey by storey and on up the shaft
+  { const rows = []; for (let k = 1; k < L; k++) rows.push(base(k) + 5.4); for (let y = base(L) + 9; y < topY - 16; y += 22) rows.push(y);
+    for (const y of rows) for (let i = 0; i < 16; i++) for (const q of [-1, 0, 1]) lancetAt(BS, sg, K, i / 16 * Math.PI * 2 + q * 0.105, LAB_R + 0.02, y, q ? 1.3 : 1.7, q ? 4.2 : 5.6);
+    for (let i = 0; i < 64; i++) { const a = (i + 0.5) / 64 * Math.PI * 2; if (Math.abs(Math.atan2(Math.sin(a), Math.cos(a))) < 0.24) continue; BS.piece(sg, box(1.1, 0.9, 1.0, 2), K.pale, Math.sin(a) * (LAB_R + 0.4), y0 + BAND + 0.1, Math.cos(a) * (LAB_R + 0.4), a, { ot: 0.03 }); } }
   // the gate frame: twin pillars, lintel, gold crest, braziers
   for (const sx of [-1, 1]) { BS.piece(sg, box(2.8, 15, 2.8, 3), bandM, sx * 7.4, y0 + 7.5, 47, 0, { ot: 0.07 }); BS.piece(sg, box(3.4, 0.8, 3.4, 2), goldM, sx * 7.4, y0 + 15.2, 47); }
   BS.piece(sg, box(18.4, 2.6, 3.4, 3), bandM, 0, y0 + 16.6, 47, 0, { ot: 0.07 }); BS.piece(sg, box(19, 0.5, 3.8, 3), goldM, 0, y0 + 18.1, 47);
   BS.piece(sg, new THREE.TorusGeometry(2.4, 0.35, 6, 32), goldM, 0, y0 + 21, 47.2, 0, { ot: 0.04 });
-  BS.piece(sg, new THREE.ConeGeometry(1.2, 2.6, 4), goldM, 0, y0 + 21, 47.2, Math.PI / 4, { rx: 0, ot: 0.04 });
+  { const eye = new THREE.OctahedronGeometry(1.25, 0); eye.scale(0.8, 1.35, 0.5); BS.piece(sg, eye, K.crystal2, 0, y0 + 21, 47.3, 0, { ot: 0.04 }); for (let i = 0; i < 12; i++) { const a = i / 12 * Math.PI * 2, c = new THREE.ConeGeometry(0.26, i % 3 ? 1.3 : 2.1, 4); c.translate(0, 2.8 + (i % 3 ? 0.55 : 0.95), 0); c.rotateZ(-a); BS.piece(sg, c, goldM, 0, y0 + 21, 47.2, 0, { ot: 0.03 }); } }
+  for (const sx of [-1, 1]) { // mouldings, inlays and rings on the twin pillars
+    const px = sx * 7.4; BS.piece(sg, box(3.7, 0.9, 3.7, 2), trimM, px, y0 + 0.75, 47, 0, { ot: 0.05 }); BS.piece(sg, box(3.3, 0.4, 3.3, 2), K.pale, px, y0 + 1.4, 47, 0, { ot: 0.03 }); for (const yy of [5.2, 10.4]) BS.piece(sg, box(3.0, 0.34, 3.0, 2), goldM, px, y0 + yy, 47, 0, { ot: 0.03 }); BS.piece(sg, box(3.1, 0.5, 3.1, 2), K.pale, px, y0 + 14.6, 47, 0, { ot: 0.03 });
+    for (const [yy, hh] of [[3.4, 2.7], [7.8, 4.2], [12.4, 2.9]]) { BS.piece(sg, box(1.6, hh, 0.12, 2), trimM, px, y0 + yy, 48.42, 0, { ot: 0.02 }); const rh = new THREE.OctahedronGeometry(0.5, 0); rh.scale(0.75, 1.5, 0.3); BS.piece(sg, rh, K.crystal, px, y0 + yy, 48.5, 0, { ot: 0.02 }); }
+  }
+  for (let i = -8; i <= 8; i++) BS.piece(sg, box(0.55, 0.5, 0.5, 1), K.pale, i * 1.06, y0 + 15.55, 48.75, 0, { ot: 0.02 }); for (let i = -3; i <= 3; i++) { const o8 = new THREE.CylinderGeometry(0.5, 0.5, 0.2, 8); o8.rotateX(Math.PI / 2); BS.piece(sg, o8, i % 2 ? goldM : K.crystal, i * 2.4, y0 + 16.7, 48.75, 0, { ot: 0.025 }); }
   for (const sx of [-1, 1]) { BS.piece(sg, new THREE.CylinderGeometry(0.9, 0.6, 1.4, 10), trimM, sx * 11, y0 + 0.7 + FLOOR0, 50.5); BS.piece(sg, new THREE.CylinderGeometry(1.2, 0.9, 0.5, 12), ironM, sx * 11, y0 + 1.6 + FLOOR0, 50.5); }
   BS.place(sg, tx, 0, tz, th);
   const shell = BS.batch(); group.add(shell);
@@ -187,6 +201,12 @@ export function buildLabyrinth(o) {
       for (const yy of [h * 0.18, h * 0.5, h * 0.82]) add(box(w - 0.2, 0.32, 0.62, 1), mats.band, -sx * w / 2, yy, 0, { ot: 0.02 });
       add(box(0.36, h, 0.62, 1), mats.band, -sx * (w - 0.18), h / 2, 0, { ot: 0.02 });
       for (const zz of [0.36, -0.36]) add(new THREE.TorusGeometry(0.42, 0.08, 6, 16), mats.ring, -sx * (w - 0.8), h * 0.45, zz, { ot: 0 });
+      // on both faces: studs along the bands, raised panels, the plate of the ring, and a sign in gold
+      const studs = [], pan = [], pl = []; for (const zz of [1, -1]) {
+        for (const yy of [h * 0.18, h * 0.5, h * 0.82]) for (let i = 0; i < 7; i++) { const s2 = new THREE.ConeGeometry(0.09, 0.12, 6); s2.rotateX(zz * Math.PI / 2); s2.translate(-sx * (0.35 + i * (w - 0.7) / 6), yy, zz * 0.36); studs.push(s2); }
+        for (const [y0b, y1b] of [[0.02, 0.16], [0.21, 0.47], [0.53, 0.79], [0.85, 0.98]]) for (const q of [0.29, 0.71]) { const p2 = box(w * 0.34, (y1b - y0b) * h - 0.16, 0.08, 2); p2.translate(-sx * w * q * 0.94, (y0b + y1b) / 2 * h, zz * 0.27); pan.push(p2); }
+        const pt = new THREE.CylinderGeometry(0.3, 0.3, 0.1, 10); pt.rotateX(Math.PI / 2); pt.translate(-sx * (w - 0.8), h * 0.5, zz * 0.33); pl.push(pt.toNonIndexed()); const di = new THREE.OctahedronGeometry(0.55, 0); di.scale(0.62, 1.35, 0.16); di.translate(-sx * w * 0.48, h * 0.655, zz * 0.32); pl.push(di);
+      } add(mergeGeometries(studs), mats.ring, 0, 0, 0, { ot: 0 }); add(mergeGeometries(pan), mats.leaf, 0, 0, 0, { ot: 0.014 }); add(mergeGeometries(pl), mats.ring, 0, 0, 0, { ot: 0.014 });
       leaves.push({ piv, sx });
     }
     return leaves;
@@ -226,7 +246,7 @@ export function buildLabyrinth(o) {
     const S = st[k], O = open[k], B = new Builder(theme, rng), g = new THREE.Group(), y = base(k);
     const lo = band(k);
     // floor: the ground floor is a plain disc; higher floors are slabs with the stairwell cut out
-    if (k === 0) B.piece(g, new THREE.CircleGeometry(RIN, 72), floorM, 0, y, 0, 0, { rx: -Math.PI / 2, outline: false, shadow: false });
+    if (k === 0) { const cg = new THREE.CircleGeometry(RIN, 72), uv = cg.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * RIN * 2, uv.getY(i) * RIN * 2); B.piece(g, cg, floorM, 0, y, 0, 0, { rx: -Math.PI / 2, outline: false, shadow: false }); }
     else {
       const sh = new THREE.Shape(); sh.absarc(0, 0, RIN, 0, Math.PI * 2, false);
       const f = flights[k - 1], [x0, x1, z0, z1] = f.rect; const hp = new THREE.Path(); hp.moveTo(x0, -z0); hp.lineTo(x0, -z1); hp.lineTo(x1, -z1); hp.lineTo(x1, -z0); hp.lineTo(x0, -z0); sh.holes.push(hp);
@@ -249,7 +269,8 @@ export function buildLabyrinth(o) {
     const runs = { full: new Map(), rail: new Map() };
     const push = (kind, o2, line, t) => { const key = o2 + ':' + line, m = runs[kind]; if (!m.has(key)) m.set(key, []); m.get(key).push(t); };
     forEdges(k, (kind, o2, i, j) => { if (o2 === 'v') push(kind, 'v', i, j); else push(kind, 'h', j, i); });
-    const wallBox = (lx, lz, w, d, h, yy, m, colOpts) => { B.piece(g, box(w, h, d, 4), m, lx, yy + h / 2, lz, 0, { ot: 0.05 }); if (colOpts) colBox(lx, lz, w / 2, d / 2, { h, y0: yy, ...colOpts }); };
+    const walls = [];
+    const wallBox = (lx, lz, w, d, h, yy, m, colOpts) => { if (h === WH && Math.max(w, d) > 2) walls.push(w > d ? { x: lx, z: lz, len: w, t: d, v: false } : { x: lx, z: lz, len: d, t: w, v: true }); B.piece(g, box(w, h, d, 4), m, lx, yy + h / 2, lz, 0, { ot: 0.05 }); if (colOpts) colBox(lx, lz, w / 2, d / 2, { h, y0: yy, ...colOpts }); };
     for (const kind of ['full', 'rail']) for (const [key, ts] of runs[kind]) {
       const [o2, ls] = key.split(':'); const line = Number(ls); ts.sort((p, q) => p - q);
       let s0 = ts[0], prev = ts[0];
@@ -280,7 +301,7 @@ export function buildLabyrinth(o) {
     // stairs: a flight of solid steps inside cells s1..s3
     if (k < top) {
       const f = flights[k];
-      for (let m = 0; m < STEPS; m++) { const u = (m + 0.5) * TREAD, h = (m + 1) * (RISE / STEPS); const lx = f.sx + f.di * u, lz = f.sz + f.dj * u; B.piece(g, box(f.di ? TREAD : CS - WT, h, f.di ? CS - WT : TREAD, 2), stairM, lx, y + h / 2, lz, 0, { ot: 0.03, shadow: false }); }
+      for (let m = 0; m < STEPS; m++) { const u = (m + 0.5) * TREAD, h = (m + 1) * (RISE / STEPS); const lx = f.sx + f.di * u, lz = f.sz + f.dj * u; B.piece(g, box(f.di ? TREAD : CS - WT, h, f.di ? CS - WT : TREAD, 2), stairM, lx, y + h / 2, lz, 0, { ot: 0.03, shadow: false }); B.piece(g, box(f.di ? 0.12 : CS - WT, 0.1, f.di ? CS - WT : 0.12, 2), K.pale, lx - f.di * TREAD / 2, y + h - 0.045, lz - f.dj * TREAD / 2, 0, { outline: false, shadow: false }); }
     }
     // torches on the walls, glowing crystals, rubble
     const walk = (c) => c >= 0 && (S[c] === 1 || S[c] === 3);
@@ -291,35 +312,43 @@ export function buildLabyrinth(o) {
       if (n >= 0 && (walk(n) || S[n] === 2) && O.has(EK(c, n))) continue; if (n >= 0 && S[n] === 2) continue; // only against a wall
       if (torches.some((p) => p.c === c)) continue;
       const [lx, lz] = cc(c); const wx = lx + di * (CS / 2 - WT / 2 - 0.25), wz = lz + dj * (CS / 2 - WT / 2 - 0.25);
-      B.piece(g, new THREE.CylinderGeometry(0.12, 0.08, 0.7, 6), ironM, wx, y + 3.5, wz, 0, { ot: 0.02 });
-      torches.push({ c, x: wx - di * 0.15, z: wz - dj * 0.15 });
+      sconce(B, g, K, lx + di * (CS / 2 - WT / 2 - 0.02), y + 3.45, lz + dj * (CS / 2 - WT / 2 - 0.02), Math.atan2(-di, -dj));
+      torches.push({ c, x: wx - di * 0.07, z: wz - dj * 0.07 });
     }
-    for (let t = 0; t < 14; t++) { const c = cells[Math.floor(rng.next() * cells.length)], [lx, lz] = cc(c); const a = rng.range(0, 6.28), rr = rng.range(1.2, 2.2); const m = new THREE.Mesh(new THREE.OctahedronGeometry(rng.range(0.25, 0.55), 0), crystalM); const [wx, wz] = toWorld(lx + Math.cos(a) * rr, lz + Math.sin(a) * rr); m.position.set(wx, y + rng.range(0.25, 0.6), wz); m.rotation.set(rng.range(0, 1), rng.range(0, 3), 0); m.userData.lv = k; g.userData.extra = g.userData.extra || []; g.userData.extra.push(m); }
+    for (let t = 0; t < 14; t++) { const c = cells[Math.floor(rng.next() * cells.length)], [lx, lz] = cc(c); const a = rng.range(0, 6.28), rr = rng.range(1.2, 2.2); const cs = rng.range(0.25, 0.55); rng.range(0.25, 0.6); rng.range(0, 1); rng.range(0, 3); crystalCluster(B, g, K, lx + Math.cos(a) * rr, y, lz + Math.sin(a) * rr, 0.55 + cs * 1.5, rnd); }
+    // mouldings on every wall, and things to look at between the torches
+    { const onHole = (x, z) => { const c = cellAt(x, z); return c < 0 || !(S[c] === 1 || S[c] === 3); };
+      for (const w of walls) {
+        dressWall(B, g, K, w, y, WH, CS); const n = Math.round((w.len - w.t) / CS);
+        for (let i = 0; i < n; i++) for (const s of [-1, 1]) { const u = -w.len / 2 + w.t / 2 + (i + 0.5) * CS, x = w.x + (w.v ? s * w.t / 2 : u), z = w.z + (w.v ? u : s * w.t / 2), ox = w.v ? s : 0, oz = w.v ? 0 : s; if (deco.next() > 0.36 || onHole(x + ox * 2, z + oz * 2) || torches.some((t) => Math.hypot(t.x - x, t.z - z) < 2.2)) continue; wallPiece(B, g, K, WALL_KINDS[Math.floor(rnd() * WALL_KINDS.length)], x, y, z, Math.atan2(ox, oz), rnd); }
+      }
+      for (let t = 0; t < 34; t++) { const c = cells[Math.floor(rnd() * cells.length)], [lx, lz] = cc(c), sx = rnd() < 0.5 ? -1 : 1, sz = rnd() < 0.5 ? -1 : 1; rubble(B, g, K, lx + sx * 2.05, y, lz + sz * 2.05, rnd); } }
     // rooms: pillars at the corners of the fight rooms, the entrance hall, the sanctuary
     for (const rm of rooms[k]) {
       const pts = rm.cells.map(cc), mnx = Math.min(...pts.map((p) => p[0])), mxx = Math.max(...pts.map((p) => p[0])), mnz = Math.min(...pts.map((p) => p[1])), mxz = Math.max(...pts.map((p) => p[1]));
       const rcx = (mnx + mxx) / 2, rcz = (mnz + mxz) / 2;
       if (rm.kind === 'battle' || rm.kind === 'treasure') {
-        B.piece(g, new THREE.CylinderGeometry(0.8, 0.95, WH, 10), trimM, rcx, y + WH / 2, rcz, 0, { ot: 0.05 }); { const [x, z] = toWorld(rcx, rcz); col.addCircle(x, z, 0.95, null, 0, [y - 0.5, y + LH - 1]); }
+        pillar(B, g, K, rcx, y, rcz, 0.72, WH); { const [x, z] = toWorld(rcx, rcz); col.addCircle(x, z, 0.95, null, 0, [y - 0.5, y + LH - 1]); }
         const n = rm.kind === 'treasure' ? 1 : (floor.id <= 3 ? 2 : 3) + (k >= 2 ? 1 : 0);
         for (let q = 0; q < n; q++) { const a = (q / n) * Math.PI * 2 + rng.range(0, 1), rr = rng.range(2.8, 4.2); const [x, z] = toWorld(rcx + Math.cos(a) * rr, rcz + Math.sin(a) * rr); spawns.push({ x, z, y, k }); }
         if (rm.kind === 'treasure') { const [x, z] = toWorld(rcx + 2.2, rcz + 2.2); chests.push([x, z, y]); }
       }
       if (rm.kind === 'hall') {
-        for (const [px, pz] of [[-6.5, 29.5], [6.5, 29.5], [-6.5, 36.5], [6.5, 36.5]]) { B.piece(g, new THREE.CylinderGeometry(0.75, 0.9, WH, 12), bandM, px, y + WH / 2, pz, 0, { ot: 0.05 }); B.piece(g, box(2, 0.5, 2, 2), goldM, px, y + WH - 0.4, pz, 0, { ot: 0.03 }); const [x, z] = toWorld(px, pz); col.addCircle(x, z, 0.9, null, 0, [y - 0.5, y + LH - 1]); torches.push({ c: -1, x: px * 0.84, z: pz }); }
+        inlay(B, g, 0, y, 33, 5.2);
+        for (const [px, pz] of [[-6.5, 29.5], [6.5, 29.5], [-6.5, 36.5], [6.5, 36.5]]) { pillar(B, g, K, px, y, pz, 0.7, WH, { flute: paleFlute }); const [x, z] = toWorld(px, pz); col.addCircle(x, z, 0.9, null, 0, [y - 0.5, y + LH - 1]); torches.push({ c: -1, x: px * 0.84, z: pz }); }
         // the transfer crystal and the rest crystal
         for (const [px, pz, id, label] of [[-3.2, 31.5, 'warp', '転移結晶'], [3.2, 31.5, 'crystal', '安息の結晶']]) {
-          B.piece(g, new THREE.CylinderGeometry(0.9, 1.1, 0.6, 8), trimM, px, y + 0.3, pz, 0, { ot: 0.03 });
-          const m = new THREE.Mesh(new THREE.OctahedronGeometry(id === 'warp' ? 0.8 : 0.65, 0), new THREE.MeshBasicMaterial({ color: id === 'warp' ? 0x9fd8ff : D.crystal })); const [x, z] = toWorld(px, pz); m.position.set(x, y + 1.8, z); m.userData.spin = true; g.userData.extra = g.userData.extra || []; g.userData.extra.push(m); anims.push({ type: 'spin', mesh: m, y: y + 1.8 });
+          pedestal(B, g, K, px, y, pz, 0.86, 0.6);
+          const m = new THREE.Mesh(new THREE.OctahedronGeometry(id === 'warp' ? 0.8 : 0.65, 0), jewelM(id === 'warp' ? 0x9fd8ff : D.crystal)); const [x, z] = toWorld(px, pz); m.position.set(x, y + 1.8, z); m.userData.spin = true; g.userData.extra = g.userData.extra || []; g.userData.extra.push(m); anims.push({ type: 'spin', mesh: m, y: y + 1.8 });
           interact.push({ id: 'lab_' + id + k, type: id, pos: [x, z], y, r: 2.6, label, level: k }); col.addCircle(x, z, 1.0, null, 0, [y - 0.5, y + LH - 1]);
         }
       }
       if (rm.kind === 'sanct') {
         const [sx, sz] = [ai * SANCT_C, aj * SANCT_C];
-        B.piece(g, new THREE.CylinderGeometry(1.0, 1.2, 0.6, 8), trimM, sx, y + 0.3, sz, 0, { ot: 0.03 });
-        const m = new THREE.Mesh(new THREE.OctahedronGeometry(0.75, 0), new THREE.MeshBasicMaterial({ color: D.crystal })); const [x, z] = toWorld(sx, sz); m.position.set(x, y + 1.8, z); g.userData.extra = g.userData.extra || []; g.userData.extra.push(m); anims.push({ type: 'spin', mesh: m, y: y + 1.8 });
+        pedestal(B, g, K, sx, y, sz, 0.94, 0.6); inlay(B, g, sx, y, sz, 4.6);
+        const m = new THREE.Mesh(new THREE.OctahedronGeometry(0.75, 0), jewelM(D.crystal)); const [x, z] = toWorld(sx, sz); m.position.set(x, y + 1.8, z); g.userData.extra = g.userData.extra || []; g.userData.extra.push(m); anims.push({ type: 'spin', mesh: m, y: y + 1.8 });
         interact.push({ id: 'lab_crystal_top', type: 'crystal', pos: [x, z], y, r: 2.6, label: '安息の結晶', level: k }); col.addCircle(x, z, 1.0, null, 0, [y - 0.5, y + LH - 1]);
-        for (const q of [-1, 1]) for (const ax of [SANCT_IN + 1.5, SANCT_IN + 10.5]) { const px = ali * q * 7 + ai * ax, pz = alj * q * 7 + aj * ax; torches.push({ c: -1, x: px, z: pz }); B.piece(g, new THREE.CylinderGeometry(0.5, 0.6, 2.4, 8), bandM, px, y + 1.2, pz, 0, { ot: 0.03 }); const [wx, wz] = toWorld(px, pz); col.addCircle(wx, wz, 0.6, null, 0, [y - 0.5, y + LH - 1]); }
+        for (const q of [-1, 1]) for (const ax of [SANCT_IN + 1.5, SANCT_IN + 10.5]) { const px = ali * q * 7 + ai * ax, pz = alj * q * 7 + aj * ax; torches.push({ c: -1, x: px, z: pz }); pillar(B, g, K, px, y, pz, 0.4, 2.4, { bands: false, flute: paleFlute }); const [wx, wz] = toWorld(px, pz); col.addCircle(wx, wz, 0.6, null, 0, [y - 0.5, y + LH - 1]); }
       }
     }
     // dead ends far from the way in hold a lone monster now and then
@@ -332,8 +361,8 @@ export function buildLabyrinth(o) {
     // the transfer crystal where each upper level is entered
     if (k > 0) {
       const s4 = stairs[k - 1].s[4], [lx, lz] = cc(s4), f = flights[k - 1], px = lx + f.di * 1.6 - f.dj * 1.9, pz = lz + f.dj * 1.6 + f.di * 1.9;
-      B.piece(g, new THREE.CylinderGeometry(0.7, 0.9, 0.5, 8), trimM, px, y + 0.25, pz, 0, { ot: 0.03 });
-      const m = new THREE.Mesh(new THREE.OctahedronGeometry(0.6, 0), new THREE.MeshBasicMaterial({ color: 0x9fd8ff })); const [x, z] = toWorld(px, pz); m.position.set(x, y + 1.6, z); g.userData.extra = g.userData.extra || []; g.userData.extra.push(m); anims.push({ type: 'spin', mesh: m, y: y + 1.6 });
+      pedestal(B, g, K, px, y, pz, 0.7, 0.5);
+      const m = new THREE.Mesh(new THREE.OctahedronGeometry(0.6, 0), jewelM(0x9fd8ff)); const [x, z] = toWorld(px, pz); m.position.set(x, y + 1.6, z); g.userData.extra = g.userData.extra || []; g.userData.extra.push(m); anims.push({ type: 'spin', mesh: m, y: y + 1.6 });
       interact.push({ id: 'lab_warp' + k, type: 'warp', pos: [x, z], y, r: 2.4, label: '転移結晶', level: k }); col.addCircle(x, z, 0.8, null, 0, [y - 0.5, y + LH - 1]);
       const [ax2, az2] = toWorld(lx + f.di * 2.6, lz + f.dj * 2.6); arrivals.push([ax2, az2, y]);
     } else { const [x, z] = toWorld(0, 34); arrivals.push([x, z, y]); }
@@ -352,10 +381,16 @@ export function buildLabyrinth(o) {
   const gapA = Math.asin(4.0 / (ARENA_R + 0.5)); // the boss doors face the sanctuary
   const aAng = Math.atan2(ai, aj); // the sanctuary axis as a cylinder angle (from +z towards +x)
   const ringH = LH + 6;
-  for (const [rr, side] of [[ARENA_R + 1, THREE.FrontSide], [ARENA_R, THREE.BackSide]]) BA.piece(ag, new THREE.CylinderGeometry(rr, rr, ringH, 72, 1, true, aAng + gapA, Math.PI * 2 - gapA * 2), toonMat({ map: T.stoneBlocks(D.wall, 'labwall'), side }), 0, yT + ringH / 2, 0, 0, { ot: 0.05, outline: side === THREE.FrontSide });
+  const ringUV = (geo, w, h) => { const uv = geo.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * Math.round(w / 4), uv.getY(i) * h / 4); return geo; }; // stones of the same size as in the maze
+  for (const [rr, side] of [[ARENA_R + 1, THREE.FrontSide], [ARENA_R, THREE.BackSide]]) BA.piece(ag, ringUV(new THREE.CylinderGeometry(rr, rr, ringH, 72, 1, true, aAng + gapA, Math.PI * 2 - gapA * 2), (Math.PI * 2 - gapA * 2) * rr, ringH), toonMat({ map: T.stoneBlocks(D.wall, 'labwall'), side }), 0, yT + ringH / 2, 0, 0, { ot: 0.05, outline: side === THREE.FrontSide });
   BA.piece(ag, new THREE.RingGeometry(ARENA_R, ARENA_R + 1, 72, 1, aAng + gapA - Math.PI / 2, Math.PI * 2 - gapA * 2), trimM, 0, yT + ringH, 0, 0, { rx: -Math.PI / 2, outline: false });
   for (let i = 0; i < 24; i++) { const a = (i + 0.5) / 24 * Math.PI * 2; const d2 = Math.atan2(Math.sin(a - aAng), Math.cos(a - aAng)); if (Math.abs(d2) < gapA + 0.1) continue; BA.piece(ag, box(1.6, 1.4, 1.3, 2), trimM, Math.sin(a) * (ARENA_R + 0.5), yT + ringH + 0.7, Math.cos(a) * (ARENA_R + 0.5), a, { ot: 0.03 }); }
-  for (let i = 0; i < 8; i++) { const a = (i / 8) * Math.PI * 2 + Math.PI / 8; const px = Math.sin(a) * ARENA_R * 0.8, pz = Math.cos(a) * ARENA_R * 0.8; BA.piece(ag, new THREE.CylinderGeometry(0.9, 1.1, WH + 2, 12), trimM, px, yT + (WH + 2) / 2, pz, 0, { ot: 0.05 }); BA.piece(ag, box(2.2, 0.5, 2.2, 2), goldM, px, yT + WH + 1.8, pz, 0, { ot: 0.03 }); const [x, z] = toWorld(px, pz); col.addCircle(x, z, 1.1, null, 0, [yT - 0.5, yT + LH - 1]); const [fx, fz] = toWorld(px * 0.9, pz * 0.9); lv[top].add(sprite(fx, yT + 4.6, fz, 1.3)); }
+  for (let i = 0; i < 8; i++) { const a = (i / 8) * Math.PI * 2 + Math.PI / 8; const px = Math.sin(a) * ARENA_R * 0.8, pz = Math.cos(a) * ARENA_R * 0.8; pillar(BA, ag, K, px, yT, pz, 0.84, WH + 2.2, { ry: a }); const [x, z] = toWorld(px, pz); col.addCircle(x, z, 1.1, null, 0, [yT - 0.5, yT + LH - 1]); const [fx, fz] = toWorld(px * 0.9, pz * 0.9); lv[top].add(sprite(fx, yT + 4.6, fz, 1.3)); }
+  inlay(BA, ag, 0, yT, 0, ARENA_R * 0.5);
+  { const P = (a, r) => [Math.sin(a) * r, Math.cos(a) * r], open2 = (a, w) => Math.abs(Math.atan2(Math.sin(a - aAng), Math.cos(a - aAng))) < gapA + w; // the ring wall: skirting, string courses, buttresses, banners and shields
+    for (const [yy, hh, t, m] of [[0.3, 0.6, 0.36, K.trim], [5.2, 0.26, 0.24, K.pale], [ringH - 0.3, 0.5, 0.36, K.trim]]) for (let i = 0; i < 72; i++) { const a = (i + 0.5) / 72 * Math.PI * 2; if (open2(a, 0.03)) continue; const [x, z] = P(a, ARENA_R - t / 2 + 0.04); BA.piece(ag, box(2 * Math.PI * ARENA_R / 72 + 0.02, hh, t, 2), m, x, yT + yy, z, a, { ot: 0.02 }); }
+    for (let i = 0; i < 24; i++) { const a = i / 24 * Math.PI * 2, b = (i + 0.5) / 24 * Math.PI * 2; if (!open2(a, 0.07)) { const [x, z] = P(a, ARENA_R - 0.18); BA.piece(ag, box(1.0, ringH - 0.4, 0.5, 2), K.trim, x, yT + (ringH - 0.4) / 2, z, a, { ot: 0.03 }); BA.piece(ag, box(1.3, 0.4, 0.8, 2), K.pale, x, yT + 5.2, z, a, { ot: 0.02 }); BA.piece(ag, box(1.3, 0.8, 0.8, 2), K.pale, x, yT + 0.4, z, a, { ot: 0.02 }); } if (!open2(b, 0.12)) { const [x, z] = P(b, ARENA_R - 0.02); wallPiece(BA, ag, K, i % 3 === 0 ? 'arms' : i % 3 === 1 ? 'banner' : 'niche', x, yT + (i % 3 === 1 ? 1.4 : 0.6), z, b + Math.PI, rnd); } }
+  }
   BA.place(ag, tx, 0, tz, th);
   const arenaG = BA.batch(); lv[top].add(arenaG);
   { const sig = new THREE.Mesh(new THREE.RingGeometry(ARENA_R * 0.52, ARENA_R * 0.52 + 0.6, 72), new THREE.MeshBasicMaterial({ color: D.crystal, transparent: true, opacity: 0.45, depthWrite: false })); sig.rotation.x = -Math.PI / 2; sig.position.set(arenaC[0], yT + 0.05, arenaC[1]); lv[top].add(sig); }
@@ -518,7 +553,7 @@ export function buildExit(o) {
   const PR = 15, TOP = 3.2, HW = 2.3, HL0 = -3.6, HL1 = 3.6, SW = 3.6, SRUN = 7.5; // platform radius / height, the well, the outer stair
   const B = new Builder(theme, rng), g = new THREE.Group();
   const stoneM = toonMat({ map: T.stoneBlocks('#dfe3ec', 'labband') }), trimM = toonMat({ map: T.stoneBlocks(D.wall, 'labtrim') }), goldM = toonMat({ color: 0xd2a84a });
-  const darkM = new THREE.MeshBasicMaterial({ color: 0x07060c });
+  const darkM = new THREE.MeshBasicMaterial({ color: 0x07060c }), K = stoneKit(theme, '#cfd2dc'), paleFlute = toonMat({ map: T.fluteTex('#dfe3ec') });
   { // the platform with the well cut out
     const sh = new THREE.Shape(); sh.absarc(0, 0, PR, 0, Math.PI * 2, false);
     const hp = new THREE.Path(); hp.moveTo(-HW, -HL0); hp.lineTo(-HW, -HL1); hp.lineTo(HW, -HL1); hp.lineTo(HW, -HL0); hp.lineTo(-HW, -HL0); sh.holes.push(hp);
@@ -527,6 +562,8 @@ export function buildExit(o) {
     B.piece(g, eg, toonMat({ map: t, noCache: true }), 0, 0, 0, 0, { ot: 0.06 });
   }
   B.piece(g, new THREE.TorusGeometry(PR, 0.3, 6, 72), goldM, 0, y + TOP, 0, 0, { rx: Math.PI / 2, ot: 0.03 });
+  for (let i = 0; i < 40; i++) { const a = (i + 0.5) / 40 * Math.PI * 2; if (Math.abs(Math.atan2(Math.sin(a), Math.cos(a))) < 0.36) continue; const px = Math.sin(a) * PR, pz = Math.cos(a) * PR; B.piece(g, box(0.5, TOP - 0.3, 0.34, 2), trimM, px, y + TOP / 2 - 0.1, pz, a, { ot: 0.025 }); if (i % 2) { const j = new THREE.OctahedronGeometry(0.34, 0); j.scale(0.8, 1.4, 0.4); B.piece(g, j, K.crystal, Math.sin(a + 0.078) * (PR + 0.04), y + TOP * 0.52, Math.cos(a + 0.078) * (PR + 0.04), a + 0.078, { ot: 0.02 }); } }
+  for (let i = 0; i < 48; i++) { const a = (i + 0.5) / 48 * Math.PI * 2; B.piece(g, box(0.62, 0.5, 0.5, 1), trimM, Math.sin(a) * 12.8, y + TOP + 9.5, Math.cos(a) * 12.8, a, { ot: 0.02 }); }
   // steps going down into the well (towards local -z), and darkness below
   for (let i = 0; i < 7; i++) { const top = y + TOP - (i + 1) * 0.45; B.piece(g, box(HW * 2, top - y + 0.6, 1.0, 2), trimM, 0, (top + y - 0.6) / 2, HL1 - 0.5 - i * 1.0, 0, { ot: 0.02, shadow: false }); }
   { const m = new THREE.Mesh(new THREE.PlaneGeometry(HW * 2, 1.4), darkM); m.rotation.x = -Math.PI / 2; m.position.set(0, y + 0.02, HL0 + 0.7); g.add(m); const w = new THREE.Mesh(new THREE.PlaneGeometry(HW * 2, TOP), darkM); w.position.set(0, y + TOP / 2, HL0 + 0.05); g.add(w); }
@@ -534,8 +571,9 @@ export function buildExit(o) {
   for (const [lx, lz, w, d] of [[-HW - 0.2, 0, 0.4, HL1 - HL0], [HW + 0.2, 0, 0.4, HL1 - HL0], [0, HL0 - 0.2, HW * 2 + 0.8, 0.4]]) { B.piece(g, box(w, 1.1, d, 1), stoneM, lx, y + TOP + 0.55, lz, 0, { ot: 0.03 }); const [wx, wz] = toWorld(lx, lz); col.addBox(wx, wz, w / 2, d / 2, -th, { h: 1.1, y0: y + TOP, ly: [y + 2.4, y + TOP + 3] }); }
   { const [wx, wz] = toWorld(0, HL1 - 0.4); col.addBox(wx, wz, HW, 0.4, -th, { h: 1, y0: y + TOP, ly: [y + 2.4, y + TOP + 3], camera: false }); } // nobody steps into the well
   // the crown: eight pillars and a ring beam
-  for (let i = 0; i < 8; i++) { const a = (i + 0.5) / 8 * Math.PI * 2; const px = Math.sin(a) * 12.8, pz = Math.cos(a) * 12.8; B.piece(g, cyl(0.85, 0.75, 8, 12, 3), stoneM, px, y + TOP + 4, pz, 0, { ot: 0.05 }); B.piece(g, box(2, 0.6, 2, 2), goldM, px, y + TOP + 8.2, pz, 0, { ot: 0.03 }); const [wx, wz] = toWorld(px, pz); col.addCircle(wx, wz, 0.9, null, 0, [y + 2.4, y + TOP + 3]); }
-  B.piece(g, new THREE.TorusGeometry(12.8, 0.7, 6, 64), stoneM, 0, y + TOP + 8.8, 0, 0, { rx: Math.PI / 2, ot: 0.05 });
+  for (let i = 0; i < 8; i++) { const a = (i + 0.5) / 8 * Math.PI * 2; const px = Math.sin(a) * 12.8, pz = Math.cos(a) * 12.8; pillar(B, g, K, px, y + TOP, pz, 0.78, 8.3, { flute: paleFlute, ry: a }); const [wx, wz] = toWorld(px, pz); col.addCircle(wx, wz, 0.9, null, 0, [y + 2.4, y + TOP + 3]); }
+  const beamG = new THREE.TorusGeometry(12.8, 0.7, 6, 64); { const uv = beamG.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 20, uv.getY(i) * 1.1); }
+  B.piece(g, beamG, stoneM, 0, y + TOP + 8.8, 0, 0, { rx: Math.PI / 2, ot: 0.05 });
   // the broad stair from the platform edge down to the ground
   const nS = 8; for (let i = 0; i < nS; i++) { const top = y + TOP - (i + 0.5) * (TOP / nS); B.piece(g, box(SW * 2, top - y + 0.6, SRUN / nS + 0.02, 2), stoneM, 0, (top + y - 0.6) / 2, PR - 0.6 + (i + 0.5) * (SRUN / nS), 0, { ot: 0.03 }); }
   for (const sx of [-1, 1]) B.piece(g, box(0.8, 1.6, SRUN + 1.2, 2), trimM, sx * (SW + 0.4), y + 0.6, PR + SRUN / 2 - 0.4, 0, { ot: 0.04 });

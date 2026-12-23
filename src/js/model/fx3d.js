@@ -36,11 +36,11 @@ export class Trail3D {
 // snapshot the current skinned pose into a fading translucent copy
 const ghostMat = new Map();
 export function afterimage3D(scene, model, color = 0x7fd8ff, life = 0.32) {
-  const sm = model.mesh; const src = sm.geometry.attributes.position; const n = src.count;
-  const arr = new Float32Array(n * 3); const v = new THREE.Vector3();
-  sm.updateMatrixWorld(true); sm.skeleton.update();
-  for (let i = 0; i < n; i += 1) { v.fromBufferAttribute(src, i); sm.applyBoneTransform(i, v); arr[i * 3] = v.x; arr[i * 3 + 1] = v.y; arr[i * 3 + 2] = v.z; }
-  const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(arr, 3));
+  // (the light build of the model: a ghost needs no stitches)
+  const sm = model.mesh, g = model.type.meta.farGeometry || sm.geometry, src = g.attributes.position.array, bone = g.attributes.skinIndex.array, n = src.length / 3, arr = new Float32Array(n * 3);
+  sm.updateMatrixWorld(true); sm.skeleton.update(); const M = sm.skeleton.bones.map((_, b) => new THREE.Matrix4().fromArray(sm.skeleton.boneMatrices, b * 16).premultiply(sm.bindMatrixInverse).multiply(sm.bindMatrix).elements);
+  for (let i = 0; i < n; i++) { const e = M[bone[i * 4]], a = i * 3, x = src[a], y = src[a + 1], z = src[a + 2]; arr[a] = e[0] * x + e[4] * y + e[8] * z + e[12]; arr[a + 1] = e[1] * x + e[5] * y + e[9] * z + e[13]; arr[a + 2] = e[2] * x + e[6] * y + e[10] * z + e[14]; }
+  const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(arr, 3)); if (g.index) geo.setIndex(new THREE.BufferAttribute(g.index.array.slice(), 1));
   let m = ghostMat.get(color); if (!m) { m = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.35, depthWrite: false, blending: THREE.AdditiveBlending }); ghostMat.set(color, m); }
   const mesh = new THREE.Mesh(geo, m.clone()); mesh.matrixAutoUpdate = false; mesh.matrix.copy(sm.matrixWorld); mesh.matrixWorldNeedsUpdate = true; mesh.frustumCulled = false; mesh.renderOrder = 3;
   scene.add(mesh);

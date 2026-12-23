@@ -6,7 +6,7 @@ const { chromium } = require('playwright');
 const out = process.argv[2] || '.';
 (async () => {
   const b = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
-  const p = await b.newPage({ viewport: { width: 1280, height: 720 } });
+  const p = await b.newPage({ viewport: { width: 1280, height: 720 } }); p.setDefaultTimeout(90000); // (the world is drawn without a graphics card here: loading may take half a minute)
   const errs = [];
   p.on('pageerror', (e) => errs.push('pageerror ' + e.message + ' @ ' + (e.stack || '').split('\n').slice(1, 3).join(' | ')));
   p.on('console', (m) => { if (m.type() === 'error') errs.push('console ' + m.text()); });

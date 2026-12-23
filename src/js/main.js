@@ -44,7 +44,7 @@ async function boot() {
   bootBar(0.45, 'キャラクターを描画中…'); await frameWait();
   for (const id of ['mira', 'garrd', 'elna', 'rio', 'guard', 'slime', 'rabbit', 'wolf']) { getType(id); }
   bootBar(0.7, '浮遊城の層を生成中…'); await frameWait();
-  const title = new TitleScene(R); title.build();
+  const title = new TitleScene(R); title.build(settings.quality);
   bootBar(1, '準備完了'); await frameWait();
   const app = { R, input, ui, audio, settings, title, game: null, mode: 'title', SKILL_BY_ID, QUESTS };
   window.__AG = app;
@@ -76,14 +76,14 @@ function toTitle(app, first) {
   if (app.game) { app.game.stop(); app.game = null; }
   ui.showHud(false); ui.menus.el.classList.remove('on', 'ring'); ui.setGame(null);
   app.input.wantLock = false; app.input.exitLock();
-  if (!app.title) { app.title = new TitleScene(R); app.title.build(); }
+  if (!app.title) { app.title = new TitleScene(R); app.title.build(app.settings.quality); }
   app.mode = 'title';
   audio.music('title');
   const start = (save, isNew) => {
     ui.screen.classList.remove('on'); ui.screen.innerHTML = '';
     ui.fade(1, async () => {
-      app.title.dispose(); app.title = null;
-      const game = new Game(R, app.input, ui, audio, app.settings); app.game = game; ui.setGame(game);
+      const ready = app.title.take(); app.title = null;
+      const game = new Game(R, app.input, ui, audio, app.settings); app.game = game; game.readyArea = ready; ui.setGame(game);
       app.mode = 'game'; app.input.wantLock = true;
       ui.showHud(true);
       const pr = game.start(save, isNew);
@@ -146,7 +146,7 @@ function gallery(R) {
     scene.add(m.root); list.push({ m, an, id });
   });
   window.__galList = list;
-  window.__gal = list.map((o) => ({ id: o.id, tris: o.m.mesh.geometry.attributes.position.count / 3, hull: o.m.outline ? o.m.outline.geometry.attributes.position.count / 3 : 0 }));
+  window.__gal = list.map((o) => ({ id: o.id, tris: o.m.mesh.geometry.index.count / 3, hull: o.m.outline ? o.m.outline.geometry.index.count / 3 : 0 }));
   const cam = R.camera; const rows = Math.ceil(ids.length / cols); const zoom = Number(params.get('zoom') || 1);
   const ly = Number(params.get('ly') || 0.85); cam.position.set(0, (1.4 + rows * 0.5) / zoom + ly - 0.35, (6 + rows * 1.5 + cols * 0.4) / zoom); cam.lookAt(0, ly, -(rows - 1) * 1.2);
   if (params.has('top')) { cam.position.set(0, 4.2 / zoom + ly, 0.01); cam.lookAt(0, ly, 0); }
@@ -172,7 +172,7 @@ function fieldTest(R) {
   else if (view === 'gate') { cam.position.set(tc[0], 8, tc[1] - 60); cam.lookAt(tc[0], 3, tc[1] - 20); }
   R.followShadow(new THREE.Vector3(cam.position.x, 0, cam.position.z - 20)); R.render(); window.__ready = true;
 }
-window.AG_VERSION = '0.6.1.0'; // vW.X.Y.Z (W: 0 until the official release, then 1)
+window.AG_VERSION = '0.7.0.0'; // vW.X.Y.Z (W: 0 until the official release, then 1)
 // debug helpers exposed for automated testing
 window.__dbg = {
   steps: 1,

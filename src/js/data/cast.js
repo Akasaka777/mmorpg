@@ -8,7 +8,7 @@ const blobDef = (name, sp) => buildBlob(name, sp);
 const flyerDef = (name, sp) => buildFlyer(name, sp);
 const dragonDef = (name, sp) => buildDragon(name, sp);
 const PuppetType = function (t) { return t; };
-import { hueShift, shadeOf, lightOf } from '../core/util.js';
+import { hueShift, shadeOf, lightOf, mixHex } from '../core/util.js';
 import { gradeOf, armorKind, HOLY_TINT, HOLY_SHIELD } from './items.js';
 
 export const HAIR_COLORS = [
@@ -27,26 +27,27 @@ export const RARITY_METAL = ['#cfd8e3', '#d8e6dc', '#cfe3f5', '#e2d6f2', '#f5e7c
 export function weaponLook(item) {
   const holy = !!(item && item.wtype === 'holy'), wt = holy ? 'sword' : (item && item.wtype) || 'sword'; // (神聖剣: its sword, white and gold)
   const r = item ? gradeOf(item) : 0; // v5: look follows the floor grade (or the named set), not a rarity
-  const base = { type: wt, metal: RARITY_METAL[r], glow: RARITY_GLOW[r] || undefined, hilt: ['#9a7a4a', '#b99a4a', '#5f8fd0', '#9a5fd0', '#e0b040'][r], grip: '#4b3428', gem: r >= 2 ? RARITY_GLOW[r] : undefined, guard: r >= 3 ? 'wing' : undefined };
+  const base = { type: wt, tier: r, metal: RARITY_METAL[r], glow: RARITY_GLOW[r] || undefined, hilt: ['#9a7a4a', '#b99a4a', '#5f8fd0', '#9a5fd0', '#e0b040'][r], grip: '#4b3428', gem: r >= 2 ? RARITY_GLOW[r] : undefined, guard: r >= 3 ? 'wing' : undefined };
   base.len = { sword: 0.74, dagger: 0.36, great: 1.0, katana: 0.84, rapier: 0.84, mace: 0.56, spear: 1.05 }[wt] + Math.min(0.05, r * 0.012);
   if (wt === 'great') base.width = 0.08;
   if (wt === 'spear') { base.shaft = ['#8a5a36', '#7a6a4a', '#4a5a7a', '#5a3a6a', '#8a6a2a'][r]; base.tassel = ['#c0453a', '#3a9a5a', '#3a6ac0', '#8a3ac0', '#e0b040'][r]; }
   if (wt === 'mace') base.shaft = '#6a4a32';
   if (item && item.tint) Object.assign(base, item.tint); // named gear (v4.2) has its own colours
-  if (holy) Object.assign(base, HOLY_TINT);
+  if (holy) Object.assign(base, HOLY_TINT, { tier: 4, holy: true });
   return base;
 }
 const RCOL = ['#9aa3ad', '#8fb59a', '#7fa6d8', '#a98ad8', '#e8c462'];
+const dim = (c) => mixHex(c, '#2a2230', 0.15); // the darker plates (a shade that keeps the metal's own hue)
 // equipment visuals for head / body / arms / hands / legs / shield
 export function equipLook(gear) {
   const e = {};
   const col = (it, i) => it.color || RCOL[gradeOf(it)];
-  if (gear.head) e.head = { kind: gear.head.look || ['cap', 'cap', 'circlet', 'helm', 'helm'][gradeOf(gear.head)], color: col(gear.head), trim: gradeOf(gear.head) >= 3 ? '#e8c462' : undefined, gem: RARITY_GLOW[gradeOf(gear.head)] || '#8fd0ff' };
-  if (gear.body && armorKind(gear.body) === 'metal') e.body = { plate: col(gear.body) }; // v0.5.2: plates only on metal armour
-  if (gear.arms) e.arms = { pauldron: col(gear.arms), bracer: shadeOf(col(gear.arms), 0.15) };
-  if (gear.hands) e.hands = { color: shadeOf(col(gear.hands), 0.1), cuff: col(gear.hands) };
-  if (gear.legs && armorKind(gear.legs) === 'metal') e.legs = { greave: col(gear.legs) };
-  if (gear.shield) e.shield = { type: gear.shield.look || ['round', 'round', 'kite', 'kite', 'tower'][gradeOf(gear.shield)], color: gear.shield.color || ['#6a4a32', '#4a6a4a', '#2f4a8a', '#5a3a7a', '#f0e6d0'][gradeOf(gear.shield)], metal: RCOL[gradeOf(gear.shield)], gem: gradeOf(gear.shield) >= 3 ? RARITY_GLOW[gradeOf(gear.shield)] : undefined };
+  if (gear.head) e.head = { kind: gear.head.look || ['cap', 'cap', 'circlet', 'helm', 'helm'][gradeOf(gear.head)], color: col(gear.head), trim: gradeOf(gear.head) >= 3 ? '#e8c462' : undefined, gem: RARITY_GLOW[gradeOf(gear.head)] || '#8fd0ff', tier: gradeOf(gear.head) };
+  if (gear.body && armorKind(gear.body) === 'metal') e.body = { plate: col(gear.body), tier: gradeOf(gear.body), gem: RARITY_GLOW[gradeOf(gear.body)] || undefined }; // v0.5.2: plates only on metal armour
+  if (gear.arms) e.arms = { pauldron: col(gear.arms), bracer: dim(col(gear.arms)), tier: gradeOf(gear.arms), gem: RARITY_GLOW[gradeOf(gear.arms)] || undefined };
+  if (gear.hands) e.hands = { color: dim(col(gear.hands)), cuff: col(gear.hands), tier: gradeOf(gear.hands) };
+  if (gear.legs && armorKind(gear.legs) === 'metal') e.legs = { greave: col(gear.legs), tier: gradeOf(gear.legs), gem: RARITY_GLOW[gradeOf(gear.legs)] || undefined };
+  if (gear.shield) e.shield = { type: gear.shield.look || ['round', 'round', 'kite', 'kite', 'tower'][gradeOf(gear.shield)], color: gear.shield.color || ['#6a4a32', '#4a6a4a', '#2f4a8a', '#5a3a7a', '#f0e6d0'][gradeOf(gear.shield)], metal: RCOL[gradeOf(gear.shield)], gem: gradeOf(gear.shield) >= 3 ? RARITY_GLOW[gradeOf(gear.shield)] : undefined, tier: gradeOf(gear.shield) };
   return e;
 }
 // v0.5.2: the clothes are the armour. Body: cloth = the coat (in the colour picked at creation), leather = a leather
@@ -98,7 +99,7 @@ const QUADS = {
   boar: () => ({ kind: 'boar', bodyL: 1.05, bodyH: 0.56, legUp: 0.2, legLo: 0.18, legR: 0.06, tailL: 0.1, main: '#7a5238', belly: '#a07a58', dark: '#4a3022', tusk: '#f3ead2', headB: [-0.14, -0.16, 0.36, 0.28] }),
   shadow_wolf: () => ({ kind: 'wolf', bodyL: 0.95, bodyH: 0.42, legUp: 0.22, legLo: 0.22, legR: 0.056, tailL: 0.52, tailW: 0.08, main: '#4a3e66', belly: '#7a6aa0', dark: '#2a2240', eyeGlow: '#ff5ad0', claws: true, tailTip: '#9a7ad0', headB: [-0.14, -0.2, 0.36, 0.32] }),
   wolf_king: () => ({ kind: 'wolf', bodyL: 1.0, bodyH: 0.44, legUp: 0.24, legLo: 0.23, legR: 0.06, tailL: 0.55, tailW: 0.09, main: '#b7c3d8', belly: '#eef2f8', dark: '#6a7a98', mane: '#e8eef8', eyeGlow: '#ff4a4a', armor: '#c79a3e', scar: true, claws: true, tailTip: '#ffffff', headB: [-0.14, -0.2, 0.36, 0.32] }),
-  iron_boar: () => ({ kind: 'boar', bodyL: 1.05, bodyH: 0.56, legUp: 0.2, legLo: 0.18, legR: 0.06, tailL: 0.1, main: '#5a5e6a', belly: '#7a808a', dark: '#2f323a', tusk: '#ffe7a0', eyeGlow: '#ffb347', headB: [-0.14, -0.16, 0.36, 0.28] }),
+  iron_boar: () => ({ kind: 'boar', bodyL: 1.05, bodyH: 0.56, legUp: 0.2, legLo: 0.18, legR: 0.06, tailL: 0.1, main: '#5a5e6a', belly: '#7a808a', dark: '#2f323a', plates: '#8f98a8', tusk: '#ffe7a0', eyeGlow: '#ffb347', headB: [-0.14, -0.16, 0.36, 0.28] }),
   // floor 50 (v4.2)
   mist_bear: () => ({ kind: 'bear', bodyL: 1.05, bodyH: 0.62, legUp: 0.24, legLo: 0.2, legR: 0.075, tailL: 0.1, headS: 1.25, main: '#e2e8ee', belly: '#f7f9fb', dark: '#a9b5c2', mist: '#ffffff', paw: '#8e9aa8', eyeGlow: '#8fdcff', claws: true }),
   frost_lizard: () => ({ kind: 'lizard', bodyL: 1.0, bodyH: 0.3, legUp: 0.14, legLo: 0.12, legR: 0.045, tailL: 0.9, tailW: 0.09, main: '#6fa6c8', belly: '#d6ecf6', dark: '#3f6f8f', spikes: '#e6f8ff', eyeGlow: '#ffe46b', paw: '#5a8aa8', claws: true }),

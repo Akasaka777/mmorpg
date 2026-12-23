@@ -22,6 +22,7 @@ import { UNIQUE_BY_ID, uniqueOn } from '../data/skills.js';
 import { MAX_LEVEL, defK, mitigate } from '../data/levels.js';
 import { chroniclePages } from '../data/lore.js';
 import { styleOf } from '../world/styles.js';
+import { windU } from '../world/flora.js';
 import { getType } from '../data/cast.js';
 import { RNG, rand, pick, clamp, lerp, damp, wrapAngle } from '../core/util.js';
 import { bus } from '../core/events.js';
@@ -218,7 +219,9 @@ export class Game {
     this.ensureQuests(); this.syncHoly();
     const f = this.floorDef, theme = THEMES[f.theme];
     const t0 = performance.now();
-    this.area = buildField(f, this.settings.quality);
+    const R0 = this.readyArea; this.readyArea = null; const same = R0 && R0.floor === n && R0.quality === this.settings.quality; // (the floor behind the title screen)
+    if (R0 && !same) { this.scene.remove(R0.area.group); disposeTree(R0.area.group); }
+    this.area = same ? R0.area : buildField(f, this.settings.quality);
     this.scene.add(this.area.group);
     this.R.applyTheme(theme); this.theme = theme;
     this.fx.setAmbient(theme.particles);
@@ -1025,8 +1028,9 @@ export class Game {
     const cp = this.R.camera.position;
     for (const a of [...this.npcs, ...this.enemies, ...this.allies, ...this.party, ...Object.values(this.storyActors)]) {
       if (a.giant) continue; const d = Math.hypot(a.x - cp.x, a.z - cp.z); a.puppet.u.uFade.value = d < 3.2 ? Math.min(0.85, (3.2 - d) / 2.2) : 0;
-      // distance LOD: drop the outline hull far away, hide actors beyond the readable range
-      const big = a.isBoss || a.scale > 1.6; if (a.model.outline) a.model.outline.visible = d < (big ? 90 : 42); a.root.visible = !a.hidden && d < (big ? 400 : a.role === 'spectator' ? 85 : 130); // the crowd is only drawn near the colosseum
+      // distance LOD: drop the outline hull far away (and right before the camera, where the body turns to dots: its far side would show through), hide actors beyond the readable range
+      const big = a.isBoss || a.scale > 1.6; if (a.model.setDetail) { const q = this.settings.quality, k = (q === 'low' ? 0.5 : q === 'mid' ? 0.75 : 1) * (big ? 2 : 1), l = a.model.detail, at = (r, n) => d < r * k * (l >= n ? 1.1 : 1); a.model.setDetail(at(10, 2) ? 2 : at(24, 1) ? 1 : 0); } // (a step needs a little more distance to go back: no flicker)
+      if (a.model.outline) a.model.outline.visible = d > 2.9 && d < (big ? 90 : 42); a.root.visible = !a.hidden && d < (big ? 400 : a.role === 'spectator' ? 85 : 130); // the crowd is only drawn near the colosseum
     }
     this.R.followShadow(follow);
     this.animateArea(dt);
@@ -1077,7 +1081,14 @@ export class Game {
       if (!this.towerFound() && td < 140) this.discoverTower();
       if (A.lab) this.updateTower(dt);
       if (A.rooms) this.updateRooms(dt);
-      if (A.lod) { const vis = this.settings.quality === 'low' ? 210 : this.settings.quality === 'mid' ? 270 : 340; for (const c of A.lod) { const dx = Math.max(c.x0 - p.x, 0, p.x - c.x1), dz = Math.max(c.z0 - p.z, 0, p.z - c.z1); c.g.visible = Math.hypot(dx, dz) < (c.d || vis * (c.k || (c.far ? 1.8 : 1))); } }
+      if (A.lod) {
+        const q = this.settings.quality, vis = q === 'low' ? 210 : q === 'mid' ? 270 : 340, kd = q === 'low' ? 0.55 : q === 'mid' ? 0.8 : 1, e = this.R.camera.position, up = this.inTower && this.towerK >= 1; // (from the upper levels of the tower nothing of the land can be seen)
+        for (const c of A.lod) {
+          let dx = Math.max(c.x0 - p.x, 0, p.x - c.x1), dz = Math.max(c.z0 - p.z, 0, p.z - c.z1), d = Math.hypot(dx, dz);
+          if (c.detail && d) { dx = Math.max(c.x0 - e.x, 0, e.x - c.x1); dz = Math.max(c.z0 - e.z, 0, e.z - c.z1); d = Math.min(d, Math.hypot(dx, dz)); } // (small parts also show where a cutscene looks)
+          c.g.visible = d < (c.detail ? c.d * kd : up ? 50 : c.d || vis * (c.k || (c.far ? 1.8 : 1)));
+        }
+      }
       if (this.duel) { const D = this.duel; D.t += dt; const out = D.venue === 'colo' ? !A.colo.inArena(p.x, p.z, -1.2) : Math.hypot(p.x - D.c[0], p.z - D.c[1]) > 15; if (out && !this.cutscene) { this.ui.toast(D.venue === 'colo' ? '砂場の外に出たため、決闘は棄権となった' : '訓練場の外に出たため、決闘は棄権となった', 'warn'); this.endDuel(false); } }
       const nm = A.areaName(p.x, p.z, p.y); if (nm !== this.lastArea) { this.lastArea = nm; this.ui.areaName(nm); }
     }
@@ -1143,7 +1154,8 @@ export class Game {
     }
   }
   animateArea(dt) {
-    const t = this.time;
+    const t = this.time; windU.value = t;
+    if (this.area.cover) { const p = this.player, C = this.area.cover; C.group.visible = !this.inTower; if (!this.inTower) { C.update(p.x, p.z); if (this.area.nearTrees) this.area.nearTrees.update(p.x, p.z); } }
     for (const a of this.area.group.userData.anims || this.areaAnims()) {
       if (a.type === 'portal') a.mesh.rotation.z = t * (a.slow ? 0.25 : 0.8);
       else if (a.type === 'ring') a.mesh.rotation.z = t * a.speed;

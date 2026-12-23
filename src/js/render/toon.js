@@ -5,10 +5,11 @@ import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 let gradient = null;
 export function gradientMap() {
   if (gradient) return gradient;
-  // three soft bands -> restrained shading
-  const data = new Uint8Array([150, 150, 150, 255, 205, 205, 205, 255, 255, 255, 255, 255]);
-  gradient = new THREE.DataTexture(data, 3, 1, THREE.RGBAFormat);
-  gradient.minFilter = THREE.NearestFilter; gradient.magFilter = THREE.NearestFilter;
+  // three bands -> restrained shading; their borders are a hair soft (v0.7), so they do not turn into stairs
+  const N = 96, data = new Uint8Array(N * 4), step = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+  for (let i = 0; i < N; i++) { const x = (i + 0.5) / N, v = Math.round(150 + 55 * step(0.322, 0.345, x) + 50 * step(0.655, 0.678, x)); data.set([v, v, v, 255], i * 4); }
+  gradient = new THREE.DataTexture(data, N, 1, THREE.RGBAFormat);
+  gradient.minFilter = THREE.LinearFilter; gradient.magFilter = THREE.LinearFilter;
   gradient.needsUpdate = true;
   return gradient;
 }
@@ -27,7 +28,7 @@ export function toonMat(opts = {}) {
     transparent: !!opts.transparent,
     opacity: opts.opacity !== undefined ? opts.opacity : 1,
     side: opts.side || THREE.FrontSide,
-    alphaTest: opts.alphaTest || 0,
+    alphaTest: opts.alphaTest ?? (opts.map && opts.map.userData.cut ? 0.5 : 0), // (doors, windows and banners are painted with see-through corners)
   });
   if (!opts.noCache) matCache.set(key, m);
   return m;

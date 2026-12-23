@@ -6,34 +6,11 @@ import { RNG } from '../core/util.js';
 import { Builder, box, cyl } from './buildings.js';
 import { toonMat } from '../render/toon.js';
 import * as T from '../render/textures.js';
+import { stoneKit, pillar, sconce } from './labdeco.js';
 
 // arena semi axes A x B; every tier of seats adds DEPTH to both axes; the facade stands just outside the last tier
 export const COLO = { A: 26, B: 19, TIERS: 8, DEPTH: 2.6, H0: 3.2, RISE: 1.05, FH: 15.5, HW: 3.2 };
 export const coloExtent = () => [COLO.A + COLO.TIERS * COLO.DEPTH + 1.4, COLO.B + COLO.TIERS * COLO.DEPTH + 1.4]; // outer semi axes
-
-let _arcade = null, _sand = null;
-function arcadeTex(stone) {
-  if (_arcade) return _arcade;
-  const c = document.createElement('canvas'); c.width = 256; c.height = 256; const g = c.getContext('2d');
-  const base = new THREE.Color(stone).lerp(new THREE.Color('#f2e6cc'), 0.35), dark = base.clone().multiplyScalar(0.62);
-  g.fillStyle = '#' + base.getHexString(); g.fillRect(0, 0, 256, 256);
-  g.strokeStyle = 'rgba(60,40,30,0.18)'; g.lineWidth = 2; for (let y = 0; y < 256; y += 16) { g.beginPath(); g.moveTo(0, y); g.lineTo(256, y); g.stroke(); for (let x = (y / 16) % 2 ? 0 : 24; x < 256; x += 48) { g.beginPath(); g.moveTo(x, y); g.lineTo(x, y + 16); g.stroke(); } }
-  // three storeys of arches (the texture repeats once per bay); a cornice between storeys
-  for (const [y0, h] of [[176, 74], [92, 70], [14, 64]]) {
-    g.fillStyle = '#' + dark.getHexString(); g.fillRect(0, y0 + h + 2, 256, 6);
-    g.fillStyle = 'rgba(255,250,235,0.5)'; g.fillRect(0, y0 + h, 256, 3);
-    const aw = 74, ax = 128; g.fillStyle = '#2a2228'; g.beginPath(); g.moveTo(ax - aw / 2, y0 + h); g.lineTo(ax - aw / 2, y0 + aw / 2); g.arc(ax, y0 + aw / 2, aw / 2, Math.PI, 0); g.lineTo(ax + aw / 2, y0 + h); g.closePath(); g.fill();
-    g.strokeStyle = 'rgba(255,250,235,0.55)'; g.lineWidth = 5; g.beginPath(); g.arc(ax, y0 + aw / 2, aw / 2 + 3, Math.PI, 0); g.stroke();
-    g.fillStyle = 'rgba(255,248,230,0.35)'; g.fillRect(8, y0 + 4, 18, h - 4); g.fillRect(230, y0 + 4, 18, h - 4); // pilasters
-  }
-  _arcade = new THREE.CanvasTexture(c); _arcade.colorSpace = THREE.SRGBColorSpace; _arcade.wrapS = _arcade.wrapT = THREE.RepeatWrapping; return _arcade;
-}
-function sandTex() {
-  if (_sand) return _sand;
-  const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d'); g.fillStyle = '#dcc69a'; g.fillRect(0, 0, 128, 128);
-  const r = new RNG(77); for (let i = 0; i < 900; i++) { g.fillStyle = r.chance(0.5) ? 'rgba(160,120,70,0.16)' : 'rgba(255,245,215,0.22)'; g.fillRect(r.range(0, 128), r.range(0, 128), r.range(1, 3), r.range(1, 3)); }
-  _sand = new THREE.CanvasTexture(c); _sand.colorSpace = THREE.SRGBColorSpace; _sand.wrapS = _sand.wrapT = THREE.RepeatWrapping; _sand.repeat.set(10, 8); return _sand;
-}
 
 // o: { theme, col, x, z, y, mainSide (+1: main gate towards local +x, -1: towards -x) }
 export function buildColosseum(o) {
@@ -43,9 +20,8 @@ export function buildColosseum(o) {
   const ra = (k) => A + k * DEPTH, rb = (k) => B + k * DEPTH; // ring k (0: the podium wall, TIERS: the facade)
   const ht = (k) => H0 + (k - 1) * RISE; // top of tier k (1..TIERS)
   const stoneM = toonMat({ map: T.stoneBlocks(theme.stone, 'colo') });
-  const seatM = toonMat({ map: T.stoneBlocks(new THREE.Color(theme.stone).lerp(new THREE.Color('#f4ecd8'), 0.4).getStyle(), 'coloseat') });
-  const facT = arcadeTex(theme.stone).clone(); facT.needsUpdate = true;
-  const facM = toonMat({ map: facT, noCache: true, side: THREE.DoubleSide });
+  const seatM = toonMat({ map: T.stoneBlocks('#' + new THREE.Color(theme.stone).lerp(new THREE.Color('#f4ecd8'), 0.4).getHexString(), 'coloseat') });
+  const facHex = '#' + new THREE.Color(theme.stone).lerp(new THREE.Color('#f2e6cc'), 0.35).getHexString(), facM = toonMat({ map: T.arcadeTex(facHex), side: THREE.DoubleSide }), K = stoneKit(theme, facHex), paleD = toonMat({ map: T.stoneBlocks('#e8dfc8', 'colopod'), side: THREE.DoubleSide });
   const podM = toonMat({ map: T.stoneBlocks('#cfc4b0', 'colopod'), side: THREE.DoubleSide });
   const goldM = toonMat({ color: 0xd2a84a }), clothM = toonMat({ color: 0xb8352a, side: THREE.DoubleSide });
   // the four sections of every ring between the passages: angles where the ring meets the passage walls
@@ -71,13 +47,29 @@ export function buildColosseum(o) {
     const m = new THREE.Mesh(geo, mat); m.castShadow = !vertical; m.receiveShadow = true; group.add(m); return m;
   };
   // ---------------- the sand, the podium wall, the tiers, the facade
-  const sand = new THREE.Mesh(new THREE.CircleGeometry(1, 72), toonMat({ map: sandTex(), noCache: true })); sand.rotation.x = -Math.PI / 2; sand.scale.set(A, B, 1); sand.position.set(cx, y + 0.06, cz); sand.receiveShadow = true;
-  const podium = strip(podM, 0, 0, 0, H0 + 1.0, true, 30, 3);
+  const sandT = T.sandTex().clone(); sandT.needsUpdate = true; sandT.repeat.set(A / 3.4, B / 3.4);
+  const sand = new THREE.Mesh(new THREE.CircleGeometry(1, 72), toonMat({ map: sandT, noCache: true })); sand.rotation.x = -Math.PI / 2; sand.scale.set(A, B, 1); sand.position.set(cx, y + 0.06, cz); sand.receiveShadow = true;
+  strip(podM, 0, 0, 0, H0 + 1.0, true, 30, 3);
+  // the podium's foot and coping stand out from the wall a little (a ring slightly inside the wall's)
+  const lip = (d, y0, y1, m) => { strip(m, -d, -d, y0, y1, true, 30, 3); strip(m, -d, 0.02, y1, y1, false, 30, 3); }; lip(0.07, 0, 0.5, paleD); lip(0.08, H0 + 0.62, H0 + 1.04, paleD); lip(0.04, H0 * 0.62, H0 * 0.62 + 0.12, paleD); strip(paleD, 0, 0.14, H0 + 1.04, H0 + 1.04, false, 30, 3);
   for (let k = 1; k <= TIERS; k++) {
     strip(seatM, k - 1, k, ht(k), ht(k), false); // the seat
     if (k > 1) strip(stoneM, k - 1, k - 1, ht(k - 1), ht(k), true); // the riser in front of it
   }
-  const facade = strip(facM, TIERS, TIERS, 0, FH, true, 34, FH / 2.9); facade.castShadow = true;
+  const facade = strip(facM, TIERS, TIERS, 0, FH, true, 34, FH / 3); facade.castShadow = true;
+  // on the facade: an engaged column between the bays of every storey, and a cornice over each
+  { const fg = new THREE.Group(), a = ra(TIERS), b = rb(TIERS), SH = FH / 3;
+    for (const [t0, t1] of secs(a, b)) {
+      const N0 = 200, pts = [P(a, b, t0)], ds = [0]; for (let i = 1; i <= N0; i++) { const q = P(a, b, t0 + (t1 - t0) * i / N0), o2 = pts[i - 1]; pts.push(q); ds.push(ds[i - 1] + Math.hypot(q[0] - o2[0], q[1] - o2[1])); }
+      const at = (d) => { let i = 1; while (i < N0 && ds[i] < d) i++; const k = (d - ds[i - 1]) / (ds[i] - ds[i - 1] || 1), p0 = pts[i - 1], p1 = pts[i], x = p0[0] + (p1[0] - p0[0]) * k, z = p0[1] + (p1[1] - p0[1]) * k; let nx = p1[1] - p0[1], nz = p0[0] - p1[0]; const l = Math.hypot(nx, nz) * (nx * x + nz * z < 0 ? -1 : 1); nx /= l; nz /= l; return [x, z, nx, nz, Math.atan2(nx, nz)]; };
+      for (let d = 0; d <= ds[N0] + 0.01; d += SH) { const [x, z, nx, nz, r] = at(Math.min(d, ds[N0])); for (let q = 0; q < 3; q++) { const y0 = q * SH; B_.piece(fg, cyl(0.34, 0.29, SH - 1.1, 10, 2), K.flute, x + nx * 0.12, y0 + 0.4 + (SH - 1.1) / 2, z + nz * 0.12, r, { ot: 0.025 }); B_.piece(fg, box(0.95, 0.42, 0.6, 2), K.pale, x + nx * 0.16, y0 + 0.21, z + nz * 0.16, r, { ot: 0.02 }); B_.piece(fg, box(0.9, 0.3, 0.58, 2), q === 1 ? goldM : K.pale, x + nx * 0.16, y0 + SH - 0.6, z + nz * 0.16, r, { ot: 0.02 }); } }
+      const n = Math.max(4, Math.round(ds[N0] / 2.2)); for (let i = 0; i < n; i++) { const [x, z, nx, nz, r] = at(ds[N0] * (i + 0.5) / n), w = ds[N0] / n + 0.12; for (let q = 1; q <= 3; q++) { B_.piece(fg, box(w, 0.3, 0.9, 2), K.pale, x + nx * 0.2, q * SH - 0.16, z + nz * 0.2, r, { ot: 0.025 }); B_.piece(fg, box(0.3, 0.22, 0.3, 1), K.trim, x + nx * 0.4, q * SH - 0.42, z + nz * 0.4, r, { outline: false }); } if (i % 2) B_.piece(fg, box(1.0, 0.85, 0.6, 2), K.pale, x, FH + 0.42, z, r, { ot: 0.03 }); }
+    }
+    // stairs up through the seats, shields and torches on the podium wall
+    for (let i = 0; i < 12; i++) { const t = (i + 0.5) / 12 * Math.PI * 2, [ux, uz] = P(a, b, t); if (Math.abs(ux) < HW + 2.5 || Math.abs(uz) < HW + 2.5) continue; for (let k = 2; k <= TIERS; k++) { const [x, z] = P(ra(k - 1) - 0.42, rb(k - 1) - 0.42, t); B_.piece(fg, box(1.3, RISE / 2, 0.8, 2), stoneM, x, ht(k - 1) + RISE / 4, z, Math.atan2(x / (a * a), z / (b * b)), { ot: 0.02 }); } }
+    for (let i = 0; i < 24; i++) { const t = (i + 0.5) / 24 * Math.PI * 2, [x, z] = P(A - 0.06, B - 0.06, t); if (Math.abs(x) < HW + 1.6 || Math.abs(z) < HW + 1.6) continue; const r = Math.atan2(-x / (A * A), -z / (B * B)); if (i % 3 === 1) sconce(B_, fg, K, x, 2.3, z, r); else { const c = ['#b8352a', '#2f4a8a', '#3a7a4a', '#d2a84a'][i % 4], d = new THREE.CylinderGeometry(0.62, 0.62, 0.14, 20); d.rotateX(Math.PI / 2); B_.piece(fg, d, goldM, x, 1.32, z, r, { ot: 0.02 }); const e = new THREE.SphereGeometry(0.5, 16, 6, 0, 6.2832, 0, 0.9); e.rotateX(Math.PI / 2); e.scale(1, 1, 0.45); B_.piece(fg, e, toonMat({ color: c }), x + Math.sin(r) * -0.06, 1.32, z + Math.cos(r) * -0.06, r, { outline: false }); } }
+    B_.place(fg, cx, y, cz);
+  }
   strip(stoneM, TIERS, TIERS, ht(TIERS), ht(TIERS), false);
   // passages: walls along both sides, stepped with the seats above them, an arch at each mouth in the facade
   const pass = []; // [axis 'x'|'z', sign]
@@ -94,14 +86,16 @@ export function buildColosseum(o) {
       }
       // the podium end of each passage
       const rp = ax === 'x' ? A * Math.cos(Math.asin(HW / B)) : B * Math.sin(Math.acos(HW / A));
-      if (ax === 'x') B_.piece(g2, box(0.9, H0 + 1.4, 0.9, 1), goldM, sg * rp, (H0 + 1.4) / 2, s2 * (HW + 0.2), 0, { ot: 0.03 });
-      else B_.piece(g2, box(0.9, H0 + 1.4, 0.9, 1), goldM, s2 * (HW + 0.2), (H0 + 1.4) / 2, sg * rp, 0, { ot: 0.03 });
+      if (ax === 'x') pillar(B_, g2, K, sg * rp, 0, s2 * (HW + 0.2), 0.38, H0 + 1.9);
+      else pillar(B_, g2, K, s2 * (HW + 0.2), 0, sg * rp, 0.38, H0 + 1.9);
     }
     // the great arch over the mouth in the facade
     const rf = ax === 'x' ? ra(TIERS) : rb(TIERS), ry = ax === 'x' ? Math.PI / 2 : 0;
     const ar = new THREE.Group();
     for (const s2 of [-1, 1]) B_.piece(ar, box(1.4, 9, 1.8, 2), stoneM, s2 * (HW + 0.6), 4.5, 0, 0, { ot: 0.04 });
     B_.piece(ar, new THREE.TorusGeometry(HW + 0.6, 0.7, 6, 18, Math.PI), stoneM, 0, 9, 0, 0, { ot: 0.04 });
+    for (const s2 of [-1, 1]) { B_.piece(ar, box(1.8, 0.7, 2.2, 2), K.pale, s2 * (HW + 0.6), 0.35, 0, 0, { ot: 0.03 }); B_.piece(ar, box(1.75, 0.45, 2.15, 2), K.pale, s2 * (HW + 0.6), 8.85, 0, 0, { ot: 0.03 }); B_.piece(ar, box(1.55, 0.2, 1.95, 2), goldM, s2 * (HW + 0.6), 8.5, 0, 0, { ot: 0.02 }); }
+    for (let i = 0; i < 13; i++) { const a = (i + 0.5) / 13 * Math.PI, v = box(0.62, i === 6 ? 1.9 : 1.35, 1.9, 2); v.translate(0, HW + 0.75, 0); v.rotateZ(a - Math.PI / 2); B_.piece(ar, v, i % 2 ? K.trim : K.pale, 0, 9, 0, 0, { ot: 0.025 }); } for (let i = -5; i <= 5; i++) B_.piece(ar, box(0.4, 0.34, 2.3, 1), K.pale, i * 0.82, 12.7, 0, 0, { ot: 0.02 });
     B_.piece(ar, box(2 * HW + 3.2, 1.2, 2.0, 3), stoneM, 0, 13.4, 0, 0, { ot: 0.04 });
     B_.piece(ar, box(2 * HW + 3.6, 0.3, 2.2, 1), goldM, 0, 14.1, 0, 0, { ot: 0.02 });
     const [px, pz] = ax === 'x' ? [sg * (rf + 0.4), 0] : [0, sg * (rf + 0.4)];

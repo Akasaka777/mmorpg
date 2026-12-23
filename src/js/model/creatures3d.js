@@ -1,29 +1,67 @@
-// 3D creatures built from rigid parts: quadrupeds (rabbit / wolf / boar / wolf king), slimes, bats and wisps.
+// 3D creatures built from rigid parts: quadrupeds (rabbit / wolf / boar / bear / lizard), slimes, flyers and dragons.
+// v0.7: bodies are lofted from cross sections (ribs, waist, haunches, muzzle) and covered in tufts, feathers, plates or scales.
 import * as THREE from 'three';
 import { ModelBuilder } from './builder.js';
-import { limb, ellipsoid, sphere, rbox, cyl, cone, torus, at, warp, slab } from './shapes.js';
+import { limb, limbP, ellipsoid, sphere, rbox, cyl, cone, torus, lathe, at, warp, slab, tube, lock, curve, helix, chamf } from './shapes.js';
 import { faceTexture, makeFaceMesh } from './face.js';
-import { shadeOf, lightOf } from '../core/util.js';
-const V = (x, y, z) => new THREE.Vector3(x, y, z);
+import { shadeOf, lightOf, mixHex } from '../core/util.js';
+const V = (x, y, z) => new THREE.Vector3(x, y, z), PI = Math.PI, TOOTH = '#fffdf2';
 function spike(from, to, r, seg = 6, flat = 1) { const d = to.clone().sub(from); const len = d.length(); const g = new THREE.ConeGeometry(r, len, seg); g.translate(0, len / 2, 0); g.scale(1, 1, flat); g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(V(0, 1, 0), d.normalize())); g.translate(from.x, from.y, from.z); return g; }
 // a tapered capsule from point a to point b (radius r0 at a, r1 at b)
 function seg(a, b, r0, r1 = r0, n = 10) { const d = b.clone().sub(a); const g = limb(r0, d.length(), r1, n); g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(V(0, -1, 0), d.normalize())); g.translate(a.x, a.y, a.z); return g; }
-function shard(r, len, glow) { const g = new THREE.OctahedronGeometry(r, 0); g.scale(1, len / r / 2, 1); void glow; return g; }
-function eyes(B, bone, x, y, z, r, glow) {
-  for (const s of [-1, 1]) {
-    if (glow) { B.add(bone, at(sphere(r, 8, 6), s * x, y, z), glow, { glow: 1 }); continue; }
-    B.add(bone, at(sphere(r, 8, 6), s * x, y, z), '#1c1424', { outline: false });
-    B.add(bone, at(sphere(r * 0.35, 6, 4), s * x - s * r * 0.2, y + r * 0.35, z + r * 0.7), '#ffffff', { outline: false, glow: 1 });
+// a six-sided crystal: a prism with a long point above and a short one below, centred, along y
+function shard(r, len, n = 6) { const g = new THREE.LatheGeometry([[0.0001, -0.5], [0.72, -0.24], [1, 0.02], [0.62, 0.26], [0.0001, 0.5]].map(([x, y]) => new THREE.Vector2(x * r, y * len)), n).toNonIndexed(); g.computeVertexNormals(); return g; }
+const rnd = (i, k = 0) => { const n = Math.sin(i * 127.1 + k * 311.7) * 43758.5453; return n - Math.floor(n); };
+
+// a body lofted along z. keys = [[z, y, half width, height above y, depth below y], ...] with z rising; the ends are rounded over
+// c0 / c1. at(z, a, off): a point on it, a = angle from the top (+ = towards +x); panel: a patch lying on it; tuft: a lock of fur
+function hide(keys, o = {}) {
+  const ch = (i) => keys.map((k) => [k[0], k[i]]), [Y, X, T, D] = [1, 2, 3, 4].map(ch), z0 = keys[0][0], z1 = keys[keys.length - 1][0], c0 = o.c0 ?? 0.06, c1 = o.c1 ?? 0.05, m = o.seg || 20;
+  const cap = (z) => (z < z0 + c0 ? Math.sqrt(Math.max(0, 1 - Math.pow((z0 + c0 - z) / c0, 2))) : z > z1 - c1 ? Math.sqrt(Math.max(0, 1 - Math.pow((z - z1 + c1) / c1, 2))) : 1);
+  const P = (z, a, off = 0, min = 0) => { const k = Math.max(min, cap(z)), c = Math.cos(a); return V(Math.sin(a) * (curve(X, z) * k + off), curve(Y, z) + c * ((c > 0 ? curve(T, z) : curve(D, z)) * k + off), z); };
+  const zs = [], N = o.n || 14; for (let i = 0; i <= 4; i++) zs.push(z0 + c0 * (1 - Math.cos((i / 4) * PI / 2))); for (let i = 1; i < N; i++) zs.push(z0 + c0 + (z1 - z0 - c0 - c1) * (i / N)); for (let i = 0; i <= 4; i++) zs.push(z1 - c1 + c1 * Math.sin((i / 4) * PI / 2));
+  const surf = (nz, na, f) => { const pos = [], idx = [], w = na + 1; for (let i = 0; i <= nz; i++) for (let j = 0; j <= na; j++) { const p = f(i / nz, j / na); pos.push(p.x, p.y, p.z); } for (let i = 0; i < nz; i++) for (let j = 0; j < na; j++) { const a = i * w + j, b = a + w; idx.push(a, b, a + 1, a + 1, b, b + 1); } const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals(); return g; };
+  const g = surf(zs.length - 1, m, (u, v) => P(zs[Math.round(u * (zs.length - 1))], v * PI * 2)); { const n = g.attributes.normal, w = m + 1; for (let i = 0; i < zs.length; i++) { const a = i * w, b = a + m, x = n.getX(a) + n.getX(b), y = n.getY(a) + n.getY(b), z = n.getZ(a) + n.getZ(b), l = Math.hypot(x, y, z) || 1; n.setXYZ(a, x / l, y / l, z / l); n.setXYZ(b, x / l, y / l, z / l); } } // (no seam along the back)
+  const f = (v, z) => (typeof v === 'function' ? v(z) : v);
+  return {
+    geo: g, at: P,
+    panel: (za, zb, a0, a1, off, nz = 14, na = 8) => surf(nz, na, (u, v) => { const z = za + (zb - za) * u; return P(z, f(a0, z) + (f(a1, z) - f(a0, z)) * v, off); }),
+    tuft: (z, a, len, w, lift = 0.02, da = 0, thick = 0.3) => lock([P(z, a, -0.012, 0.35), P(z - len * 0.45, a + da * 0.4, lift * 0.75, 0.35), P(z - len, a + da, lift, 0.35)], w, (p) => V(0, curve(Y, Math.min(z1, Math.max(z0, p.z))), p.z + 0.02), { n: 5, thick, tip: 1.35 }),
+  };
+}
+// rows of tufts over a patch of a body: q = { z0, z1, a0, a1, nz, na, len, w, lift, cols, da }
+function coat(B, bone, S, q, op = {}) {
+  let i = q.seed || 0; for (let r = 0; r < q.nz; r++) for (let k = 0; k < q.na; k++) {
+    i++; const u = (r + 0.5 + (rnd(i, 1) - 0.5) * 0.5) / q.nz, v = (k + 0.5 + (r % 2 ? 0.25 : -0.25) + (rnd(i, 2) - 0.5) * 0.3) / q.na, z = q.z0 + (q.z1 - q.z0) * u, a = q.a0 + (q.a1 - q.a0) * v;
+    B.add(bone, S.tuft(z, a, q.len * (0.9 + 0.55 * rnd(i, 3)), q.w * (0.85 + 0.35 * rnd(i, 4)), q.lift, (q.da || 0) * Math.sign(Math.sin(a) || 1)), q.cols[i % q.cols.length], i % 3 ? { outline: false, ...op } : { ot: 0.4, ...op });
   }
+}
+// eyes with a socket, iris, slit pupil, a glint and a brow. o: { glow, iris, lid, fierce, yaw, round }
+function eyes(B, bone, x, y, z, r, o = {}) {
+  for (const s of [-1, 1]) {
+    const put = (g, c, op) => B.add(bone, g.rotateX(-(o.pitch || 0)).rotateY(s * (o.yaw ?? 0.6)).translate(s * x, y, z), c, op);
+    put(ellipsoid(r * 1.32, r * 1.1, r * 0.55, 12, 8), '#1a1019', { outline: false, m: 'plain' });
+    put(at(ellipsoid(r * 1.0, r * 0.88, r * 0.55, 12, 8), 0, -r * 0.04, r * 0.22), o.glow || o.iris || '#c23a52', o.glow ? { glow: 1 } : { outline: false, m: 'plain' });
+    put(at(ellipsoid(r * (o.round ? 0.52 : 0.2), r * 0.62, r * 0.3, 8, 6), 0, -r * 0.02, r * 0.56), '#150c14', { outline: false, m: 'plain' });
+    put(at(sphere(r * (o.round ? 0.24 : 0.18), 6, 5), -r * 0.34, r * 0.34, r * 0.72), '#ffffff', { glow: 1 });
+    if (o.lid) put(at(torus(r * 1.12, r * 0.3, 5, 12, PI), 0, -r * 0.1, r * 0.12, 0, 0, s * -0.42 * (o.fierce ?? 1), 1.1, 0.95, 1), o.lid, { ot: 0.4 });
+  }
+}
+// a foot with toes and hooked claws (front towards +z), the sole at y = 0
+function paw(B, bone, y, r, c, o = {}) {
+  const n = o.n || 4, P = (g, col, op) => B.add(bone, g.translate(0, y, 0), col, op);
+  P(at(ellipsoid(r * 1.12, r * 0.72, r * 1.25, 12, 9), 0, r * 0.66, r * 0.25), c, o.op); P(at(new THREE.CylinderGeometry(r * 0.86, r * 0.92, r * 0.16, 10), 0, r * 0.08, r * 0.35, 0, 0, 0, 1, 1, 1.35), shadeOf(c, 0.3), { m: 'leather', outline: false });
+  for (let i = 0; i < n; i++) { const u = i - (n - 1) / 2, x = u * r * (1.95 / n), z = r * (1.35 - Math.abs(u) * 0.14), sp = u * (o.splay || 0.1); P(at(ellipsoid(r * (1.25 / n), r * 0.46, r * 0.66, 9, 7), 0, 0, 0).rotateY(sp).translate(x, r * 0.46, z), c, { ...(o.op || {}), ot: 0.7 });
+    if (o.claw) P(tube([[0, 0, 0], [0, r * 0.12, r * 0.4 * (o.cl || 1)], [0, -r * 0.24, r * 0.72 * (o.cl || 1)]], (t) => r * 0.17 * (1 - t * 0.9), 6, { n: 5 }).rotateY(sp).translate(x, r * 0.44, z + r * 0.45), o.claw, { m: 'bone', ot: 0.35, ...(o.clawGlow ? { glow: o.clawGlow } : {}) }); }
 }
 
 export function buildQuad(name, sp) {
-  const B = new ModelBuilder(name);
+  const liz = sp.kind === 'lizard', bear = sp.kind === 'bear', rabbit = sp.kind === 'rabbit', boar = sp.kind === 'boar', skinM = liz ? 'scale' : 'fur';
+  const B = new ModelBuilder(name, skinM);
   const L = sp.bodyL, H = sp.bodyH, up = sp.legUp, lo = sp.legLo, lr = sp.legR || 0.045;
-  const liz = sp.kind === 'lizard', bear = sp.kind === 'bear';
   const hipY = (liz ? up * 0.8 : up) + lo + H * 0.12;
   const Wd = sp.width || H * (liz ? 1.15 : 0.78);
-  const c = sp.main, belly = sp.belly || lightOf(c, 0.3), dark = sp.dark || shadeOf(c, 0.2);
+  const c = sp.main, belly = sp.belly || lightOf(c, 0.3), dark = sp.dark || shadeOf(c, 0.2), lt = lightOf(c, 0.08), dk = rabbit ? mixHex(c, '#a08a78', 0.18) : shadeOf(c, 0.08), hs = sp.headS || 1;
   B.bone('root', null, [0, 0, 0]);
   B.bone('body', 'root', [0, hipY, 0]);
   B.bone('neck', 'body', [0, H * 0.22, L * 0.4]);
@@ -33,178 +71,238 @@ export function buildQuad(name, sp) {
   B.bone('tail1', 'body', [0, H * 0.18, -L * 0.48]); B.bone('tail2', 'tail1', [0, 0, -(sp.tailL || 0.3) * 0.5]);
   const legs = { FR: [-1, 1], FL: [1, 1], BR: [-1, -1], BL: [1, -1] };
   for (const k in legs) { const [sx, sz] = legs[k]; B.bone('leg' + k, 'body', [sx * Wd * (liz ? 0.42 : 0.38), -H * (liz ? 0.05 : 0.15), sz * L * 0.32]); B.bone('low' + k, 'leg' + k, liz ? [sx * up * 0.6, -up * 0.8, 0] : [0, -up, 0]); }
-  // body
-  if (sp.kind === 'rabbit') {
-    B.add('body', ellipsoid(Wd * 0.62, H * 0.55, L * 0.55), c);
-    B.add('body', at(ellipsoid(Wd * 0.5, H * 0.35, L * 0.4), 0, -H * 0.18, L * 0.05), belly, { outline: false });
-    B.add('tail1', at(sphere(0.06, 8, 6), 0, 0.02, 0), lightOf(c, 0.25));
+  const body = (keys, o) => { const S = hide(keys.map(([z, y, x, t, d]) => [z * L, y * H, x * Wd, t * H, d * H]), o); B.add('body', S.geo, c); return S; };
+  const jag = (a, k = 0.12, f = 60) => (z) => a + k * Math.sin(z * f) * Math.sin(z * f * 0.37 + 1), NO = { outline: false };
+  const whisk = (x, y, z, l, col = '#f4efe6') => { for (const s of [-1, 1]) for (let i = 0; i < 3; i++) B.add('head', tube([[s * x, y - i * 0.008, z], [s * (x + l * 0.5), y + 0.012 - i * 0.012, z - 0.01], [s * (x + l), y + 0.006 - i * 0.024, z - 0.035]], (t) => 0.0016 * (1 - t * 0.6), 3, { n: 4 }), col, { m: 'plain', fine: true }); };
+  // ------------------------------------------------ body and tail
+  if (rabbit) {
+    const S = body([[-0.58, -0.02, 0.38, 0.33, 0.33], [-0.3, 0.0, 0.62, 0.55, 0.5], [0.08, -0.02, 0.58, 0.46, 0.5], [0.4, 0.0, 0.44, 0.38, 0.38], [0.56, 0.05, 0.28, 0.24, 0.24]], { c0: 0.09, c1: 0.07 });
+    B.add('body', S.panel(-L * 0.42, L * 0.5, jag(2.1), jag(PI * 2 - 2.1), 0.004, 20, 10), belly, NO);
+    coat(B, 'body', S, { z0: L * 0.5, z1: L * 0.24, a0: 2.2, a1: PI * 2 - 2.2, nz: 3, na: 5, len: 0.09, w: 0.028, lift: 0.028, cols: [belly, lightOf(belly, 0.1)] }); // chest ruff
+    coat(B, 'body', S, { z0: L * 0.3, z1: -L * 0.42, a0: -1.7, a1: 1.7, nz: 6, na: 7, len: 0.08, w: 0.016, lift: 0.009, cols: [c, lt, c, dk] }, NO);
+    B.add('tail1', warp(sphere(0.068, 18, 14), (x, y, z) => { const k = 1 + 0.07 * Math.sin(x * 210) * Math.sin(y * 190 + 1) * Math.sin(z * 200 + 2); return [x * k, y * k, z * k * 0.92 - 0.012]; }), lightOf(c, 0.26)); for (let i = 0; i < 16; i++) { const a = i * 2.4, e = Math.acos(1 - 2 * (i + 0.5) / 16), n = V(Math.sin(e) * Math.cos(a), Math.sin(e) * Math.sin(a), -Math.cos(e) * 0.8 - 0.2); B.add('tail1', at(ellipsoid(0.021, 0.021, 0.021, 8, 6), n.x * 0.055, n.y * 0.055 + 0.004, n.z * 0.055 - 0.008), i % 2 ? '#ffffff' : lightOf(c, 0.32), { outline: false }); }
   } else if (bear) {
-    B.add('body', warp(ellipsoid(Wd * 0.68, H * 0.52, L * 0.56, 18, 12), (x, y, z) => [x * (z > 0 ? 1.06 : 0.96), y * (z > 0 ? 1.1 : 0.96), z]), c);
-    B.add('body', at(ellipsoid(Wd * 0.55, H * 0.3, L * 0.28), 0, H * 0.3, L * 0.16), lightOf(c, 0.04)); // shoulder hump
-    B.add('body', at(ellipsoid(Wd * 0.52, H * 0.3, L * 0.45), 0, -H * 0.24, L * 0.02), belly, { outline: false });
-    for (let i = 0; i < 10; i++) { const a = (i / 9 - 0.5) * 2.2, z = L * (0.32 - (i % 5) * 0.13); B.add('body', spike(V(Math.sin(a) * Wd * 0.5, H * 0.32 + Math.cos(a) * H * 0.12, z), V(Math.sin(a) * Wd * 0.74, H * 0.42 + Math.cos(a) * H * 0.2, z - 0.1), 0.05, 4, 0.5), i % 2 ? (sp.mist || '#ffffff') : dark); }
-    B.add('tail1', at(sphere(0.07, 8, 6), 0, 0.02, -0.02), lightOf(c, 0.1));
+    const S = body([[-0.56, 0.0, 0.36, 0.3, 0.3], [-0.32, 0.0, 0.64, 0.5, 0.5], [0.0, 0.02, 0.66, 0.5, 0.54], [0.2, 0.05, 0.69, 0.68, 0.55], [0.4, 0.04, 0.58, 0.54, 0.48], [0.56, 0.02, 0.36, 0.32, 0.32]], { c0: 0.12, c1: 0.1, seg: 24 });
+    B.add('body', S.panel(-L * 0.46, L * 0.42, jag(2.15, 0.1, 40), jag(PI * 2 - 2.15, 0.1, 40), 0.005, 22, 12), belly, NO);
+    coat(B, 'body', S, { z0: L * 0.46, z1: -L * 0.4, a0: -1.1, a1: 1.1, nz: 8, na: 6, len: 0.17, w: 0.05, lift: 0.024, cols: [c, lt, c, dk] });
+    for (const s of [-1, 1]) { coat(B, 'body', S, { z0: L * 0.42, z1: -L * 0.42, a0: s * 1.25, a1: s * 2.2, nz: 6, na: 3, len: 0.17, w: 0.05, lift: 0.03, da: 0.25, cols: [c, lt, belly], seed: 40 + s }); coat(B, 'body', S, { z0: L * 0.3, z1: -L * 0.42, a0: s * 2.35, a1: s * 2.8, nz: 5, na: 1, len: 0.15, w: 0.045, lift: 0.055, da: 0.1, cols: [belly, lightOf(belly, 0.1)], seed: 70 }); }
+    for (let i = 0; i < 11; i++) { const z = L * (0.34 - i * 0.065), a = (rnd(i, 7) - 0.5) * 1.1, p = S.at(z, a, -0.02), q = S.at(z - 0.09, a * 1.35, 0.1 + 0.05 * rnd(i, 8)); if (i % 2) { const g = shard(0.02, p.distanceTo(q) * 1.3); g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(V(0, 1, 0), q.clone().sub(p).normalize())); g.translate((p.x + q.x) / 2, (p.y + q.y) / 2, (p.z + q.z) / 2); B.add('body', g, '#c9ecff', { glow: 0.3 }); } else B.add('body', S.tuft(z, a, 0.18, 0.055, 0.09), sp.mist || '#ffffff', { ot: 0.55 }); } // rime on the hump
+    for (let i = 0; i < 8; i++) { const a = i * 0.785; B.add('tail1', lock([[0, 0, 0.03], [Math.cos(a) * 0.045, 0.02 + Math.sin(a) * 0.045, -0.03], [Math.cos(a) * 0.03, Math.sin(a) * 0.03 - 0.02, -0.11]], 0.04, () => V(0, 0, 0), { n: 4, thick: 0.6 }), i % 2 ? c : lightOf(c, 0.1), { ot: 0.5 }); }
   } else if (liz) {
-    const T = sp.tailL || 0.9, tw = sp.tailW || 0.09;
-    B.add('body', warp(ellipsoid(Wd * 0.5, H * 0.5, L * 0.56, 16, 10), (x, y, z) => [x * (1 - Math.abs(z) / L * 0.4), y * (y < 0 ? 0.8 : 1), z]), c);
-    B.add('body', at(ellipsoid(Wd * 0.4, H * 0.3, L * 0.46), 0, -H * 0.2, L * 0.02), belly, { outline: false });
-    for (let i = 0; i < 6; i++) { const z = L * (0.3 - i * 0.11); B.add('body', at(shard(0.045, 0.2 - Math.abs(i - 2) * 0.02), 0, H * 0.5 + 0.06, z, -0.35), sp.spikes || '#e6f8ff', { glow: 0.35 }); }
-    B.add('tail1', at(limb(tw, T * 0.5, tw * 0.62, 10), 0, 0, 0, Math.PI / 2), c);
-    B.add('tail2', at(limb(tw * 0.62, T * 0.5, 0.012, 10), 0, 0, 0, Math.PI / 2), c);
-    for (let i = 0; i < 3; i++) B.add('tail1', at(shard(0.03, 0.12), 0, tw * 0.9, -T * (0.08 + i * 0.14), -0.5), sp.spikes || '#e6f8ff', { glow: 0.35 });
-    B.add('tail2', at(shard(0.05, 0.22), 0, 0.02, -T * 0.5, Math.PI / 2), sp.spikes || '#e6f8ff', { glow: 0.5 });
-  } else if (sp.kind === 'boar') {
-    B.add('body', warp(ellipsoid(Wd * 0.6, H * 0.55, L * 0.55, 16, 12), (x, y, z) => [x, y * (z > 0 ? 1.08 : 0.95), z]), c);
-    B.add('body', at(ellipsoid(Wd * 0.5, H * 0.3, L * 0.45), 0, -H * 0.25, 0), belly, { outline: false });
-    for (let i = 0; i < 9; i++) { const z = L * (0.35 - i * 0.09); B.add('body', spike(V(0, H * 0.4, z), V(0, H * 0.72 + (i % 2) * 0.05, z - 0.06), 0.05, 5, 0.5), dark); }
-    B.add('tail1', at(torus(0.035, 0.012, 4, 10, Math.PI * 1.6), 0, 0, -0.02, 0, Math.PI / 2), dark);
+    const T = sp.tailL || 0.9, tw = sp.tailW || 0.09, ice = sp.spikes || '#e6f8ff', IC = { glow: 0.3 };
+    const S = body([[-0.56, 0.08, 0.24, 0.26, 0.24], [-0.3, 0.02, 0.44, 0.42, 0.34], [0.0, 0.0, 0.53, 0.48, 0.42], [0.3, 0.02, 0.48, 0.48, 0.4], [0.52, 0.12, 0.27, 0.3, 0.26]], { c0: 0.05, c1: 0.06 });
+    B.add('body', S.panel(-L * 0.52, L * 0.46, 1.95, PI * 2 - 1.95, 0.003, 20, 10), belly, NO); for (let i = 0; i < 12; i++) { const z = L * (0.42 - i * 0.076); B.add('body', S.panel(z - 0.006, z + 0.006, 2.0, PI * 2 - 2.0, 0.006, 1, 10), shadeOf(belly, 0.16), { ...NO, fine: true }); } // belly scutes
+    for (const s of [-1, 1]) { B.add('body', S.panel(-L * 0.5, L * 0.44, jag(s > 0 ? 0.25 : -0.75, 0.08, 50), jag(s > 0 ? 0.75 : -0.25, 0.08, 50), 0.0035, 22, 4), dark, NO); for (let i = 0; i < 9; i++) { const p = S.at(L * (0.38 - i * 0.095), s * 1.25, 0.002); B.add('body', at(ellipsoid(0.017, 0.013, 0.026, 7, 5), p.x, p.y, p.z), lightOf(c, 0.16), { ot: 0.35 }); } }
+    for (let i = 0; i < 9; i++) { const z = L * (0.4 - i * 0.1), h = 0.21 - Math.abs(i - 3) * 0.02, p = S.at(z, 0, h * 0.26); B.add('body', at(shard(0.036, h, 4), 0, p.y, z, -0.42 - i * 0.03, 0, 0, 0.7, 1, 1.25), i % 2 ? ice : mixHex(ice, c, 0.25), IC); for (const s of [-1, 1]) if (i > 0 && i < 8) { const q = S.at(z - 0.04, s * 0.42, h * 0.12); B.add('body', at(shard(0.02, h * 0.55, 4), q.x, q.y, q.z, -0.45, 0, s * -0.4), ice, IC); } }
+    const part = (bn, n, r0, r1, len) => { B.add(bn, at(limb(r0, len, r1, 14), 0, 0, 0, PI / 2), c); B.add(bn, at(warp(limb(r0, len, r1, 14), (x, y, z) => [x * 0.8, y, z > 0 ? z + 0.004 : z * 0.2]), 0, -0.001, 0, PI / 2), belly, NO); for (let i = 0; i < n; i++) { const t = (i + 0.4) / n, r = r0 + (r1 - r0) * t; B.add(bn, at(torus(r + 0.0015, 0.005, 4, 14, PI * 1.1), 0, 0, -len * t, 0, 0, -PI * 0.05), dark, { ot: 0.35, fine: true }); B.add(bn, at(shard(0.02 + r * 0.12, 0.08 + r * 0.7, 4), 0, r + 0.03, -len * t, -0.55), ice, IC); for (const s of [-1, 1]) B.add(bn, spike(V(s * r * 0.85, 0, -len * t), V(s * (r + 0.035), 0.004, -len * t - 0.045), 0.013, 4, 0.6), lightOf(c, 0.2), { m: 'bone', ot: 0.4 }); } };
+    part('tail1', 4, tw, tw * 0.62, T * 0.5); part('tail2', 4, tw * 0.62, 0.014, T * 0.5); for (const [x, y, k] of [[0, 0.02, 1], [0.035, 0.03, 0.7], [-0.035, 0.03, 0.7], [0, -0.03, 0.6]]) B.add('tail2', at(shard(0.034 * k, 0.25 * k), x, y, -T * 0.5 - 0.02, -PI / 2 + y * 6, 0, x * 8), ice, { glow: 0.45 });
+  } else if (boar) {
+    const S = body([[-0.56, 0.02, 0.32, 0.26, 0.28], [-0.34, 0.0, 0.52, 0.45, 0.5], [0.0, 0.02, 0.58, 0.5, 0.56], [0.25, 0.06, 0.62, 0.62, 0.56], [0.44, 0.05, 0.5, 0.5, 0.48], [0.57, 0.05, 0.32, 0.33, 0.33]], { c0: 0.1, c1: 0.1, seg: 24 });
+    B.add('body', S.panel(-L * 0.46, L * 0.44, jag(2.2, 0.1, 45), jag(PI * 2 - 2.2, 0.1, 45), 0.005, 22, 10), belly, NO);
+    B.add('body', S.panel(-L * 0.5, L * 0.5, jag(-0.62, 0.14, 38), jag(0.62, 0.14, 38), 0.004, 26, 8), shadeOf(c, 0.16), NO);
+    for (const s of [-1, 1]) coat(B, 'body', S, { z0: L * 0.46, z1: -L * 0.44, a0: s * 0.7, a1: s * 2.2, nz: 7, na: 4, len: 0.12, w: 0.026, lift: 0.016, da: 0.22, cols: [c, lt, dk, c], seed: 20 + s });
+    for (let i = 0; i < 15; i++) for (const k of i % 2 ? [-1, 1] : [0]) { const z = L * (0.47 - i * 0.062), h = 0.115 + 0.075 * Math.exp(-Math.pow((z / L - 0.2) / 0.2, 2)); const p = S.at(z, k * 0.17, -0.02), q = S.at(z, k * 0.2, h * 0.6), r = S.at(z, k * 0.24, h); B.add('body', lock([p, q.add(V(0, 0, -0.03)), r.add(V(0, 0, -0.09))], 0.03, (v) => V(0, v.y, v.z + 0.3), { n: 4, thick: 0.5, tip: 1.6 }), i % 3 ? dark : shadeOf(dark, 0.12), { ot: 0.55 }); } // bristles
+    if (sp.plates) { const m = sp.plates, md = mixHex(m, '#2a2230', 0.25); for (let i = 0; i < 4; i++) { const z = L * (0.36 - i * 0.2), g = S.panel(z - L * 0.2, z + 0.02, (q) => -1.35 + 0.1 * Math.cos(q * 20), (q) => 1.35 - 0.1 * Math.cos(q * 20), 0.02 + 0.006 * (4 - i), 5, 14); B.add('body', g, i % 2 ? md : m, { m: 'metal', outline: false }); B.add('body', tube(Array.from({ length: 13 }, (_, k) => S.at(z - L * 0.2, -1.35 + k * 0.225, 0.02 + 0.006 * (4 - i))), () => 0.0095, 5, { n: 18, flat: 0.8 }), lightOf(m, 0.16), { m: 'metal', ot: 0.5 }); for (let k = 0; k < 6; k++) { const p = S.at(z - L * 0.1, -1.2 + k * 0.48, 0.03 + 0.006 * (4 - i)); B.add('body', at(new THREE.OctahedronGeometry(0.0125, 1), p.x, p.y, p.z), lightOf(m, 0.25), { m: 'metal', fine: true }); } } }
+    B.add('tail1', tube([[0, 0, 0.02], [0, 0.02, -0.05], [0.025, -0.01, -0.09], [0, -0.04, -0.075], [-0.012, -0.03, -0.12]], (t) => 0.016 * (1 - t * 0.5), 7, { n: 12 }), c); for (let i = 0; i < 4; i++) B.add('tail1', lock([[-0.012, -0.03, -0.11], [-0.02 + i * 0.008, -0.05, -0.15], [-0.03 + i * 0.016, -0.09, -0.17 - i * 0.004]], 0.012, () => V(0, 0, 0), { n: 3 }), dark, { ot: 0.4 });
   } else {
-    B.add('body', warp(ellipsoid(Wd * 0.55, H * 0.5, L * 0.55, 16, 12), (x, y, z) => [x * (z > 0 ? 1.1 : 0.9), y * (z > 0 ? 1.12 : 0.92), z]), c);
-    B.add('body', at(ellipsoid(Wd * 0.45, H * 0.28, L * 0.45), 0, -H * 0.22, L * 0.05), belly, { outline: false });
-    B.add('body', at(ellipsoid(Wd * 0.4, H * 0.2, L * 0.48), 0, H * 0.3, -L * 0.02), dark, { outline: false });
-    for (let i = 0; i < 6; i++) { const z = L * (0.3 - i * 0.12); B.add('body', spike(V(0, H * 0.38, z), V(0, H * 0.58, z - 0.1), 0.045, 4, 0.5), dark); }
-    if (sp.mane) for (let i = 0; i < 12; i++) { const a = (i / 12) * Math.PI * 2; const n = V(Math.cos(a), Math.sin(a) * 0.9 + 0.2, 0.3).normalize(); B.add('neck', spike(V(n.x * Wd * 0.35, n.y * H * 0.35, -0.02), V(n.x * Wd * 0.75, n.y * H * 0.75, -0.12), 0.07, 5, 0.6), i % 2 ? sp.mane : lightOf(sp.mane, 0.1)); }
-    if (sp.armor) { B.add('body', at(rbox(Wd * 0.85, 0.05, L * 0.5, 0.02), 0, H * 0.46, 0.02), sp.armor); for (let i = -1; i <= 1; i++) B.add('body', at(rbox(Wd * 0.9, 0.04, 0.03, 0.01), 0, H * 0.48, L * 0.16 * i), shadeOf(sp.armor, 0.3)); }
-    if (sp.scar) B.add('body', at(rbox(0.012, 0.12, 0.03, 0.004), Wd * 0.5, H * 0.1, 0.05, 0, 0, 0.6), lightOf(c, 0.5), { outline: false });
+    const S = body([[-0.55, 0.12, 0.3, 0.26, 0.3], [-0.36, 0.08, 0.49, 0.38, 0.44], [-0.08, 0.08, 0.42, 0.34, 0.34], [0.18, 0.02, 0.56, 0.47, 0.54], [0.37, 0.06, 0.5, 0.46, 0.48], [0.54, 0.16, 0.32, 0.3, 0.32]], { c0: 0.08, c1: 0.08, seg: 22 });
+    B.add('body', S.panel(-L * 0.45, L * 0.46, jag(2.05, 0.13), jag(PI * 2 - 2.05, 0.13), 0.004, 26, 10), belly, NO); B.add('body', S.panel(-L * 0.5, L * 0.48, jag(-0.95, 0.16, 48), jag(0.95, 0.16, 48), 0.004, 28, 10), dark, NO); // pale belly, dark saddle
+    coat(B, 'body', S, { z0: L * 0.48, z1: -L * 0.4, a0: -0.75, a1: 0.75, nz: 8, na: 4, len: 0.12, w: 0.03, lift: 0.026, cols: [dark, lightOf(dark, 0.07), shadeOf(dark, 0.08)] });
+    for (const s of [-1, 1]) { coat(B, 'body', S, { z0: L * 0.46, z1: -L * 0.44, a0: s * 1.05, a1: s * 1.95, nz: 7, na: 3, len: 0.12, w: 0.03, lift: 0.014, da: 0.2, cols: [c, lt, dk], seed: 30 + s }); coat(B, 'body', S, { z0: L * 0.42, z1: -L * 0.36, a0: s * 2.3, a1: s * 2.75, nz: 6, na: 1, len: 0.11, w: 0.028, lift: 0.032, cols: [belly, lightOf(belly, 0.08)], seed: 60 + s }); }
+    coat(B, 'body', S, { z0: L * 0.53, z1: L * 0.34, a0: 2.2, a1: PI * 2 - 2.2, nz: 3, na: 5, len: 0.13, w: 0.034, lift: 0.04, cols: [belly, lightOf(belly, 0.08), c], seed: 90 }); // chest
+    if (sp.mane) for (let r = 0; r < 3; r++) for (let i = 0; i < 13; i++) { const a = (i / 13) * PI * 2 + r * 0.24, ca = Math.cos(a), sa = Math.sin(a), k = 1 + r * 0.12 + 0.12 * rnd(i, r); const R0 = [Wd * 0.34, H * 0.32], R1 = [Wd * (0.66 + r * 0.05) * k, H * (0.62 + r * 0.05) * k]; B.add('neck', lock([[sa * R0[0], ca * R0[1] + 0.01, 0.07 - r * 0.05], [sa * R1[0] * 0.82, ca * R1[1] * 0.82, 0.03 - r * 0.07], [sa * R1[0], ca * R1[1] - 0.03, -0.12 - r * 0.07]], 0.052, () => V(0, 0, 0), { n: 6, thick: 0.28, tip: 1.4 }), [sp.mane, lightOf(sp.mane, 0.12), mixHex(sp.mane, dark, 0.2)][(i + r) % 3], { ot: 0.5 }); }
+    if (sp.armor) { // war harness: three gilded plates, a rolled edge, studs and a stone, straps round the ribs
+      const m = sp.armor, md = mixHex(m, '#2a2230', 0.28), ml = lightOf(m, 0.2); for (let i = 0; i < 3; i++) { const z = L * (0.2 - i * 0.17), off = 0.034 - i * 0.004, w = 0.95 - i * 0.1; B.add('body', S.panel(z - L * 0.18, z + 0.015, (q) => -w + 0.12 * Math.abs(Math.sin((q - z) * 14)), (q) => w - 0.12 * Math.abs(Math.sin((q - z) * 14)), off, 5, 12), i % 2 ? md : m, { m: 'metal', outline: false }); const rim = []; for (let k = 0; k <= 10; k++) rim.push(S.at(z - L * 0.18, -w + 0.12 + k * (w - 0.12) / 5, off)); B.add('body', tube(rim, () => 0.009, 5, { n: 16 }), ml, { m: 'metal', ot: 0.5 }); for (const a of [-0.65, -0.3, 0.3, 0.65]) { const p = S.at(z - L * 0.08, a * w, off + 0.004); B.add('body', at(new THREE.OctahedronGeometry(0.01, 1), p.x, p.y, p.z), ml, { m: 'metal', fine: true }); } const p = S.at(z - L * 0.08, 0, off + 0.01); B.add('body', at(new THREE.OctahedronGeometry(0.022, 1), p.x, p.y, p.z, 0, 0, 0, 1, 0.6, 1.5), '#ff5a5a', { glow: 0.55 }); }
+      for (const z of [L * 0.14, -L * 0.14]) { const st = []; for (let k = 0; k <= 14; k++) st.push(S.at(z, 0.8 + k * (PI * 2 - 1.6) / 14, 0.012)); B.add('body', tube(st, () => 0.013, 5, { n: 22, flat: 0.5 }), '#4a3226', { m: 'leather', ot: 0.5 }); } }
+    if (sp.scar) for (let i = 0; i < 3; i++) { const p = S.at(0.06 - i * 0.035, 1.35 + i * 0.03, 0.012); B.add('body', at(ellipsoid(0.005, 0.075 - i * 0.008, 0.007, 6, 6), p.x, p.y, p.z, 0.25, 0, 0.25), lightOf(c, 0.55), { m: 'skin', outline: false }); }
     // bushy tail
-    const T = sp.tailL || 0.5, tw = sp.tailW || 0.075;
-    B.add('tail1', at(ellipsoid(tw * 1.0, tw * 1.0, T * 0.32), 0, 0, -T * 0.25, 0.4), c);
-    B.add('tail2', at(ellipsoid(tw * 1.25, tw * 1.2, T * 0.35), 0, 0, -T * 0.25, 0.3), lightOf(c, 0.05));
-    if (sp.tailTip) B.add('tail2', at(ellipsoid(tw * 0.8, tw * 0.8, T * 0.15), 0, -0.02, -T * 0.52, 0.3), sp.tailTip);
+    const T = sp.tailL || 0.5, tw = sp.tailW || 0.075, brush = (bn, n, z0, len, r, cols, tip) => { B.add(bn, at(ellipsoid(r * 0.72, r * 0.72, len * 0.55, 12, 9), 0, -0.01, z0 - len * 0.45, 0.3), cols[0]); for (let q = 0; q < 2; q++) for (let i = 0; i < n; i++) { const a = (i / n) * PI * 2 + q * 0.5, x = Math.cos(a), y = Math.sin(a), k = 0.9 + 0.3 * rnd(i, q + 5), z = z0 - q * len * 0.32; B.add(bn, lock([[x * r * 0.45, y * r * 0.45, z], [x * r * k, y * r * k - 0.012, z - len * 0.4], [x * r * tip, y * r * tip - 0.05 * (1.4 - tip), z - len * 0.92 * k]], r * 0.62, (p) => V(0, -0.01, p.z), { n: 5, thick: 0.5, tip: 1.8 }), cols[(i + q) % cols.length], { ot: 0.5 }); } };
+    brush('tail1', 7, 0.02, T * 0.6, tw * 1.05, [c, dark, lt], 1.0); brush('tail2', 7, 0.03, T * 0.62, tw * 1.2, [lightOf(c, 0.05), dark, c], 0.42); if (sp.tailTip) brush('tail2', 6, -T * 0.3, T * 0.4, tw * 0.78, [sp.tailTip, lightOf(sp.tailTip, 0.12)], 0.2);
   }
-  // neck & head
-  const hs = sp.headS || 1;
-  if (sp.kind === 'rabbit') {
-    B.add('head', at(sphere(0.13 * hs, 14, 10), 0, 0, 0.02), c);
-    B.add('head', at(ellipsoid(0.07, 0.06, 0.06), 0, -0.04, 0.1), lightOf(c, 0.2), { outline: false });
-    B.add('head', at(sphere(0.018, 6, 5), 0, -0.01, 0.14), '#e98a9a', { outline: false });
-    for (const s of ['R', 'L']) { B.add('ear' + s, at(limb(0.03, 0.2, 0.026, 8), 0, -0.02, -0.02, Math.PI), sp.earColor || c); B.add('ear' + s, at(ellipsoid(0.014, 0.075, 0.008), 0, 0.1, 0.004), '#ffb3c1', { outline: false }); }
-    if (sp.horn) B.add('head', spike(V(0, 0.1, 0.06), V(0, 0.28, 0.12), 0.025, 6, 1), sp.horn);
-    eyes(B, 'head', 0.075, 0.03, 0.09, 0.024, sp.eyeGlow);
+  // ------------------------------------------------ neck, head, jaw, ears
+  const skull = (keys, o) => { const S = hide(keys.map((k) => k.map((v) => v * hs)), { c0: 0.05 * hs, c1: 0.03 * hs, n: 12, ...o }); B.add('head', S.geo, c); return S; };
+  const jaw = (keys, col, o) => { const S = hide(keys.map((k) => k.map((v) => v * hs)), { c0: 0.02 * hs, c1: 0.025 * hs, n: 8, seg: 14, ...o }); B.add('jaw', S.geo, col, { ot: 0.8 }); return S; };
+  const fang = (bn, a, b, r) => B.add(bn, tube([a, a.clone().lerp(b, 0.55).add(V(0, 0, 0.004)), b], (t) => r * (1 - t * 0.92), 6, { n: 5 }), TOOTH, { m: 'bone', ot: 0.35 });
+  const eyeAt = (S, z, a, r, o) => { const p = S.at(z * hs, a, -r * 0.25 * hs); eyes(B, 'head', p.x, p.y, p.z, r * hs, o); };
+  const ears = (r, h, z, inner, o = {}) => { for (const s of ['R', 'L']) { const sd = s === 'R' ? -1 : 1, bend = (x, y, q) => [x + sd * (o.out || 0) * y, y, q * 0.42 - (o.curl || 0) * Math.pow(Math.max(0, y) / h, 2) * h + 0.35 * (x * x) / r]; B.add('ear' + s, at(warp(ellipsoid(r, h * 0.55, r, 14, 12).translate(0, h * 0.42, 0), (x, y, q) => bend(x * (o.point ? Math.max(0.05, 1 - Math.max(0, y) / h * 1.02) * 1.35 : 1), y, q)), 0, z ? 0 : 0, 0, o.tilt || 0), o.col || c, { ot: 0.8 }); B.add('ear' + s, at(warp(ellipsoid(r * 0.62, h * 0.42, r * 0.5, 10, 9).translate(0, h * 0.4, r * 0.62), (x, y, q) => bend(x * (o.point ? Math.max(0.05, 1 - Math.max(0, y) / h * 1.05) * 1.35 : 1), y, q)), 0, 0, 0.002, o.tilt || 0), inner, { m: 'skin', outline: false }); if (o.tuft) for (let i = 0; i < 3; i++) B.add('ear' + s, lock([[(i - 1) * r * 0.4, 0.0, r * 0.3], [(i - 1) * r * 0.4, h * 0.25, r * 0.55], [(i - 1) * r * 0.2, h * 0.52, r * 0.42]], r * 0.22, () => V(0, 0, -0.2), { n: 3 }), o.tuft, { ot: 0.3, fine: true }); } };
+  if (rabbit) {
+    B.add('neck', at(ellipsoid(0.085, 0.08, 0.09, 12, 9), 0, -0.005, 0), c);
+    const S = skull([[-0.11, 0.0, 0.065, 0.065, 0.06], [-0.01, 0.0, 0.124, 0.12, 0.105], [0.07, -0.005, 0.1, 0.088, 0.085], [0.125, -0.02, 0.058, 0.05, 0.045], [0.15, -0.022, 0.04, 0.034, 0.032]], { c1: 0.03 });
+    for (const s of [-1, 1]) { B.add('head', at(ellipsoid(0.036, 0.03, 0.034, 10, 8), s * 0.026, -0.05, 0.122), lightOf(c, 0.24), { ot: 0.5 }); B.add('head', at(ellipsoid(0.05, 0.05, 0.055, 12, 9), s * 0.078, -0.035, 0.045), lt, NO); for (let i = 0; i < 4; i++) B.add('head', S.tuft(0.05 - i * 0.02, s * (1.6 + i * 0.22), 0.085, 0.022, 0.02, 0.25 * s), i % 2 ? lt : lightOf(c, 0.18), i % 2 ? NO : { ot: 0.4 }); }
+    B.add('head', at(warp(ellipsoid(0.017, 0.012, 0.012, 8, 6), (x, y, z) => [x * (1 + y * 40), y, z]), 0, -0.018, 0.153), '#e98a9a', { m: 'skin', ot: 0.4 }); B.add('head', at(new THREE.BoxGeometry(0.0022, 0.022, 0.004), 0, -0.038, 0.155), '#8a4a55', { m: 'plain', fine: true }); B.add('jaw', at(ellipsoid(0.03, 0.02, 0.035, 9, 7), 0, -0.022, 0.082), lightOf(c, 0.2), { ot: 0.6 }); B.add('jaw', at(rbox(0.018, 0.022, 0.006, 0.003), 0, -0.006, 0.115), TOOTH, { m: 'bone', ot: 0.35 }); whisk(0.045, -0.045, 0.135, 0.085);
+    for (const s of ['R', 'L']) { const sd = s === 'R' ? -1 : 1, pts = [[0, -0.03, -0.02], [sd * 0.006, 0.07, -0.026], [sd * 0.022, 0.15, -0.042], [sd * 0.046, 0.215, -0.078]]; B.add('ear' + s, warp(tube(pts, (t) => 0.036 * Math.pow(Math.sin(PI * Math.min(0.98, 0.16 + t * 0.84)), 0.6), 12, { n: 14 }), (x, y, z) => { const m = -0.02 - Math.pow(Math.max(0, y) / 0.215, 2) * 0.058; return [x, y, m + (z - m) * 0.42]; }), sp.earColor || c, { ot: 0.8 }); B.add('ear' + s, warp(tube(pts.map((p) => [p[0], p[1], p[2] + 0.011]), (t) => 0.022 * Math.pow(Math.sin(PI * Math.min(0.97, 0.18 + t * 0.82)), 0.7), 10, { n: 12 }), (x, y, z) => { const m = -0.009 - Math.pow(Math.max(0, y) / 0.215, 2) * 0.058; return [x, y, m + (z - m) * 0.42]; }), '#ffb3c1', { m: 'skin', outline: false }); }
+    if (sp.horn) { const g = cone(0.027, 0.2, 10); g.translate(0, 0.1, 0); B.add('head', at(g, 0, 0.09, 0.055, 0.32), sp.horn, { m: 'bone' }); B.add('head', at(helix((y) => 0.0275 * (1 - y / 0.2), 0.005, 0.17, 5, 0.0032, { seg: 9 }), 0, 0.09, 0.055, 0.32), shadeOf(sp.horn, 0.18), { m: 'bone', fine: true }); B.add('head', at(torus(0.027, 0.0075, 5, 14), 0, 0.095, 0.0565, PI / 2 + 0.32), dk, { ot: 0.4 }); }
+    eyeAt(S, 0.075, 0.98, 0.0235, { iris: sp.eye || '#c23a52', glow: sp.eyeGlow, round: 1, yaw: 0.85, lid: dk, fierce: 0.5 });
   } else if (bear) {
-    B.add('neck', at(ellipsoid(Wd * 0.48, H * 0.36, 0.18), 0, -0.02, -0.02), c);
-    B.add('head', at(ellipsoid(0.15 * hs, 0.135 * hs, 0.15 * hs), 0, 0.02, 0.02), c);
-    B.add('head', at(warp(ellipsoid(0.08 * hs, 0.065 * hs, 0.1 * hs), (x, y, z) => [x * (1 - Math.max(0, z) * 2), y, z]), 0, -0.03 * hs, 0.15 * hs), lightOf(c, 0.12));
-    B.add('head', at(ellipsoid(0.032 * hs, 0.024 * hs, 0.02 * hs), 0, -0.01 * hs, 0.245 * hs), '#2a2630', { outline: false });
-    B.add('jaw', at(ellipsoid(0.06 * hs, 0.03 * hs, 0.08 * hs), 0, -0.02, 0.1 * hs), belly);
-    for (const s2 of [-1, 1]) B.add('jaw', spike(V(s2 * 0.035 * hs, 0.0, 0.15 * hs), V(s2 * 0.037 * hs, 0.045 * hs, 0.16 * hs), 0.01 * hs, 4, 1), '#ffffff', { outline: false });
-    for (const s2 of ['R', 'L']) { B.add('ear' + s2, at(ellipsoid(0.05 * hs, 0.05 * hs, 0.025 * hs), 0, 0.03, 0), c); B.add('ear' + s2, at(ellipsoid(0.03 * hs, 0.03 * hs, 0.01 * hs), 0, 0.03, 0.018), dark, { outline: false }); }
-    eyes(B, 'head', 0.065 * hs, 0.05 * hs, 0.13 * hs, 0.018 * hs, sp.eyeGlow);
+    B.add('neck', at(ellipsoid(Wd * 0.5, H * 0.38, 0.2, 18, 12), 0, -0.02, -0.02), c); for (let r = 0; r < 2; r++) for (let i = 0; i < 12; i++) { const a = (i / 12) * PI * 2 + r * 0.26, x = Math.sin(a), y = Math.cos(a); B.add('neck', lock([[x * Wd * 0.4, y * H * 0.31, 0.1 - r * 0.1], [x * Wd * 0.56, y * H * 0.43, 0.02 - r * 0.1], [x * Wd * 0.62, y * H * 0.46 - 0.02, -0.11 - r * 0.1]], 0.052, () => V(0, -0.02, 0), { n: 5, thick: 0.28, tip: 1.35 }), [c, lt, lightOf(c, 0.14)][(i + r) % 3], i % 2 ? NO : { ot: 0.45 }); }
+    const S = skull([[-0.14, 0.02, 0.09, 0.09, 0.085], [-0.02, 0.02, 0.158, 0.14, 0.12], [0.08, 0.008, 0.125, 0.108, 0.085], [0.14, -0.018, 0.082, 0.068, 0.044], [0.215, -0.025, 0.063, 0.052, 0.036], [0.25, -0.026, 0.045, 0.04, 0.028]], { c1: 0.035 * hs });
+    B.add('head', S.panel(0.1 * hs, 0.235 * hs, -1.5, 1.5, 0.003, 8, 8), lightOf(c, 0.12), NO); const n = S.at(0.235 * hs, 0, -0.006 * hs); B.add('head', at(warp(ellipsoid(0.036 * hs, 0.025 * hs, 0.022 * hs, 12, 8), (x, y, z) => [x * (1 + y * 9), y, z]), 0, n.y, n.z + 0.008 * hs), '#2a2630', { m: 'leather', ot: 0.5 }); for (const s of [-1, 1]) B.add('head', at(ellipsoid(0.008 * hs, 0.006 * hs, 0.006 * hs, 6, 5), s * 0.014 * hs, n.y - 0.004 * hs, n.z + 0.028 * hs), '#0c090e', { m: 'plain', fine: true });
+    for (const s of [-1, 1]) { fang('head', V(s * 0.043 * hs, -0.052 * hs, 0.2 * hs), V(s * 0.045 * hs, -0.105 * hs, 0.21 * hs), 0.012 * hs); for (let i = 0; i < 5; i++) B.add('head', S.tuft((0.05 - i * 0.028) * hs, s * (1.5 + i * 0.2), 0.15 * hs, 0.036 * hs, 0.03 * hs, 0.3 * s), [lt, c, lightOf(c, 0.14)][i % 3], i % 2 ? NO : { ot: 0.45 }); }
+    const J = jaw([[-0.03, 0.0, 0.06, 0.02, 0.03], [0.06, -0.01, 0.062, 0.018, 0.034], [0.14, -0.012, 0.048, 0.014, 0.026], [0.185, -0.01, 0.034, 0.012, 0.018]], belly); void J; B.add('jaw', at(ellipsoid(0.036 * hs, 0.008 * hs, 0.07 * hs, 10, 6), 0, 0.007 * hs, 0.09 * hs), '#c4606c', { m: 'skin', outline: false }); for (const s of [-1, 1]) { fang('jaw', V(s * 0.034 * hs, 0.0, 0.158 * hs), V(s * 0.036 * hs, 0.05 * hs, 0.164 * hs), 0.011 * hs); for (let i = 0; i < 3; i++) B.add('jaw', at(cone(0.007 * hs, 0.018 * hs, 5), s * (0.046 + i * 0.003) * hs, 0.012 * hs, (0.13 - i * 0.024) * hs), TOOTH, { m: 'bone', fine: true }); }
+    ears(0.052 * hs, 0.085 * hs, 0, dark, { tuft: lightOf(c, 0.2) }); eyeAt(S, 0.098, 0.72, 0.0185, { glow: sp.eyeGlow, lid: dk, yaw: 0.5, fierce: 0.8 });
   } else if (liz) {
-    B.add('neck', at(limb(Wd * 0.3, 0.14, Wd * 0.26, 10), 0, -0.02, -0.02, -1.35), c);
-    B.add('head', at(warp(rbox(0.16 * hs, 0.08 * hs, 0.26 * hs, 0.03), (x, y, z) => [x * (1 - Math.max(0, z) * 1.6), y * (1 - Math.max(0, z) * 1.2), z]), 0, 0, 0.08 * hs), c);
-    B.add('jaw', at(warp(rbox(0.13 * hs, 0.035 * hs, 0.22 * hs, 0.012), (x, y, z) => [x * (1 - Math.max(0, z) * 1.8), y, z]), 0, -0.01, 0.1 * hs), belly);
-    for (let i = 0; i < 3; i++) for (const s2 of [-1, 1]) B.add('jaw', spike(V(s2 * (0.04 - i * 0.008) * hs, 0.01, (0.1 + i * 0.05) * hs), V(s2 * (0.04 - i * 0.008) * hs, 0.035 * hs, (0.11 + i * 0.05) * hs), 0.008 * hs, 4, 1), '#ffffff', { outline: false });
-    for (const s2 of ['R', 'L']) B.add('ear' + s2, at(shard(0.02, 0.1 * hs), 0, 0.02, -0.04, -0.9), sp.spikes || '#e6f8ff', { glow: 0.35 });
-    eyes(B, 'head', 0.065 * hs, 0.045 * hs, 0.08 * hs, 0.02 * hs, sp.eyeGlow);
-  } else if (sp.kind === 'boar') {
-    B.add('neck', at(ellipsoid(Wd * 0.4, H * 0.32, 0.14), 0, -0.02, 0), c);
-    B.add('head', at(ellipsoid(Wd * 0.38, H * 0.32, 0.16), 0, 0, 0.06), c);
-    B.add('head', at(cyl(0.06, 0.07, 0.12, 10), 0, -0.04, 0.2, Math.PI / 2), sp.snout || '#d88f87');
-    B.add('head', at(cyl(0.062, 0.062, 0.01, 10), 0, -0.04, 0.265, Math.PI / 2), shadeOf(sp.snout || '#d88f87', 0.15), { outline: false });
-    for (const s of [-1, 1]) B.add('jaw', spike(V(s * 0.06, 0.02, 0.12), V(s * 0.09, 0.14, 0.2), 0.02, 5, 1), sp.tusk || '#f3ead2');
-    for (const s of ['R', 'L']) B.add('ear' + s, at(cone(0.04, 0.08, 5), 0, 0.03, 0, -0.4), shadeOf(c, 0.1));
-    eyes(B, 'head', 0.09, 0.05, 0.14, 0.02, sp.eyeGlow);
+    const ice = sp.spikes || '#e6f8ff'; B.add('neck', tube([[0, -0.03, -0.12], [0, -0.005, 0.0], [0, 0.03, 0.12]], (t) => Wd * (0.34 - t * 0.1), 14, { n: 8, flat: 0.86 }), c); for (let i = 0; i < 3; i++) B.add('neck', at(shard(0.024, 0.13 - i * 0.012, 4), 0, 0.115 + i * 0.004, -0.06 + i * 0.05, -0.5), ice, { glow: 0.3 });
+    const S = skull([[-0.09, 0.0, 0.055, 0.045, 0.03], [0.0, 0.004, 0.092, 0.058, 0.03], [0.08, 0.004, 0.08, 0.05, 0.026], [0.15, -0.002, 0.058, 0.035, 0.02], [0.24, -0.006, 0.038, 0.026, 0.016]], { c1: 0.03 });
+    for (const s of [-1, 1]) { B.add('head', tube([S.at(-0.03 * hs, s * 0.75, 0.0), S.at(0.05 * hs, s * 0.72, 0.012), S.at(0.12 * hs, s * 0.6, 0.004), S.at(0.2 * hs, s * 0.45, -0.002)], (t) => 0.017 * hs * (1 - t * 0.7), 6, { n: 10 }), dark, { ot: 0.5 }); const n = S.at(0.212 * hs, s * 0.72, 0.001); B.add('head', at(ellipsoid(0.007, 0.005, 0.009, 7, 5), n.x, n.y, n.z), '#152430', { m: 'plain', fine: true }); for (let i = 0; i < 7; i++) { const p = S.at((0.21 - i * 0.026) * hs, s * 1.85, -0.004); B.add('head', at(cone(0.0066 * hs, 0.024 * hs, 5), p.x, p.y - 0.006 * hs, p.z, PI), TOOTH, { m: 'bone', ot: 0.3, fine: i % 2 > 0 }); } for (let i = 0; i < 3; i++) { const g = shard(0.017 - i * 0.002, (0.13 - i * 0.022) * hs, 4); B.add('ear' + (s < 0 ? 'R' : 'L'), at(g, s * (0.0 - i * 0.006), 0.012 - i * 0.034, -0.065 - i * 0.004, -1.0 - i * 0.2, 0, s * (-0.35 - i * 0.25)), ice, { glow: 0.3 }); } }
+    jaw([[-0.04, -0.004, 0.06, 0.014, 0.024], [0.04, -0.008, 0.066, 0.012, 0.022], [0.12, -0.006, 0.046, 0.01, 0.016], [0.185, -0.002, 0.028, 0.008, 0.012]], belly); for (const s of [-1, 1]) for (let i = 0; i < 6; i++) B.add('jaw', at(cone(0.0062 * hs, 0.022 * hs, 5), s * (0.028 + i * 0.0055) * hs, 0.012 * hs, (0.165 - i * 0.024) * hs), TOOTH, { m: 'bone', ot: 0.3, fine: i % 2 > 0 });
+    B.add('jaw', tube([[0, 0.006, 0.04], [0, 0.012, 0.15], [0, 0.002, 0.215]], (t) => 0.013 * (1 - t * 0.5), 6, { n: 6, flat: 0.4 }), '#d8607a', { m: 'skin', outline: false }); eyeAt(S, 0.068, 0.86, 0.0215, { glow: sp.eyeGlow, lid: dark, yaw: 0.8, fierce: 0.7 });
+  } else if (boar) {
+    const pk = sp.snout || '#d88f87'; B.add('neck', at(ellipsoid(Wd * 0.43, H * 0.36, 0.17, 18, 12), 0, -0.02, 0), c);
+    const S = skull([[-0.13, 0.0, 0.1, 0.12, 0.1], [0.0, 0.0, 0.158, 0.158, 0.14], [0.09, -0.01, 0.125, 0.118, 0.1], [0.17, -0.032, 0.084, 0.074, 0.052], [0.25, -0.04, 0.066, 0.06, 0.044], [0.275, -0.04, 0.064, 0.058, 0.044]], { c1: 0.012 });
+    B.add('head', at(warp(cyl(0.074, 0.07, 0.024, 20), (x, y, z) => [x, y, z * 0.92]), 0, -0.036, 0.276, PI / 2 - 0.08), pk, { m: 'skin' }); B.add('head', at(torus(0.071, 0.0085, 6, 22), 0, -0.036, 0.286, -0.08, 0, 0, 1, 0.92, 1), lightOf(pk, 0.12), { m: 'skin', ot: 0.4 }); for (const s of [-1, 1]) B.add('head', at(ellipsoid(0.013, 0.021, 0.008, 9, 7), s * 0.026, -0.036, 0.288, 0, 0, s * -0.25), '#4a2026', { m: 'plain', outline: false }); for (let i = 0; i < 3; i++) B.add('head', at(torus(0.069 + i * 0.006, 0.0042, 4, 14, PI * 0.8), 0, -0.036 + i * 0.002, 0.245 - i * 0.026, 0, 0, PI * 0.1), shadeOf(c, 0.2), { fine: true }); // wrinkles over the snout
+    const tk = sp.tusk || '#f3ead2'; for (const s of [-1, 1]) { B.add('jaw', tube([[s * 0.05, 0.0, 0.13], [s * 0.098, 0.022, 0.19], [s * 0.122, 0.085, 0.215], [s * 0.112, 0.155, 0.195]], (t) => 0.0215 * Math.pow(1 - t, 0.6) + 0.001, 9, { n: 14 }), tk, { m: 'bone' }); B.add('jaw', at(torus(0.021, 0.006, 5, 12), s * 0.066, 0.008, 0.152, 0.4, s * 0.9), pk, { m: 'skin', ot: 0.4 }); B.add('head', tube([[s * 0.066, -0.07, 0.2], [s * 0.096, -0.068, 0.225], [s * 0.106, -0.03, 0.23]], (t) => 0.012 * (1 - t * 0.9), 7, { n: 7 }), tk, { m: 'bone', ot: 0.5 }); for (let i = 0; i < 6; i++) B.add('head', S.tuft(0.08 - i * 0.03, s * (1.3 + (i % 3) * 0.32), 0.115, 0.026, 0.03, 0.25 * s), [c, dark, lt][i % 3], { ot: 0.45 }); }
+    for (let i = 0; i < 6; i++) B.add('head', lock([S.at(0.08 - i * 0.035, (i % 2 - 0.5) * 0.3, -0.01), S.at(0.06 - i * 0.035, (i % 2 - 0.5) * 0.4, 0.05), S.at(0.015 - i * 0.035, (i % 2 - 0.5) * 0.5, 0.085)], 0.022, () => V(0, 0, 0.3), { n: 4 }), dark, { ot: 0.5 });
+    jaw([[-0.04, 0.0, 0.075, 0.02, 0.035], [0.06, -0.012, 0.07, 0.016, 0.034], [0.15, -0.01, 0.05, 0.014, 0.022], [0.19, -0.008, 0.04, 0.012, 0.016]], shadeOf(c, 0.06)); ears(0.044, 0.105, 0, pk, { point: 1, out: 0.35, curl: 0.1, tilt: -0.15, col: shadeOf(c, 0.1), tuft: dark }); eyeAt(S, 0.1, 0.78, 0.0195, { glow: sp.eyeGlow, iris: '#d8a23a', lid: shadeOf(c, 0.18), yaw: 0.65 });
   } else {
-    B.add('neck', at(limb(Wd * 0.32, 0.16, Wd * 0.28, 10), 0, 0, 0, -1.1), c);
-    B.add('head', at(ellipsoid(0.13 * hs, 0.11 * hs, 0.13 * hs), 0, 0.02, 0.02), c);
-    B.add('head', at(warp(rbox(0.11 * hs, 0.08 * hs, 0.2 * hs, 0.03), (x, y, z) => [x * (1 - Math.max(0, z) * 2.2), y * (1 - Math.max(0, z) * 1.5), z]), 0, 0.0, 0.16 * hs), lightOf(c, 0.12));
-    B.add('head', at(sphere(0.025 * hs, 8, 6), 0, 0.02 * hs, 0.26 * hs), '#2a1d29', { outline: false });
-    B.add('jaw', at(warp(rbox(0.09 * hs, 0.04 * hs, 0.17 * hs, 0.015), (x, y, z) => [x * (1 - Math.max(0, z) * 2), y, z]), 0, 0, 0.12 * hs), belly);
-    for (const s of [-1, 1]) B.add('jaw', spike(V(s * 0.03 * hs, 0.01, 0.18 * hs), V(s * 0.032 * hs, 0.05 * hs, 0.19 * hs), 0.009 * hs, 4, 1), '#ffffff', { outline: false });
-    for (const s of ['R', 'L']) B.add('ear' + s, at(cone(0.045 * hs, 0.12 * hs, 4), 0, 0.05, 0, -0.2), c);
-    eyes(B, 'head', 0.065 * hs, 0.06 * hs, 0.12 * hs, 0.02 * hs, sp.eyeGlow || '#e8c040');
+    B.add('neck', tube([[0, -0.05, -0.15], [0, 0.0, -0.01], [0, 0.055, 0.11]], (t) => Wd * (0.42 - t * 0.12), 16, { n: 8, flat: 1.12 }), c); if (!sp.mane) for (let r = 0; r < 2; r++) for (let i = 0; i < 11; i++) { const a = (i / 11) * PI * 2 + r * 0.28, x = Math.sin(a), y = Math.cos(a), col = y > 0.45 ? dark : y < -0.4 ? belly : c; B.add('neck', lock([[x * 0.1, y * 0.115 + 0.03, 0.09 - r * 0.08], [x * 0.145, y * 0.165 + 0.005, 0.02 - r * 0.08], [x * 0.165, y * 0.18 - 0.03, -0.1 - r * 0.08]], 0.036, () => V(0, 0, 0), { n: 5, thick: 0.28, tip: 1.35 }), i % 2 ? col : lightOf(col, 0.06), i % 2 ? NO : { ot: 0.45 }); } // ruff
+    const S = skull([[-0.13, 0.03, 0.07, 0.07, 0.07], [-0.02, 0.028, 0.12, 0.098, 0.085], [0.07, 0.018, 0.098, 0.082, 0.056], [0.125, 0.0, 0.066, 0.058, 0.032], [0.19, -0.003, 0.052, 0.044, 0.026], [0.258, -0.004, 0.04, 0.035, 0.021]], { c1: 0.028 * hs });
+    B.add('head', S.panel(0.09 * hs, 0.248 * hs, jag(0.9, 0.05, 90), 2.9, 0.003, 10, 6), lightOf(c, 0.16), NO); B.add('head', S.panel(0.09 * hs, 0.248 * hs, -2.9, jag(-0.9, 0.05, 90), 0.003, 10, 6), lightOf(c, 0.16), NO); B.add('head', S.panel(-0.1 * hs, 0.17 * hs, (z) => -0.5 + z * 1.6, (z) => 0.5 - z * 1.6, 0.003, 10, 6), dark, NO); // pale cheeks, dark stripe on the brow
+    B.add('head', at(warp(ellipsoid(0.026 * hs, 0.02 * hs, 0.02 * hs, 10, 8), (x, y, z) => [x * (1 + y * 14), y, z]), 0, 0.017 * hs, 0.257 * hs), '#241a26', { m: 'leather', ot: 0.5 }); for (const s of [-1, 1]) B.add('head', at(ellipsoid(0.006 * hs, 0.005 * hs, 0.005 * hs, 6, 5), s * 0.012 * hs, 0.014 * hs, 0.275 * hs), '#07050a', { m: 'plain', fine: true });
+    for (const s of [-1, 1]) { fang('head', V(s * 0.036 * hs, -0.014 * hs, 0.218 * hs), V(s * 0.038 * hs, -0.072 * hs, 0.224 * hs), 0.0095 * hs); for (let i = 0; i < 5; i++) B.add('head', at(cone(0.0058 * hs, 0.02 * hs, 5), s * (0.042 + i * 0.0035) * hs, -0.033 * hs, (0.194 - i * 0.022) * hs, PI), TOOTH, { m: 'bone', fine: true }); for (let i = 0; i < 6; i++) B.add('head', S.tuft((0.05 - i * 0.026) * hs, s * (1.35 + i * 0.2), 0.145 * hs, 0.03 * hs, 0.028 * hs, 0.32 * s), [c, belly, lt][i % 3], i % 2 ? NO : { ot: 0.45 }); }
+    whisk(0.043 * hs, 0.0, 0.205 * hs, 0.05, '#e8e4ea'); jaw([[-0.03, 0.002, 0.055, 0.02, 0.026], [0.05, 0.0, 0.048, 0.016, 0.024], [0.12, 0.002, 0.04, 0.012, 0.018], [0.182, 0.004, 0.029, 0.01, 0.014]], belly); B.add('jaw', tube([[0, 0.014, 0.02], [0, 0.018, 0.11], [0, 0.012, 0.172]], () => 0.018 * hs, 7, { n: 6, flat: 0.35 }), '#c4606c', { m: 'skin', outline: false }); for (const s of [-1, 1]) { fang('jaw', V(s * 0.028 * hs, 0.004 * hs, 0.163 * hs), V(s * 0.031 * hs, 0.052 * hs, 0.171 * hs), 0.0085 * hs); for (let i = 0; i < 4; i++) B.add('jaw', at(cone(0.0055 * hs, 0.018 * hs, 5), s * (0.033 + i * 0.0045) * hs, 0.018 * hs, (0.14 - i * 0.024) * hs), TOOTH, { m: 'bone', fine: true }); }
+    ears(0.05 * hs, 0.15 * hs, 0, mixHex(c, '#d8909a', 0.5), { point: 1, out: 0.12, tilt: -0.12, tuft: lightOf(c, 0.2), col: dk }); eyeAt(S, 0.095, 0.7, 0.0205, { glow: sp.eyeGlow || '#e8c040', lid: dark, yaw: 0.62 });
   }
-  // legs
+  // ------------------------------------------------ legs
   for (const k in legs) {
-    const back = k[0] === 'B', farSide = k[1] === 'L';
-    const col = shadeOf(c, farSide ? 0.03 : 0);
-    if (sp.kind === 'rabbit' && back) B.add('leg' + k, at(ellipsoid(lr * 1.9, up * 0.7, lr * 2.4), 0, -up * 0.35, -0.02), col);
-    else if (liz) B.add('leg' + k, seg(V(0, 0, 0), V((k[1] === 'R' ? -1 : 1) * up * 0.6, -up * 0.8, 0), lr * 1.5, lr, 8), col);
-    else B.add('leg' + k, limb(lr * (back ? 1.5 : 1.3) * (bear ? 1.25 : 1), up, lr, 8), col);
-    B.add('low' + k, limb(lr * 0.95, lo - lr, lr * 0.8, 8), col);
-    B.add('low' + k, at(ellipsoid(lr * 1.15, lr * 0.8, lr * 1.6), 0, -lo + lr * 0.6, lr * 0.6), sp.kind === 'boar' ? '#3a2a24' : shadeOf(sp.paw || c, 0.05));
-    if (sp.claws) for (let i = -1; i <= 1; i++) B.add('low' + k, at(cone(lr * 0.18, lr * 0.5, 4), i * lr * 0.5, -lo + lr * 0.3, lr * 2.1, Math.PI / 2), '#f2eee2', { outline: false });
+    const back = k[0] === 'B', sd = k[1] === 'R' ? -1 : 1, col = shadeOf(c, sd > 0 ? 0.03 : 0), pc = shadeOf(sp.paw || c, 0.05), LG = 'leg' + k, LW = 'low' + k, feather = (n, len, w) => { for (let i = 0; i < n; i++) { const y = -up * (0.35 + i * 0.6 / n); B.add(LG, lock([[0, y + 0.02, -lr * 0.8], [sd * 0.004 * (i % 3 - 1), y - len * 0.4, -lr * 1.35], [0, y - len, -lr * 1.45]], w, () => V(0, y, 0.1), { n: 3 }), i % 2 ? col : lightOf(col, 0.06), { ot: 0.45 }); } };
+    if (liz) {
+      B.add(LG, tube([[0, 0.012, 0], [sd * up * 0.34, -up * 0.2, back ? 0.03 : -0.01], [sd * up * 0.6, -up * 0.8, 0]], (t) => lr * (1.75 - t * 0.75), 12, { n: 10 }), col); B.add(LG, at(shard(0.014, 0.07, 4), sd * up * 0.52, -up * 0.42, -0.03, -0.9, 0, sd * -0.6), sp.spikes || '#e6f8ff', { glow: 0.3 });
+      B.add(LW, limbP(lo - lr * 0.6, [[0, lr * 1.0], [0.3, lr * 0.96], [0.8, lr * 0.68], [1, lr * 0.7]], 12), col); for (let i = 0; i < 3; i++) B.add(LW, at(torus(lr * (0.96 - i * 0.12), 0.0042, 4, 12, PI), 0, -lo * (0.2 + i * 0.2), 0, PI / 2, 0, 0), dark, { fine: true });
+      for (let i = 0; i < 4; i++) { const a = (i - 1.5) * 0.42 + sd * 0.15; B.add(LW, tube([[0, -lo + lr * 0.8, 0], [Math.sin(a) * lr * 1.5, -lo + lr * 0.7, Math.cos(a) * lr * 1.5], [Math.sin(a) * lr * 2.7, -lo + lr * 0.24, Math.cos(a) * lr * 2.6]], (t) => lr * (0.52 - 0.24 * t), 7, { n: 7 }), pc, { ot: 0.7 }); B.add(LW, tube([[Math.sin(a) * lr * 2.6, -lo + lr * 0.3, Math.cos(a) * lr * 2.5], [Math.sin(a) * lr * 3.0, -lo + lr * 0.34, Math.cos(a) * lr * 2.95], [Math.sin(a) * lr * 3.3, -lo + lr * 0.05, Math.cos(a) * lr * 3.25]], (t) => lr * 0.2 * (1 - t * 0.9), 6, { n: 4 }), '#eef8ff', { m: 'bone', ot: 0.35 }); }
+      continue;
+    }
+    if (rabbit) {
+      if (back) { B.add(LG, at(warp(ellipsoid(lr * 1.75, up * 0.86, lr * 2.7, 16, 12), (x, y, z) => [x, y, z + y * 0.25]), 0, -up * 0.3, -0.02), col); for (let i = 0; i < 4; i++) B.add(LG, lock([[sd * lr * 1.5, -up * (0.1 + i * 0.16), 0.03 - i * 0.03], [sd * lr * 1.85, -up * (0.35 + i * 0.16), 0.0 - i * 0.03], [sd * lr * 1.5, -up * (0.6 + i * 0.16), -0.05 - i * 0.03]], 0.024, () => V(0, -up * 0.3, 0), { n: 3 }), i % 2 ? lt : c, { ot: 0.45 }); B.add(LW, limbP(lo - lr * 0.6, [[0, lr * 1.0], [0.5, lr * 0.8], [1, lr * 0.85]], 12), col); B.add(LW, at(ellipsoid(lr * 1.05, lr * 0.7, lr * 2.3, 12, 9), 0, -lo + lr * 0.68, lr * 0.9), col, { ot: 0.8 }); for (let i = 0; i < 3; i++) B.add(LW, at(ellipsoid(lr * 0.4, lr * 0.46, lr * 0.62, 8, 6), (i - 1) * lr * 0.62, -lo + lr * 0.5, lr * 2.75), lt, { ot: 0.55 }); continue; }
+      B.add(LG, limbP(up, [[0, lr * 1.5], [0.4, lr * 1.25], [1, lr * 0.95]], 12), col); B.add(LW, limbP(lo - lr * 0.6, [[0, lr * 0.95], [0.6, lr * 0.75], [1, lr * 0.8]], 12), col); paw(B, LW, -lo, lr * 0.95, lt, { n: 3 }); continue;
+    }
+    const big = bear ? 1.3 : boar ? 1.12 : 1;
+    B.add(LG, at(warp(ellipsoid(lr * (back ? 1.6 : 1.42) * big, up * (back ? 0.72 : 0.66), lr * (back ? 2.35 : 1.95) * (bear ? 1.05 : 1), 16, 12), (x, y, z) => [x * (1 - Math.max(0, -y) * 0.6), y, z + y * (back ? 0.22 : -0.05)]), sd * lr * 0.12, -up * 0.2, back ? -lr * 0.25 : 0), col); // shoulder / haunch
+    B.add(LG, limbP(up, [[0, lr * 1.5 * big], [0.4, lr * (back ? 1.42 : 1.3) * big], [0.85, lr * 1.0 * (bear ? 1.2 : 1)], [1, lr * (bear ? 1.15 : 0.95)]], 14, back ? { front: [[0, 1], [0.6, 1.2], [1, 1.05]] } : {}), col);
+    const rl = lr * (bear ? 1.12 : 1);
+    if (bear) { B.add(LW, limbP(lo - lr * 0.5, [[0, rl * 1.06], [0.4, rl * 1.05], [1, rl * 0.98]], 14), col); for (let i = 0; i < 8; i++) { const a = i * 0.785; B.add(LW, lock([[Math.cos(a) * rl * 0.8, -lo * 0.2, Math.sin(a) * rl * 0.8], [Math.cos(a) * rl * 1.2, -lo * 0.42, Math.sin(a) * rl * 1.2], [Math.cos(a) * rl * 1.22, -lo * 0.68, Math.sin(a) * rl * 1.22]], 0.036, (p) => V(0, p.y, 0), { n: 3 }), i % 2 ? c : lt, { ot: 0.45 }); } paw(B, LW, -lo, lr * 1.18, pc, { n: 5, claw: '#4a5260', cl: 1.3 }); feather(4, 0.09, 0.034); }
+    else if (boar) { B.add(LW, limbP(lo - lr * 0.55, [[0, lr * 0.98], [0.25, lr * 0.85], [0.75, lr * 0.56], [1, lr * 0.68]], 14), shadeOf(col, 0.08)); for (const s of [-1, 1]) { B.add(LW, at(warp(rbox(lr * 0.78, lr * 0.95, lr * 1.35, lr * 0.2, 2), (x, y, z) => [x * (y > 0 ? 0.86 : 1.06), y, z * (y > 0 ? 0.82 : 1.05) + (y < 0 ? 0.006 : 0)]), s * lr * 0.43, -lo + lr * 0.48, lr * 0.3, 0, s * 0.1), '#33241f', { m: 'bone', ot: 0.7 }); B.add(LW, at(cone(lr * 0.2, lr * 0.55, 6), s * lr * 0.45, -lo + lr * 1.05, -lr * 0.55, PI + 0.5), '#33241f', { m: 'bone', ot: 0.4 }); } for (let i = 0; i < 6; i++) { const a = i * PI / 3; B.add(LW, lock([[Math.cos(a) * lr * 0.55, -lo + lr * 1.75, Math.sin(a) * lr * 0.55], [Math.cos(a) * lr * 0.85, -lo + lr * 1.25, Math.sin(a) * lr * 0.85], [Math.cos(a) * lr * 0.85, -lo + lr * 0.8, Math.sin(a) * lr * 0.95]], 0.02, (p) => V(0, p.y, 0), { n: 3 }), i % 2 ? dark : c, { ot: 0.4 }); } feather(3, 0.07, 0.024); }
+    else { if (back) B.add(LW, tube([[0, 0.012, 0.004], [0, -lo * 0.4, -lr * 0.95], [0, -lo * 0.62, -lr * 0.72], [0, -lo + lr * 0.55, lr * 0.02]], (t) => lr * (1.0 - 0.42 * Math.min(1, t * 1.8) + 0.12 * Math.max(0, t - 0.8) * 5), 12, { n: 14 }), col); else B.add(LW, limbP(lo - lr * 0.5, [[0, lr * 0.96], [0.25, lr * 0.84], [0.7, lr * 0.62], [1, lr * 0.74]], 14), col); paw(B, LW, -lo, lr * 1.06, sp.claws ? lightOf(pc, 0.06) : pc, { n: 4, claw: sp.claws ? '#2f2a36' : null }); feather(back ? 3 : 4, 0.075, 0.026); }
   }
   return B.build({ rig: 'quad', hipY, height: hipY + H * 0.6, L, H, up, lo, spec: sp });
 }
 
+// a thin closed sheet over f(u, v) (wing membranes, fins): two faces, th apart
+function sheet(f, nu, nv, th = 0.006) {
+  const pos = [], idx = [], w = nv + 1, n = (nu + 1) * w, P = []; for (let i = 0; i <= nu; i++) for (let j = 0; j <= nv; j++) P.push(f(i / nu, j / nv));
+  const N = P.map((_, k) => { const i = Math.floor(k / w), j = k % w, a = P[Math.min(nu, i + 1) * w + j].clone().sub(P[Math.max(0, i - 1) * w + j]), b = P[i * w + Math.min(nv, j + 1)].clone().sub(P[i * w + Math.max(0, j - 1)]); const m = a.cross(b); return m.lengthSq() > 1e-12 ? m.normalize() : V(0, 1, 0); });
+  for (const s of [1, -1]) P.forEach((p, k) => pos.push(p.x + N[k].x * th * 0.5 * s, p.y + N[k].y * th * 0.5 * s, p.z + N[k].z * th * 0.5 * s));
+  for (let i = 0; i < nu; i++) for (let j = 0; j < nv; j++) { const a = i * w + j, b = a + w; idx.push(a, b, a + 1, a + 1, b, b + 1, n + a, n + a + 1, n + b, n + a + 1, n + b + 1, n + b); }
+  const rim = (a, b) => idx.push(a, a + n, b, b, a + n, b + n); for (let j = 0; j < nv; j++) { rim(j, j + 1); rim(nu * w + j + 1, nu * w + j); } for (let i = 0; i < nu; i++) { rim((i + 1) * w, i * w); rim(i * w + nv, (i + 1) * w + nv); }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); const h = g.toNonIndexed(); h.computeVertexNormals(); return h;
+}
+const mixV = (a, b, t) => a.clone().lerp(b, t);
+// the skin of a wing between a chain of fingers (all from the same joint): scalloped at the back, sagging between them
+function web(fingers, o = {}) { const n = fingers.length - 1, sag = o.sag || 0.02, sc = o.scallop ?? 0.16, sub = o.sub || 4; return sheet((u, v) => { const k = Math.min(n - 1, Math.floor(u * n)), t = u * n - k, bow = Math.sin(PI * t), r = v * (1 - sc * bow * v), a = fingers[k](r), b = fingers[k + 1](r), p = mixV(a, b, t); p.y -= bow * sag * Math.sin(PI * Math.min(1, v * 0.7 + 0.1)); return p; }, n * sub, o.nv || 7, o.th || 0.006); }
+
 export function buildBlob(name, sp) {
-  const B = new ModelBuilder(name); const R = sp.r || 0.36;
+  const B = new ModelBuilder(name, 'slime'); const R = sp.r || 0.36, c = sp.main, NO = { outline: false };
   B.bone('root', null, [0, 0, 0]); B.bone('body', 'root', [0, 0, 0]); B.bone('sprout', 'body', [0, R * 1.5, 0]);
-  const body = warp(sphere(R, 20, 14), (x, y, z) => { const yy = y < -R * 0.55 ? -R * 0.55 - (y + R * 0.55) * 0.2 : y; const t = (yy + R) / (2 * R); return [x * (1.05 - t * 0.25), yy + (t > 0.7 ? (t - 0.7) * R * 0.6 : 0), z * (1.05 - t * 0.25)]; });
-  B.add('body', at(body, 0, R * 0.58, 0), sp.main);
-  B.add('body', at(ellipsoid(R * 0.22, R * 0.12, R * 0.08), -R * 0.38, R * 1.05, R * 0.6, 0, 0, 0.6), '#ffffff', { outline: false, glow: 0.9 });
-  const tex = faceTexture({ style: 'slime', eyes: '#1c1424', skin: sp.main });
-  B.attach('body', () => makeFaceMesh(tex, R * 1.01, [0, R * 0.55, 0], { w: 1.3, t0: 1.2, th: 1.0 }));
-  if (sp.crown) { for (let i = 0; i < 5; i++) { const a = (i / 5) * Math.PI * 2; B.add('sprout', spike(V(Math.cos(a) * R * 0.32, -0.02, Math.sin(a) * R * 0.32), V(Math.cos(a) * R * 0.38, R * 0.35, Math.sin(a) * R * 0.38), R * 0.08, 4, 1), sp.crown); } B.add('sprout', at(cyl(R * 0.36, R * 0.34, R * 0.1, 12), 0, 0, 0), sp.crown); }
-  else if (sp.crystal) { for (const [x, ry, rz, h] of [[0, 0, 0, 0.2], [0.04, 0.6, -0.5, 0.13], [-0.04, -0.4, 0.55, 0.12]]) B.add('sprout', at(shard(0.03, h * R / 0.36), x, h * 0.4, 0, 0, ry, rz), sp.crystal, { glow: 0.5 }); B.add('body', at(warp(sphere(R * 0.7, 16, 8), (x, y, z) => [x, y < 0 ? y * 0.15 : y * 0.55, z]), 0, R * 1.22, 0), '#ffffff'); for (const sx of [-1, 1]) B.add('body', at(ellipsoid(R * 0.12, R * 0.07, R * 0.04), sx * R * 0.42, R * 0.5, R * 0.84, 0, sx * 0.45, 0), '#ffc2d2', { outline: false }); }
-  else { const lc = sp.leaf || '#6cc04a'; B.add('sprout', at(cyl(0.012, 0.012, R * 0.25, 5), 0, R * 0.1, 0), shadeOf(lc, 0.2)); B.add('sprout', at(slab([[0, 0], [0.12, 0.05], [0.2, 0.01], [0.1, -0.04]], 0.01, 0.003), 0, R * 0.2, 0, 0, 0.3, 0.3), lc); B.add('sprout', at(slab([[0, 0], [-0.12, 0.05], [-0.18, 0.0], [-0.08, -0.04]], 0.01, 0.003), 0, R * 0.2, 0, 0, -0.4, -0.2), shadeOf(lc, 0.08)); }
-  if (sp.core) B.add('body', at(new THREE.OctahedronGeometry(R * 0.18, 0), 0, R * 0.55, R * 0.3), sp.core, { glow: 1 });
+  // a heavy drop: a wide foot that spreads on the ground, a soft shoulder and a small peak
+  const prof = [[0.0, 0.02], [0.62, 0.02], [0.93, 0.05], [1.05, 0.13], [1.06, 0.24], [1.035, 0.4], [0.985, 0.62], [0.91, 0.82], [0.805, 1.0], [0.67, 1.155], [0.51, 1.28], [0.34, 1.375], [0.18, 1.45], [0.075, 1.525], [0.0, 1.55]].map(([r, y]) => [r * R, y * R]);
+  const wob = (x, y, z) => { const a = Math.atan2(x, z), k = Math.max(0, 1 - y / (R * 0.5)); return 1 + k * (0.035 * Math.sin(a * 5 + 1) + 0.03 * Math.sin(a * 3 - 0.6)); };
+  const dome = lathe(prof, 36).rotateY(PI); B.add('body', warp(dome, (x, y, z) => { const k = wob(x, y, z); return [x * k, y, z * k]; }), c);
+  const on = (a, y, off = 0) => { let i = 1; while (i < prof.length - 1 && !(prof[i][1] >= y && i > 3)) i++; const p = prof[i - 1], q = prof[i], t = (y - p[1]) / (q[1] - p[1] || 1), r = p[0] + (q[0] - p[0]) * Math.max(0, Math.min(1, t)) + off; return V(Math.sin(a) * r, y, Math.cos(a) * r); };
+  B.add('body', at(warp(lathe([[R * 0.9, 0], [R * 1.07, 0.003], [R * 1.13, R * 0.025], [R * 1.1, R * 0.055], [R * 0.98, R * 0.08]], 36).rotateY(PI), (x, y, z) => { const a = Math.atan2(x, z), k = 1 + 0.05 * Math.sin(a * 5 + 1) + 0.04 * Math.sin(a * 7); return [x * k, y, z * k]; }), 0, 0.002, 0), mixHex(c, '#2a2a4a', 0.12)); // the puddle at its foot
+  for (let i = 0; i < 5; i++) { const a = 0.9 + i * 1.22, d = R * (1.32 + 0.12 * rnd(i, 2)); B.add('body', at(ellipsoid(R * (0.09 - i * 0.008), R * 0.04, R * (0.08 - i * 0.006), 10, 6), Math.sin(a) * d, R * 0.03, Math.cos(a) * d), c, { ot: 0.6 }); }
+  for (let i = 0; i < 6; i++) { const a = 1.3 + i * 0.76, y0 = R * (1.08 - 0.12 * (i % 3)), y1 = y0 - R * (0.36 + 0.2 * rnd(i, 4)), w = R * (0.05 + 0.02 * rnd(i, 5)), p = []; for (let k = 0; k <= 5; k++) p.push(on(a, y0 + (y1 - y0) * (k / 5), -R * 0.03 + R * 0.035 * (k / 5))); B.add('body', tube(p, (t) => w * (t < 0.62 ? 0.3 + 0.32 * t : 0.5 + 0.5 * Math.sin(PI * Math.min(1, (t - 0.62) / 0.38 * 0.72))) * (t > 0.985 ? 0.25 : 1), 10, { n: 18 }), lightOf(c, 0.05), { outline: false }); } // drips
+  for (let i = 0; i < 9; i++) { const a = 0.75 + i * 0.61 + 0.2 * rnd(i, 6), y = R * (0.3 + 0.85 * rnd(i, 7)), r = R * (0.03 + 0.045 * rnd(i, 8)), p = on(a, y, -r * 0.35); B.add('body', at(sphere(r, 9, 7), p.x, p.y, p.z), lightOf(c, 0.18), { ...NO, fine: i > 5 }); B.add('body', at(sphere(r * 0.3, 5, 4), p.x + r * 0.2, p.y + r * 0.55, p.z + (p.z > 0 ? r * 0.75 : -r * 0.5)), '#ffffff', { glow: 0.7, fine: true }); } // bubbles
+  { const g = on(-0.62, R * 1.03, R * 0.004); B.add('body', at(ellipsoid(R * 0.2, R * 0.095, R * 0.05, 14, 8), g.x, g.y, g.z, -0.55, -0.62, 0.55), '#ffffff', { ...NO, glow: 0.9 }); const h = on(-0.95, R * 0.8, R * 0.004); B.add('body', at(ellipsoid(R * 0.05, R * 0.06, R * 0.03, 9, 7), h.x, h.y, h.z, -0.2, -0.95, 0.3), '#ffffff', { ...NO, glow: 0.8 }); }
+  const tex = faceTexture({ style: 'slime', eyes: '#1c1424', skin: sp.main, angry: sp.angry });
+  B.attach('body', () => makeFaceMesh(tex, R * 1.02, [0, R * 0.55, 0], { w: 1.3, t0: 1.12, th: 1.0, warp: (x, y, z) => { const yy = y + R * 0.55, a = Math.atan2(x, z), p = on(a, Math.max(R * 0.14, yy), 0), k = wob(p.x, p.y, p.z), l = Math.hypot(p.x, p.z), q = (l * k + R * 0.006) / l; return [p.x * q, y, p.z * q]; } }));
+  if (sp.crown) {
+    const g = sp.crown, gm = { m: 'metal' }, dk = mixHex(g, '#2a2230', 0.3), q = R * 0.42, yb = -R * 0.24; B.add('sprout', lathe([[q * 0.9, yb], [q * 1.02, yb], [q * 1.05, yb + R * 0.05], [q * 0.98, yb + R * 0.07], [q * 0.98, yb + R * 0.15], [q * 1.04, yb + R * 0.17], [q * 1.0, yb + R * 0.22], [q * 0.88, yb + R * 0.22]], 26), g, gm); B.add('sprout', at(ellipsoid(q * 0.9, R * 0.22, q * 0.9, 16, 10), 0, yb + R * 0.16, 0), '#b03048', { m: 'cloth' });
+    for (let i = 0; i < 7; i++) { const a = (i / 7) * PI * 2, x = Math.sin(a), z = Math.cos(a), big = i % 2 ? 0.8 : 1; B.add('sprout', at(warp(lathe([[R * 0.085, 0], [R * 0.055, R * 0.12], [R * 0.02, R * 0.26 * big]], 8), (px, y, pz) => [px, y, pz * 0.4]), x * q * 0.98, yb + R * 0.2, z * q * 0.98, 0.18 * z, a, -0.18 * x), g, gm); B.add('sprout', at(sphere(R * 0.035, 9, 7), x * q * (1.0 + 0.05), yb + R * (0.2 + 0.28 * big), z * q * 1.05), lightOf(g, 0.25), gm); B.add('sprout', at(new THREE.OctahedronGeometry(R * 0.036, 1), x * q * 1.0, yb + R * 0.11, z * q * 1.0, 0, a, 0, 1, 1, 0.6), ['#ff4a5e', '#4ab8ff', '#5fe08a'][i % 3], { glow: 0.5 }); B.add('sprout', at(sphere(R * 0.012, 5, 4), Math.sin(a + 0.45) * q * 1.03, yb + R * 0.11, Math.cos(a + 0.45) * q * 1.03), dk, { ...gm, fine: true }); }
+  } else if (sp.crystal) {
+    for (const [x, z, rx, rz, h] of [[0, 0, 0, 0, 0.46], [0.09, 0.02, 0.1, -0.45, 0.32], [-0.09, 0.03, 0.12, 0.5, 0.3], [0.02, 0.1, 0.55, -0.1, 0.26], [-0.02, -0.1, -0.5, 0.1, 0.28]]) B.add('sprout', at(shard(R * 0.085, h * R * 1.3), x * R * 1.6, h * R * 0.42, z * R * 1.6, rx, 0, rz), sp.crystal, { glow: 0.42 });
+    B.add('body', warp(lathe([[0.93, 0.8], [0.97, 0.78], [0.95, 0.88], [0.84, 1.05], [0.69, 1.21], [0.52, 1.34], [0.35, 1.43], [0.18, 1.51], [0.0, 1.58]].map(([r, y]) => [r * R, y * R]), 40).rotateY(PI), (x, y, z) => { const a = Math.atan2(x, z), k = Math.max(0, 1 - (y / R - 0.78) * 3); return [x * (1 + k * 0.03), y - k * R * (0.1 + 0.09 * Math.sin(a * 6) + 0.05 * Math.sin(a * 11 + 1)), z * (1 + k * 0.03)]; }), '#ffffff', { m: 'plain' }); // snow cap
+    for (let i = 0; i < 9; i++) { const a = i * 0.7 + 0.2, p = on(a, R * (0.62 - 0.05 * (i % 2)), R * 0.02), l = R * (0.12 + 0.12 * rnd(i, 3)); if (Math.abs(((a + PI) % (PI * 2)) - PI) > 0.75) B.add('body', at(cone(R * 0.028, l, 6), p.x, p.y - l * 0.3, p.z, PI), '#d8f4ff', { m: 'crystal', ot: 0.4 }); } // icicles
+  } else {
+    const lc = sp.leaf || '#6cc04a', leaf = (len, w, ry, up, col) => { const f = (u, v) => { const x = (v - 0.5) * 2, ww = w * Math.pow(Math.sin(PI * Math.min(0.985, 0.06 + u * 0.93)), 0.75); return V(x * ww, up * Math.sin(u * 1.9) * len * 0.6 - Math.abs(x) * ww * -0.35, u * len); }; B.add('sprout', at(sheet(f, 9, 4, 0.008), 0, R * 0.2, 0, 0, ry), col, { m: 'plain' }); B.add('sprout', at(tube([0, 0.33, 0.66, 0.95].map((u) => f(u, 0.5).add(V(0, 0.006, 0))), (t) => 0.007 * (1 - t * 0.7), 5, { n: 8 }), 0, R * 0.2, 0, 0, ry), lightOf(col, 0.2), { m: 'plain', outline: false }); };
+    B.add('sprout', tube([[0, -R * 0.03, 0], [R * 0.03, R * 0.1, 0], [0, R * 0.21, 0]], (t) => 0.02 - 0.007 * t, 8, { n: 6 }), shadeOf(lc, 0.2), { m: 'plain' }); leaf(R * 0.72, R * 0.2, 1.25, 0.75, lc); leaf(R * 0.6, R * 0.17, -1.6, 0.9, shadeOf(lc, 0.08)); leaf(R * 0.36, R * 0.11, 0.1 + PI, 1.3, lightOf(lc, 0.08)); B.add('sprout', at(sphere(0.022, 9, 7), 0, R * 0.23, 0), lightOf(lc, 0.2), { m: 'plain', ot: 0.5 });
+  }
+  if (sp.core) { B.add('body', at(new THREE.OctahedronGeometry(R * 0.18, 0), 0, R * 0.55, R * 0.3), sp.core, { glow: 1 }); }
   return B.build({ rig: 'blob', R, height: R * 1.7, spec: sp });
 }
 
 export function buildFlyer(name, sp) {
-  const B = new ModelBuilder(name); const R = sp.r || 0.22, W = sp.wing || 0.42, hover = sp.hover || 1.35;
-  const ghost = sp.kind === 'wisp';
+  const kindM = { owl: 'feather', crystal: 'crystal', wisp: 'plain' }[sp.kind] || 'fur';
+  const B = new ModelBuilder(name, kindM); const R = sp.r || 0.22, W = sp.wing || 0.42, hover = sp.hover || 1.35, NO = { outline: false };
   B.bone('root', null, [0, 0, 0]); B.bone('body', 'root', [0, hover, 0]); B.bone('head', 'body', [0, R * 0.55, R * 0.25]);
   if (sp.kind === 'crystal') { B.bone('orbit', 'body', [0, 0, 0]); B.bone('orbit2', 'body', [0, 0, 0]); }
   for (const [s, side] of [['R', -1], ['L', 1]]) { B.bone('wing' + s, 'body', [side * R * 0.7, R * 0.25, 0]); B.bone('wtip' + s, 'wing' + s, [side * W * 0.5, 0, 0]); }
   B.bone('tail1', 'body', [0, -R * 0.9, -R * 0.2]); B.bone('tail2', 'tail1', [0, -R * 0.55, 0]);
+  const c = sp.main;
+  // tufts on a ball of radii (rx, ry, rz): rows of locks that lie downwards
+  const ball = (bone, r, o, cols, off = [0, 0, 0], op = {}) => { let i = o.seed || 0; for (const [y, n] of o.rows) for (let k = 0; k < n; k++) { i++; const a = ((k + (n % 2 ? 0.5 : 0) + 0.3 * rnd(i, 1)) / n) * PI * 2, P = (t, q) => { const e = Math.acos(Math.max(-1, Math.min(1, y))) + t, s = Math.sin(e); return V(off[0] + Math.sin(a) * s * r[0] * q, off[1] + Math.cos(e) * r[1] * q, off[2] + Math.cos(a) * s * r[2] * q); }; if (o.skip && o.skip(a, y)) continue; B.add(bone, lock([P(0, 0.96), P(o.len * 0.5, 1.05), P(o.len, 1.0 + (o.lift || 0.1))], o.w * (0.85 + 0.3 * rnd(i, 2)), () => V(...off), { n: 4, thick: o.thick || 0.4, tip: 1.6 }), cols[i % cols.length], { ot: 0.45, ...op }); } };
   if (sp.kind === 'crystal') {
-    // silver elemental: a faceted core, a ring of orbiting shards and a crown of slivers
-    const c = sp.main;
-    B.add('body', at(shard(R * 0.62, R * 2.0), 0, 0, 0), c, { flat: true });
-    B.add('body', at(shard(R * 0.4, R * 1.3), 0, R * 0.05, R * 0.3), sp.core || '#bfe4ff', { glow: 1 });
-    for (const sx of [-1, 1]) B.add('body', at(shard(R * 0.3, R * 1.1), sx * R * 0.62, -R * 0.15, -R * 0.1, 0, 0, sx * 0.5), shadeOf(c, 0.18), { flat: true });
-    B.add('body', at(torus(R * 1.15, R * 0.045, 4, 28), 0, -R * 0.1, 0, Math.PI / 2 + 0.25), lightOf(c, 0.1), { glow: 0.6 });
-    for (let i = 0; i < 6; i++) { const a = (i / 6) * Math.PI * 2; B.add('orbit', at(shard(R * 0.18, R * 0.8), Math.cos(a) * R * 1.7, Math.sin(i * 1.7) * R * 0.3, Math.sin(a) * R * 1.7, 0.3, a, 0.5), i % 2 ? c : shadeOf(c, 0.16), { flat: true }); }
-    for (let i = 0; i < 4; i++) { const a = (i / 4) * Math.PI * 2 + 0.4; B.add('orbit2', at(shard(R * 0.1, R * 0.5), Math.cos(a) * R * 2.3, -R * 0.5, Math.sin(a) * R * 2.3, 0, a, -0.4), sp.core || '#bfe4ff', { glow: 0.6 }); }
-    for (let i = 0; i < 5; i++) { const a = (i / 5) * Math.PI * 2; B.add('head', at(shard(R * 0.08, R * 0.5), Math.cos(a) * R * 0.3, R * 0.55, Math.sin(a) * R * 0.3 - R * 0.25, Math.sin(a) * 0.5, 0, -Math.cos(a) * 0.5), c, { glow: 0.3 }); }
-    for (const s2 of [-1, 1]) B.add('head', at(sphere(R * 0.07, 6, 4), s2 * R * 0.2, -R * 0.35, R * 0.5), '#ffffff', { glow: 1, outline: false });
+    // silver elemental: a faceted core in a cage of silver blades, two rune rings, orbiting shards and a crown of slivers
+    const core = sp.core || '#bfe4ff', dk = mixHex(c, '#3a4a70', 0.3), S = (r, l, x, y, z, rx, ry, rz) => at(shard(r, l), x, y, z, rx, ry, rz);
+    B.add('body', S(R * 0.42, R * 1.75, 0, 0, 0), core, { glow: 0.95 }); for (let i = 0; i < 6; i++) { const a = (i / 6) * PI * 2 + 0.52, x = Math.sin(a), z = Math.cos(a), hi = i % 2; B.add('body', at(warp(shard(R * 0.27, R * (hi ? 1.9 : 1.5), 4), (px, py, pz) => [px * 1.15, py, pz * 0.45]), x * R * 0.5, hi ? R * 0.12 : -R * 0.14, z * R * 0.5, z * 0.12, a, -x * 0.12), i % 3 ? c : dk, { flat: true }); B.add('body', at(warp(shard(R * 0.09, R * 0.7, 4), (px, py, pz) => [px, py, pz * 0.4]), x * R * 0.63, hi ? R * 0.2 : -R * 0.2, z * R * 0.63, z * 0.12, a, -x * 0.12), core, { glow: 0.55 }); }
+    for (const sx of [-1, 1]) { B.add('body', S(R * 0.28, R * 1.15, sx * R * 0.74, R * 0.16, -R * 0.12, 0, 0, sx * -0.75), dk, { flat: true }); B.add('body', S(R * 0.15, R * 0.75, sx * R * 0.92, R * 0.36, -R * 0.05, 0.1, 0, sx * -1.05), c, { flat: true }); B.add('body', S(R * 0.1, R * 0.5, sx * R * 0.6, -R * 0.62, 0, 0, 0, sx * 0.4), core, { glow: 0.4 }); }
+    for (const [rr, tilt, tz] of [[1.18, 0.25, 0], [1.38, -0.18, 0.2]]) { B.add('body', at(torus(R * rr, R * 0.03, 4, 40), 0, -R * 0.1, 0, PI / 2 + tilt, tz), lightOf(c, 0.12), { m: 'metal', ot: 0.5 }); for (let i = 0; i < 12; i++) { const a = (i / 12) * PI * 2, g = at(new THREE.OctahedronGeometry(R * 0.05, 0), Math.cos(a) * R * rr, Math.sin(a) * R * rr, 0, 0, 0, a, 1.5, 0.7, 0.7); B.add('body', at(g, 0, -R * 0.1, 0, PI / 2 + tilt, tz), i % 3 ? core : '#ffffff', { glow: 0.75, fine: i % 3 > 0 }); } }
+    for (let i = 0; i < 6; i++) { const a = (i / 6) * PI * 2, x = Math.cos(a) * R * 1.72, y = Math.sin(i * 1.7) * R * 0.3, z = Math.sin(a) * R * 1.72; B.add('orbit', S(R * 0.18, R * 0.8, x, y, z, 0.3, a, 0.5), i % 2 ? c : dk, { flat: true }); B.add('orbit', S(R * 0.09, R * 0.45, x * 1.1, y - R * 0.12, z * 1.1, 0.3, a, 0.1), core, { glow: 0.4 }); }
+    for (let i = 0; i < 5; i++) { const a = (i / 5) * PI * 2 + 0.4; B.add('orbit2', S(R * 0.1, R * 0.5, Math.cos(a) * R * 2.3, -R * 0.5, Math.sin(a) * R * 2.3, 0, a, -0.4), core, { glow: 0.55 }); }
+    for (let i = 0; i < 9; i++) { const a = (i / 9) * PI * 2, k = i % 2 ? 0.7 : 1; B.add('head', S(R * 0.075 * k, R * 0.62 * k, Math.sin(a) * R * 0.34, R * (0.38 + 0.12 * k), Math.cos(a) * R * 0.34 - R * 0.25, Math.cos(a) * 0.5, 0, -Math.sin(a) * 0.5), i % 2 ? core : c, i % 2 ? { glow: 0.5 } : { flat: true }); }
+    B.add('head', at(warp(shard(R * 0.42, R * 0.72, 6), (x, y, z) => [x, y, z * 0.55]), 0, -R * 0.35, R * 0.28), c, { flat: true }); for (const s of [-1, 1]) { B.add('head', at(warp(shard(R * 0.11, R * 0.3, 4), (x, y, z) => [x, y, z * 0.4]), s * R * 0.17, -R * 0.32, R * 0.5, 0, s * 0.35, s * 1.15), '#1b2748', NO); B.add('head', at(warp(shard(R * 0.07, R * 0.22, 4), (x, y, z) => [x, y, z * 0.4]), s * R * 0.17, -R * 0.32, R * 0.53, 0, s * 0.35, s * 1.15), '#ffffff', { glow: 1 }); }
   } else if (sp.kind === 'owl') {
-    // frost owl: round body, a facial disc with large glowing eyes, ear tufts and broad feathered wings
-    const c = sp.main, wc = sp.wingColor || shadeOf(c, 0.12);
-    B.add('body', warp(ellipsoid(R * 0.95, R * 1.15, R * 0.9), (x, y, z) => [x * (y < 0 ? 1 + y / R * 0.15 : 1), y, z]), c);
-    B.add('body', at(ellipsoid(R * 0.66, R * 0.8, R * 0.4), 0, -R * 0.18, R * 0.52), sp.belly || lightOf(c, 0.2), { outline: false });
-    for (let i = 0; i < 6; i++) B.add('body', at(cone(R * 0.06, R * 0.14, 3), (i % 3 - 1) * R * 0.22, -R * (0.1 + Math.floor(i / 3) * 0.3), R * 0.9, Math.PI), shadeOf(sp.belly || c, 0.12), { outline: false });
-    B.add('head', at(sphere(R * 0.78, 14, 10), 0, R * 0.12, 0), c);
-    B.add('head', at(ellipsoid(R * 0.62, R * 0.5, R * 0.16), 0, R * 0.1, R * 0.62), lightOf(c, 0.25), { outline: false });
-    for (const s2 of [-1, 1]) {
-      B.add('head', at(cyl(R * 0.2, R * 0.2, R * 0.06, 12), s2 * R * 0.27, R * 0.16, R * 0.74, Math.PI / 2), '#20283a', { outline: false });
-      B.add('head', at(sphere(R * 0.13, 10, 8), s2 * R * 0.27, R * 0.16, R * 0.76), sp.eyeGlow || '#8fe8ff', { glow: 1 });
-      B.add('head', spike(V(s2 * R * 0.42, R * 0.62, R * 0.1), V(s2 * R * 0.66, R * 1.12, -R * 0.06), R * 0.13, 4, 0.5), sp.tuft || shadeOf(c, 0.08));
+    // frost owl: a round feathered body, a facial disc with large glowing eyes, ear tufts, broad wings of layered feathers
+    const wc = sp.wingColor || shadeOf(c, 0.12), bl = sp.belly || lightOf(c, 0.2), bar = mixHex(wc, '#5a6f90', 0.4), up = (d = -1) => (p) => V(p.x, p.y + d, p.z);
+    B.add('body', warp(ellipsoid(R * 0.93, R * 1.13, R * 0.88, 20, 14), (x, y, z) => [x * (y < 0 ? 1 + y / R * 0.15 : 1), y, z]), c); const front = (a) => Math.cos(a) > 0.45;
+    ball('body', [R * 0.94, R * 1.12, R * 0.9], { rows: [[0.7, 11], [0.38, 13], [0.05, 13], [-0.3, 11], [-0.62, 8]], len: 0.42, w: R * 0.21, thick: 0.3, lift: 0.07, skip: front }, [c, shadeOf(c, 0.05), wc]);
+    for (let r = 0; r < 6; r++) for (let k = 0; k < 5 - (r % 2); k++) { const x = (k - (4 - (r % 2)) / 2) * R * 0.27, y = R * (0.52 - r * 0.25), P = (yy, o) => { const e = Math.max(0.02, 1 - Math.pow(yy / (R * 1.13), 2) - Math.pow(x / (R * 0.95), 2)); return V(x, yy, R * 0.88 * Math.sqrt(e) + o); }; B.add('body', lock([P(y, 0), P(y - R * 0.15, 0.02), P(y - R * 0.32, 0.012)], R * 0.17, () => V(0, 0, 0), { n: 5, thick: 0.1, tip: 2.2 }), (r + k) % 2 ? bl : lightOf(bl, 0.1), { outline: false }); if (r > 0) B.add('body', at(warp(ellipsoid(R * 0.075, R * 0.02, R * 0.014, 8, 5), (px, py, pz) => [px, py + Math.abs(px) * 0.5, pz]), x, y - R * 0.17, P(y - R * 0.17, 0.03).z), bar, { outline: false, m: 'plain' }); } // belly feathers with bars
+    B.add('head', at(ellipsoid(R * 0.8, R * 0.74, R * 0.74, 20, 14), 0, R * 0.12, 0), c); ball('head', [R * 0.8, R * 0.74, R * 0.74], { rows: [[0.75, 9], [0.35, 13], [-0.1, 13]], len: 0.5, w: R * 0.19, thick: 0.3, lift: 0.08, skip: (a) => Math.cos(a) > 0.35, seed: 40 }, [c, shadeOf(c, 0.05), wc], [0, R * 0.12, 0]);
+    for (const s of [-1, 1]) {
+      B.add('head', at(ellipsoid(R * 0.36, R * 0.38, R * 0.12, 18, 12), s * R * 0.27, R * 0.14, R * 0.62, 0, s * 0.3), lightOf(c, 0.25), { ot: 0.5 }); for (let i = 0; i < 14; i++) { const a = (i / 14) * PI * 2; B.add('head', at(ellipsoid(R * 0.035, R * 0.12, R * 0.02, 6, 5), 0, R * 0.27, R * 0.1).rotateZ(a).rotateY(s * 0.3).translate(s * R * 0.27, R * 0.14, R * 0.62), i % 2 ? lightOf(wc, 0.15) : bl, { outline: false, fine: i % 2 > 0 }); }
+      const E = (g, col, op) => B.add('head', g.rotateY(s * 0.3).translate(s * R * 0.27, R * 0.16, R * 0.7), col, op); E(at(cyl(R * 0.2, R * 0.18, R * 0.07, 20), 0, 0, R * 0.02, PI / 2), '#20283a', { ...NO, m: 'plain' }); E(at(torus(R * 0.175, R * 0.03, 6, 22), 0, 0, R * 0.055), sp.beak || '#d8b25a', { m: 'bone', ot: 0.35 }); E(at(ellipsoid(R * 0.15, R * 0.15, R * 0.075, 16, 10), 0, 0, R * 0.04), sp.eyeGlow || '#8fe8ff', { glow: 1 }); E(at(ellipsoid(R * 0.07, R * 0.08, R * 0.03, 10, 8), 0, 0, R * 0.1), '#101828', { ...NO, m: 'plain' }); E(at(sphere(R * 0.028, 6, 5), -R * 0.05, R * 0.06, R * 0.125), '#ffffff', { glow: 1 });
+      for (let i = 0; i < 4; i++) B.add('head', lock([[s * R * (0.1 + i * 0.13), R * (0.45 + i * 0.02), R * (0.62 - i * 0.08)], [s * R * (0.3 + i * 0.13), R * (0.66 + i * 0.07), R * (0.42 - i * 0.12)], [s * R * (0.58 + i * 0.08), R * (0.86 + i * 0.12), R * (0.08 - i * 0.12)]], R * 0.12, () => V(0, 0, 0), { n: 5, thick: 0.4 }), i % 2 ? sp.tuft || shadeOf(c, 0.08) : wc, { ot: 0.6 }); // brow and ear tuft
     }
-    B.add('head', spike(V(0, R * 0.02, R * 0.72), V(0, -R * 0.2, R * 0.9), R * 0.08, 4, 1), sp.beak || '#d8b25a', { outline: false });
-    for (const s2 of ['R', 'L']) {
-      const sd = s2 === 'R' ? -1 : 1;
-      B.add('wing' + s2, at(slab([[0, 0.05], [sd * W * 0.5, 0.06], [sd * W * 0.5, -W * 0.3], [sd * W * 0.25, -W * 0.36], [0, -W * 0.22]], 0.03, 0.006), 0, 0, 0, Math.PI / 2), wc);
-      B.add('wtip' + s2, at(slab([[0, 0.06], [sd * W * 0.45, 0.02], [sd * W * 0.62, -W * 0.08], [sd * W * 0.55, -W * 0.18], [sd * W * 0.42, -W * 0.22], [sd * W * 0.3, -W * 0.3], [0, -W * 0.3]], 0.026, 0.006), 0, 0, 0, Math.PI / 2), shadeOf(wc, 0.06));
-      for (let i = 0; i < 3; i++) B.add('wtip' + s2, at(rbox(W * 0.32, 0.012, 0.03, 0.005), sd * W * (0.3 + i * 0.07), 0.018, -W * (0.06 + i * 0.07), 0, sd * -0.5), lightOf(wc, 0.15), { outline: false });
+    B.add('head', tube([[0, R * 0.12, R * 0.72], [0, R * 0.05, R * 0.86], [0, -R * 0.07, R * 0.9], [0, -R * 0.17, R * 0.84]], (t) => R * 0.075 * (1 - t * 0.85), 9, { n: 9 }), sp.beak || '#d8b25a', { m: 'bone', ot: 0.6 });
+    for (const [s2, sd] of [['R', -1], ['L', 1]]) {
+      B.add('wing' + s2, tube([[0, 0, 0.02], [sd * W * 0.25, 0.012, 0.045], [sd * W * 0.5, 0, 0.03]], (t) => R * (0.2 - t * 0.09), 9, { n: 8, flat: 0.6 }), c); B.add('wtip' + s2, tube([[0, 0, 0.03], [sd * W * 0.2, 0, 0.03], [sd * W * 0.38, 0, 0.005]], (t) => R * (0.115 - t * 0.075), 8, { n: 7, flat: 0.6 }), c);
+      const feather = (bone, a, b, w, col, y, fine) => { B.add(bone, lock([[a[0], y, a[1]], [(a[0] + b[0]) / 2, y + 0.014, (a[1] + b[1]) / 2], [b[0], y - 0.012, b[1]]], w, up(), { n: 6, thick: 0.13, tip: 3 }), col, { ot: 0.55 }); if (fine) B.add(bone, tube([[a[0], y + 0.007, a[1]], [(a[0] + b[0]) / 2, y + 0.021, (a[1] + b[1]) / 2], [b[0], y - 0.006, b[1]]], () => 0.0028, 3, { n: 5 }), bl, { m: 'bone', fine: true }); };
+      for (let i = 0; i < 6; i++) { const x = sd * W * (0.03 + i * 0.09); feather('wing' + s2, [x, 0], [x + sd * W * 0.05, -W * (0.36 - i * 0.006)], W * 0.075, i % 2 ? wc : bar, -0.006 + i * 0.0012, 1); feather('wing' + s2, [x, 0.02], [x + sd * W * 0.03, -W * 0.2], W * 0.06, i % 2 ? c : lightOf(wc, 0.1), 0.014 + i * 0.001); }
+      for (let i = 0; i < 7; i++) { const a = 1.5 - i * 0.215, x = sd * W * (0.02 + i * 0.05), l = W * (0.36 + 0.035 * i - 0.018 * Math.max(0, i - 4)); feather('wtip' + s2, [x, 0.01], [x + sd * Math.cos(a) * l, 0.01 - Math.sin(a) * l], W * 0.06, i % 2 ? wc : bar, -0.004 + i * 0.0014, 1); if (i < 6) feather('wtip' + s2, [x, 0.02], [x + sd * Math.cos(a) * l * 0.5, 0.02 - Math.sin(a) * l * 0.5], W * 0.052, i % 2 ? c : lightOf(wc, 0.1), 0.014 + i * 0.001); }
     }
-    B.add('tail1', at(slab([[-R * 0.35, 0], [R * 0.35, 0], [R * 0.5, -R * 0.9], [0, -R * 1.05], [-R * 0.5, -R * 0.9]], 0.025, 0.006), 0, R * 0.1, -R * 0.2, -0.5), shadeOf(c, 0.1));
-    for (const s2 of [-1, 1]) B.add('tail1', at(cone(R * 0.05, R * 0.25, 4), s2 * R * 0.25, R * 0.5, R * 0.35, Math.PI), '#d8b25a', { outline: false });
-  } else if (ghost) {
-    const c = sp.main;
-    B.add('body', warp(sphere(R * 1.05, 16, 12), (x, y, z) => [x * (y < 0 ? 1 + y / R * 0.2 : 1), y, z * (y < 0 ? 1 + y / R * 0.2 : 1)]), c, { glow: 0.55 });
-    B.add('tail1', at(cone(R * 0.65, R * 0.9, 10), 0, -R * 0.2, 0, Math.PI), c, { glow: 0.55 });
-    B.add('tail2', at(cone(R * 0.35, R * 0.7, 8), 0, -R * 0.25, 0, Math.PI), lightOf(c, 0.1), { glow: 0.55 });
-    for (const s of [-1, 1]) { B.add('head', at(ellipsoid(R * 0.16, R * 0.24, 0.02), s * R * 0.32, 0.02, R * 0.78), '#1a2340', { outline: false }); B.add('head', at(sphere(R * 0.06, 6, 4), s * R * 0.3, R * 0.1, R * 0.82), '#ffffff', { glow: 1, outline: false }); }
-    B.add('head', at(ellipsoid(R * 0.12, R * 0.14, 0.02), 0, -R * 0.3, R * 0.85), '#1a2340', { outline: false });
-    for (const s of ['R', 'L']) { B.add('wing' + s, at(limb(R * 0.16, R * 0.4, R * 0.12, 8), 0, 0, 0, 0, 0, (s === 'R' ? -1 : 1) * 0.8), lightOf(c, 0.15), { glow: 0.5 }); }
+    for (let i = 0; i < 7; i++) { const u = (i - 3) / 3; B.add('tail1', lock([[u * R * 0.2, R * 0.15, -R * 0.35], [u * R * 0.38, -R * 0.2, -R * 0.62], [u * R * 0.58, -R * (0.72 - Math.abs(u) * 0.12), -R * 0.86]], R * 0.15, (p) => V(p.x, p.y - 0.6, p.z + 1), { n: 6, thick: 0.18, tip: 3 }), i % 2 ? wc : bar, { ot: 0.55 }); }
+    for (const s of [-1, 1]) { B.add('tail1', at(ellipsoid(R * 0.17, R * 0.2, R * 0.18, 10, 8), s * R * 0.32, R * 0.02, R * 0.3), bl); for (let i = -1; i <= 1; i++) { B.add('tail1', tube([[s * R * 0.32 + i * R * 0.06, -R * 0.1, R * 0.34], [s * R * 0.32 + i * R * 0.13, -R * 0.24, R * 0.48], [s * R * 0.32 + i * R * 0.14, -R * 0.38, R * 0.42]], (t) => R * 0.05 * (1 - t * 0.35), 6, { n: 6 }), '#d8b25a', { m: 'scale', ot: 0.5 }); B.add('tail1', at(cone(R * 0.034, R * 0.14, 5), s * R * 0.32 + i * R * 0.14, -R * 0.43, R * 0.39, PI + 0.4), '#3a3440', { m: 'bone', ot: 0.35 }); } }
+  } else if (sp.kind === 'wisp') {
+    // a ghost flame: a bright heart, tongues of fire licking round it, a trailing tail and small hands
+    const G = 0.55, dk = shadeOf(c, 0.1), lt = lightOf(c, 0.18), flame = (bone, pts, w, col, g = G) => B.add(bone, lock(pts, w, () => V(0, 0, 0), { n: 7, thick: 0.75, tip: 1.5 }), col, { glow: g });
+    B.add('body', warp(sphere(R * 1.02, 24, 18), (x, y, z) => { const t = y / R, k = t < 0 ? 1 + t * 0.22 : 1 - t * 0.06; return [x * k, y * (t > 0 ? 1.06 : 1), z * k]; }), c, { glow: G });
+    for (let i = 0; i < 11; i++) { const a = (i / 11) * PI * 2 + 0.28, x = Math.sin(a), z = Math.cos(a), k = 0.85 + 0.35 * rnd(i, 1); if (z > 0.55) continue; flame('body', [[x * R * 0.8, R * 0.3, z * R * 0.8], [x * R * 1.06, R * (0.85 + 0.2 * k), z * R * 1.06 - R * 0.1], [x * R * 0.72, R * (1.5 + 0.35 * k), z * R * 0.72 - R * 0.35]], R * 0.34, i % 2 ? c : lt); flame('body', [[x * R * 0.85, -R * 0.25, z * R * 0.85], [x * R * 1.08, -R * 0.8, z * R * 1.08], [x * R * 0.74, -R * (1.25 + 0.3 * k), z * R * 0.74 - R * 0.1]], R * 0.32, i % 2 ? dk : c); }
+    for (const [x, l, w] of [[0, 1.85, 0.36], [-0.3, 1.55, 0.26], [0.3, 1.6, 0.26]]) flame('body', [[x * R, R * 0.75, R * 0.2], [x * R * 1.2, R * 1.25, 0], [x * R * 0.6 + R * 0.12, R * l, -R * 0.42]], R * w, lt, 0.65);
+    for (let i = 0; i < 6; i++) { const a = (i / 6) * PI * 2, x = Math.sin(a), z = Math.cos(a); flame('tail1', [[x * R * 0.42, R * 0.35, z * R * 0.42], [x * R * 0.4, -R * 0.15, z * R * 0.4], [x * R * 0.14, -R * (0.75 + 0.2 * rnd(i, 3)), z * R * 0.14 - R * 0.1]], R * 0.3, i % 2 ? c : dk); if (i % 2) flame('tail2', [[x * R * 0.2, R * 0.2, z * R * 0.2], [x * R * 0.22, -R * 0.25, z * R * 0.22], [x * R * 0.05 + R * 0.08, -R * 0.85, -R * 0.12]], R * 0.2, lt); }
+    for (const s of [-1, 1]) { B.add('head', at(ellipsoid(R * 0.17, R * 0.25, R * 0.05, 16, 12), s * R * 0.31, 0.0, R * 0.72, -0.1, s * 0.35), '#1a2340', { ...NO, m: 'plain' }); B.add('head', at(ellipsoid(R * 0.1, R * 0.12, R * 0.04, 12, 9), s * R * 0.32, -R * 0.08, R * 0.752, -0.1, s * 0.35), c, { glow: 0.9 }); B.add('head', at(sphere(R * 0.06, 8, 6), s * R * 0.27, R * 0.1, R * 0.775), '#ffffff', { glow: 1 }); B.add('head', at(ellipsoid(R * 0.09, R * 0.045, R * 0.03, 10, 6), s * R * 0.52, -R * 0.26, R * 0.6, 0, s * 0.7), '#ffb8dc', { glow: 0.6 }); }
+    B.add('head', at(ellipsoid(R * 0.12, R * 0.13, R * 0.05, 12, 9), 0, -R * 0.33, R * 0.74), '#1a2340', { ...NO, m: 'plain' }); B.add('head', at(ellipsoid(R * 0.07, R * 0.05, R * 0.04, 9, 6), 0, -R * 0.4, R * 0.755), '#ff8fb8', { glow: 0.5 });
+    for (const [s2, sd] of [['R', -1], ['L', 1]]) { flame('wing' + s2, [[0, 0, 0], [sd * R * 0.3, -R * 0.16, R * 0.08], [sd * R * 0.62, -R * 0.02, R * 0.12]], R * 0.17, lt); B.add('wing' + s2, at(ellipsoid(R * 0.15, R * 0.13, R * 0.13, 12, 9), sd * R * 0.4, -R * 0.1, R * 0.1), lt, { glow: G }); flame('wtip' + s2, [[sd * R * 0.05, R * 0.3, 0], [sd * R * 0.12, R * 0.48, 0.0], [sd * R * 0.02, R * 0.72, 0]], R * 0.11, lt, 0.8); }
   } else {
-    const c = sp.main;
-    B.add('body', ellipsoid(R * 0.95, R * 1.0, R * 0.85), c);
-    B.add('body', at(ellipsoid(R * 0.6, R * 0.7, R * 0.4), 0, -R * 0.1, R * 0.5), sp.belly || lightOf(c, 0.2), { outline: false });
-    B.add('head', at(sphere(R * 0.62, 12, 10), 0, 0, 0.02), c);
-    for (const s of [-1, 1]) { B.add('head', spike(V(s * R * 0.35, R * 0.3, 0), V(s * R * 0.65, R * 1.15, -0.02), R * 0.22, 5, 0.5), shadeOf(c, 0.05)); B.add('head', at(sphere(R * 0.12, 8, 6), s * R * 0.25, R * 0.06, R * 0.52), sp.eyeGlow || '#ffe46b', { glow: 1 }); B.add('head', spike(V(s * R * 0.12, -R * 0.25, R * 0.5), V(s * R * 0.12, -R * 0.45, R * 0.52), R * 0.05, 4, 1), '#ffffff', { outline: false }); }
-    for (const s of ['R', 'L']) {
-      const sd = s === 'R' ? -1 : 1; const mem = sp.membrane || lightOf(c, 0.12);
-      B.add('wing' + s, at(slab([[0, 0.04], [sd * W * 0.5, 0.06], [sd * W * 0.45, -W * 0.18], [sd * W * 0.2, -W * 0.08], [0, -0.05]], 0.012, 0.004), 0, 0, 0, Math.PI / 2), mem);
-      B.add('wing' + s, at(cyl(0.012, 0.012, W * 0.5, 5), sd * W * 0.25, 0.05, 0, 0, 0, Math.PI / 2), shadeOf(sp.wingColor || c, 0.1));
-      B.add('wtip' + s, at(slab([[0, 0.06], [sd * W * 0.6, 0.0], [sd * W * 0.45, -W * 0.15], [sd * W * 0.25, -W * 0.05], [sd * W * 0.12, -W * 0.18], [0, -0.04]], 0.012, 0.004), 0, 0, 0, Math.PI / 2), mem);
+    // bat: a furry ball, large ears, a short snout with fangs; wings of skin between long fingers
+    const mem = sp.membrane || lightOf(c, 0.12), wc = sp.wingColor || shadeOf(c, 0.15), bl = sp.belly || lightOf(c, 0.2);
+    B.add('body', ellipsoid(R * 0.9, R * 0.96, R * 0.82, 18, 13), c); ball('body', [R * 0.9, R * 0.96, R * 0.82], { rows: [[0.6, 10], [0.25, 14], [-0.1, 15], [-0.45, 13], [-0.78, 8]], len: 0.6, w: R * 0.17, thick: 0.45, lift: 0.17, skip: (a, y) => Math.cos(a) > 0.6 && y > -0.7 }, [c, lightOf(c, 0.07), shadeOf(c, 0.08)]);
+    B.add('body', at(ellipsoid(R * 0.58, R * 0.72, R * 0.36, 16, 11), 0, -R * 0.08, R * 0.5), bl, NO); for (let r = 0; r < 4; r++) for (let k = 0; k < 4 - (r % 2); k++) { const x = (k - (3 - (r % 2)) / 2) * R * 0.27, y = R * (0.36 - r * 0.27), z = (yy) => R * 0.5 + R * 0.36 * Math.sqrt(Math.max(0.04, 1 - Math.pow(x / (R * 0.6), 2) - Math.pow((yy + R * 0.08) / (R * 0.74), 2))); B.add('body', lock([[x, y, z(y)], [x * 1.05, y - R * 0.18, z(y - R * 0.18) + 0.016], [x, y - R * 0.36, z(y - R * 0.36) + 0.026]], R * 0.11, () => V(0, 0, 0), { n: 4, thick: 0.45, tip: 1.3 }), (r + k) % 2 ? bl : lightOf(bl, 0.08), { outline: false }); } // chest fur
+    B.add('head', at(ellipsoid(R * 0.63, R * 0.58, R * 0.58, 18, 13), 0, 0, 0.02), c); ball('head', [R * 0.63, R * 0.58, R * 0.58], { rows: [[0.55, 8], [0.05, 11], [-0.45, 10]], len: 0.55, w: R * 0.18, thick: 0.4, lift: 0.16, skip: (a) => Math.cos(a) > 0.3, seed: 60 }, [c, lightOf(c, 0.07), shadeOf(c, 0.08)], [0, 0, 0.02]);
+    B.add('head', at(ellipsoid(R * 0.26, R * 0.19, R * 0.2, 14, 10), 0, -R * 0.14, R * 0.56), lightOf(c, 0.12), { ot: 0.6 }); B.add('head', at(ellipsoid(R * 0.075, R * 0.06, R * 0.05, 9, 7), 0, -R * 0.06, R * 0.75), '#2a1826', { m: 'leather', ot: 0.4 }); B.add('head', at(ellipsoid(R * 0.15, R * 0.055, R * 0.06, 12, 7), 0, -R * 0.27, R * 0.65), '#5a1626', { ...NO, m: 'plain' });
+    for (const s of [-1, 1]) {
+      B.add('head', at(torus(R * 0.045, R * 0.016, 5, 9, PI * 1.4), s * R * 0.05, -R * 0.035, R * 0.735, 0, 0, s > 0 ? -0.6 : 2.4), wc, { m: 'skin', fine: true }); B.add('head', tube([[s * R * 0.1, -R * 0.24, R * 0.68], [s * R * 0.11, -R * 0.36, R * 0.71], [s * R * 0.1, -R * 0.46, R * 0.68]], (t) => R * 0.036 * (1 - t * 0.9), 6, { n: 6 }), TOOTH, { m: 'bone', ot: 0.35 });
+      const E = (f, k) => sheet((u, v) => { const x = (v - 0.5) * 2, w = R * 0.33 * k * Math.pow(Math.sin(PI * Math.min(0.99, 0.2 + u * 0.79)), 0.8); return V(s * R * 0.34 + s * u * R * 0.34 + x * w, R * 0.3 + u * R * 1.0 * (0.4 + 0.6 * k), -R * 0.02 - u * u * R * 0.2 + x * x * w * 0.55 + f); }, 9, 6, R * 0.05); B.add('head', E(0, 1), c); B.add('head', E(R * 0.035, 0.68), mixHex(mem, '#ffb0b8', 0.35), { m: 'skin', outline: false }); for (let i = 0; i < 3; i++) B.add('head', lock([[s * R * (0.2 + i * 0.1), R * 0.36, R * 0.16], [s * R * (0.26 + i * 0.12), R * 0.6, R * 0.2], [s * R * (0.34 + i * 0.1), R * 0.82, R * 0.1]], R * 0.07, () => V(0, 0, 0), { n: 3 }), bl, { ot: 0.35, fine: i > 1 });
     }
-    for (const s of [-1, 1]) B.add('tail1', at(limb(0.018, R * 0.4, 0.014, 5), s * R * 0.25, R * 0.4, 0), shadeOf(c, 0.2));
+    eyes(B, 'head', R * 0.25, R * 0.1, R * 0.53, R * 0.125, { glow: sp.eyeGlow || '#ffe46b', lid: shadeOf(c, 0.12), yaw: 0.4 });
+    for (const [s2, sd] of [['R', -1], ['L', 1]]) {
+      const wn = 'wing' + s2, tn = 'wtip' + s2, el = V(sd * W * 0.5, 0, 0), ray = (a, b, bow = 0.03) => (v) => { const p = mixV(a, b, v); p.y += Math.sin(PI * v) * bow; return p; };
+      // the arm wing: skin between the arm and the flank; the hand wing: three fingers from the wrist
+      B.add(wn, sheet((u, v) => { const x = u * W * 0.5, zf = 0.045 - Math.abs(u - 0.5) * 0.02, zb = -W * (0.3 - 0.02 * u) + Math.sin(PI * u) * W * 0.07; return V(sd * x, -Math.sin(PI * v) * 0.02, zf + (zb - zf) * v); }, 6, 5, 0.007), mem, { m: 'membrane', ot: 0.8 }); void el;
+      B.add(wn, tube([[0, 0.005, 0.03], [sd * W * 0.24, 0.02, 0.055], [sd * W * 0.5, 0.004, 0.035]], (t) => R * (0.105 - t * 0.045), 8, { n: 8 }), wc); for (let i = 0; i < 4; i++) B.add(wn, lock([[sd * W * (0.02 + i * 0.07), 0.018, 0.045], [sd * W * (0.05 + i * 0.07), 0.028, 0.0], [sd * W * (0.07 + i * 0.07), 0.018, -0.05]], R * 0.12, (p) => V(p.x, p.y - 1, p.z), { n: 4, thick: 0.4 }), c, { ot: 0.4 }); B.add(wn, tube([[sd * W * 0.02, -0.006, -0.03], [sd * W * 0.22, -0.014, -W * 0.14], [sd * W * 0.26, -0.004, -W * 0.21]], (t) => 0.005 - t * 0.0025, 5, { n: 6 }), wc, { m: 'skin', ot: 0.4 });
+      const F = [V(sd * W * 0.62, 0, 0.012), V(sd * W * 0.54, 0, -W * 0.17), V(sd * W * 0.32, 0, -W * 0.3), V(0, 0, -W * 0.28)], o = V(0, 0, 0.034), rays = F.map((p, i) => ray(o, p, i < 3 ? 0.02 : 0)); B.add(tn, web(rays, { sag: 0.016, scallop: 0.2, th: 0.007 }), mem, { m: 'membrane', ot: 0.8 });
+      for (let i = 0; i < 3; i++) { B.add(tn, tube([0, 0.33, 0.66, 1].map((v) => rays[i](v).add(V(0, 0.004, 0))), (t) => R * (0.05 - t * 0.034), 6, { n: 9 }), wc, { m: 'skin', ot: 0.5 }); for (const v of [0.36, 0.68]) { const p = rays[i](v); B.add(tn, at(sphere(R * 0.044, 7, 5), p.x, p.y + 0.004, p.z), wc, { m: 'skin', fine: true }); } }
+      B.add(tn, tube([[0, 0.01, 0.04], [sd * 0.012, 0.035, 0.066], [sd * 0.006, 0.03, 0.1]], (t) => R * 0.055 * (1 - t * 0.9), 6, { n: 6 }), TOOTH, { m: 'bone', ot: 0.4 });
+    }
+    for (const s of [-1, 1]) { B.add('tail1', tube([[s * R * 0.24, R * 0.3, 0.02], [s * R * 0.27, 0, 0.03], [s * R * 0.25, -R * 0.16, 0.03]], (t) => R * (0.12 - t * 0.05), 7, { n: 6 }), shadeOf(c, 0.12)); for (let i = -1; i <= 1; i++) B.add('tail1', tube([[s * R * 0.25 + i * R * 0.04, -R * 0.14, 0.03], [s * R * 0.25 + i * R * 0.1, -R * 0.26, 0.065], [s * R * 0.25 + i * R * 0.11, -R * 0.38, 0.045]], (t) => R * 0.036 * (1 - t * 0.85), 5, { n: 5 }), '#2c2130', { m: 'bone', ot: 0.35 }); }
+    B.add('tail1', sheet((u, v) => V((u - 0.5) * R * (0.7 - v * 0.55), R * 0.25 - v * R * 0.5, -R * (0.25 + v * 0.35)), 5, 4, 0.007), mem, { m: 'membrane', ot: 0.6 });
   }
   return B.build({ rig: 'flyer', hover, height: hover + R, R, spec: sp });
 }
@@ -213,12 +311,12 @@ export function buildFlyer(name, sp) {
 // sp.ancient: the floor guardian (horn crown, beard spikes, a bone club on the tail);
 // sp.crystal: the ice-core dragon (ice crystals for spines, a glowing heart in the chest, a crystal tail tip)
 export function buildDragon(name, sp) {
-  const B = new ModelBuilder(name);
+  const B = new ModelBuilder(name, 'scale'), NO = { outline: false }, BN = { m: 'bone' };
   const L = sp.bodyL || 1.25, H = sp.bodyH || 0.6, up = sp.legUp || 0.3, lo = sp.legLo || 0.27, lr = sp.legR || 0.085;
   const NL = sp.neckL || 0.55, T = sp.tailL || 1.6, W = sp.wing || 1.35;
   const hipY = up + lo + H * 0.12, Wd = H * 0.85;
-  const c = sp.main, belly = sp.belly || lightOf(c, 0.3), dark = sp.dark || shadeOf(c, 0.25), horn = sp.horn || '#efe4c8', spine = sp.spine || horn, mem = sp.membrane || shadeOf(c, 0.1);
-  const cry = sp.crystal, crys = (bone, g, k = 0.45) => B.add(bone, g, cry, { glow: k });
+  const c = sp.main, belly = sp.belly || lightOf(c, 0.3), dark = sp.dark || shadeOf(c, 0.25), horn = sp.horn || '#efe4c8', spine = sp.spine || horn, mem = sp.membrane || shadeOf(c, 0.1), lt = lightOf(c, 0.1), bd = shadeOf(belly, 0.16), sd2 = sp.crystal ? mixHex(c, dark, 0.35) : dark, shin = mixHex(c, belly, 0.45);
+  const cry = sp.crystal, crys = (bone, g, k = 0.45, o = {}) => B.add(bone, g, cry, { glow: k, ...o });
   B.bone('root', null, [0, 0, 0]);
   B.bone('body', 'root', [0, hipY, 0]);
   B.bone('neck', 'body', [0, H * 0.28, L * 0.42]); B.bone('neck2', 'neck', [0, NL * 0.38, NL * 0.32]); B.bone('head', 'neck2', [0, NL * 0.3, NL * 0.36]);
@@ -229,66 +327,93 @@ export function buildDragon(name, sp) {
   B.bone('wtipR', 'wingR', [-W * 0.48, 0.02, 0]); B.bone('wtipL', 'wingL', [W * 0.48, 0.02, 0]);
   const legs = { FR: [-1, 1], FL: [1, 1], BR: [-1, -1], BL: [1, -1] };
   for (const k in legs) { const [sx, sz] = legs[k]; B.bone('leg' + k, 'body', [sx * Wd * 0.44, -H * 0.12, sz * L * 0.32]); B.bone('low' + k, 'leg' + k, [0, -up, 0]); }
-  // torso: deep chest, belly plates, flank and haunch muscles, a row of spines (or ice crystals)
-  B.add('body', warp(ellipsoid(Wd * 0.62, H * 0.5, L * 0.56, 20, 14), (x, y, z) => [x * (z > 0 ? 1.08 : 0.92), y * (z > 0 ? 1.1 : 0.9) + (y < 0 && z > 0 ? -0.03 : 0), z]), c);
-  for (let i = 0; i < 7; i++) { const z = L * (0.4 - i * 0.12), w = Wd * 0.7 * (1 - Math.abs(i - 2) * 0.07); B.add('body', at(rbox(w, 0.04, 0.11, 0.016), 0, -H * 0.44 + Math.abs(i - 2) * 0.012, z), belly, { outline: false }); }
-  for (const sx of [-1, 1]) { B.add('body', at(ellipsoid(0.12, 0.17, 0.2), sx * Wd * 0.44, H * 0.02, L * 0.3), shadeOf(c, 0.07)); B.add('body', at(ellipsoid(0.14, 0.19, 0.22), sx * Wd * 0.4, -H * 0.02, -L * 0.3), shadeOf(c, 0.07)); }
-  for (let i = 0; i < 7; i++) { const z = L * (0.36 - i * 0.12), h = 0.16 - Math.abs(i - 2) * 0.015;
-    if (cry) crys('body', at(shard(0.05, h * 1.25), 0, H * 0.5 + h * 0.45, z, -0.4)); else B.add('body', spike(V(0, H * 0.46, z), V(0, H * 0.46 + h, z - 0.1), 0.055, 4, 0.45), spine); }
-  if (sp.ancient) for (let i = 0; i < 5; i++) B.add('body', at(rbox(0.1, 0.012, 0.12, 0.005), (i % 2 ? 1 : -1) * Wd * 0.55, H * (0.05 - i * 0.04), L * (0.1 - i * 0.09), 0, 0, (i % 2 ? 1 : -1) * 1.1), lightOf(c, 0.18), { outline: false });
-  if (sp.core) { B.add('body', at(sphere(0.11, 14, 10), 0, -H * 0.06, L * 0.55), sp.core, { glow: 1 }); for (let i = 0; i < 5; i++) { const a = (i / 5) * Math.PI * 2; crys('body', at(shard(0.03, 0.12), Math.cos(a) * 0.13, -H * 0.06 + Math.sin(a) * 0.13, L * 0.55, 0, 0, a - Math.PI / 2), 0.6); } }
-  if (cry) for (const sx of [-1, 1]) for (let i = 0; i < 3; i++) crys('body', at(shard(0.04, 0.16 - i * 0.03), sx * Wd * (0.5 + i * 0.04), H * (0.3 - i * 0.08), L * (0.28 - i * 0.1), 0.2, 0, sx * -0.9));
-  // neck (two parts) and head
+  // a dorsal blade: a swept fin of bone or a pair of ice crystals, its foot at p, height h, leaning back
+  const blade = (bone, p, h, w = 0.05, fine = false) => {
+    if (cry) { crys(bone, at(shard(w * 0.85, h * 1.35, 5), p.x, p.y + h * 0.42, p.z - h * 0.18, -0.42), 0.36, { fine }); if (h > 0.1) for (const s of [-1, 1]) crys(bone, at(shard(w * 0.5, h * 0.8, 5), p.x + s * w * 0.75, p.y + h * 0.2, p.z + 0.012, -0.3, 0, s * -0.45), 0.36, { fine: true }); return; }
+    B.add(bone, at(warp(sheet((u, v) => V((v - 0.5) * 0, u * h, (0.5 - v) * w * 2.5 * (1 - u * 0.92) - u * u * h * 0.75), 6, 4, w * 0.62), (x, y, z) => [x * (1 - Math.max(0, y) / h * 0.85), y, z]), p.x, p.y - 0.012, p.z), spine, { m: 'bone', ot: 0.6, fine });
+  };
+  // overlapping scale plates over a patch of a body: big shields that catch the light
+  const plates = (bone, S, q, cols) => { let i = q.seed || 0; for (let r = 0; r < q.nz; r++) for (let k = 0; k < q.na; k++) { i++; const z = q.z0 + (q.z1 - q.z0) * ((r + 0.5) / q.nz), a = q.a0 + (q.a1 - q.a0) * ((k + (r % 2 ? 0.75 : 0.25)) / q.na), l = q.len * (0.9 + 0.2 * rnd(i, 1)); const p = S.at(z, a, 0.004), e = S.at(z - l, a, q.lift || 0.014), m = S.at(z - l * 0.45, a, (q.lift || 0.014) * 1.15); B.add(bone, lock([p, m, e], q.w, () => V(0, p.y * 0.2, m.z), { n: 5, thick: 0.32, tip: 2.6 }), cols[i % cols.length], { ot: 0.45, fine: !!q.fine }); } };
+  // ------------------------------------------------ torso: a deep keeled chest, a drawn-in waist, heavy haunches
+  const S = hide([[-0.57, 0.1, 0.3, 0.22, 0.24], [-0.34, 0.02, 0.56, 0.42, 0.44], [-0.06, 0.0, 0.55, 0.44, 0.44], [0.2, 0.0, 0.64, 0.52, 0.56], [0.4, 0.05, 0.54, 0.47, 0.52], [0.58, 0.18, 0.32, 0.3, 0.34]].map(([z, y, x, t, d]) => [z * L, y * H, x * Wd, t * H, d * H]), { c0: 0.1, c1: 0.1, seg: 28, n: 18 });
+  B.add('body', S.geo, c);
+  for (let i = 0; i < 13; i++) { const z = L * (0.5 - i * 0.078), w = 0.92 - Math.abs(i - 3) * 0.025; B.add('body', S.panel(z - L * 0.082, z, PI - w, PI + w, 0.012 + 0.0, 3, 12), i % 2 ? belly : mixHex(belly, bd, 0.45), { ...NO, m: 'bone' }); const e = []; for (let k = 0; k <= 10; k++) e.push(S.at(z - L * 0.08, PI - w + (k * w * 2) / 10, 0.012)); B.add('body', tube(e, () => 0.0085, 5, { n: 18 }), bd, { m: 'bone', ot: 0.5 }); } // belly plates, each with a rolled edge
+  for (const s of [-1, 1]) {
+    plates('body', S, { z0: L * 0.5, z1: -L * 0.46, a0: s * 0.42, a1: s * 1.9, nz: 11, na: 5, len: 0.115, w: 0.052, lift: 0.016 }, [c, lt, sd2, c, shadeOf(c, 0.05)]);
+    B.add('body', S.panel(-L * 0.52, L * 0.5, s > 0 ? 0.04 : -0.42, s > 0 ? 0.42 : -0.04, 0.006, 22, 4), dark, NO); // the dark band along the back
+    for (let i = 0; i < 9; i++) { const p = S.at(L * (0.36 - i * 0.095), s * 0.4, 0.004); B.add('body', at(cone(0.017, 0.055 - i * 0.002, 5), p.x, p.y + 0.012, p.z, -0.7, 0, s * -0.35), spine, { m: cry ? 'crystal' : 'bone', ot: 0.45, fine: i % 2 > 0 }); }
+  }
+  for (let i = 0; i < 9; i++) { const z = L * (0.4 - i * 0.1), h = 0.2 - Math.abs(i - 2.5) * 0.016; blade('body', S.at(z, 0, 0), h, 0.055); }
+  { const front = (x, y) => { let a = L * 0.12, b = L * 0.58; for (let i = 0; i < 18; i++) { const z = (a + b) / 2, l = S.at(z, PI / 2, 0).x, p0 = S.at(z, PI, 0).y, p1 = S.at(z, 0, 0).y, cy = S.at(z, PI / 2, 0).y, h = y > cy ? p1 - cy : cy - p0; if (Math.pow(x / Math.max(1e-4, l), 2) + Math.pow((y - cy) / Math.max(1e-4, h), 2) < 1) a = z; else b = z; } return a; };
+    for (let i = 0; i < 6; i++) { const y0 = H * (-0.4 + i * 0.14), y1 = y0 + H * 0.155, w = Wd * (0.36 - 0.012 * i * i); B.add('body', sheet((u, v) => { const x = (v - 0.5) * 2 * w * (1 - 0.05 * u), y = y0 + (y1 - y0) * u - Math.pow(v - 0.5, 2) * H * -0.12; return V(x, y, front(x, y) + 0.02 - 0.012 * u); }, 3, 10, 0.014), i % 2 ? belly : mixHex(belly, bd, 0.45), { m: 'bone', ot: 0.5 }); } }
+  if (sp.ancient) { // old battle scars and a stone-grey crust on the shoulders
+    for (let i = 0; i < 6; i++) { const sx = i % 2 ? 1 : -1, z = L * (0.24 - i * 0.11), p = [0.95, 1.12, 1.3].map((a, k) => S.at(z - k * 0.05, sx * (a + (i % 3) * 0.1), 0.022)); B.add('body', tube(p, (t) => 0.011 * Math.sin(PI * (0.1 + t * 0.8)), 5, { n: 8 }), lightOf(c, 0.32), { m: 'skin', outline: false }); }
+    for (const sx of [-1, 1]) for (let i = 0; i < 4; i++) { const p = S.at(L * (0.36 - i * 0.075), sx * (0.62 + (i % 2) * 0.24), 0.01); const n = p.clone().sub(V(0, H * 0.05, p.z)).normalize(); B.add('body', spike(p, p.clone().addScaledVector(n, 0.12 - i * 0.012).add(V(0, 0.02, -0.07)), 0.028, 7), horn, { ...BN, ot: 0.6 }); }
+  }
+  if (sp.core) { // the ice heart: a glowing orb in a crystal setting
+    const y = H * 0.02, z = L * 0.545; B.add('body', at(sphere(0.105, 20, 14), 0, y, z), sp.core, { glow: 1 }); B.add('body', at(torus(0.112, 0.02, 7, 28), 0, y, z + 0.035, -0.25), dark, { m: 'crystal' }); B.add('body', at(torus(0.14, 0.009, 5, 28), 0, y, z + 0.012, -0.25), cry, { glow: 0.5 });
+    for (let i = 0; i < 11; i++) { const a = (i / 11) * PI * 2, k = i % 2 ? 0.7 : 1; crys('body', at(shard(0.026 * k, 0.17 * k), Math.cos(a) * 0.155, y + Math.sin(a) * 0.155, z - 0.012, 0.35 * Math.sin(a), -0.35 * Math.cos(a), a - PI / 2), 0.55, { fine: i % 2 > 0 }); }
+  }
+  if (cry) for (const sx of [-1, 1]) for (let i = 0; i < 5; i++) { const p = S.at(L * (0.36 - i * 0.075), sx * (0.62 + (i % 2) * 0.3), 0.03); crys('body', at(shard(0.036 - i * 0.002, 0.2 - i * 0.022, 6), p.x, p.y, p.z, -0.3, 0, sx * -(0.7 + (i % 2) * 0.35)), 0.4); }
+  // ------------------------------------------------ neck (two parts)
   const n2 = V(0, NL * 0.38, NL * 0.32), hd = V(0, NL * 0.3, NL * 0.36);
-  B.add('neck', seg(V(0, -0.02, -0.06), n2, 0.17, 0.135, 12), c); B.add('neck2', seg(V(0, 0, 0), hd, 0.135, 0.11, 12), c);
-  for (const [bone, d, r] of [['neck', n2, 0.13], ['neck2', hd, 0.1]]) { const nrm = V(0, -d.z, d.y).normalize().multiplyScalar(r * 0.42); B.add(bone, seg(nrm.clone(), d.clone().add(nrm), r * 0.78, r * 0.7, 10), belly, { outline: false }); }
-  for (const [bone, d, r] of [['neck', n2, 0.13], ['neck2', hd, 0.1]]) for (let i = 0; i < 2; i++) { const p = d.clone().multiplyScalar(0.25 + i * 0.45);
-    if (cry) crys(bone, at(shard(0.035, 0.12), p.x, p.y + r * 0.95, p.z - 0.02, -0.5)); else B.add(bone, spike(V(p.x, p.y + r * 0.85, p.z), V(p.x, p.y + r * 0.85 + 0.1, p.z - 0.08), 0.04, 4, 0.45), spine); }
-  B.add('head', at(ellipsoid(0.13, 0.1, 0.15), 0, 0.02, 0), c);
-  B.add('head', at(warp(rbox(0.17, 0.09, 0.27, 0.03), (x, y, z) => [x * (1 - Math.max(0, z) * 1.3), y * (1 - Math.max(0, z) * 0.9) + Math.max(0, z) * 0.06, z]), 0, -0.012, 0.17), c);
+  for (const [bone, d, r0, r1, from] of [['neck', n2, 0.185, 0.138, V(0, -0.05, -0.1)], ['neck2', hd, 0.14, 0.105, V(0, -0.01, -0.012)]]) {
+    B.add(bone, seg(from, d, r0, r1, 18), c); const dir = d.clone().sub(from), len = dir.length(); dir.normalize(); const nrm = V(0, dir.z, -dir.y).normalize(); // (nrm: up and back of the neck)
+    const ring = (t, a, off) => { const r = r0 + (r1 - r0) * t + off; return from.clone().addScaledVector(dir, len * t).addScaledVector(nrm, Math.cos(a) * r).add(V(Math.sin(a) * r, 0, 0)); };
+    const nb = bone === 'neck' ? 6 : 5; for (let i = 0; i < nb; i++) { const t0 = i / nb, t1 = (i + 1.05) / nb; B.add(bone, sheet((u, v) => ring(t0 + (t1 - t0) * u, PI - 0.85 + v * 1.7, 0.008 + 0.012 * (1 - u)), 2, 9, 0.012), i % 2 ? belly : mixHex(belly, bd, 0.45), { m: 'bone', ot: 0.5 }); } // throat plates
+    for (let r = 0; r < 4; r++) for (let k = 0; k < 8; k++) { const a = -2.0 + (k + (r % 2 ? 0.75 : 0.25)) * 0.5, t = 0.95 - r * 0.24; B.add(bone, lock([ring(t, a, 0.002), ring(t - 0.13, a, 0.017), ring(Math.max(-0.02, t - 0.27), a, 0.016)], 0.043 - 0.008 * (bone === 'neck2'), () => from.clone().addScaledVector(dir, len * (t - 0.13)), { n: 5, thick: 0.32, tip: 2.6 }), [c, lt, sd2, c, lt][(r * 3 + k) % 5], { ot: 0.4 }); }
+    for (let i = 0; i < 3; i++) blade(bone, ring(0.16 + i * 0.32, 0, -0.004), (bone === 'neck' ? 0.15 : 0.125) - i * 0.006, 0.042); }
+  // ------------------------------------------------ head: brow ridges, nostrils, lips with teeth, cheek frills, horns with rings
+  const K = hide([[-0.15, 0.02, 0.085, 0.075, 0.07], [-0.03, 0.02, 0.132, 0.1, 0.075], [0.07, 0.01, 0.112, 0.082, 0.052], [0.17, 0.0, 0.082, 0.052, 0.036], [0.27, 0.004, 0.068, 0.05, 0.034], [0.325, 0.004, 0.052, 0.042, 0.03]], { c0: 0.06, c1: 0.035, n: 14, seg: 24 }); B.add('head', K.geo, c);
+  B.add('head', K.panel(-0.1, 0.3, (z) => -0.42 + z * 0.4, (z) => 0.42 - z * 0.4, 0.004, 12, 6), dark, NO); for (let i = 0; i < 5; i++) { const p = K.at(0.28 - i * 0.045, 0, 0.0); B.add('head', at(cone(0.012 + i * 0.0015, 0.028 + i * 0.006, 5), p.x, p.y + 0.01, p.z, -0.6), spine, { m: cry ? 'crystal' : 'bone', ot: 0.45 }); } // nose ridge
   for (const sx of [-1, 1]) {
-    B.add('head', at(rbox(0.07, 0.03, 0.12, 0.012), sx * 0.07, 0.07, 0.06, 0.15, sx * 0.25), dark);
-    B.add('head', at(sphere(0.024, 8, 6), sx * 0.074, 0.048, 0.09), sp.eyeGlow || '#ffcf4a', { glow: 1 });
-    B.add('head', at(sphere(0.012, 6, 4), sx * 0.035, 0.035, 0.31), '#1c1424', { outline: false });
-    for (let i = 0; i < 4; i++) B.add('head', spike(V(sx * (0.065 - i * 0.008), -0.05, 0.1 + i * 0.055), V(sx * (0.065 - i * 0.008), -0.085, 0.105 + i * 0.055), 0.011, 4, 1), '#fffdf4', { outline: false });
-    // horns: a thick base curving back, then a sharp tip
-    const h0 = V(sx * 0.06, 0.08, -0.04), h1 = V(sx * 0.11, 0.17, -0.2), h2 = V(sx * 0.09, 0.22, -0.38);
-    if (cry) { crys('head', seg(h0, h1, 0.04, 0.028, 8), 0.3); crys('head', spike(h1, h2, 0.028, 6, 1), 0.5); }
-    else { B.add('head', seg(h0, h1, 0.04, 0.028, 8), horn); B.add('head', spike(h1, h2, 0.028, 6, 1), horn); }
-    if (sp.ancient) { B.add('head', spike(V(sx * 0.1, 0.02, -0.02), V(sx * 0.2, 0.05, -0.16), 0.022, 5, 1), horn); B.add('head', spike(V(sx * 0.09, -0.03, 0.0), V(sx * 0.18, -0.06, -0.12), 0.018, 5, 1), shadeOf(horn, 0.1)); }
-    B.add('ear' + (sx < 0 ? 'R' : 'L'), at(slab([[0, 0], [0.16, 0.06], [0.2, -0.01], [0.1, -0.05]], 0.012, 0.003), 0, 0, 0, 0, Math.PI / 2, sx * 0.35), cry || mem, cry ? { glow: 0.3 } : {});
+    B.add('head', tube([K.at(-0.06, sx * 0.72, 0.012), K.at(0.03, sx * 0.82, 0.024), K.at(0.105, sx * 0.86, 0.016), K.at(0.17, sx * 0.7, 0.002)], (t) => 0.03 * (1 - t * 0.72), 9, { n: 12 }), dark, { ot: 0.7 }); B.add('head', tube([K.at(0.0, sx * 1.55, 0.004), K.at(0.1, sx * 1.6, 0.012), K.at(0.22, sx * 1.62, 0.008), K.at(0.31, sx * 1.35, 0.002)], (t) => 0.0145 - t * 0.004, 7, { n: 12 }), lt, { ot: 0.5 }); // brow ridge and lip
+    { const n = K.at(0.302, sx * 0.75, 0.004); B.add('head', at(ellipsoid(0.021, 0.016, 0.022, 10, 8), n.x, n.y, n.z), dark, { ot: 0.5 }); B.add('head', at(ellipsoid(0.01, 0.009, 0.011, 8, 6), n.x + sx * 0.008, n.y + 0.004, n.z + 0.013), '#120c16', { ...NO, m: 'plain' }); }
+    for (let i = 0; i < 8; i++) { const p = K.at(0.305 - i * 0.03, sx * 1.86, -0.006), l = i === 1 ? 0.07 : 0.038 - (i % 2) * 0.01; B.add('head', tube([[p.x, p.y, p.z], [p.x * 1.03, p.y - l * 0.6, p.z + 0.004], [p.x, p.y - l, p.z - 0.002]], (t) => (i === 1 ? 0.0135 : 0.0095) * (1 - t * 0.9), 6, { n: 5 }), TOOTH, { m: 'bone', ot: 0.35, fine: i > 1 && i % 2 > 0 }); }
+    // horns: a thick base curving back, ringed, then a sharp tip
+    const hp = [[sx * 0.062, 0.085, -0.045], [sx * 0.112, 0.165, -0.15], [sx * 0.128, 0.215, -0.29], [sx * 0.092, 0.262, -0.42]], hr = (t) => 0.043 * Math.pow(1 - t, 0.75) + 0.0015; if (cry) { crys('head', tube(hp, hr, 6, { n: 16 }), 0.34); for (let i = 0; i < 3; i++) crys('head', at(shard(0.02, 0.1 - i * 0.014, 5), sx * (0.12 + i * 0.012), 0.19 + i * 0.03, -0.17 - i * 0.07, -0.5, 0, sx * -0.9), 0.45); }
+    else { B.add('head', tube(hp, hr, 12, { n: 22 }), horn, BN); const cu = new THREE.CatmullRomCurve3(hp.map((p) => V(...p))); for (let i = 0; i < 7; i++) { const t = 0.08 + i * 0.09, p = cu.getPointAt(t), g = torus(hr(t) * 1.02, 0.0055, 5, 14); g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(V(0, 0, 1), cu.getTangentAt(t))); g.translate(p.x, p.y, p.z); B.add('head', g, shadeOf(horn, 0.16), { ...BN, ot: 0.4, fine: i > 3 }); } }
+    B.add('head', at(torus(0.042, 0.014, 6, 14), sx * 0.066, 0.088, -0.05, 1.0, sx * -0.4), dark, { ot: 0.5 });
+    if (sp.ancient) for (const [a, m, b, r] of [[[0.105, 0.03, -0.03], [0.175, 0.05, -0.1], [0.215, 0.085, -0.21], 0.025], [[0.1, -0.015, 0.0], [0.165, -0.03, -0.055], [0.2, -0.03, -0.145], 0.02], [[0.045, 0.1, -0.075], [0.06, 0.19, -0.15], [0.05, 0.26, -0.24], 0.022]]) B.add('head', tube([a, m, b].map((p) => [p[0] * sx, p[1], p[2]]), (t) => r * Math.pow(1 - t, 0.8) + 0.001, 9, { n: 12 }), r > 0.02 ? horn : shadeOf(horn, 0.1), BN);
+    for (let i = 0; i < 3; i++) B.add('head', spike(K.at(-0.05 + i * 0.035, sx * 1.65, -0.004), K.at(-0.12 + i * 0.03, sx * 1.72, 0.055 - i * 0.012), 0.016, 6), cry || spine, cry ? { glow: 0.35 } : { ...BN, ot: 0.5 }); // cheek spines
+    // ear frill: a small fan of three rays with skin between
+    const E = 'ear' + (sx < 0 ? 'R' : 'L'), o = V(0, 0, 0), F = [V(sx * 0.07, 0.115, -0.13), V(sx * 0.13, 0.05, -0.17), V(sx * 0.115, -0.035, -0.14)], rays = F.map((p) => (v) => mixV(o, p, v)); B.add(E, web(rays, { sag: 0.006, scallop: 0.24, th: 0.008, nv: 6 }), cry || mem, cry ? { glow: 0.28 } : { m: 'membrane', ot: 0.6 }); for (const f of F) B.add(E, tube([o, mixV(o, f, 0.5), f.clone().multiplyScalar(1.12)], (t) => 0.011 * (1 - t * 0.85), 6, { n: 6 }), dark, { ot: 0.5 });
   }
-  B.add('jaw', at(warp(rbox(0.14, 0.045, 0.25, 0.015), (x, y, z) => [x * (1 - Math.max(0, z) * 1.4), y, z]), 0, -0.02, 0.13), belly);
-  for (let i = 0; i < 4; i++) for (const sx of [-1, 1]) B.add('jaw', spike(V(sx * (0.05 - i * 0.008), 0.0, 0.08 + i * 0.05), V(sx * (0.05 - i * 0.008), 0.03, 0.085 + i * 0.05), 0.01, 4, 1), '#fffdf4', { outline: false });
-  if (sp.ancient) for (let i = 0; i < 4; i++) B.add('jaw', spike(V((i - 1.5) * 0.03, -0.03, 0.02 + i * 0.012), V((i - 1.5) * 0.04, -0.13, -0.04), 0.014, 4, 1), horn);
-  if (cry) for (let i = 0; i < 3; i++) crys('jaw', at(shard(0.014, 0.09), (i - 1) * 0.04, -0.05, 0.08 + i * 0.03), 0.4);
-  // tail: four tapering parts, spines (or crystals) along the top, a bone club or an ice crystal at the tip
-  const tl = [T * 0.28, T * 0.26, T * 0.24, T * 0.26], tr = [0.15, 0.12, 0.09, 0.06, 0.018];
+  { const p = K.at(0.09, 0.98, -0.006); eyes(B, 'head', p.x, p.y, p.z, 0.027, { glow: sp.eyeGlow || '#ffcf4a', lid: dark, yaw: 0.95, fierce: 1.15 }); }
+  const J = hide([[-0.05, 0.0, 0.082, 0.02, 0.036], [0.06, -0.012, 0.082, 0.016, 0.034], [0.17, -0.01, 0.06, 0.014, 0.026], [0.255, -0.004, 0.044, 0.012, 0.022]], { c0: 0.03, c1: 0.03, n: 10, seg: 18 }); B.add('jaw', J.geo, shadeOf(c, 0.06)); B.add('jaw', J.panel(-0.03, 0.24, PI - 0.8, PI + 0.8, 0.004, 9, 8), belly, { ...NO, m: 'bone' });
+  B.add('jaw', at(ellipsoid(0.062, 0.006, 0.12, 14, 7), 0, 0.006, 0.09), '#6a2030', { ...NO, m: 'plain' }); B.add('jaw', tube([[0, 0.006, 0.02], [0, 0.022, 0.1], [0, 0.014, 0.17], [0, 0.024, 0.215]], (t) => 0.027 * (1 - t * 0.55), 9, { n: 10, flat: 0.45 }), cry ? '#8fb8ff' : '#d8506a', { m: 'skin', outline: false });
+  for (const sx of [-1, 1]) for (let i = 0; i < 7; i++) { const p = J.at(0.232 - i * 0.03, sx * 1.15, -0.006), l = i === 0 ? 0.062 : 0.034 - (i % 2) * 0.008; B.add('jaw', tube([[p.x, p.y, p.z], [p.x * 1.04, p.y + l * 0.6, p.z + 0.003], [p.x * 1.02, p.y + l, p.z - 0.003]], (t) => (i === 0 ? 0.012 : 0.0088) * (1 - t * 0.9), 6, { n: 5 }), TOOTH, { m: 'bone', ot: 0.35, fine: i > 0 && i % 2 > 0 }); }
+  if (sp.ancient) for (let i = 0; i < 7; i++) { const u = (i - 3) / 3, l = 0.16 - Math.abs(u) * 0.05; B.add('jaw', tube([[u * 0.055, -0.03, 0.05 + (1 - Math.abs(u)) * 0.09], [u * 0.075, -0.03 - l * 0.6, 0.03 + (1 - Math.abs(u)) * 0.06], [u * 0.08, -0.03 - l, -0.03 + (1 - Math.abs(u)) * 0.03]], (t) => 0.0155 * (1 - t * 0.92), 7, { n: 8 }), i % 2 ? horn : shadeOf(horn, 0.08), { ...BN, ot: 0.6 }); } // beard
+  if (cry) for (let i = 0; i < 5; i++) { const u = (i - 2) / 2; crys('jaw', at(shard(0.015, 0.12 - Math.abs(u) * 0.03, 5), u * 0.055, -0.062, 0.11 - Math.abs(u) * 0.03, 0.35, 0, u * 0.3), 0.42); }
+  // ------------------------------------------------ tail: four tapering parts, spines (or crystals), a bone club or an ice crystal at the tip
+  const tl = [T * 0.28, T * 0.26, T * 0.24, T * 0.26], tr = [0.16, 0.122, 0.09, 0.06, 0.018];
   ['tail1', 'tail2', 'tail3', 'tail4'].forEach((bn, i) => {
-    B.add(bn, seg(V(0, 0, 0), V(0, 0, -tl[i]), tr[i], tr[i + 1], 10), c);
-    const z = -tl[i] * 0.5, r = (tr[i] + tr[i + 1]) / 2;
-    if (cry) crys(bn, at(shard(0.035, 0.1 + r * 0.4), 0, r + 0.03, z, -0.5)); else B.add(bn, spike(V(0, r * 0.8, z + 0.04), V(0, r * 0.8 + 0.06 + r * 0.3, z - 0.06), 0.035, 4, 0.45), spine);
-    B.add(bn, at(rbox(r * 1.2, 0.025, tl[i] * 0.6, 0.01), 0, -r * 0.85, z), belly, { outline: false });
+    const ln = tl[i], r0 = tr[i], r1 = tr[i + 1], rad = (t) => r0 + (r1 - r0) * t, P = (t, a, off) => { const r = rad(t) + off; return V(Math.sin(a) * r, Math.cos(a) * r, -ln * t); };
+    B.add(bn, seg(V(0, 0, 0), V(0, 0, -ln), r0, r1, 18), c); const nb = 6 - i; for (let k = 0; k < nb; k++) B.add(bn, sheet((u, v) => P((k + u * 1.08) / nb, PI - 0.95 + v * 1.9, 0.004 + 0.01 * u), 2, 8, 0.01), k % 2 ? belly : mixHex(belly, bd, 0.45), { m: 'bone', ot: 0.45 });
+    for (let r = 0; r < 4; r++) for (let k = 0; k < 7 - i; k++) { const n = 7 - i, a = -1.9 + ((k + (r % 2 ? 0.75 : 0.25)) / n) * 3.8, t = 0.03 + r * 0.24; B.add(bn, lock([P(t, a, 0.002), P(t + 0.13, a, 0.015 - i * 0.002), P(t + 0.27, a, 0.014 - i * 0.002)], (0.047 - i * 0.008), () => V(0, 0, -ln * (t + 0.13)), { n: 5, thick: 0.32, tip: 2.6 }), [c, lt, sd2, c, lt][(r * 3 + k) % 5], { ot: 0.4, fine: i > 2 }); }
+    for (let k = 0; k < 3; k++) { const t = 0.14 + k * 0.32; blade(bn, P(t, 0, -0.004), 0.145 - i * 0.02 - k * 0.006, 0.042 - i * 0.004); if (i < 3 && !cry) for (const s of [-1, 1]) B.add(bn, spike(P(t + 0.1, s * 1.45, -0.006), P(t + 0.3, s * 1.5, 0.05 - i * 0.008), 0.017 - i * 0.002, 5), spine, { ...BN, ot: 0.45, fine: k % 2 > 0 }); }
   });
-  if (cry) { for (let i = 0; i < 4; i++) crys('tail4', at(shard(0.05, 0.3 - i * 0.04), Math.cos(i * 1.6) * 0.04, Math.sin(i * 1.6) * 0.04, -tl[3] - 0.04, Math.PI / 2 + (i - 1.5) * 0.25, 0, (i - 1.5) * 0.3), 0.6); }
-  else { B.add('tail4', at(slab([[0, 0.02], [0.09, -0.1], [0, -0.26], [-0.09, -0.1]], 0.04, 0.008), 0, 0, -tl[3] + 0.02, Math.PI / 2), horn); }
-  // wings: an arm, three fingers and membranes (they fold along the flanks at rest)
+  if (cry) { for (let i = 0; i < 9; i++) { const a = i * 2.4, k = i === 0 ? 1 : 0.62 + 0.2 * rnd(i, 3), q = i === 0 ? 0 : 0.42; crys('tail4', at(at(shard(0.062 * k, 0.42 * k), 0, 0.17 * k, 0), 0, 0, -tl[3] + 0.02, -PI / 2 + Math.cos(a) * q, 0, Math.sin(a) * q), 0.55, { fine: i > 6 }); } }
+  else { B.add('tail4', warp(ellipsoid(0.062, 0.055, 0.12, 16, 11).translate(0, 0, -tl[3] - 0.07), (x, y, z) => [x * (1 + 0.1 * Math.sin(z * 60)), y * (1 + 0.1 * Math.sin(z * 60)), z]), horn, BN); for (let i = 0; i < 12; i++) { const a = (i % 6) * (PI / 3) + (i > 5 ? PI / 6 : 0), z = -tl[3] - (i > 5 ? 0.11 : 0.035), x = Math.sin(a), y = Math.cos(a); B.add('tail4', spike(V(x * 0.045, y * 0.04, z), V(x * 0.155, y * 0.145, z - 0.05), 0.022, 7), shadeOf(horn, 0.07), { ...BN, ot: 0.6 }); } B.add('tail4', spike(V(0, 0, -tl[3] - 0.16), V(0, 0, -tl[3] - 0.31), 0.034, 8), horn, BN); }
+  // ------------------------------------------------ wings: an arm, four fingers and membranes (they fold along the flanks at rest)
   for (const [s2, sd] of [['R', -1], ['L', 1]]) {
-    B.add('wing' + s2, seg(V(0, 0, 0), V(sd * W * 0.48, 0.02, 0), 0.055, 0.04, 8), dark);
-    B.add('wing' + s2, at(slab([[0, 0.06], [sd * W * 0.48, 0.03], [sd * W * 0.47, -W * 0.2], [sd * W * 0.25, -W * 0.3], [0, -W * 0.22]], 0.014, 0.003), 0, 0, 0, Math.PI / 2), mem);
-    B.add('wtip' + s2, at(spike(V(0, 0, 0), V(sd * 0.04, 0.12, 0.03), 0.022, 4, 1), 0, 0.02, 0), horn); // the wing's thumb claw
-    for (const p of [V(sd * W * 0.56, 0, 0.04), V(sd * W * 0.5, 0, -W * 0.16), V(sd * W * 0.34, 0, -W * 0.3)]) B.add('wtip' + s2, seg(V(0, 0, 0), p, 0.032, 0.012, 6), dark);
-    B.add('wtip' + s2, at(slab([[0, 0.04], [sd * W * 0.56, 0.04], [sd * W * 0.46, -W * 0.08], [sd * W * 0.5, -W * 0.16], [sd * W * 0.38, -W * 0.21], [sd * W * 0.34, -W * 0.3], [sd * W * 0.17, -W * 0.28], [0, -W * 0.22]], 0.014, 0.003), 0, 0, 0, Math.PI / 2), mem);
-    for (const p of [V(sd * W * 0.3, 0, -W * 0.06), V(sd * W * 0.24, 0, -W * 0.15)]) B.add('wing' + s2, seg(V(sd * W * 0.47, 0.012, 0), p, 0.012, 0.008, 5), shadeOf(mem, 0.2), { outline: false });
-    if (cry) for (let i = 0; i < 3; i++) crys('wing' + s2, at(shard(0.03, 0.12), sd * W * (0.12 + i * 0.13), 0.05, 0.02, 0, 0, sd * -0.3));
+    const wn = 'wing' + s2, tn = 'wtip' + s2, m0 = { m: 'membrane' }, vein = shadeOf(mem, 0.2);
+    B.add(wn, tube([[0, 0, 0], [sd * W * 0.16, 0.035, 0.015], [sd * W * 0.34, 0.03, 0.012], [sd * W * 0.48, 0.02, 0]], (t) => 0.066 - 0.03 * Math.sin(PI * Math.min(1, t * 1.1)) * 0.7 - t * 0.018, 12, { n: 14 }), dark); B.add(wn, at(ellipsoid(0.075, 0.062, 0.075, 14, 10), sd * 0.01, 0.005, 0), c); B.add(wn, at(ellipsoid(0.052, 0.046, 0.052, 12, 9), sd * W * 0.48, 0.02, 0), dark, { ot: 0.7 });
+    B.add(wn, sheet((u, v) => { const x = u * W * 0.48, zb = -W * (0.23 + 0.09 * Math.sin(u * 2.2) * 1.0) + Math.sin(PI * u) * W * 0.07 - (1 - u) * 0.02; return V(sd * x, 0.012 - Math.sin(PI * v) * 0.045, 0.02 + (zb - 0.02) * v); }, 9, 8, 0.012), mem, { ...m0, ot: 0.8 });
+    for (const p of [V(sd * W * 0.36, -0.01, -W * 0.235), V(sd * W * 0.2, -0.012, -W * 0.22), V(sd * W * 0.06, -0.01, -W * 0.215)]) { const a = V(sd * W * 0.47, 0.012, 0); B.add(wn, tube([a, mixV(a, p, 0.5).add(V(0, -0.03, 0)), p], (t) => 0.0125 * (1 - t * 0.7), 6, { n: 8 }), vein, { ot: 0.5 }); }
+    for (let i = 0; i < 6; i++) { const x = sd * W * (0.05 + i * 0.075); if (cry) crys(wn, at(shard(0.028, 0.15 - (i % 2) * 0.04, 5), x, 0.085, 0.02, 0.15, 0, sd * -0.3), 0.36, { fine: i % 2 > 0 }); else { B.add(wn, lock([[x - sd * 0.04, 0.035, 0.03], [x + sd * 0.015, 0.075, 0.025], [x + sd * 0.07, 0.07, 0.01]], 0.045, (p) => V(p.x, 0, 0), { n: 5, thick: 0.32, tip: 2.6 }), i % 2 ? c : lt, { ot: 0.4 }); } }
+    const F = [V(sd * W * 0.6, 0, 0.05), V(sd * W * 0.57, 0, -W * 0.13), V(sd * W * 0.42, 0, -W * 0.27), V(sd * W * 0.2, 0, -W * 0.325), V(0, 0.0, -W * 0.27)], o = V(0, 0, 0), rays = F.map((p, i) => (v) => { const q = mixV(o, p, v); q.y += Math.sin(PI * v) * (i < 4 ? 0.035 : 0); return q; }); B.add(tn, web(rays, { sag: 0.035, scallop: 0.17, th: 0.012, nv: 9, sub: 5 }), mem, { ...m0, ot: 0.8 });
+    for (let i = 0; i < 4; i++) { B.add(tn, tube([0, 0.3, 0.62, 1.03].map((v) => rays[i](v).add(V(0, 0.006, 0))), (t) => (i ? 0.027 : 0.034) * (1 - t * 0.8), 9, { n: 14 }), dark, { ot: 0.7 }); for (const v of [0.34, 0.66]) { const p = rays[i](v); B.add(tn, at(ellipsoid(0.024, 0.022, 0.024, 9, 7), p.x, p.y + 0.006, p.z), c, { ot: 0.4, fine: true }); } const q = rays[i](1.0), e = rays[i](1.07); B.add(tn, spike(q.add(V(0, 0.006, 0)), e.add(V(0, -0.012, 0)), 0.011, 6), horn, { ...BN, ot: 0.45 }); if (i < 3) { const a = rays[i](0.35), b = rays[i + 1](0.55); B.add(tn, tube([a, mixV(a, b, 0.5).add(V(0, -0.012, 0)), mixV(rays[i](0.8), rays[i + 1](0.8), 0.5).add(V(0, -0.012, 0))], (t) => 0.006 * (1 - t * 0.7), 5, { n: 7 }), vein, { ot: 0.35, fine: true }); } }
+    B.add(tn, tube([[0, 0.02, 0.01], [sd * 0.03, 0.09, 0.055], [sd * 0.045, 0.125, 0.115], [sd * 0.035, 0.11, 0.165]], (t) => 0.026 * (1 - t * 0.93), 9, { n: 10 }), horn, BN); // the wing's thumb claw
   }
-  // legs: heavy thighs, scaled shins, three claws
+  // ------------------------------------------------ legs: heavy thighs with plates, scaled shins, spurs and hooked claws
   for (const k in legs) {
-    const back = k[0] === 'B', col = shadeOf(c, k[1] === 'L' ? 0.03 : 0);
-    if (back) B.add('leg' + k, at(ellipsoid(lr * 1.8, up * 0.62, lr * 2.2), 0, -up * 0.32, -0.02), col); else B.add('leg' + k, limb(lr * 1.45, up, lr * 0.95, 10), col);
-    B.add('low' + k, limb(lr * 0.98, lo - lr, lr * 0.8, 10), col);
-    B.add('low' + k, at(ellipsoid(lr * 1.35, lr * 0.75, lr * 1.8), 0, -lo + lr * 0.55, lr * 0.7), dark);
-    for (let i = -1; i <= 1; i++) B.add('low' + k, at(cone(lr * 0.22, lr * 0.75, 5), i * lr * 0.6, -lo + lr * 0.35, lr * 2.3, Math.PI / 2), cry || horn, cry ? { glow: 0.3 } : { outline: false });
+    const back = k[0] === 'B', sd = k[1] === 'R' ? -1 : 1, col = shadeOf(c, sd > 0 ? 0.03 : 0), LG = 'leg' + k, LW = 'low' + k, cl = cry || horn;
+    B.add(LG, at(warp(ellipsoid(lr * (back ? 1.85 : 1.6), up * (back ? 0.72 : 0.66), lr * (back ? 2.4 : 1.95), 18, 13), (x, y, z) => [x * (1 - Math.max(0, -y) * 0.5), y, z + y * (back ? 0.2 : -0.06)]), sd * lr * 0.15, -up * 0.24, back ? -lr * 0.25 : 0), col); B.add(LG, limbP(up, [[0, lr * 1.5], [0.45, lr * 1.35], [0.85, lr * 1.02], [1, lr * 1.0]], 16), col);
+    for (let r = 0; r < 4; r++) for (let q = 0; q < 3; q++) { const y = -up * (0.0 + r * 0.2), z = (q - 1 + (r % 2 ? 0.25 : -0.25)) * lr * 1.15 + (back ? -0.03 : 0), xo = lr * (back ? 1.95 : 1.72) * Math.sqrt(Math.max(0.12, 1 - Math.pow(z / (lr * 2.4), 2) - Math.pow((y + up * 0.24) / (up * 0.86), 2))); B.add(LG, lock([[sd * xo, y, z], [sd * (xo + 0.014), y - 0.04, z - 0.006], [sd * (xo + 0.006), y - 0.085, z - 0.012]], 0.042, (p) => V(0, p.y, p.z * 0.4), { n: 5, thick: 0.32, tip: 2.6 }), [col, lt, sd2][(r + q) % 3], { ot: 0.4 }); }
+    if (back) B.add(LW, tube([[0, 0.015, 0.0], [0, -lo * 0.42, -lr * 0.85], [0, -lo * 0.66, -lr * 0.6], [0, -lo + lr * 0.6, lr * 0.05]], (t) => lr * (1.02 - 0.32 * Math.min(1, t * 1.8) + 0.1 * Math.max(0, t - 0.8) * 5), 14, { n: 14 }), col); else B.add(LW, limbP(lo - lr * 0.5, [[0, lr * 1.0], [0.3, lr * 0.95], [0.75, lr * 0.74], [1, lr * 0.84]], 16), col);
+    const sz = back ? -lr * 0.55 : 0; for (let i = 0; i < 4; i++) { const y = -lo * (0.12 + i * 0.17); B.add(LW, sheet((u, v) => { const a = -0.95 + v * 1.9, r = lr * (1.16 - i * 0.075) + 0.01 * u; return V(Math.sin(a) * r, y - u * lo * 0.19, Math.cos(a) * r + sz * Math.sin(PI * Math.min(1, -y / lo * 1.1 + 0.1)) * 0.9); }, 2, 7, 0.01), i % 2 ? shin : lightOf(shin, 0.06), { m: 'bone', ot: 0.45 }); } // shin plates
+    B.add(LW, spike(V(0, -lo * 0.08, -lr * 0.7), V(0, lo * 0.06, -lr * 2.0), lr * 0.26, 7), cl, cry ? { glow: 0.3 } : { ...BN, ot: 0.6 }); paw(B, LW, -lo, lr * 1.22, dark, { n: 4, claw: cl, clawGlow: cry ? 0.3 : 0, cl: 1.45, splay: 0.16 }); B.add(LW, tube([[0, -lo + lr * 0.7, -lr * 0.7], [0, -lo + lr * 0.62, -lr * 1.35], [0, -lo + lr * 0.12, -lr * 1.6]], (t) => lr * 0.25 * (1 - t * 0.85), 7, { n: 6 }), cl, cry ? { glow: 0.3 } : { ...BN, ot: 0.5 });
   }
   return B.build({ rig: 'quad', hipY, height: hipY + H * 0.5 + NL * 0.9, L, H, up, lo, spec: { ...sp, kind: 'dragon' } });
 }

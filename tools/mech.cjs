@@ -13,12 +13,14 @@ const { chromium } = require('playwright');
 const out = process.argv[2] || '.';
 (async () => {
   const b = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
-  const p = await b.newPage({ viewport: { width: 1280, height: 720 } });
+  const p = await b.newPage({ viewport: { width: 1280, height: 720 } }); p.setDefaultTimeout(90000); // (the world is drawn without a graphics card here: loading may take half a minute)
   const errs = []; p.on('pageerror', (e) => errs.push('pageerror ' + e.message + ' @ ' + (e.stack || '').split('\n')[1])); p.on('console', (m) => { if (m.type() === 'error') errs.push(m.text()); });
   const ev = (fn, a) => p.evaluate(fn, a);
   let fails = 0;
   const ok = (name, cond, extra = '') => { if (!cond) fails++; console.log((cond ? 'PASS ' : 'FAIL ') + name + (extra ? '  ' + extra : '')); };
-  const fast = async (ms, n = 6) => { await ev((n) => { window.__dbg.steps = n; }, n); await p.waitForTimeout(ms); await ev(() => { window.__dbg.steps = 1; }); };
+  // the game's own clock: with a slow picture (no graphics card) few frames fit into a second, so waits also ask for enough game time
+  const clock = () => ev(() => (window.__AG.game ? window.__AG.game.time : 0));
+  const fast = async (ms, n = 6) => { await ev((n) => { window.__dbg.steps = n; }, n); const c0 = await clock(), t0 = Date.now(); await p.waitForTimeout(ms); while ((await clock()) - c0 < ms * 0.0007 && Date.now() - t0 < ms * 4) await p.waitForTimeout(50); await ev(() => { window.__dbg.steps = 1; }); };
   await p.goto('http://localhost:8080/'); await p.waitForFunction(() => window.__ready, null, { timeout: 90000 });
   await ev(() => localStorage.clear()); await p.click('text=はじめから'); await p.waitForTimeout(400);
   const eyeSw = await ev(() => [...document.querySelectorAll('[data-k="eyes"]')].map((e) => e.dataset.v)); await p.click('[data-k="eyes"][data-v="#26222b"]').catch(() => {}); await p.waitForTimeout(300);
@@ -216,7 +218,7 @@ const out = process.argv[2] || '.';
   ok('duel: losing does not kill the player', dl && !dl2.dead && !dl2.duel && dl2.hp > 0, JSON.stringify(dl2));
   await fast(2000, 8);
   // --- dialog box stays above the cinematic letterbox
-  await ev(() => { window.__AG.game.runScene(null, function* (d) { yield* d.say('ミラ', '黒帯の確認です。', 'mira'); }); }); await p.waitForTimeout(1500);
+  await ev(() => { window.__AG.game.runScene(null, function* (d) { yield* d.say('ミラ', '黒帯の確認です。', 'mira'); }); }); await p.waitForTimeout(1500); await p.waitForFunction(() => document.querySelector('.cine.bot').getBoundingClientRect().height > 10, null, { timeout: 10000 }).catch(() => {}); await p.waitForTimeout(800); // (the bars slide in)
   const lb = await ev(() => { const d = document.getElementById('dialog').getBoundingClientRect(), bar = document.querySelector('.cine.bot').getBoundingClientRect(); return { dialogBottom: Math.round(d.bottom), barTop: Math.round(bar.top), barOn: bar.height > 10 }; });
   ok('dialog box is not hidden by the letterbox bars', lb.barOn && lb.dialogBottom <= lb.barTop, JSON.stringify(lb));
   await ev(() => { window.__dbg.steps = 10; }); for (let i = 0; i < 30; i++) { const d = await ev(() => { const g = window.__AG.game, ui = window.__AG.ui; if (ui.dlg.open) { ui.advanceDialog(); ui.advanceDialog(); } return !g.cutscene; }); if (d) break; await p.waitForTimeout(250); } await ev(() => { window.__dbg.steps = 1; });
@@ -454,7 +456,7 @@ const out = process.argv[2] || '.';
   const walk = async (x, z, face, ms) => {
     await ev(([x, z, face]) => { const g = window.__AG.game; for (const e of g.enemies) e.x += 5000; const P = g.player; P.x = x; P.z = z; P.vx = P.vz = 0; P.face = face; g.cam.yaw = face + Math.PI; g.cam.focus = null; g.cam.inited = false; }, [x, z, face]);
     await p.waitForTimeout(250); await ev(() => { window.__dbg.steps = 6; }); await p.keyboard.down('KeyW');
-    const tr = []; const t0 = Date.now(); while (Date.now() - t0 < ms) { tr.push(await ev(() => { const P = window.__AG.game.player; return [+P.x.toFixed(2), +P.z.toFixed(2), +P.y.toFixed(2)]; })); await p.waitForTimeout(60); }
+    const tr = []; const t0 = Date.now(), c0 = await clock(); while (Date.now() - t0 < ms || ((await clock()) - c0 < ms * 0.0007 && Date.now() - t0 < ms * 4)) { tr.push(await ev(() => { const P = window.__AG.game.player; return [+P.x.toFixed(2), +P.z.toFixed(2), +P.y.toFixed(2)]; })); await p.waitForTimeout(60); }
     await p.keyboard.up('KeyW'); await ev(() => { window.__dbg.steps = 1; }); return tr;
   };
   const tp = await ev(() => { const T = window.__AG.game.area.terraces.plan; return { st: T.stairs.map((s) => ({ v: s.v, c: s.c, a: s.a, b: s.b, k0: s.k0, k1: s.k1 })), no: T.notches.map((n) => ({ vert: n.vert, e: n.e, m: n.m, sgn: n.sgn, b: n.b, top: n.top })) }; });

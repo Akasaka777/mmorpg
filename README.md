@@ -3,7 +3,7 @@
 空に浮かぶ百層の巨大な城《アルス・スパイア》。層ごとに一つの大地が広がり、上の層へ迷宮楼が伸びている。
 ログアウトを封じられたVRMMOの世界で、剣の技《アルス》だけを頼りに百層の頂を目指す、オンラインアクションRPG です。
 
-**現在のバージョン：v0.6.1.0**（変更履歴は [CHANGELOG.md](CHANGELOG.md)）
+**現在のバージョン：v0.7.0.0**（変更履歴は [CHANGELOG.md](CHANGELOG.md)）
 
 > 本作のキャラクター・世界観・ストーリー・UI・ロゴ・音楽・効果音はすべてオリジナルです。
 > 「VRMMOに閉じ込められ、百層の塔を昇る」というジャンルの物語を、独自の設定（管理AI《オルド》、受付嬢ミラの秘密、相棒リオ など）で描いています。
@@ -13,6 +13,16 @@
 
 | | |
 |---|---|
+| ![町の広場（v0.7）](docs/screenshots/v070_town.jpg) | ![冒険者ギルドの室内（v0.7）](docs/screenshots/v070_guild.jpg) |
+| v0.7：全体のディテイルを上げた。窓枠・鎧戸・屋根瓦・煙突まで作り込んだ町並み | ギルドの室内。カウンター、本棚、シャンデリア、依頼の掲示板、食卓の小物まで作り直した |
+| ![鍛冶屋の室内（v0.7）](docs/screenshots/v070_smithy.jpg) | ![闘技場（v0.7）](docs/screenshots/v070_colo.jpg) |
+| 鍛冶屋。炉のフードと炭火、金床、水槽、売り物の剣を並べた台 | 闘技場の外壁。三層のアーチと柱、石を組んだ大きな門 |
+| ![上位の装備（v0.7）](docs/screenshots/v070_gear.jpg) | ![草原での戦闘（v0.7）](docs/screenshots/v070_fight.jpg) |
+| 上位の武器・防具・盾は、翼をかたどった鍔や重なり合う装甲など、飾りも増える | 狼には毛並みと牙、草原には草の葉と花。近くの木は葉の房まで描かれる |
+| ![守護者の扉（v0.7）](docs/screenshots/v070_tower.jpg) | ![迷宮楼の門（v0.7）](docs/screenshots/v070_gate.jpg) |
+| 安息の間から見た守護者の扉。床の文様と石積みも細かくした | 迷宮楼の門と外壁。飾り窓、持ち送り、門の宝石飾り |
+| ![氷帝の巣のコアリス（v0.7）](docs/screenshots/v070_dragon.jpg) | ![第50層の魔物（v0.7）](docs/screenshots/v070_beasts.jpg) |
+| エリアボスの巣。水晶の群れと、鱗・腹板・翼膜を作り直した竜 | 第50層の魔物。白霧ベアの毛並みと、霜リザードの鱗 |
 | ![片手直剣を背中に斜め掛け（v0.6.1）](docs/screenshots/v061_swback.jpg) | ![装備画面の鞘の位置（v0.6.1）](docs/screenshots/v061_equip.jpg) |
 | v0.6.1：鞘の位置を選べる。片手直剣は横の腰か、背中に斜め掛け（右肩の上に柄が出る） | 装備画面の人物の下にある「鞘の位置」で切り替える。片手直剣・短剣・二刀流で、武器種ごとに覚える |
 | ![二刀流を背中に交差して背負う（v0.6.1）](docs/screenshots/v061_dualback.jpg) | ![二刀流の4段目（v0.6.1）](docs/screenshots/v061_dual4.jpg) |
@@ -145,11 +155,11 @@
 ## 遊び方
 
 ### Windows
-1. `dist/ArsGladii-v0.6.1.0-win32-x64.zip`（GitHub の Releases からも入手可）を展開
+1. `dist/ArsGladii-v0.7.0.0-win32-x64.zip`（GitHub の Releases からも入手可）を展開
 2. `ArsGladii.exe` を起動（F11 でフルスクリーン切替）
 
 ### Linux
-1. `dist/ArsGladii-v0.6.1.0-linux-x64.zip` を展開
+1. `dist/ArsGladii-v0.7.0.0-linux-x64.zip` を展開
 2. `./ArsGladii` を起動
 
 ### ソースから起動（Windows / macOS / Linux）

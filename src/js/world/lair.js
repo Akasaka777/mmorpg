@@ -6,6 +6,7 @@ import { Noise2D, RNG } from '../core/util.js';
 import { Builder, box } from './buildings.js';
 import { toonMat } from '../render/toon.js';
 import * as T from '../render/textures.js';
+import { stoneKit, crystalCluster, rubble } from './labdeco.js';
 
 export const LAIR_R = 40; // the open floor inside the cliffs
 const GATE_HALF = 6; // half the width of the way in
@@ -60,7 +61,7 @@ export function buildLair(o) {
     const m = ring.reduce((s, p) => [s[0] + p[0] / ring.length, s[1] + p[1] / ring.length, s[2] + p[2] / ring.length], [0, 0, 0]);
     const cp = []; for (let k = 0; k < ring.length - 1; k++) cp.push(...m, ...ring[k], ...ring[k + 1]);
     cp.push(...m, ...ring[ring.length - 1], ...ring[0]);
-    const cg = new THREE.BufferGeometry(); cg.setAttribute('position', new THREE.Float32BufferAttribute(cp, 3)); cg.computeVertexNormals();
+    const cg = new THREE.BufferGeometry(); cg.setAttribute('position', new THREE.Float32BufferAttribute(cp, 3)); { const cu = []; for (let q = 0; q < cp.length; q += 3) cu.push((cp[q] + cp[q + 2]) / 7, cp[q + 1] / 7); cg.setAttribute('uv', new THREE.Float32BufferAttribute(cu, 2)); } cg.computeVertexNormals();
     B.piece(g, cg, capM, 0, 0, 0, 0, { ot: 0.06 });
   }
   // nobody climbs the cliffs, from inside or out (actors, the camera): a ring of boxes over the rock, up to where its outer
@@ -71,23 +72,29 @@ export function buildLair(o) {
     col.addBox(x, z, ((a1 - a0) * rr / nC) / 2 + 0.25, 4.3, -a, { h: 26, y0: gy - 6 });
   }
   // ---- the gate: two standing stones and a lintel across the way in, ice-blue crystals on either side
-  const gateM = toonMat({ map: T.stoneBlocks(theme.stone, 'lairgate') }), crystM = toonMat({ color: new THREE.Color(theme.dungeon.crystal).getHex() });
+  const gateM = toonMat({ map: T.stoneBlocks(theme.stone, 'lairgate') }), K = stoneKit(theme, theme.stone), deco = new RNG(o.seed + 5), rnd = () => deco.next(); // (its own dice: the places of the boulders stay as they were)
   const gg = new THREE.Group(), gr = R + 3.2, [gx, gz] = at(ga, gr), gy = H(gx, gz);
   for (const s of [-1, 1]) {
     B.piece(gg, box(3.4, 15, 3.4, 3), gateM, s * (GATE_HALF + 1.7), 6.5, 0, s * 0.04, { ot: 0.07 });
     B.piece(gg, box(4.2, 1.2, 4.2, 2), gateM, s * (GATE_HALF + 1.7), 0.4, 0, 0, { ot: 0.05 });
-    for (let q = 0; q < 3; q++) B.piece(gg, new THREE.ConeGeometry(0.55 + q * 0.15, 3.2 + q * 1.1, 5), crystM, s * (GATE_HALF + 2.6 + q * 1.4), 1.4 + q * 0.4, 8.6 + q * 0.9, q * 0.7, { ot: 0.04, rz: s * (0.18 + q * 0.08) }); // outside, flanking the approach
+    for (let q = 0; q < 3; q++) crystalCluster(B, gg, K, s * (GATE_HALF + 2.6 + q * 1.4), -0.2, 8.6 + q * 0.9, 2.6 + q * 0.9, rnd); // outside, flanking the approach
+    const px = s * (GATE_HALF + 1.7); for (const yy of [4.2, 9.4]) B.piece(gg, box(3.8, 0.5, 3.8, 2), K.pale, px, yy, 0, s * 0.04, { ot: 0.04 }); B.piece(gg, box(4.4, 0.9, 4.4, 2), K.pale, px, 13.0, 0, 0, { ot: 0.05 });
+    for (const [yy, sg] of [[2.6, 0], [6.8, 1], [11.2, 2]]) { const rune = [[[0, 0, 0.16, 1.7, 0], [0.24, 0.3, 0.16, 0.75, -0.8], [0.24, -0.2, 0.16, 0.75, -0.8]], [[-0.3, 0, 0.16, 1.7, 0], [0.3, 0, 0.16, 1.7, 0], [0, 0, 0.16, 0.8, 0.9]], [[0, 0, 0.16, 1.7, 0], [-0.24, 0.45, 0.16, 0.75, 0.8], [0.24, 0.45, 0.16, 0.75, -0.8]]][sg]; for (const [rx, ry, w, h, rz] of rune) { const b = box(w, h, 0.08, 1); b.rotateZ(rz); B.piece(gg, b, K.crystal2, px + rx * s, yy + ry, 1.76, 0, { outline: false, shadow: false }); } } // signs cut into the stone, faintly glowing
+    for (let q = 0; q < 5; q++) rubble(B, gg, K, px + (rnd() - 0.5) * 6, 0, 2.6 + rnd() * 3, rnd, 1.8);
   }
   B.piece(gg, box((GATE_HALF + 1.7) * 2 + 5, 2.4, 3.8, 3), gateM, 0, 14.6, 0, 0, { ot: 0.07 });
   B.piece(gg, box(4.6, 3.0, 0.9, 2), gateM, 0, 12.0, 1.9, 0, { ot: 0.04 }); // the plaque over the way in
+  B.piece(gg, box((GATE_HALF + 1.7) * 2 + 5.6, 0.5, 4.4, 2), K.pale, 0, 16.0, 0, 0, { ot: 0.04 }); B.piece(gg, box((GATE_HALF + 1.7) * 2 + 5.2, 0.34, 4.1, 2), K.pale, 0, 13.5, 0, 0, { ot: 0.03 }); for (let i = -7; i <= 7; i++) B.piece(gg, box(0.62, 0.6, 0.4, 1), K.pale, i * 1.28, 14.7, 2.0, 0, { ot: 0.03 });
+  { const m = new THREE.CircleGeometry(1.32, 32), sm = toonMat({ map: T.sigilTex('#d2a84a', '#2c2840') , alphaTest: 0.4 }); B.piece(gg, m, sm, 0, 12.0, 2.38, 0, { outline: false, shadow: false }); B.piece(gg, new THREE.TorusGeometry(1.36, 0.12, 6, 28), K.gold, 0, 12.0, 2.38, 0, { ot: 0.03 }); } // the seal of the lord
   B.place(gg, gx, gy, gz, ga);
   for (const s of [-1, 1]) { const [px, pz] = B.lw(gx, gz, ga, s * (GATE_HALF + 1.7), 0); col.addCircle(px, pz, 2.2, null, gy + 15); const [qx, qz] = B.lw(gx, gz, ga, s * (GATE_HALF + 4.0), 9.5); col.addCircle(qx, qz, 1.9); }
   // ---- inside: boulders and crystals along the foot of the cliffs, a pale ring round the lord's sleeping place
   for (let i = 0; i < 26; i++) {
     const a = a0 + rng.range(0.05, 0.95) * (a1 - a0), r = R - rng.range(0.2, 1.6), [x, z] = at(a, r), s = rng.range(1.6, 3.0);
     if (rng.chance(0.55)) { S.rock(x, H(x, z), z, s, rng.range(0, 6), i); col.addCircle(x, z, 0.75 * s); }
-    else { const h = rng.range(2.4, 5.5); B.piece(g, new THREE.ConeGeometry(h * 0.22, h, 5), crystM, x, H(x, z) + h * 0.42, z, rng.range(0, 6), { ot: 0.04, rz: rng.range(-0.25, 0.25) }); col.addCircle(x, z, h * 0.2); }
+    else { const h = rng.range(2.4, 5.5); rng.range(0, 6); rng.range(-0.25, 0.25); crystalCluster(B, g, K, x, H(x, z) - 0.15, z, h * 0.92, rnd); col.addCircle(x, z, h * 0.2); }
   }
+  for (let i = 0; i < 54; i++) { const a = a0 + rnd() * (a1 - a0), r = R - 1.5 - rnd() * rnd() * 24, [x, z] = at(a, r); rubble(B, g, K, x, H(x, z), z, rnd, 1.2 + rnd() * 0.8); }
   B.place(g, 0, 0, 0);
   const group = new THREE.Group(); group.name = 'lair'; group.add(B.batch());
   const ringM = new THREE.MeshBasicMaterial({ color: new THREE.Color(theme.dungeon.crystal), transparent: true, opacity: 0.32, depthWrite: false });

@@ -11,8 +11,10 @@ import { RNG, clamp, smoothstep, lerp } from '../core/util.js';
 import { THEMES } from '../data/themes.js';
 import { styleOf } from './styles.js';
 import { Terrain, islandUnderside, Scatter, distToPath } from './nature.js';
+import { GroundCover } from './flora.js';
 import { Builder } from './buildings.js';
 import { Halls } from './interiors.js';
+import { batchPieces } from './batch.js';
 import { CollisionWorld, STEP_UP } from './collision.js';
 import { makeRelief } from './relief.js';
 import { planTerraces } from './terraces.js';
@@ -394,8 +396,14 @@ export function buildField(floor, quality = 'high') {
   const addBatch = (Bx, box) => { const g = Bx.batch(); group.add(g); addCols(Bx.colliders); if (box) lod.push({ g, ...box }); return g; };
   addCols(B.colliders);
   addBatch(BW); addBatch(BC, { x0: -70, x1: 70, z0: 260, z1: 400, far: true });
-  // walk-in buildings: each shell on its own (hidden while the camera is inside it), all rooms in one batch
-  for (const hb of halls.list) hb.room.shell = addBatch(hb.BS);
+  // walk-in buildings: each shell on its own (hidden while the camera is inside it), each room on its own (from outside only
+  // what is big enough to be seen through the doorway is drawn)
+  halls.inner.root.updateMatrixWorld(true);
+  for (const hb of halls.list) {
+    hb.room.shell = addBatch(hb.BS); const g = batchPieces(hb.gi), r = Math.hypot(hb.w, hb.d) / 2; hb.gi.traverse((o) => { o.userData.noBatch = true; }); group.add(g);
+    for (const c of g.userData.lod) if (c.d <= 135) Object.assign(c, { x0: hb.x - r, x1: hb.x + r, z0: hb.z - r, z1: hb.z + r, d: c.d <= 38 ? 11 : c.d <= 70 ? 15 : 32 });
+    lod.push({ g, x0: hb.x - r, x1: hb.x + r, z0: hb.z - r, z1: hb.z + r, d: 100 });
+  }
   addBatch(halls.inner, { x0: TC[0] - 50, x1: TC[0] + 50, z0: TC[1] - 50, z1: TC[1] + 50, d: 110 });
   const inLight = new THREE.PointLight(0xffc890, 0, 15, 1.2); inLight.position.set(TC[0], 3.5, TC[1]); group.add(inLight);
   for (const ch of chunkB.values()) addBatch(ch.B, { x0: ch.x0, x1: ch.x1, z0: ch.z0, z1: ch.z1 });
@@ -439,7 +447,19 @@ export function buildField(floor, quality = 'high') {
     S.grassAt(x, H(x, z), z, rng.range(0.6, 1.1));
   }
   for (let i = 0; i < 48000 && S.flowers.length < 8400; i++) { const x = rng.range(BOX.x0, BOX.x1), z = rng.range(BOX.z0, BOX.z1); if (!inIsland(x, z, 6) || near(L.spring, x, z, springR) || near(tower, x, z, LAB_R + 4) || (exitAt && near(exitAt, x, z, 24))) continue; if (countryEdge(x, z) < 8 ? (!parkSpot(x, z) || (terr3 && terr3.inNotch(x, z, 0.5))) : (nz.noise(x * 0.025 + 9, z * 0.025) < 0.15 || (relief && terrain.slopeAt(x, z) > 0.6))) continue; S.flowerAt(x, H(x, z), z, rng.range(0.6, 1.0)); }
-  for (const t of S.build({ tile: 240 })) lod.push({ ...t, k: t.small ? 0.45 : 1.25 });
+  for (const t of S.build({ tile: 240, near: quality === 'low' ? 18 : quality === 'mid' ? 30 : 42, nearMax: quality === 'low' ? 24 : quality === 'mid' ? 60 : 110 })) lod.push({ ...t, k: t.small ? 0.45 : 1.25 });
+  // v0.7: blades of grass, stones and small plants on the ground around the player (not on roads, floors, water or in the streets)
+  const cover = new GroundCover({
+    theme, seed: floor.seed, N: quality === 'low' ? 34 : quality === 'mid' ? 54 : 74, height: H,
+    allow: (x, z) => {
+      if (!inIsland(x, z, 3) || col.covers(x, z, 0.12)) return 0;
+      if (countryEdge(x, z) < 8) return parkSpot(x, z) && !(terr3 && terr3.inNotch(x, z, 0.5)) ? 0.8 : 0;
+      if (near(tower, x, z, LAB_R + 4) || (exitAt && near(exitAt, x, z, 24)) || near(L.spring, x, z, springR + 0.4) || nearLair(x, z)) return 0;
+      const pd = terrain.pathAt(x, z); if (pd < 3.4) return 0; const v = villageAt(x, z, 0) ? 0.5 : 1; if (relief && terrain.slopeAt(x, z) > 0.65) return 0;
+      return v * smoothstep(3.2, 6.5, pd + nz.noise(x * 0.3, z * 0.3) * 1.4);
+    },
+    colour: (x, z, c) => terrain.colorAt(x, z, 0, terrain.pathAt(x, z), 1, c),
+  }); group.add(cover.group);
   for (const t of terrain.tiles) lod.push({ ...t, d: 560 }); // ground beyond the fog is not drawn
   // ---------------- sky dressing
   const sea = T.cloudSea().clone(); sea.needsUpdate = true; sea.repeat.set(25, 25);
@@ -588,8 +608,11 @@ export function buildField(floor, quality = 'high') {
     if (upstairs(r, y) && r.levels.inHole(cx, cz)) cx = r.levels.offHole(m);
     return toWorld(r, cx, cz);
   };
+  // small parts and outlines of everything built above are only shown near the player (batch.js)
+  group.updateMatrixWorld(true); const bx = new THREE.Box3();
+  group.traverse((o) => { for (const c of o.userData.lod || []) { bx.min.set(c.x0, 0, c.z0); bx.max.set(c.x1, 0, c.z1); bx.applyMatrix4(o.matrixWorld); lod.push({ ...c, x0: bx.min.x, x1: bx.max.x, z0: bx.min.z, z1: bx.max.z }); } });
   return {
-    kind: 'field', floor, theme, group, terrain, col, heightAt, lair, spawn: T2(0, -9), spawnFace: Math.PI, townCenter: TC, townR, entrance, tower, path: roads[1], zones, npcSpots, interact, wander, wanderSets, chestSpots, landmarks,
+    kind: 'field', floor, theme, group, terrain, col, cover, nearTrees: S.near, heightAt, lair, spawn: T2(0, -9), spawnFace: Math.PI, townCenter: TC, townR, entrance, tower, path: roads[1], zones, npcSpots, interact, wander, wanderSets, chestSpots, landmarks,
     minimap, anims: [...B.anims, ...BC.anims, ...halls.inner.anims, ...lab.anims], flames: [...halls.flames, ...lab.flames], rooms: halls.rooms, patrons: halls.patrons, inLight, roomAt, route: routeVia, mazeRoute: lab.route, clampIn, sea, fogKey: 'v3r' + floor.id, fogWorld: MAP.w, fogOrigin: [MAP.ox, MAP.oz], fogN: 320, beaconSpots: [L.camp, L.ruins, L.stones],
     countryName: country, wallZ: WALL_Z, gate: GATE, stations, lod, towerGroup, towerY, mapLabels, lab, exit, exitAt, pillars, ceilY, chestNS: 'v3', relief: !!relief, terraces: terr3 ? { STEP: terr3.STEP, Lc: terr3.Lc, Lk: terr3.Lk, notches: terr3.notches.length, stairs: terr3.stairs.length, walls: wallLines.length, plan: terr3 } : null,
     villages, villageAt, colo, isTown, onIsland: (x, z) => islandEdge(x, z) < 0, drawOutline: islandPath, islandCenter: MID, islandR: ISLAND_R, countryEdge,

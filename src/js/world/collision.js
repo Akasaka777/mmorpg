@@ -29,6 +29,12 @@ export class CollisionWorld {
       for (let iz = Math.floor((z - r) / CELL); iz <= Math.floor((z + r) / CELL); iz++) { const a = this.grid.get(this._key(ix, iz)); if (a) for (const o of a) out.add(o); }
     return out;
   }
+  // is the ground at a point covered by something solid?
+  covers(x, z, pad = 0) {
+    const a = this.grid.get(this._key(Math.floor(x / CELL), Math.floor(z / CELL))); if (!a) return false;
+    for (const o of a) { const dx = x - o.x, dz = z - o.z; if (o.type === 'c') { if (dx * dx + dz * dz < (o.r + pad) ** 2) return true; } else if (Math.abs(dx * o.c + dz * o.s) < o.hx + pad && Math.abs(-dx * o.s + dz * o.c) < o.hz + pad) return true; }
+    return false;
+  }
   // push a circle (x,z,r) out of all static colliders; returns [x,z]. `y` = the height the actor stands at (default: ground)
   resolve(x, z, r, y) {
     const yy = y ?? 0;

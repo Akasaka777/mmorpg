@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RNG } from '../core/util.js';
-import { Builder, box, cyl } from './buildings.js';
+import { Builder, box, cyl, lathe } from './buildings.js';
 import { toonMat } from '../render/toon.js';
 import * as T from '../render/textures.js';
 
@@ -47,6 +47,11 @@ export function buildCastle(o) {
     B.piece(g, cyl(p.r * 1.3, p.r, 4, 20, 4), capM, 0, 9, 0, 0, { ot: 0.08 });
     B.piece(g, cyl(p.r, p.r * 0.94, h - 50, 20, 6), pM, 0, 11 + (h - 50) / 2, 0, 0, { ot: 0.1 });
     B.piece(g, new THREE.TorusGeometry(p.r * 0.97, 0.9, 6, 32), goldM, 0, h * 0.45, 0, 0, { rx: Math.PI / 2, ot: 0.06 });
+    // engaged shafts all round, mouldings and panels at the foot, brackets under the capital
+    const r = p.r, nS = 12, m2 = toonMat({ map: T.stoneBlocks(theme.stone, 'castle') }), pale = toonMat({ map: T.stoneBlocks(theme.stone, 'labband') });
+    B.piece(g, lathe([[r * 1.52, 0], [r * 1.52, 1.1], [r * 1.44, 1.5], [r * 1.44, 1.9]], 32, 4), pale, 0, 0, 0, 0, { ot: 0.06 }); B.piece(g, lathe([[r * 1.3, 6.4], [r * 1.42, 6.7], [r * 1.42, 7.4], [r * 1.3, 7.8]], 32, 4), pale, 0, 0, 0, 0, { ot: 0.05 }); B.piece(g, lathe([[r * 1.0, 10.6], [r * 1.12, 10.9], [r * 1.12, 11.6], [r * 0.99, 12.1]], 32, 4), pale, 0, 0, 0, 0, { ot: 0.05 });
+    for (let i = 0; i < nS; i++) { const a = i / nS * Math.PI * 2, b = (i + 0.5) / nS * Math.PI * 2, sx = Math.sin(a), cz2 = Math.cos(a); B.piece(g, cyl(r * 0.115, r * 0.1, h - 50, 9, 4), m2, sx * r * 0.99, 11 + (h - 50) / 2, cz2 * r * 0.99, a, { ot: 0.06 }); B.piece(g, box(r * 0.34, 1.0, r * 0.3, 2), pale, sx * r * 1.02, 12.3, cz2 * r * 1.02, a, { ot: 0.04 }); B.piece(g, box(r * 0.3, 3.4, r * 0.7, 3), m2, sx * r * 1.18, h - 37, cz2 * r * 1.18, a, { ot: 0.06, shadow: false });
+      const w = r * 0.5; B.piece(g, box(w, 3.6, 0.3, 2), m2, Math.sin(b) * r * 1.36, 4.1, Math.cos(b) * r * 1.36, b, { ot: 0.04 }); const e = new THREE.OctahedronGeometry(0.85, 0); e.scale(0.72, 1.5, 0.35); B.piece(g, e, goldM, Math.sin(b) * (r * 1.36 + 0.2), 4.1, Math.cos(b) * (r * 1.36 + 0.2), b, { ot: 0.03 }); }
     B.piece(g, cyl(p.r * 0.94, p.r * 2.3, 36, 20, 6), capM, 0, h - 21, 0, 0, { ot: 0.1, shadow: false });
     B.piece(g, cyl(p.r * 2.3, p.r * 2.5, 3, 20, 4), capM, 0, h - 1.5, 0, 0, { ot: 0.06, shadow: false });
     B.place(g, p.x, y, p.z);
