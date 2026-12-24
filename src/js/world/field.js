@@ -562,6 +562,25 @@ export function buildField(floor, quality = 'high') {
     }
     return b;
   };
+  // How far the floor that is drawn (paving, sand, boards) lies above the height people walk at. Actors and their shadows are
+  // drawn that much higher, so feet stand on the stones and not in them; movement and collisions keep using heightAt.
+  const pavedStreets = streets.map((s) => { const len = Math.hypot(s.x1 - s.x0, s.z1 - s.z0) || 1; return { cx: (s.x0 + s.x1) / 2, cz: (s.z0 + s.z1) / 2, ux: (s.x1 - s.x0) / len, uz: (s.z1 - s.z0) / len, hl: (len + (s.w > 8 ? 0 : 8)) / 2, hw: s.w / 2, y: s.y }; });
+  const villagePave = villages.map((v) => ({ x: v.c[0], z: v.c[1], y: H(v.c[0], v.c[1]) + 0.08 }));
+  const paveAt = (x, z, y = 0) => {
+    for (const r of halls.rooms) { // the walk-in buildings with their doorsteps
+      const [lx, lz] = toLocal(r, x, z); if (Math.abs(lx) > r.w / 2 || lz < -r.d / 2 || lz > r.d / 2 + 0.95) continue;
+      if (lz > r.d / 2 && Math.abs(lx - r.dx) > r.dw / 2 + 0.4) break;
+      return y < 0.5 ? Math.max(0, 0.1 - y) : r.levels && Math.abs(y - r.levels.up) < 0.05 ? 0.03 : 0; // (the flight of stairs is drawn where it is walked)
+    }
+    for (const v of villagePave) if (Math.hypot(x - v.x, z - v.z) < 9.5) return clamp(v.y - y, 0, 0.1);
+    if (countryEdge(x, z) > 0) return 0;
+    const cp = colo.paveAt(x, z); if (cp !== null) return y < colo.y + 0.3 ? cp : 0;
+    const b = H(x, z); if (Math.abs(y - b) > 0.05) return 0; // on something that stands on the ground
+    let t = 0;
+    if (Math.hypot(x - TC[0], z - TC[1]) < 16) t = 0.08 - b; else if (Math.hypot(x - MK[0], z - MK[1]) < mkR) t = 0.08 - b; else if (Math.abs(x) < GRID - 5 && Math.abs(z - WALL_Z - 22) < 17) t = 0.03 - b;
+    if (t < 0.06 && !(terr3 && terr3.onStairs(x, z))) for (const s of pavedStreets) { const dx = x - s.cx, dz = z - s.cz; if (s.y > t && Math.abs(dx * s.ux + dz * s.uz) < s.hl && Math.abs(dx * s.uz - dz * s.ux) < s.hw) t = s.y; }
+    return clamp(t, 0, 0.1);
+  };
   const zoneOf = (L, lx, lz) => L.zones.findIndex((Z) => lx > Z.r[0] && lx < Z.r[1] && lz > Z.r[2] && lz < Z.r[3]);
   const nearL = (lx, lz, p, d) => Math.hypot(lx - p[0], lz - p[1]) < d;
   // upstairs: from one room to another through their doorways (null = straight there)
@@ -613,7 +632,7 @@ export function buildField(floor, quality = 'high') {
   group.updateMatrixWorld(true); const bx = new THREE.Box3();
   group.traverse((o) => { for (const c of o.userData.lod || []) { bx.min.set(c.x0, 0, c.z0); bx.max.set(c.x1, 0, c.z1); bx.applyMatrix4(o.matrixWorld); lod.push({ ...c, x0: bx.min.x, x1: bx.max.x, z0: bx.min.z, z1: bx.max.z }); } });
   return {
-    kind: 'field', floor, theme, group, terrain, col, cover, nearTrees: S.near, heightAt, lair, spawn: T2(0, -9), spawnFace: Math.PI, townCenter: TC, townR, entrance, tower, path: roads[1], zones, npcSpots, interact, wander, wanderSets, chestSpots, landmarks,
+    kind: 'field', floor, theme, group, terrain, col, cover, nearTrees: S.near, heightAt, paveAt, lair, spawn: T2(0, -9), spawnFace: Math.PI, townCenter: TC, townR, entrance, tower, path: roads[1], zones, npcSpots, interact, wander, wanderSets, chestSpots, landmarks,
     minimap, anims: [...B.anims, ...BC.anims, ...halls.inner.anims, ...lab.anims], flames: [...halls.flames, ...lab.flames], rooms: halls.rooms, patrons: halls.patrons, inLight, roomAt, route: routeVia, mazeRoute: lab.route, clampIn, sea, fogKey: 'v3r' + floor.id, fogWorld: MAP.w, fogOrigin: [MAP.ox, MAP.oz], fogN: 320, beaconSpots: [L.camp, L.ruins, L.stones],
     countryName: country, wallZ: WALL_Z, gate: GATE, stations, lod, towerGroup, towerY, mapLabels, lab, exit, exitAt, pillars, ceilY, chestNS: 'v3', relief: !!relief, terraces: terr3 ? { STEP: terr3.STEP, Lc: terr3.Lc, Lk: terr3.Lk, notches: terr3.notches.length, stairs: terr3.stairs.length, walls: wallLines.length, plan: terr3 } : null,
     villages, villageAt, colo, isTown, onIsland: (x, z) => islandEdge(x, z) < 0, drawOutline: islandPath, islandCenter: MID, islandR: ISLAND_R, countryEdge,

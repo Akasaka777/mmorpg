@@ -194,7 +194,11 @@ export class HumanoidAnimator {
     this.act = new Runner(); this.hurtT = 0; this.deadT = -1; this.guardW = 0; this.airW = 0; this.yaw = 0;
     this.sHair = new Spring(55, 7); this.sHair2 = new Spring(45, 6); this.sCape = new Spring(40, 6); this.sTail = new Spring(50, 7); this.sTail2 = new Spring(38, 5.5); this.sSkirt = new Spring(60, 8);
     this.amp = [0.9 + Math.random() * 0.2, 0.9 + Math.random() * 0.2, 0.9 + Math.random() * 0.2];
-    this.breath = 0.27 + Math.random() * 0.08; this.s = this.meta.hipY / 0.765; this.vx = 0; this.spinFlip = 1; this.look = 0; this.lookT = 2;
+    this.breath = 0.27 + Math.random() * 0.08; this.s = this.meta.hipY / 0.765; const mt = this.meta;
+    // the hands' paths are laid out round the shoulders of a body with arms of 0.4885 m: reach = this body's arms against those (wide shoulders
+    // have to reach further across), handY = how much higher or lower its shoulders are
+    this.reach = (mt.armU + mt.armF - Math.max(0, mt.sh - 0.116) * 1.7) / 0.4885; this.handY = mt.shoulderY - 0.431 * this.reach;
+    this.vx = 0; this.spinFlip = 1; this.look = 0; this.lookT = 2;
     this.weaponRest = this.meta.weaponType === 'spear' || this.meta.weaponType === 'staff' ? 1.62 : 1.62;
     this.shield = !!(this.meta.spec && (this.meta.spec.shield || (this.meta.spec.equip && this.meta.spec.equip.shield)));
     // sheathing: where the weapon rests when put away (null: always in hand), whether it is in hand now
@@ -498,7 +502,7 @@ export class HumanoidAnimator {
       const G = guardFrame(this.guard), pole = [G.offP.x, G.offP.y, G.offP.z];
       if (G.off) {
         _v2.copy(G.off).add(this.offAdd); if (bk) { _v2.z -= 0.09 * bk; _v2.y += 0.02 * bk; }
-        b.root.updateWorldMatrix(true, false); _v2.multiplyScalar(s).add(b.hips.position); b.root.localToWorld(_v2);
+        b.root.updateWorldMatrix(true, false); b.root.localToWorld(this.fromPath(_v2));
         this.ik2(b.armL, b.foreL, _v2, pole, this.offW, 0.03);
       } else if (this.guard.palm) { b.weapon.updateWorldMatrix(true, false); _v2.set(-0.035, this.guard.palm * M.weaponLen, 0).applyMatrix4(b.weapon.matrixWorld); this.ik2(b.armL, b.foreL, _v2, pole, this.offW, 0.05, true); }
     }
@@ -652,10 +656,13 @@ HumanoidAnimator.prototype.guardEnd = function () {
   if (!B) { E.h.copy(G.h); E.q.copy(G.q); return E; }
   E.h.copy(B.h).lerp(G.h, this.guardW); E.q.copy(B.q).slerp(G.q, this.guardW); return E;
 };
+// a point of the hands' paths <-> a place on this body (frame of the root)
+HumanoidAnimator.prototype.fromPath = function (v) { v.multiplyScalar(this.reach).add(this.b.hips.position); v.y += this.handY; return v; };
+HumanoidAnimator.prototype.toPath = function (v) { v.sub(this.b.hips.position).y -= this.handY; return v.divideScalar(this.reach); };
 HumanoidAnimator.prototype.applySwing = function () {
   const b = this.b, w = this.swW;
   b.root.updateWorldMatrix(true, false);
-  _sh.copy(this.swH).multiplyScalar(this.s).add(b.hips.position); b.root.localToWorld(_sh);
+  b.root.localToWorld(this.fromPath(_sh.copy(this.swH)));
   if (this.twoGrip !== undefined && this.armed && !this.wb) this.fitTwoHands(_sh);
   _sp.copy(this.swP);
   this.ik2(b.armR, b.foreR, _sh, [_sp.x, _sp.y, _sp.z], w, 0);
@@ -746,7 +753,7 @@ HumanoidAnimator.prototype.guardEndL = function () {
 HumanoidAnimator.prototype.applySwingL = function () {
   const b = this.b, L = this.L, w = L.W;
   b.root.updateWorldMatrix(true, false);
-  _sh.copy(L.H); _sh.x = -_sh.x; _sh.multiplyScalar(this.s).add(b.hips.position); b.root.localToWorld(_sh);
+  _sh.copy(L.H); _sh.x = -_sh.x; b.root.localToWorld(this.fromPath(_sh));
   this.ik2(b.armL, b.foreL, _sh, [-L.P.x, L.P.y, L.P.z], w, 0);
   const wpn = b.weapon2; if (wpn.parent !== b.handL || L.wb) return;
   b.handL.updateWorldMatrix(true, false); b.handL.getWorldQuaternion(_qa).invert(); _sq.copy(L.Q); mirQ(_sq); b.root.getWorldQuaternion(_qb).multiply(_sq);
@@ -755,7 +762,7 @@ HumanoidAnimator.prototype.applySwingL = function () {
 HumanoidAnimator.prototype.measureSwingL = function () {
   const b = this.b, L = this.L;
   const S = L.now || (L.now = { h: new THREE.Vector3(), q: new THREE.Quaternion() });
-  b.handL.updateWorldMatrix(true, false); b.handL.getWorldPosition(S.h); b.root.worldToLocal(S.h).sub(b.hips.position).divideScalar(this.s); S.h.x = -S.h.x;
+  b.handL.updateWorldMatrix(true, false); b.handL.getWorldPosition(S.h); this.toPath(b.root.worldToLocal(S.h)); S.h.x = -S.h.x;
   if (b.weapon2.parent === b.handL) { b.weapon2.updateWorldMatrix(true, false); b.root.getWorldQuaternion(_sq).invert(); b.weapon2.getWorldQuaternion(S.q).premultiply(_sq); mirQ(S.q); }
   if (!this.act.cur && this.armW > 0.99 && !L.wb && this.walkW < 0.05 && this.guardW < 0.05 && this.airW < 0.05 && this.hurtT <= 0) {
     const G = L.base || (L.base = { h: new THREE.Vector3(), q: new THREE.Quaternion() }); G.h.copy(S.h); G.q.copy(S.q);
@@ -765,7 +772,7 @@ HumanoidAnimator.prototype.measureSwingL = function () {
 HumanoidAnimator.prototype.measureSwing = function () {
   const b = this.b; if (!b.handR || !b.weapon) return;
   const S = this.swNow || (this.swNow = { h: new THREE.Vector3(), q: new THREE.Quaternion() });
-  b.handR.updateWorldMatrix(true, false); b.handR.getWorldPosition(S.h); b.root.worldToLocal(S.h).sub(b.hips.position).divideScalar(this.s);
+  b.handR.updateWorldMatrix(true, false); b.handR.getWorldPosition(S.h); this.toPath(b.root.worldToLocal(S.h));
   if (b.weapon.parent === b.handR) { b.weapon.updateWorldMatrix(true, false); b.root.getWorldQuaternion(_sq).invert(); b.weapon.getWorldQuaternion(S.q).premultiply(_sq); }
   // the guard held when standing still with the weapon in hand: where a swing ends
   if (!this.act.cur && this.armW > 0.99 && !this.wb && this.walkW < 0.05 && this.guardW < 0.05 && this.airW < 0.05 && this.hurtT <= 0) {

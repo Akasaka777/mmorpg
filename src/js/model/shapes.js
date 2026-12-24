@@ -167,3 +167,17 @@ export function lock(points, w, centre, o = {}) {
   for (let j = 1; j < m - 1; j++) idx.push(0, j + 1, j);
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals(); return g;
 }
+// a clump of hair (v0.9): a leaf-shaped strand with a rounded back, widest at o.peak, drawn out to a point; o.root = its width where it
+// leaves the head, o.sharp = how late it narrows (1.4 a flame, 5 a blunt end), o.roll = how far it twists on its way (radians)
+export function clump(points, w, centre, o = {}) {
+  const c = new THREE.CatmullRomCurve3(points.map((p) => (p.isVector3 ? p : new THREE.Vector3(...p))), false, 'centripetal'), n = o.n || 10, th = o.thick ?? 0.42, peak = o.peak ?? 0.38, root = o.root ?? 0.6, sharp = o.sharp || 1.8, roll = o.roll || 0;
+  const ring = [[-1, 0], [-0.74, 0.55], [-0.36, 0.92], [0, 1.0], [0.36, 0.92], [0.74, 0.55], [1, 0], [0.42, -0.3], [-0.42, -0.3]], m = ring.length, pos = [], idx = [], N = new THREE.Vector3(), S = new THREE.Vector3(), q = new THREE.Quaternion();
+  for (let i = 0; i <= n; i++) {
+    const t = i / n, p = c.getPointAt(t), T = c.getTangentAt(t); N.copy(p).sub(centre(p)); N.addScaledVector(T, -N.dot(T)).normalize(); if (roll) N.applyQuaternion(q.setFromAxisAngle(T, roll * t)); S.crossVectors(T, N).normalize();
+    const u = Math.min(1, t / peak), v = Math.max(0, (t - peak) / (1 - peak)), k = w * (t < peak ? root + (1 - root) * u * u * (3 - 2 * u) : Math.pow(Math.max(0, 1 - Math.pow(v, sharp)), 0.9)) + 0.0005;
+    for (const [a, b] of ring) pos.push(p.x + S.x * a * k + N.x * b * k * th, p.y + S.y * a * k + N.y * b * k * th, p.z + S.z * a * k + N.z * b * k * th);
+  }
+  for (let i = 0; i < n; i++) for (let j = 0; j < m; j++) { const a = i * m + j, b = i * m + ((j + 1) % m), d = a + m, e = b + m; idx.push(a, b, d, b, e, d); }
+  for (let j = 1; j < m - 1; j++) idx.push(0, j + 1, j);
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals(); return g;
+}

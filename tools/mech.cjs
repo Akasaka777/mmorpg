@@ -333,7 +333,7 @@ const out = process.argv[2] || '.';
     an.play('slash1', {});
     for (let i = 0; i < 400 && an.acting; i++) {
       an.update(1 / 240, {}); m.root.updateMatrixWorld(true); const c = an.act.cur; if (!c) break;
-      if (an.swW > 0.99) { const h = new V(); B.handR.getWorldPosition(h); B.root.worldToLocal(h).sub(B.hips.position).divideScalar(an.s); err = Math.max(err, h.distanceTo(an.swH)); }
+      if (an.swW > 0.99) { const h = new V(); B.handR.getWorldPosition(h); an.toPath(B.root.worldToLocal(h)); err = Math.max(err, h.distanceTo(an.swH)); }
       const tip = new V(0, 0.7, 0); B.weapon.localToWorld(tip);
       if (prevTip && lead === null && c.u >= 0.45) { const v = tip.clone().sub(prevTip).normalize(); const e = new V(1, 0, 0).transformDirection(B.weapon.matrixWorld); lead = Math.abs(v.dot(e)); }
       prevTip = tip;
@@ -607,7 +607,7 @@ const out = process.argv[2] || '.';
   const gp = await ev(() => {
     const g = window.__AG.game, P = g.player, V = P.root.position.constructor; const out = {};
     const frame = (A) => { A.m.root.updateMatrixWorld(true); const b = A.b, hp = b.hips.getWorldPosition(new V()), rq = A.m.root.getWorldQuaternion(new A.swQ.constructor()).invert();
-      const rel = (v) => { v.sub(hp).applyQuaternion(rq).divideScalar(A.s); return [-v.x, v.z, v.y]; }; const dir = (v) => { v.applyQuaternion(rq); return [-v.x, v.z, v.y]; };
+      const rel = (v) => { v.sub(hp).applyQuaternion(rq).y -= A.handY; v.divideScalar(A.reach); return [-v.x, v.z, v.y]; }; const dir = (v) => { v.applyQuaternion(rq); return [-v.x, v.z, v.y]; };
       const w = b.weapon, o = w.localToWorld(new V(0, 0, 0)); return { hand: rel(b.handR.getWorldPosition(new V())), handL: rel(b.handL.getWorldPosition(new V())), blade: dir(w.localToWorld(new V(0, 1, 0)).sub(o)), grip: rel(o.clone()), b, rq }; };
     const dist = (a, c) => Math.hypot(a[0] - c[0], a[1] - c[1], a[2] - c[2]);
     const hold = (n) => { for (let i = 0; i < n; i++) P.anim.update(1 / 60, { guard: true }); };
@@ -615,8 +615,8 @@ const out = process.argv[2] || '.';
     for (const wt of ['sword', 'great', 'spear']) {
       window.__dbg.gear(1, 1, wt); P.anim.setArmed(true); P.state = 'guard'; hold(50); const A = P.anim, f = frame(A), G = A.guard;
       const dl = Math.hypot(...G.d), bd = Math.acos(Math.min(1, (f.blade[0] * G.d[0] + f.blade[1] * G.d[1] + f.blade[2] * G.d[2]) / dl));
-      const twoAt = A.twoGrip !== undefined ? f.grip.map((x, i) => x + f.blade[i] * A.twoGrip / A.s) : null;
-      out[wt] = { gw: +A.guardW.toFixed(2), hand: +dist(f.hand, G.h).toFixed(3), blade: +bd.toFixed(2), off: +(twoAt ? dist(f.handL, twoAt) : dist(f.handL, f.grip.map((x, i) => x + f.blade[i] * G.palm * A.meta.weaponLen / A.s))).toFixed(2) };
+      const twoAt = A.twoGrip !== undefined ? f.grip.map((x, i) => x + f.blade[i] * A.twoGrip / A.reach) : null;
+      out[wt] = { gw: +A.guardW.toFixed(2), hand: +dist(f.hand, G.h).toFixed(3), blade: +bd.toFixed(2), off: +(twoAt ? dist(f.handL, twoAt) : dist(f.handL, f.grip.map((x, i) => x + f.blade[i] * G.palm * A.meta.weaponLen / A.reach))).toFixed(2) };
     }
     window.__dbg.gear(1, 1, 'sword'); window.__dbg.gearSlot('shield', 1); P.anim.setArmed(true); P.state = 'guard'; hold(50);
     { const A = P.anim, f = frame(A), n = new V(1, 0, 0).applyQuaternion(A.b.shield.getWorldQuaternion(new A.swQ.constructor())).applyQuaternion(f.rq); out.shield = { set: A.guard === A.constructor.GUARD.shield, face: +n.z.toFixed(2), handL: +dist(f.handL, A.guard.off).toFixed(2) }; }
@@ -1426,6 +1426,20 @@ const out = process.argv[2] || '.';
     await ev(() => { const g = window.__AG.game, s = g.save, P = g.player; window.__dbg.steps = 1; P.anim.stop(); P.state = 'move'; s.sheathPos = {}; s.equipped.weapon2 = null; P.recompute(); P.refreshLook(); });
     const cOk = Object.values(carry61).every((c) => !c.a.armed && c.a.inS && c.a.inS2 !== false && c.d.armed && c.d.inH && c.d.inH2 !== false);
     ok('v0.6.1 神聖剣 sword skills (聖盾突 / 二閃 / 光剣 / 聖壁 / 奥義) and the new carry spots\' sheathe / draw run to the end without errors', Object.values(arts61).every((x) => x === 'skill') && cOk && errs.length === errs61, JSON.stringify({ arts61, carry61, errs: errs.slice(errs61) }));
+    // v0.9: characters stand on the paving / boards / sand that is drawn, not in it (the drawn floor lies a little above the walking height)
+    const feet = [];
+    for (const k of ['plaza', 'avenue', 'market', 'room', 'step', 'upstairs', 'sand', 'village', 'grass']) {
+      const set = await ev((k) => { const g = window.__AG.game, P = g.player, A = g.area, r = A.rooms.find((q) => q.levels), at = (lx, lz) => [r.x + lx * r.c + lz * r.s, r.z - lx * r.s + lz * r.c], [tx, tz] = A.townCenter, v = A.villages[0].c;
+        const [x, z, y] = { plaza: [tx - 3.5, tz - 13, 0], avenue: [1, tz + 55, 0], market: [9, 46, 0], room: [...at(r.hw * 0.7, -r.hd * 0.6), 0], step: [...at(r.dx, r.d / 2 + 0.7), 0], upstairs: [...at(r.hw * 0.3, -r.hd * 0.6), r.levels.up], sand: [A.colo.x + 1, A.colo.z + 2, 0], village: [v[0] + 4, v[1] + 3, 0], grass: [v[0] + 30, v[1] + 3, 0] }[k];
+        P.x = x; P.z = z; P.y = A.heightAt(x, z, y); P.vx = P.vz = 0; P.lift = 0; P.vy = 0; P.anim.stop(); P.state = 'move'; return P.y; }, k);
+      await fast(700); // (the step up or down is eased in game time)
+      feet.push(await ev(([k, set]) => { const g = window.__AG.game, P = g.player, V = P.root.position.constructor, a = new V(), b = new V(), c = new V(), x = P.x, z = P.z, y = P.y; let top = -1e9;
+        g.area.group.traverse((o) => { if (!o.isMesh || o.isInstancedMesh || o.isSkinnedMesh || !o.geometry.attributes.position) return; const G = o.geometry, pos = G.attributes.position; if (!G.boundingBox) G.computeBoundingBox(); const bb = G.boundingBox.clone().applyMatrix4(o.matrixWorld); if (x < bb.min.x || x > bb.max.x || z < bb.min.z || z > bb.max.z || bb.min.y > y + 0.3 || bb.max.y < y - 0.3) return;
+          const I = G.index, n = I ? I.count : pos.count, at = (i, v) => v.fromBufferAttribute(pos, I ? I.getX(i) : i).applyMatrix4(o.matrixWorld);
+          for (let i = 0; i < n; i += 3) { at(i, a); at(i + 1, b); at(i + 2, c); const d = (b.z - c.z) * (a.x - c.x) + (c.x - b.x) * (a.z - c.z); if (Math.abs(d) < 1e-9) continue; const u = ((b.z - c.z) * (x - c.x) + (c.x - b.x) * (z - c.z)) / d, v = ((c.z - a.z) * (x - c.x) + (a.x - c.x) * (z - c.z)) / d; if (u < 0 || v < 0 || u + v > 1) continue; const h = u * a.y + v * b.y + (1 - u - v) * c.y; if (h < y + 0.25 && h > top) top = h; } });
+        return { k, walk: +(y - set).toFixed(3), sink: +(top - P.root.position.y).toFixed(3) }; }, [k, set]));
+    }
+    ok('v0.9 characters stand on the drawn floor (paving, boards, doorsteps, sand, villages, grass) within 2.5 cm; the walking height is unchanged', feet.length === 9 && feet.every((f) => Math.abs(f.sink) < 0.025 && Math.abs(f.walk) < 0.05), JSON.stringify(feet));
     // title: 設定 hides the title's buttons and takes the screen (above it, clickable); Esc / 閉じる brings the title back
     await ev(() => { window.__AG.game.saveGame(); window.dispatchEvent(new CustomEvent('ag-title')); }); await p.waitForTimeout(1500);
     await p.click('.title [data-a="set"]'); await p.waitForTimeout(400);

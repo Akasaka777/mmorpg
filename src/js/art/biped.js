@@ -3,14 +3,16 @@ import { shadeOf, lightOf, mixHex } from '../core/util.js';
 import { INK, INNER } from './paint.js';
 import { drawWeapon, weaponBounds } from './weapons.js';
 
+// v0.9: about six and a half heads tall (it was five): a smaller head, longer legs, narrow waist and limbs, at nearly the same height as before.
+// neckL = length of the neck (worked out from its radius when it is left out)
 export const BODY = {
-  hero:     { thigh: 0.37, shin: 0.39, torso: 0.40, sh: 0.115, waist: 0.095, armU: 0.25, armF: 0.235, armR: 0.052, legR: 0.066, head: 1.0, neck: 0.055 },
-  female:   { thigh: 0.36, shin: 0.38, torso: 0.38, sh: 0.105, waist: 0.085, armU: 0.24, armF: 0.225, armR: 0.046, legR: 0.062, head: 0.99, neck: 0.05 },
-  burly:    { thigh: 0.33, shin: 0.35, torso: 0.45, sh: 0.165, waist: 0.14, armU: 0.27, armF: 0.25, armR: 0.072, legR: 0.08, head: 1.0, neck: 0.05 },
-  thin:     { thigh: 0.38, shin: 0.40, torso: 0.40, sh: 0.11, waist: 0.07, armU: 0.26, armF: 0.25, armR: 0.032, legR: 0.038, head: 1.0, neck: 0.05 },
+  hero:     { thigh: 0.42, shin: 0.435, torso: 0.385, sh: 0.116, waist: 0.083, armU: 0.25, armF: 0.235, armR: 0.046, legR: 0.0595, head: 0.79, neck: 0.038, neckL: 0.078 },
+  female:   { thigh: 0.41, shin: 0.425, torso: 0.36, sh: 0.099, waist: 0.0705, armU: 0.236, armF: 0.222, armR: 0.0385, legR: 0.0565, head: 0.785, neck: 0.032, neckL: 0.076 },
+  burly:    { thigh: 0.385, shin: 0.405, torso: 0.445, sh: 0.166, waist: 0.128, armU: 0.275, armF: 0.25, armR: 0.069, legR: 0.077, head: 0.8, neck: 0.058, neckL: 0.07 },
+  thin:     { thigh: 0.42, shin: 0.44, torso: 0.39, sh: 0.11, waist: 0.07, armU: 0.26, armF: 0.25, armR: 0.031, legR: 0.037, head: 0.81, neck: 0.05 },
   golem:    { thigh: 0.25, shin: 0.27, torso: 0.56, sh: 0.25, waist: 0.19, armU: 0.36, armF: 0.36, armR: 0.11, legR: 0.12, head: 0.72, neck: 0.03 },
-  knight:   { thigh: 0.40, shin: 0.43, torso: 0.46, sh: 0.15, waist: 0.11, armU: 0.28, armF: 0.27, armR: 0.065, legR: 0.075, head: 0.92, neck: 0.04 },
-  robe:     { thigh: 0.38, shin: 0.40, torso: 0.44, sh: 0.13, waist: 0.10, armU: 0.27, armF: 0.26, armR: 0.055, legR: 0.06, head: 1.0, neck: 0.04 },
+  knight:   { thigh: 0.445, shin: 0.47, torso: 0.45, sh: 0.15, waist: 0.105, armU: 0.285, armF: 0.27, armR: 0.061, legR: 0.071, head: 0.77, neck: 0.045, neckL: 0.07 },
+  robe:     { thigh: 0.425, shin: 0.44, torso: 0.425, sh: 0.122, waist: 0.092, armU: 0.265, armF: 0.25, armR: 0.05, legR: 0.057, head: 0.8, neck: 0.038, neckL: 0.074 },
 };
 
 const SKIN = '#ffe6d6';

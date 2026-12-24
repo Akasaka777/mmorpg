@@ -3,7 +3,8 @@
 import * as THREE from 'three';
 import { ModelBuilder } from './builder.js';
 import { limb, limbP, arcPanel, ellipsoid, sphere, rbox, cyl, cone, torus, lathe, at, warp, cut, slab, chamf, tube, helix, shell, profR, lock } from './shapes.js';
-import { faceTexture, makeFaceMesh, headWarp } from './face.js';
+import { faceTexture, makeFaceMesh, headWarp, FACE } from './face.js';
+import { buildHair, scalp } from './hair.js';
 import { buildWeapon } from './weapons3d.js';
 import { buildSheath, sheathKind } from './sheath.js';
 import { shadeOf, lightOf, mixHex } from '../core/util.js';
@@ -50,19 +51,19 @@ export function buildHumanoid(name, sp) {
   // ---------------- skeleton
   B.bone('root', null, [0, 0, 0]);
   B.bone('hips', 'root', [0, hipY, 0]);
-  const hx = (b.legR || 0.065) * 1.35 * (rock ? 1.6 : 1);
+  const hx = (b.legR || 0.065) * 1.28 * (rock ? 1.6 : 1);
   for (const [s, side] of [['R', -1], ['L', 1]]) {
     B.bone('thigh' + s, 'hips', [side * hx, -HJ, 0]); B.bone('shin' + s, 'thigh' + s, [0, -L1, 0]); B.bone('foot' + s, 'shin' + s, [0, -L2, 0]);
     B.bone('toe' + s, 'foot' + s, [0, -FH + 0.016, 0.085 * (hipY / 0.765)]); // ball of the foot
   }
   B.bone('spine', 'hips', [0, 0.06, 0]);
   B.bone('chest', 'spine', [0, T * 0.45, 0]);
-  B.bone('neck', 'chest', [0, T * 0.55, 0]);
-  const neckLen = (b.neck || 0.05) * 1.4;
+  B.bone('neck', 'chest', [0, T * 0.55, 0]); const shY = T * (bones || rock ? 0.47 : 0.415);
+  const neckLen = b.neckL || (b.neck || 0.05) * 1.4;
   B.bone('head', 'neck', [0, neckLen, 0]);
   const sh = b.sh * W * (rock ? 1 : 1.05);
   for (const [s, side] of [['R', -1], ['L', 1]]) {
-    B.bone('arm' + s, 'chest', [side * sh, T * 0.47, 0]); B.bone('fore' + s, 'arm' + s, [0, -b.armU, 0]); B.bone('hand' + s, 'fore' + s, [0, -b.armF, 0]);
+    B.bone('arm' + s, 'chest', [side * sh, shY, 0]); B.bone('fore' + s, 'arm' + s, [0, -b.armU, 0]); B.bone('hand' + s, 'fore' + s, [0, -b.armF, 0]);
   }
   B.bone('weapon', 'handR', [0, -0.04, 0.005]);
   if (sp.weapon2) B.bone('weapon2', 'handL', [0, -0.04, 0.005]); // 二刀流: the left hand's sword
@@ -72,7 +73,7 @@ export function buildHumanoid(name, sp) {
   const tailL = o.tailLen || 0.42; B.bone('tail2', 'tail', [0, -tailL * 0.5, 0]);
   B.bone('skirt', 'hips', [0, 0.05, 0]);
   const hc = 0.135 * hs, hr = 0.145 * hs; // head centre & radius (head bone frame)
-  B.bone('hair1', 'head', [0, hc + hr * 0.35, -hr * 0.9]); B.bone('hair2', 'hair1', [0, -0.17 * hs, -0.02]);
+  const tied = !!sp.hair && sp.hair.style === 'pony'; B.bone('hair1', 'head', [0, hc + hr * (tied ? 0.5 : 0.35), -hr * (tied ? 1.12 : 0.9)]); B.bone('hair2', 'hair1', [0, -hr * (tied ? 1.25 : 1.6), -hr * 0.12]);
   // ---------------- legs
   const lr = b.legR || 0.065, plateLegs = legs.greave || (eq.legs && eq.legs.greave), legT = (eq.legs && eq.legs.tier) || 0;
   const pantsM = legs.bare ? 'skin' : legs.thighArmor ? 'metal' : 'cloth';
@@ -97,11 +98,11 @@ export function buildHumanoid(name, sp) {
       continue;
     }
     // thigh (quads in front, hamstrings behind) and shin with a calf
-    const thighP = [[lr * 0.75, -L1], [lr * 0.78, -L1 * 0.88], [lr * 0.94, -L1 * 0.55], [lr * 1.1, -L1 * 0.16], [lr * 1.1, 0]], TR = profR(thighP);
-    B.add('thigh' + s, limbP(L1, [[0, lr * 1.1], [0.16, lr * 1.1], [0.55, lr * 0.94], [0.88, lr * 0.78], [1, lr * 0.75]], 16, { front: [[0, 1], [0.35, 1.07], [0.8, 1], [1, 0.95]], back: [[0, 1.08], [0.5, 1.04], [1, 0.97]] }), (legs.thighArmor || legs.pants), { m: pantsM });
+    const th1 = sp.female ? 1.16 : 1.1, thighP = [[lr * 0.72, -L1], [lr * 0.75, -L1 * 0.88], [lr * 0.93, -L1 * 0.55], [lr * th1, -L1 * 0.16], [lr * th1, 0]], TR = profR(thighP);
+    B.add('thigh' + s, limbP(L1, [[0, lr * th1], [0.16, lr * th1], [0.55, lr * 0.93], [0.88, lr * 0.75], [1, lr * 0.72]], 18, { front: [[0, 1], [0.35, 1.12], [0.8, 1.02], [1, 0.98]], back: [[0, 1.14], [0.45, 1.05], [1, 0.95]] }), (legs.thighArmor || legs.pants), { m: pantsM });
     // v0.5.2: bare legs (no leg armour) -> plain shorts over the top of the thigh
-    if (legs.bare && legs.shorts) { B.add('thigh' + s, limbP(L1 * 0.32, [[0, lr * 1.2], [0.5, lr * 1.21], [1, lr * 1.2]], 16, { front: [[0, 1], [1, 1.08]] }), legs.shorts); B.add('thigh' + s, at(torus(lr * 1.19, 0.004, 4, 20), 0, -L1 * 0.32 - 0.004, 0.002, H, 0, 0, 1, 1.05, 1), lightOf(legs.shorts, 0.12), CF); }
-    B.add('shin' + s, limbP(L2, [[0, lr * 0.75], [0.24, lr * 0.84], [0.55, lr * 0.7], [0.85, lr * 0.58], [1, lr * 0.55]], 16, { back: [[0, 1], [0.26, 1.22], [0.6, 1.04], [1, 1]] }), legs.pants, { m: legs.bare ? 'skin' : 'cloth' });
+    if (legs.bare && legs.shorts) { B.add('thigh' + s, limbP(L1 * 0.32, [[0, lr * (th1 + 0.08)], [0.5, lr * (th1 + 0.1)], [1, lr * (th1 + 0.1)]], 18, { front: [[0, 1], [1, 1.1]], back: [[0, 1.12], [1, 1.06]] }), legs.shorts); B.add('thigh' + s, at(torus(lr * (th1 + 0.09), 0.004, 4, 20), 0, -L1 * 0.32 - 0.004, 0.001, H, 0, 0, 1, 1.08, 1), lightOf(legs.shorts, 0.12), CF); }
+    B.add('shin' + s, limbP(L2, [[0, lr * 0.72], [0.24, lr * 0.81], [0.55, lr * 0.66], [0.85, lr * 0.52], [1, lr * 0.5]], 18, { front: [[0, 1], [0.3, 0.94], [1, 1]], back: [[0, 1], [0.26, 1.3], [0.6, 1.08], [1, 1.05]] }), legs.pants, { m: legs.bare ? 'skin' : 'cloth' });
     if (!legs.bare && !plateLegs) { // folds behind and above the knee, an outer seam
       for (let i = 0; i < 2; i++) B.add('thigh' + s, at(torus(lr * (0.79 + i * 0.03), 0.0045, 4, 14, PI * 1.2), 0, -L1 * (0.93 - i * 0.07), 0, H + 0.14, 0, H + 0.94), shadeOf(legs.pants, 0.06), CF);
       B.add('thigh' + s, shell({ R: TR, y0: -L1 * 0.95, y1: -L1 * 0.05, a0: sd * H - 0.035, a1: sd * H + 0.035, off: 0.0035, na: 1, ny: 5 }), legs.stripe || shadeOf(legs.pants, 0.16), CF);
@@ -110,29 +111,29 @@ export function buildHumanoid(name, sp) {
     const bootTop = -L2 * (legs.shoes ? 0.84 : 0.38), bc = legs.boots, sole = legs.bare ? shadeOf(bc, 0.08) : shadeOf(bc, 0.32), bm = legs.bare ? 'skin' : 'leather', met = o.trim || '#c8a45a';
     if (!legs.bare) { // (bare feet: no shaft, no cuff; shoes: a low collar at the ankle)
       const shaftP = legs.shoes ? [[0.0001, -L2 - 0.03], [lr * 0.74, -L2 - 0.03], [lr * 0.76, -L2 * 0.92], [lr * 0.74, bootTop + 0.004], [lr * 0.7, bootTop + 0.01]]
-        : [[0.0001, -L2 - 0.03], [lr * 0.74, -L2 - 0.03], [lr * 0.76, -L2 * 0.9], [lr * 0.8, -L2 * 0.7], [lr * 0.9, -L2 * 0.5], [lr * 0.95, bootTop + 0.004], [lr * 0.9, bootTop + 0.012]];
+        : [[0.0001, -L2 - 0.03], [lr * 0.74, -L2 - 0.03], [lr * 0.7, -L2 * 0.9], [lr * 0.76, -L2 * 0.72], [lr * 0.88, -L2 * 0.5], [lr * 0.93, bootTop + 0.004], [lr * 0.88, bootTop + 0.012]];
       const calf = (x, y, z) => [x, y, z * (z < 0 ? 1 + 0.12 * Math.max(0, 1 - Math.abs(y + L2 * 0.5) / (L2 * 0.3)) : 1)], shaft = lathe(shaftP, 18), SR = profR(shaftP.slice(1));
       if (!legs.shoes) warp(shaft, calf);
       B.add('shin' + s, shaft, bc, { m: bm });
       if (legs.shoes) { B.add('shin' + s, at(torus(lr * 0.74, 0.009, 5, 16), 0, bootTop, 0, H), lightOf(bc, 0.14), { m: bm }); for (let i = 0; i < 3; i++) B.add('foot' + s, at(new THREE.BoxGeometry(0.044, 0.004, 0.006), 0, -0.004 - i * 0.007, 0.036 + i * 0.013, 0.5, i % 2 ? 0.25 : -0.25, 0), '#d8cbb0', CF); }
       else {
         // turned-down cuff, a strap with a buckle over the shin and one at the ankle, a stitched seam up the front
-        B.add('shin' + s, warp(lathe([[lr * 0.93, bootTop - 0.04], [lr * 1.08, bootTop - 0.036], [lr * 1.06, bootTop - 0.004], [lr * 0.98, bootTop + 0.013], [lr * 0.9, bootTop + 0.01]], 18), calf), lightOf(bc, 0.12), { m: bm });
-        B.add('shin' + s, at(torus(lr * 1.075, 0.0032, 4, 20), 0, bootTop - 0.034, 0, H), shadeOf(bc, 0.2), LF);
+        B.add('shin' + s, warp(lathe([[lr * 0.92, bootTop - 0.036], [lr * 1.03, bootTop - 0.032], [lr * 1.03, bootTop - 0.004], [lr * 0.97, bootTop + 0.011], [lr * 0.88, bootTop + 0.008]], 18), calf), lightOf(bc, 0.12), { m: bm });
+        B.add('shin' + s, at(torus(lr * 1.03, 0.0032, 4, 20), 0, bootTop - 0.03, 0, H), shadeOf(bc, 0.2), LF);
         if (!plateLegs) for (const k of [0.6, 0.88]) { const y = -L2 * k; B.add('shin' + s, shell({ R: SR, y0: y - 0.0085, y1: y + 0.0085, a0: -PI, a1: PI, off: 0.0065, th: 0.008, na: 18, ny: 1, warp: calf }), shadeOf(bc, 0.2), { m: 'leather', ot: 0.45 }); B.add('shin' + s, buckle(sd * 0.5, y, SR(y) + 0.008, 0.011), met, MF); }
         B.add('shin' + s, shell({ R: SR, y0: -L2 * 0.97, y1: bootTop - 0.04, a0: -0.05, a1: 0.05, off: 0.0045, na: 1, ny: 4 }), shadeOf(bc, 0.14), LF);
       }
     }
-    const sc = hipY / 0.765, ball = 0.085 * sc;
-    const heelPart = rbox(0.09, 0.07, ball + 0.06, 0.03, 2);
+    const sc = hipY / 0.765, ball = 0.085 * sc, FW = Math.max(0.074, lr * 1.32);
+    const heelPart = rbox(FW, 0.07, ball + 0.056, 0.03, 2);
     warp(heelPart, (x, y, z) => { const f = Math.min(1, Math.max(0, (z + 0.01) / (ball * 0.75))); return [x * (1 - 0.06 * f), y > -0.01 ? -0.01 + (y + 0.01) * (1 - 0.55 * f) : y, z]; }); // instep slopes down
     B.add('foot' + s, at(heelPart, 0, -FH + 0.035 + 0.007, ball / 2 - 0.03), bc, { m: bm });
-    B.add('foot' + s, at(new THREE.BoxGeometry(0.092, 0.014, ball + 0.062), 0, -FH + 0.007, ball / 2 - 0.031), sole, { ot: 0.7, m: bm });
-    if (!legs.bare) { B.add('foot' + s, at(chamf(0.086, 0.02, 0.05, 0.004), 0, -FH + 0.0105, -0.036), shadeOf(sole, 0.12), { m: 'leather', ot: 0.5 }); B.add('foot' + s, at(shell({ R: 0.047, zs: 1.05, y0: -0.018, y1: 0.018, a0: PI - 1.1, a1: PI + 1.1, off: 0.003, na: 8, ny: 1 }), 0, -FH + 0.032, -0.006), shadeOf(bc, 0.12), LF); } // heel block and counter
-    const toeLen = 0.07 * sc, toeCap = rbox(0.088, 0.044, toeLen, 0.02, 2);
+    B.add('foot' + s, at(new THREE.BoxGeometry(FW + 0.002, 0.014, ball + 0.058), 0, -FH + 0.007, ball / 2 - 0.031), sole, { ot: 0.7, m: bm });
+    if (!legs.bare) { B.add('foot' + s, at(chamf(FW - 0.004, 0.02, 0.05, 0.004), 0, -FH + 0.0105, -0.036), shadeOf(sole, 0.12), { m: 'leather', ot: 0.5 }); B.add('foot' + s, at(shell({ R: 0.047, zs: 1.05, y0: -0.018, y1: 0.018, a0: PI - 1.1, a1: PI + 1.1, off: 0.003, na: 8, ny: 1 }), 0, -FH + 0.032, -0.006), shadeOf(bc, 0.12), LF); } // heel block and counter
+    const toeLen = 0.064 * sc, toeCap = rbox(FW - 0.002, 0.044, toeLen, 0.02, 2);
     warp(toeCap, (x, y, z) => { const f = Math.min(1, Math.max(0, (z + toeLen / 2) / toeLen)); return [x * (1 - 0.22 * f * f), y > 0 ? y * (1 - 0.5 * f) : y, z]; });
     B.add('toe' + s, at(toeCap, 0, 0.022 - 0.016 + 0.004, toeLen / 2 - 0.006), bc, { m: bm });
-    B.add('toe' + s, at(warp(new THREE.BoxGeometry(0.084, 0.014, toeLen - 0.004, 1, 1, 2), (x, y, z) => [x * (1 - 0.25 * Math.max(0, z / (toeLen / 2))), y, z]), 0, -0.016 + 0.007, toeLen / 2 - 0.008), sole, { ot: 0.7, m: bm });
+    B.add('toe' + s, at(warp(new THREE.BoxGeometry(FW - 0.006, 0.014, toeLen - 0.004, 1, 1, 2), (x, y, z) => [x * (1 - 0.25 * Math.max(0, z / (toeLen / 2))), y, z]), 0, -0.016 + 0.007, toeLen / 2 - 0.008), sole, { ot: 0.7, m: bm });
     if (legs.bare) for (let i = 0; i < 4; i++) B.add('toe' + s, at(new THREE.BoxGeometry(0.0025, 0.014, 0.022), (i - 1.5) * 0.015, 0.012, toeLen - 0.012, 0.5), mixHex(bc, '#a8604a', 0.35), { m: 'skin', fine: true });
     else B.add('toe' + s, at(torus(0.036, 0.0028, 4, 14, PI), 0, 0.0, 0.016, 0.0, 0, 0, 1.12, 0.72, 1), shadeOf(bc, 0.2), LF);
     if (plateLegs) { // greave with a ridge down the shin, a knee cop with a fan, a shoe of overlapping lames
@@ -151,7 +152,8 @@ export function buildHumanoid(name, sp) {
     }
   }
   // ---------------- pelvis / waist
-  const wp0 = b.waist * W * (sp.female ? 1.06 : 1), HR = profR([[wp0 * 1.12, -0.065], [wp0 * 1.27, -0.02], [wp0 * 1.25, 0.02], [wp0 * 1.12, 0.07], [wp0 * 1.02, 0.1]]);
+  const wp0 = b.waist * W * (sp.female ? 1.06 : 1), hipW = Math.max(wp0 * 1.2, hx + lr * (sp.female ? 0.92 : 0.82)), hipP = [[hipW * 0.93, -0.065], [hipW, -0.025], [lerp(hipW, wp0 * 1.12, 0.3), 0.018], [wp0 * 1.12, 0.07], [wp0 * 1.02, 0.1]], HR = profR(hipP); // as wide as the thighs that hang from it
+  const skZ = robe ? 1 : 0.88, skP = (() => { const w0 = Math.max(b.waist * 1.3, wp0 * 1.17), L = robe ? hipY + 0.02 : (o.skirtLen || 0.26), w1 = robe ? b.waist * 2.7 : b.waist * 2.45, wh = Math.max(w0 * 1.1, hx + lr * 1.34, hipW + 0.012); return profR([[w1, -L], [Math.max(w1 * 0.92, wh * 1.04), -L * 0.85], [wh * 1.01, -0.1], [Math.max(w0 * 1.04, hipW + 0.01), -0.062], [Math.max(w0 * 1.02, HR(0.018) + 0.007), -0.03], [w0, 0.02]]); })(); // the skirt's outline (frame of its bone, 0.05 over the hips; clear of hips and thighs)
   if (bones) {
     const bc = sp.boneColor || '#e9e2cc', O = { m: 'bone' };
     B.add('hips', at(ellipsoid(0.05, 0.045, 0.045, 10, 8), 0, 0.01, -0.01), bc, O); for (const k of [-1, 1]) { B.add('hips', at(warp(ellipsoid(0.055, 0.062, 0.03, 12, 9), (x, y, z) => [x, y, z + x * x * 6]), k * 0.055, 0.004, -0.004, 0.25, k * 0.5, k * 0.25), bc, O); B.add('hips', at(sphere(0.02, 8, 6), k * 0.07, -0.028, 0.012), '#3a2f2a', { outline: false }); }
@@ -160,7 +162,7 @@ export function buildHumanoid(name, sp) {
   } else if (rock) { const c = sp.rock || '#8d8a86'; B.add('hips', at(boulder(b.waist * 1.2, 21), 0, 0, 0, 0, 0, 0, 1.2, 0.7, 0.9), shadeOf(c, 0.08), { m: 'rock' }); for (const k of [-1, 1]) B.add('hips', at(boulder(b.waist * 0.5, 22 + k), k * b.waist * 0.95, -0.02, b.waist * 0.5), shadeOf(c, 0.02), { m: 'rock' }); }
   else {
     const wp = wp0, belt = o.belt || '#5a3b2a', met = o.trim || '#d6b25a';
-    B.add('hips', at(lathe([[0.0001, -0.105], [wp * 0.62, -0.1], [wp * 1.12, -0.065], [wp * 1.27, -0.02], [wp * 1.25, 0.02], [wp * 1.12, 0.07], [wp * 1.02, 0.1], [0.0001, 0.105]], 20), 0, 0, 0, 0, 0, 0, 1, 1, 0.74), legs.shorts || legs.pants);
+    B.add('hips', at(lathe([[0.0001, -0.105], [hipW * 0.5, -0.1], ...hipP, [0.0001, 0.105]], 24), 0, 0, 0, 0, 0, 0, 1, 1, 0.74), legs.shorts || legs.pants);
     if (legs.bare && !robe) B.add('hips', shell({ R: HR, zs: 0.74, y0: 0.06, y1: 0.078, a0: -PI, a1: PI, off: 0.004, na: 20, ny: 1 }), lightOf(legs.shorts || legs.pants, 0.18), { ot: 0.4 });
     if (o.belt !== false && !robe) {
       const BR = wp * 1.175; B.add('hips', at(lathe([[BR * 0.96, -0.024], [BR + 0.002, -0.022], [BR + 0.003, 0.022], [BR * 0.96, 0.024]], 24), 0, 0.062, 0, 0, 0, 0, 1, 1, 0.77), belt, { m: 'leather' });
@@ -171,9 +173,9 @@ export function buildHumanoid(name, sp) {
       for (const a of [0.95, -1.05, 2.35, -2.35]) B.add('hips', shell({ R: BR, zs: 0.77, y0: 0.034, y1: 0.09, a0: a - 0.07, a1: a + 0.07, off: 0.006, th: 0.006, na: 2, ny: 1 }), shadeOf(belt, 0.16), { m: 'leather', ot: 0.35, fine: true });
     }
     if (o.pouch !== false && !robe && !sp.weapon2) { // a belt pouch: gusset, flap, strap and button, and a smaller one behind it
-      const pc = o.pouch || '#7a5236', px = (sheathL ? -1 : 1) * b.waist * 1.25 * W, k = px > 0 ? 1 : -1; const P = (g, c, op) => B.add('hips', g.rotateY(k * H * 0.82).translate(px, 0, 0.024), c, op);
+      const pc = o.pouch || '#7a5236', flap = o.type === 'coat' && o.coatTail && !o.skirt && !(eq.body && eq.body.plate), px = (sheathL ? -1 : 1) * Math.max(b.waist * 1.25 * W, hipW + (o.skirt ? 0.02 : flap ? 0.018 : 0.004)), k = px > 0 ? 1 : -1; const P = (g, c, op) => B.add('hips', g.rotateY(k * H * 0.82).translate(px, 0, 0.024), c, op);
       P(at(rbox(0.062, 0.064, 0.036, 0.012), 0, -0.004, 0), pc, { m: 'leather' }); P(at(rbox(0.066, 0.034, 0.012, 0.005), 0, 0.016, 0.018), lightOf(pc, 0.07), { m: 'leather', ot: 0.6 }); P(at(chamf(0.013, 0.05, 0.005, 0.0015), 0, 0.004, 0.027), shadeOf(pc, 0.2), LF); P(at(stud(0.0058), 0, -0.008, 0.031), met, MF); P(at(torus(0.029, 0.0016, 3, 12, PI), 0, 0.006, 0.0245, PI), lightOf(pc, 0.25), LF);
-      if (!plateLegs) { const P2 = (g, c, op) => B.add('hips', g.rotateY(k * 2.35).translate(k * wp * 0.86, 0, -wp * 0.72), c, op); P2(at(rbox(0.05, 0.048, 0.03, 0.01), 0, 0.002, 0), shadeOf(pc, 0.1), { m: 'leather', ot: 0.7 }); P2(at(rbox(0.053, 0.024, 0.01, 0.004), 0, 0.016, 0.014), pc, { m: 'leather', ot: 0.45 }); P2(at(stud(0.0048), 0, 0.007, 0.021), met, MF); }
+      if (!plateLegs && !flap && !o.skirt) { const P2 = (g, c, op) => B.add('hips', g.rotateY(k * 2.35).translate(k * wp * 0.86, 0, -wp * 0.72), c, op); P2(at(rbox(0.05, 0.048, 0.03, 0.01), 0, 0.002, 0), shadeOf(pc, 0.1), { m: 'leather', ot: 0.7 }); P2(at(rbox(0.053, 0.024, 0.01, 0.004), 0, 0.016, 0.014), pc, { m: 'leather', ot: 0.45 }); P2(at(stud(0.0048), 0, 0.007, 0.021), met, MF); }
     }
   }
   // ---------------- torso
@@ -198,8 +200,8 @@ export function buildHumanoid(name, sp) {
     const waist = b.waist * W;
     // abdomen and rib cage: smooth lathe profiles, wider than deep, the upper chest a little fuller in front
     const nk = b.neck || 0.05, fem = !!sp.female, bodyM = o.type === 'leather' ? 'leather' : 'cloth';
-    const spineP = [[waist * 1.0, -0.03], [waist * 0.96, T * 0.12], [waist * (fem ? 0.9 : 0.97), T * 0.28], [waist * 1.02, T * 0.44], [waist * 0.98, T * 0.5]];
-    const chestP = [[waist * 1.04, -0.03], [waist * 1.08, T * 0.06], [sh * (fem ? 0.8 : 0.84), T * 0.22], [sh * (fem ? 0.86 : 0.92), T * 0.38], [sh * (fem ? 0.84 : 0.88), T * 0.45], [sh * 0.72, T * 0.52], [sh * 0.5, T * 0.57], [nk * 1.3, T * 0.6]];
+    const spineP = [[waist * 1.03, -0.03], [waist * 0.97, T * 0.1], [waist * (fem ? 0.93 : 0.98), T * 0.24], [waist * (fem ? 1.02 : 1.06), T * 0.42], [waist * 1.02, T * 0.5]];
+    const chestP = [[waist * 1.06, -0.03], [waist * 1.12, T * 0.05], [sh * (fem ? 0.83 : 0.87), T * 0.21], [sh * (fem ? 0.87 : 0.93), T * 0.34], [sh * (fem ? 0.86 : 0.92), T * 0.42], [sh * 0.73, T * 0.49], [lerp(sh * 0.73, nk * 1.25, 0.55), T * 0.55], [nk * 1.25, T * 0.605]];
     B.add('spine', at(lathe([[0.0001, -0.03], ...spineP, [0.0001, T * 0.52]], 24), 0, 0, 0, 0, 0, 0, 1, 1, chestZ), main, { m: bodyM });
     const ribs = lathe([[0.0001, -0.03], ...chestP, [0.0001, T * 0.61]], 26);
     const rib = (x, y, z) => {
@@ -261,9 +263,12 @@ export function buildHumanoid(name, sp) {
       B.add('chest', CH({ y0: -0.02, y1: (u) => T * (0.42 - 0.03 * Math.cos((u - 0.5) * 5)), a0: (v) => -a + 0.12 * v, a1: (v) => a - 0.12 * v, off: 0.009, th: 0.008, na: 9 }), sub, { ot: 0.6 }); B.add('spine', SP({ y0: -0.03, y1: T * 0.47, a0: -a, a1: a, off: 0.011, th: 0.008, na: 9, ny: 4 }), sub, { ot: 0.6 });
       B.add('chest', CH({ y0: T * 0.375, y1: T * 0.392, a0: -a + 0.14, a1: a - 0.14, off: 0.0115, na: 8, ny: 1 }), hem, CF);
       for (const k of [-1, 1]) { B.add('chest', tube([cp(k * 0.62, T * 0.41, 0.01), cp(k * 0.72, T * 0.5, 0.012), cp(k * 1.0, T * 0.57, 0.012), cp(k * 2.4, T * 0.56, 0.012)], () => 0.0078, 5, { n: 8, flat: 0.5 }), shadeOf(sub, 0.2), { ot: 0.4 }); B.add('chest', at(stud(0.0065), ...cp(k * 0.62, T * 0.385, 0.0135)), trim, MF); }
+      if (o.skirt) { const sL = (o.skirtLen || 0.26) - 0.045, AP = (q) => shell({ zs: skZ, na: 14, R: (y) => skP(y) + 0.028 * Math.min(1, Math.max(0, -y / sL)), ...q }); B.add('skirt', AP({ y0: (u) => -sL - 0.012 * Math.sin(u * PI), y1: 0.02, a0: -0.62, a1: 0.62, off: 0.012, th: 0.007, ny: 6, back: true }), sub, { ot: 0.6 }); B.add('skirt', AP({ y0: -sL + 0.012, y1: -sL + 0.024, a0: -0.6, a1: 0.6, off: 0.0145, ny: 1 }), hem, CF); }
+      else {
       B.add('hips', shell({ R: (y) => (y > -0.02 ? HR(y) : HR(-0.02)) + Math.max(0, -y) * 0.14, zs: 0.76, y0: (u) => -0.25 - 0.012 * Math.sin(u * PI), y1: 0.085, a0: -a - 0.1, a1: a + 0.1, off: 0.016, th: 0.009, na: 11, ny: 6, back: true }), sub, { ot: 0.6 }); B.add('hips', shell({ R: (y) => HR(-0.02) + Math.max(0, -y) * 0.14, zs: 0.76, y0: -0.236, y1: -0.222, a0: -a - 0.06, a1: a + 0.06, off: 0.0185, na: 10, ny: 1 }), hem, CF);
+      }
       B.add('hips', shell({ R: HR, zs: 0.76, y0: 0.05, y1: 0.076, a0: -PI, a1: PI, off: 0.02, th: 0.008, na: 22, ny: 1 }), hem, { ot: 0.4 }); // tie
-      B.add('hips', shell({ R: (y) => HR(-0.02) + Math.max(0, -y) * 0.14, zs: 0.76, y0: (u) => -0.12 - 0.012 * Math.sin(u * PI), y1: -0.03, a0: -0.42, a1: 0.42, off: 0.021, th: 0.006, na: 6, ny: 2 }), shadeOf(sub, 0.06), { ot: 0.45 }); B.add('hips', shell({ R: (y) => HR(-0.02) + Math.max(0, -y) * 0.14, zs: 0.76, y0: -0.044, y1: -0.032, a0: -0.42, a1: 0.42, off: 0.0235, na: 6, ny: 1 }), hem, CF); // pocket
+      if (!o.skirt) { B.add('hips', shell({ R: (y) => HR(-0.02) + Math.max(0, -y) * 0.14, zs: 0.76, y0: (u) => -0.12 - 0.012 * Math.sin(u * PI), y1: -0.03, a0: -0.42, a1: 0.42, off: 0.021, th: 0.006, na: 6, ny: 2 }), shadeOf(sub, 0.06), { ot: 0.45 }); B.add('hips', shell({ R: (y) => HR(-0.02) + Math.max(0, -y) * 0.14, zs: 0.76, y0: -0.044, y1: -0.032, a0: -0.42, a1: 0.42, off: 0.0235, na: 6, ny: 1 }), hem, CF); } // pocket
       for (const k of [-1, 1]) B.add('hips', at(ellipsoid(0.03, 0.014, 0.01, 8, 6), k * 0.026, 0.066, -wp0 * 0.9 - 0.012, 0, 0, k * 0.35), hem, { ot: 0.4 });
     }
     if (plate) { // cuirass: a ridged breastplate and a backplate, lames over the stomach, shoulder straps and tassets
@@ -324,7 +329,7 @@ export function buildHumanoid(name, sp) {
     }
     const sleeveM = o.bareArms || sleeve === skin ? 'skin' : o.type === 'armor' ? 'metal' : 'cloth', cloth = sleeveM === 'cloth', lea = o.type === 'leather', SM = { m: sleeveM };
     const AR = profR([[ar * 0.78, -b.armU], [ar * 0.8, -b.armU * 0.88], [ar * 0.93, -b.armU * 0.6], [ar * 1.0, -b.armU * 0.3], [ar * 1.04, 0]]), FR = profR([[ar * 0.6, -b.armF], [ar * 0.62, -b.armF * 0.86], [ar * 0.78, -b.armF * 0.55], [ar * 0.9, -b.armF * 0.24], [ar * 0.8, 0]]);
-    B.add('arm' + s, at(ellipsoid(ar * 1.12, ar * 1.3, ar * 1.1, 16, 12), sd * ar * 0.04, -ar * 0.42, 0), sleeve, SM); // deltoid
+    B.add('arm' + s, at(ellipsoid(ar * 1.1, ar * 1.26, ar * 1.12, 16, 12), -sd * ar * 0.04, -ar * 0.4, 0), sleeve, SM); // deltoid
     B.add('arm' + s, limbP(b.armU, [[0, ar * 1.04], [0.3, ar * 1.0], [0.6, ar * 0.93], [0.88, ar * 0.8], [1, ar * 0.78]], 14, { front: [[0, 1], [0.5, 1.12], [0.85, 1], [1, 1]] }), sleeve, SM);
     B.add('fore' + s, limbP(b.armF, [[0, ar * 0.8], [0.24, ar * 0.9], [0.55, ar * 0.78], [0.86, ar * 0.62], [1, ar * 0.6]], 14, { sx: 1.06 }), sleeve, SM);
     if (cloth) { // folds at the elbow, a seam round the shoulder
@@ -357,7 +362,7 @@ export function buildHumanoid(name, sp) {
       if (armT >= 3) { B.add('arm' + s, at(new THREE.OctahedronGeometry(0.016, 1), sd * r * 1.06, r * 0.28, 0, 0, 0, 0, 0.7, 1.2, 1), (eq.arms && eq.arms.gem) || '#d59bff', { glow: 0.6, m: 'crystal', outline: false }); B.add('arm' + s, at(torus(0.019, 0.0036, 4, 16), sd * r * 1.05, r * 0.28, 0, 0, H, 0), tr, MF); }
       if (armT >= 4) for (let i = 0; i < 2; i++) B.add('arm' + s, spike(V(sd * r * 0.75, r * (0.45 - i * 0.3), (i ? 0.02 : -0.015)), V(sd * r * (1.75 - i * 0.2), r * (0.95 - i * 0.45), (i ? 0.03 : -0.03)), 0.015, 6, 0.5), tr, { ...M, ot: 0.5 });
     } else if (lea) { B.add('arm' + s, shell({ R: (y) => ar * (1.2 - Math.max(0, y) * 9), zs: 1, y0: (u) => -ar * 1.15 - 0.012 * Math.sin(u * PI), y1: ar * 0.62, a0: sd > 0 ? -0.2 : -PI - 0.2, a1: sd > 0 ? PI + 0.2 : 0.2, off: 0.006, th: 0.009, na: 14, ny: 4, back: true }), shadeOf(main, 0.1), { m: 'leather', ot: 0.7 }); B.add('arm' + s, shell({ R: ar * 1.2, y0: (u) => -ar * 1.13 - 0.012 * Math.sin(u * PI) + 0.006, y1: (u) => -ar * 1.13 - 0.012 * Math.sin(u * PI) + 0.0095, a0: sd > 0 ? -0.1 : -PI - 0.1, a1: sd > 0 ? PI + 0.1 : 0.1, off: 0.0078, na: 14, ny: 1 }), lightOf(main, 0.3), LF); }
-    else if (o.type === 'uniform') { B.add('arm' + s, at(chamf(0.05, 0.007, 0.042, 0.003), sd * -0.004, ar * 0.86, 0, 0, 0, sd * -0.22), trim, { ...M, ot: 0.5 }); for (let i = 0; i < 5; i++) B.add('arm' + s, at(cyl(0.0032, 0.0036, 0.022, 5), sd * 0.024, ar * 0.62, (i - 2) * 0.0095, 0, 0, sd * 0.2), lightOf(trim, 0.1), CF); }
+    else if (o.type === 'uniform') { B.add('arm' + s, at(chamf(0.046, 0.008, 0.042, 0.003), sd * 0.002, ar * 0.95, 0, 0, 0, sd * -0.3), trim, { ...M, ot: 0.5 }); for (let i = 0; i < 5; i++) B.add('arm' + s, at(cyl(0.0032, 0.0036, 0.022, 5), sd * 0.027, ar * 0.62, (i - 2) * 0.0095, 0, 0, sd * 0.3), lightOf(trim, 0.1), CF); }
     const gl = (eq.hands && eq.hands.color) || o.glove, handT = (eq.hands && eq.hands.tier) || 0;
     // fist: back of the hand, four fingers curled into the palm, and a thumb wrapped over the front
     const hc2 = gl || glove, plateHand = !!(eq.hands && eq.hands.cuff) || o.type === 'armor', hm = hc2 === skin ? 'skin' : plateHand ? 'metal' : 'leather', HM = { m: hm };
@@ -374,16 +379,15 @@ export function buildHumanoid(name, sp) {
   }
   // ---------------- skirt / robe / coat tail / cape
   if (o.skirt || robe) { // pleated: the hem runs in and out
-    const L = robe ? hipY + 0.02 : (o.skirtLen || 0.26); const w0 = b.waist * 1.3, w1 = robe ? b.waist * 2.6 : b.waist * 2.2, c = robe ? main : o.skirt || main, n = robe ? 15 : 17, wh = Math.max(w0 * 1.1, hx + lr * 1.3), P = profR([[w1, -L], [Math.max(w1 * 0.92, wh * 1.04), -L * 0.85], [wh, -0.1], [w0 * 1.04, -0.02], [w0, 0.02]]); // (clear of the thighs)
-    const pleat = (a, k) => (robe ? 0.034 * k * (0.5 + 0.5 * Math.cos(a * n)) : 0.03 * k * (0.5 + 0.5 * Math.cos(a * n)) + 0.006 * k * Math.cos(a * n * 2));
-    const Sk = (y0, y1, off, th, ny) => shell({ R: (y) => P(y), y0, y1, a0: -PI, a1: PI, off, th, na: n * 6, ny, back: true, bump: (a, v) => { const y = y0 + (y1 - y0) * v, k = Math.min(1, Math.max(0, -y / L)); return pleat(a, k) - 0.012 * k; } });
+    const L = robe ? hipY + 0.02 : (o.skirtLen || 0.26), c = robe ? main : o.skirt || main, n = robe ? 15 : 17, P = skP; const pleat = (a, k) => (robe ? 0.034 * k * (0.5 + 0.5 * Math.cos(a * n)) : 0.03 * k * (0.5 + 0.5 * Math.cos(a * n)) + 0.006 * k * Math.cos(a * n * 2));
+    const Sk = (y0, y1, off, th, ny) => shell({ zs: skZ, R: (y) => P(y), y0, y1, a0: -PI, a1: PI, off, th, na: n * 6, ny, back: true, bump: (a, v) => { const y = y0 + (y1 - y0) * v, k = Math.min(1, Math.max(0, -y / L)); return pleat(a, k) - 0.012 * k; } });
     B.add('skirt', Sk(-L, 0.02, 0, 0.007, robe ? 8 : 5), c, { m: 'cloth', ot: 0.7 }); const tc = o.skirtTrim || (robe ? trim : null);
     if (tc) { B.add('skirt', Sk(-L + 0.002, -L + (robe ? 0.035 : 0.02), 0.004, 0.006, 1), tc, { ot: 0.4, m: robe ? 'metal' : 'cloth' }); B.add('skirt', Sk(-L + (robe ? 0.05 : 0.028), -L + (robe ? 0.058 : 0.033), 0.004, 0.004, 1), tc, { ...CF }); }
     if (robe) { B.add('skirt', shell({ R: P, y0: -L + 0.06, y1: 0.02, a0: -0.17, a1: 0.17, off: 0.022, th: 0.006, na: 4, ny: 8 }), lightOf(main, 0.12), { ot: 0.4 }); for (const k of [-1, 1]) B.add('skirt', shell({ R: P, y0: -L + 0.06, y1: 0.02, a0: k * 0.155 - 0.02, a1: k * 0.155 + 0.02, off: 0.025, na: 1, ny: 8 }), trim, { ...CF, m: 'metal' }); for (let i = 0; i < 5; i++) { const y = -L * (0.2 + i * 0.16); B.add('skirt', at(new THREE.OctahedronGeometry(0.012, 0), 0, y, P(y) + 0.029, 0, 0, 0, 1, 1.4, 0.4), trim, MF); } }
   }
   if (o.coatTail) {
-    const L = tailL, c = shadeOf(main, 0.04), r0 = b.waist * W * 1.3, cz = 0.09 * W;
-    const rf = (t, a = 0) => r0 * (1 + 0.4 * Math.pow(t, 1.2)) + 0.007 * t * Math.sin(a * 9), kick = (t) => 0.035 * t * t;
+    const L = tailL, c = shadeOf(main, 0.04), r0 = b.waist * W * 1.22, r1 = Math.max(r0, hipW * 1.05 + 0.006), cz = 0.09 * W;
+    const rf = (t, a = 0) => lerp(r0, r1, Math.min(1, t / 0.12) * (2 - Math.min(1, t / 0.12))) * (1 + 0.28 * Math.pow(t, 1.2)) + 0.007 * t * Math.sin(a * 9), kick = (t) => 0.035 * t * t;
     const half = (a0, a1, t0, t1, off = 0, ny = 3, th = 0.013) => { const g = arcPanel(a0, a1, L * (t1 - t0), th, (t) => rf(t0 + (t1 - t0) * t) + off, { zs: 0.82, na: a1 - a0 > 0.5 ? 26 : 3, ny: Math.max(ny, 4), kick: (t) => kick(t0 + (t1 - t0) * t) }); return at(warp(g, (x, y, z) => { const t = t0 + (t1 - t0) * (-y / (L * (t1 - t0) || 1)), a = Math.atan2(x, -z / 0.82), k = 1 + 0.035 * t * Math.sin(a * 9); return [x * k, y, z * k]; }), 0, 0, cz); };
     for (const [a0, a1] of [[-1.35, -0.05], [0.05, 1.35]]) {
       B.add('tail', half(a0, a1, 0, 0.5, 0, 5), c); B.add('tail2', half(a0, a1, 0.5, 1, 0, 5), c);
@@ -394,6 +398,10 @@ export function buildHumanoid(name, sp) {
       B.add('tail2', at(half(a0 + 0.06, a1 - 0.06, 0.885, 0.9, 0.0035, 1), 0, -L * 0.385, 0), tr, TF);
       const p0 = half(Math.min(k * 0.62, k * 1.02), Math.max(k * 0.62, k * 1.02), 0.14, 0.24, 0.0065, 1); B.add('tail', at(p0, 0, -L * 0.14, 0), shadeOf(c, 0.12), { ...CF, ot: 0.35 }); // pocket flap
     }
+  }
+  if (o.type === 'coat' && o.coatTail && !plate && !o.skirt) for (const k of [-1, 1]) { // the coat runs on over the hips, cut away in front
+    const FP = (q) => shell({ zs: 0.8, R: (y) => HR(Math.max(-0.02, y)) + Math.max(0, 0.03 - y) * 0.32, a0: k > 0 ? 0.42 : -1.95, a1: k > 0 ? 1.95 : -0.42, na: 12, ...q }), cut0 = (u) => { const t = k > 0 ? u : 1 - u; return -0.045 - 0.125 * Math.pow(t, 0.7); };
+    B.add('hips', FP({ y0: cut0, y1: 0.042, off: 0.012, th: 0.009, ny: 5, back: true, bump: (a, v) => 0.004 * Math.sin(a * 9) * (1 - v) }), shadeOf(main, 0.03)); B.add('hips', FP({ y0: cut0, y1: (u) => cut0(u) + 0.011, off: 0.0155, th: 0.006, ny: 1, bump: (a) => 0.004 * Math.sin(a * 9) }), o.trim || lightOf(main, 0.15), { m: o.trim ? 'metal' : 'cloth', ot: 0.35 });
   }
   if (sp.cape) { // falls in folds; bordered, lined, and pinned at both shoulders with a chain between
     const cp = sp.cape, L = cp.len || 0.8, Wd = (cp.w || 0.15) * 2, met = cp.lining || '#d6b25a', nx = 26, ny = 12;
@@ -412,11 +420,11 @@ export function buildHumanoid(name, sp) {
   let sheath2 = null;
   if (sheathed) {
     const waist = b.waist * W, dims = { wp: waist * (sp.female ? 1.06 : 1), T, sh, fz: Math.max(waist, sh * 0.84) * 0.75 + 0.004, W };
-    sheath = buildSheath(B, sp.weapon, dims, { outfit: o.type, leather: o.sheathColor, pos: sp.sheathPos }); // (sheathPos: where the player chose to carry it, v0.6.1)
-    if (sp.weapon2) sheath2 = buildSheath(B, sp.weapon2, dims, { outfit: o.type, leather: o.sheathColor, bone: 'sheath2', mirror: true, pos: sp.sheathPos }); // the left hand's sword: on the right hip
+    sheath = buildSheath(B, sp.weapon, dims, { outfit: o.type, leather: o.sheathColor, cape: !!sp.cape, pos: sp.sheathPos }); // (sheathPos: where the player chose to carry it, v0.6.1)
+    if (sp.weapon2) sheath2 = buildSheath(B, sp.weapon2, dims, { outfit: o.type, leather: o.sheathColor, cape: !!sp.cape, bone: 'sheath2', mirror: true, pos: sp.sheathPos }); // the left hand's sword: on the right hip
   }
   const height = hipY + T + neckLen + (hc + hr) + 0.02;
-  return B.build({ rig: 'biped', hipY, thigh: L1, shin: L2, footH: FH, torso: T, armU: b.armU, armF: b.armF, height, hasWeapon: !!sp.weapon, hasWeapon2: !!sp.weapon2, sheath2, weaponType: sp.weapon && sp.weapon.type, weaponLen: sp.weapon ? (sp.weapon.len || 0.8) : 0, longSkirt: robe, spec: sp, hairChain: !!(sp.hair && (sp.hair.style === 'pony' || sp.hair.style === 'long')), hasCape: !!sp.cape, hasTail: !!o.coatTail, hasSkirt: !!(o.skirt || robe), sheath });
+  return B.build({ rig: 'biped', hipY, thigh: L1, shin: L2, footH: FH, torso: T, sh: b.sh, shoulderY: 0.06 + T * 0.45 + shY, armU: b.armU, armF: b.armF, height, headY: hipY + T + neckLen + hc, headR: hr, hasWeapon: !!sp.weapon, hasWeapon2: !!sp.weapon2, sheath2, weaponType: sp.weapon && sp.weapon.type, weaponLen: sp.weapon ? (sp.weapon.len || 0.8) : 0, longSkirt: robe, spec: sp, hairChain: !!(sp.hair && (sp.hair.style === 'pony' || sp.hair.style === 'long')), hasCape: !!sp.cape, hasTail: !!o.coatTail, hasSkirt: !!(o.skirt || robe), sheath });
 }
 
 // ------------------------------------------------------------------ heads
@@ -451,17 +459,17 @@ function buildHead(B, sp, hc, hr, hs) {
     return;
   }
   if (ht === 'hood') { buildHood(B, sp, hc, hr); return; }
-  const W1 = headWarp(hr);
-  add(at(warp(sphere(hr, 30, 22), W1), 0, hc, 0.005), skin, { m: 'skin' });
+  const W1 = headWarp(hr, { jaw: sp.female ? 0.95 : sp.beard ? 1.16 : 1.04 });
+  add(at(warp(sphere(hr, 44, 34), W1), 0, hc, 0), skin, { m: 'skin' });
   // face (texture shell) and ears
   const tex = faceTexture({ skin, eyes: sp.eyes, female: sp.female, style: sp.eyeStyle, mouth: sp.mouth, brow: sp.hair ? mixHex(sp.hair.color, '#5a3448', 0.5) : '#5a4458', stubble: !!sp.beard || undefined });
-  B.attach('head', () => makeFaceMesh(tex, hr * 1.007, [0, hc, 0.005], { warp: W1 }));
+  B.attach('head', () => makeFaceMesh(tex, hr * 1.008, [0, hc, 0], { ...FACE, seg: 26, warp: W1 }));
   for (const s of [-1, 1]) {
     add(at(warp(ellipsoid(hr * 0.1, hr * 0.235, hr * 0.15, 12, 10), (x, y, z) => [x, y, z * (y < 0 ? 1 + y / hr * 1.6 : 1)]), s * hr * 0.975, hc - hr * 0.06, -hr * 0.06, 0, s * 0.3, s * -0.12), skin, { m: 'skin', ot: 0.75 });
     add(at(torus(hr * 0.115, hr * 0.022, 4, 12, PI * 1.35), s * hr * 1.055, hc - hr * 0.02, -hr * 0.05, 0, s * (H + 0.3), 0.9), mixHex(skin, '#a8564a', 0.35), { m: 'skin', fine: true });
     if (sp.female && !sp.helmet) add(at(stud(0.0062), s * hr * 1.0, hc - hr * 0.33, -hr * 0.02), '#ffe08a', MF); // earrings
   }
-  add(at(warp(ellipsoid(hr * 0.052, hr * 0.085, hr * 0.06, 8, 6), (x, y, z) => [x * (1 - y / hr * 3), y, z]), 0, hc - hr * 0.33, hr * 0.955), skin, { m: 'skin', outline: false }); // nose
+  add(at(warp(sphere(hr * 0.075, 12, 10), (x, y, z) => { const q = y / (hr * 0.075), k = q > 0 ? 1 - q * 0.8 : 1; return [x * 0.6 * k, y * (q > 0 ? 1.8 : 0.7), z * (q > 0 ? 1 - q * 0.7 : 1)]; }), 0, hc - hr * 0.42, hr * 0.918), skin, { m: 'skin', outline: false }); // nose
   if (sp.beard) {
     const c = sp.beard, dk = shadeOf(c, 0.12), ax = (p) => V(0, p.y, -hr * 0.2);
     add(at(warp(ellipsoid(hr * 0.74, hr * 0.5, hr * 0.5, 16, 12), (x, y, z) => [x * (y < 0 ? 1 + y / hr * 0.5 : 1), y, z]), 0, hc - hr * 0.66, hr * 0.34), dk, { m: 'hair' });
@@ -472,9 +480,9 @@ function buildHead(B, sp, hc, hr, hs) {
   const helm = sp.helmet || (eqh && eqh.kind === 'helm' ? 'great' : null);
   if (helm) { buildHelmet(B, sp, hc, hr, helm, hs); return; }
   const cap = !!(eqh && eqh.kind === 'cap') || sp.headwear === 'scarf' || sp.headwear === 'bandana';
-  if (sp.hair && sp.hair.style !== 'bald') buildHair(B, sp, hc, hr, hs, cap);
+  if (sp.hair && sp.hair.style !== 'bald') buildHair(B, sp, hc, hr, cap);
   if (sp.headwear === 'bandana') {
-    const c = sp.headwearColor || '#c0453a', bald = !sp.hair || sp.hair.style === 'bald', R = hr * (bald ? 1.03 : 1.2), dk = shadeOf(c, 0.12), at3 = (g) => at(g, 0, hc, 0, 0.16);
+    const c = sp.headwearColor || '#c0453a', bald = !sp.hair || sp.hair.style === 'bald', R = hr * (bald ? 1.06 : 1.24), dk = shadeOf(c, 0.12), at3 = (g) => at(g, 0, hc, 0, 0.16);
     if (bald) add(at3(scalp(R, (a) => 0.26 + 0.06 * Math.cos(a), { th: 0.012 })), c); // a cloth tied right over the head
     add(at3(shell({ R: (y) => Math.sqrt(Math.max(0.01, R * R - y * y)), y0: hr * 0.2, y1: hr * 0.46, a0: -PI, a1: PI, off: 0.007, th: 0.012, na: 26, ny: 3, bump: (a) => 0.003 * Math.sin(a * 7) })), bald ? dk : c); for (const y of [0.235, 0.42]) add(at3(torus(Math.sqrt(R * R - y * y * hr * hr) + 0.008, 0.0026, 4, 28)).rotateX(0) && at(torus(Math.sqrt(R * R - y * y * hr * hr) + 0.0075, 0.0026, 4, 28), 0, 0, 0, H).translate(0, hr * y, 0).rotateX(0.16).translate(0, hc, 0), lightOf(c, 0.16), CF);
     add(at(rbox(hr * 0.24, hr * 0.2, hr * 0.18, 0.012), 0, hc + hr * 0.2, -R * 1.02), dk, { ot: 0.7 }); for (const [x, r, l] of [[0.1, 0.3, 0.62], [-0.08, -0.22, 0.5]]) add(at(warp(rbox(hr * 0.22, hr * l, 0.01, 0.004), (a, y, z) => [a * (1 - y / (hr * l) * 0.6), y, z + Math.sin(y * 40) * 0.004]), x * hr, hc + hr * (0.14 - l / 2), -R * 1.08, 0.22, 0, r), c, { ot: 0.7 });
@@ -487,7 +495,8 @@ function buildHead(B, sp, hc, hr, hs) {
   }
   if (sp.hairpin) { const p = V(-hr * 0.72, hc + hr * 0.42, hr * 0.86); add(at(chamf(hr * 0.4, hr * 0.07, 0.012, 0.003), p.x, p.y, p.z, 0, -0.68, 0.35), sp.hairpin, { ...M, ot: 0.6 }); for (let i = 0; i < 5; i++) { const a = i * PI * 0.4; add(at(ellipsoid(hr * 0.075, hr * 0.055, 0.007, 7, 5), Math.cos(a) * hr * 0.09, Math.sin(a) * hr * 0.09, 0.008, 0, 0, a).rotateY(-0.68).translate(p.x - hr * 0.08, p.y - hr * 0.02, p.z), lightOf(sp.hairpin, 0.2), { ...M, ot: 0.4 }); } add(at(stud(0.008), 0, 0, 0.014).rotateY(-0.68).translate(p.x - hr * 0.08, p.y - hr * 0.02, p.z), '#ff8a9a', { glow: 0.35, outline: false }); }
   if (eqh && eqh.kind === 'circlet') {
-    const c = eqh.color, R = hr * 1.15, tilt = (g) => at(g, 0, hc, 0, -0.12), gem = eqh.gem || '#8fd0ff', yb = hr * 0.42, Rb = Math.sqrt(R * R - yb * yb);
+    const c = eqh.color, R = hr * 1.34, tilt = (g) => at(g, 0, hc, 0, -0.12), gem = eqh.gem || '#8fd0ff', yb = hr * 0.5, // (worn over the hair)
+      Rb = Math.sqrt(R * R - yb * yb);
     add(tilt(shell({ R: Rb, y0: (u) => yb - 0.007 - 0.012 * Math.exp(-Math.pow((u - 0.5) / 0.05, 2)), y1: (u) => yb + 0.007 + 0.022 * Math.exp(-Math.pow((u - 0.5) / 0.045, 2)), a0: -PI, a1: PI, off: 0.006, th: 0.009, na: 40, ny: 1 })), c, { ...M, ot: 0.6 });
     for (const y of [-0.0065, 0.0065]) add(at(torus(Rb + 0.0068, 0.0022, 4, 34, PI * 1.86), 0, 0, 0, 0, 0, 0).rotateZ(-H + PI * 0.07).rotateX(H).rotateY(PI).translate(0, yb + y, 0).rotateX(-0.12).translate(0, hc, 0), lightOf(c, 0.25), MF);
     for (const s of [-1, 1]) for (let i = 0; i < 3; i++) add(tilt(slab([[0, -0.005], [s * (0.05 - i * 0.008), 0.012 + i * 0.014], [s * (0.056 - i * 0.008), 0.022 + i * 0.016], [0, 0.008]], 0.004, 0.0016).rotateY(s * 1.05).translate(s * Rb * 0.78, yb + i * 0.004, Rb * 0.66)), i % 2 ? lightOf(c, 0.14) : c, { ...M, ot: 0.45 }); // little wings at the temples
@@ -499,73 +508,6 @@ function buildHead(B, sp, hc, hr, hs) {
     for (let i = 0; i < 4; i++) { const a = i * H; const pts = []; for (let k = 0; k <= 6; k++) { const e = 0.36 + (H - 0.36) * k / 6; pts.push([Math.sin(a) * Math.cos(e) * (R - 0.001), Math.sin(e) * (R - 0.001), Math.cos(a) * Math.cos(e) * (R - 0.001)]); } add(at(tube(pts, () => 0.0032, 4, { n: 8 }), 0, y, 0), lightOf(c, 0.25), LF); }
     const Rb = R * Math.cos(0.36), yb = R * Math.sin(0.36); add(at(shell({ R: (v) => Rb + (v - yb) * 0.2, y0: yb - 0.02, y1: (u) => yb + 0.026 + 0.01 * Math.cos((u - 0.5) * PI * 2), a0: -PI, a1: PI, off: 0.006, th: 0.012, na: 30, ny: 2, back: true }), 0, y, 0), dk, { m: 'leather', ot: 0.8 }); add(at(torus(Rb + 0.0095, 0.0026, 4, 30), 0, y + yb - 0.013, 0, H), lightOf(c, 0.3), LF);
     add(at(sphere(0.012, 10, 7), 0, y + R, 0, 0, 0, 0, 1, 0.6, 1), dk, { m: 'leather', ot: 0.5 }); for (let i = 0; i < 8; i++) { const a = i * PI / 4 + 0.2; add(at(stud(0.005), Math.sin(a) * (Rb + 0.009), y + yb + 0.012, Math.cos(a) * (Rb + 0.009)), '#d6b25a', MF); }
-  }
-}
-
-// the skin of hair / a cap over the skull: radius r, line(a) = the lowest elevation at the angle a (0 = front, + = towards +x)
-function scalp(r, line, o = {}) {
-  const na = o.na || 40, ne = o.ne || 9, pos = [], idx = [], th = o.th || 0.01, top = o.from, rib = o.rib || (() => 0);
-  const P = (a, e, d) => { const R = r + d + rib(a, e); return [Math.sin(a) * Math.cos(e) * R, Math.sin(e) * R, Math.cos(a) * Math.cos(e) * R * (Math.cos(a) < 0 ? 0.985 : 1)]; };
-  for (const z of [0, 1]) for (let j = 0; j <= ne; j++) for (let i = 0; i <= na; i++) { const a = (i / na) * PI * 2 - PI, l = line(a), t = top ? top(a) : H; pos.push(...P(a, l + (t - l) * (j / ne), z ? -th : 0)); }
-  const w = na + 1, N = w * (ne + 1); for (let j = 0; j < ne; j++) for (let i = 0; i < na; i++) { const a = j * w + i; idx.push(a, a + 1, a + w, a + 1, a + w + 1, a + w); }
-  for (let i = 0; i < na; i++) idx.push(i, N + i, i + 1, i + 1, N + i, N + i + 1); // the rim
-  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals(); return g;
-}
-
-// v0.7: hair in locks. Every lock follows the skull from its root to its tip and is turned to lie flat on the head
-function buildHair(B, sp, hc, hr, hs, cap) {
-  const hcol = sp.hair.color, st = sp.hair.style, dark = mixHex(hcol, shadeOf(hcol, 0.1), 0.6), light = lightOf(hcol, 0.05), rr = hr * 1.075, C = V(0, hc + 0.006, -0.002), Hm = { m: 'hair', ot: 0.6 };
-  const shade = (i) => [hcol, dark, hcol, light][((i % 4) + 4) % 4], cen = () => C;
-  const P = (a, e, r) => V(C.x + Math.sin(a) * Math.cos(e) * r * rr, C.y + Math.sin(e) * r * rr, C.z + Math.cos(a) * Math.cos(e) * r * rr);
-  // a lock over the skull from (a0, e0) to (a1, e1); r = its height over the scalp at the root, the middle and the tip
-  const L = (a0, e0, a1, e1, w, col, r = [0.97, 1.06, 1.1], o = {}) => { const pts = []; const n = 4; for (let i = 0; i <= n; i++) { const t = i / n, a = lerp(a0, a1, t * t * 0.55 + t * 0.45), e = lerp(e0, e1, t), R = t < 0.5 ? lerp(r[0], r[1], t * 2) : lerp(r[1], r[2], t * 2 - 1); pts.push(P(a, e, cap && e > 0.22 ? Math.min(R, 0.985) : R)); } if (o.end) pts.push(pts[n].clone().add(V(...o.end))); B.add(o.bone || 'head', lock(pts, w * hs, cen, { n: o.n || 6, thick: o.thick, tip: o.tip }), col, { ...Hm, ...(o.opt || {}) }); };
-  const long = st === 'long', bob = st === 'bob', pony = st === 'pony', swept = st === 'swept';
-  // the hairline: high over the forehead, down past the ears, low at the nape
-  const back = long || bob ? -0.62 : pony ? -0.38 : -0.5;
-  const line = (a) => { const k = Math.abs(a); return k < 0.95 ? 0.6 - k * 0.12 : k < 1.35 ? lerp(0.486, bob || long ? -0.35 : 0.02, (k - 0.95) / 0.4) : k < 1.75 ? lerp(bob || long ? -0.35 : 0.02, back * 0.8, (k - 1.35) / 0.4) : lerp(back * 0.8, back, (k - 1.75) / 1.4); };
-  B.add('head', at(scalp(rr, line, { th: 0.012, na: 48, rib: (a, e) => 0.0025 * Math.sin(a * 17) * Math.cos(e) }), C.x, C.y, C.z), shadeOf(hcol, 0.05), { m: 'hair', ot: 0.8 });
-  // the fringe: a back row and a front row of locks, parted a little off the middle
-  const part = swept ? -1.15 : -0.22, nB = bob ? 9 : 8;
-  for (let i = 0; i < nB; i++) { const u = i / (nB - 1), a = -1.02 + u * 2.04, k = i % 3; L(lerp(part, a, 0.55), 1.12, a + (swept ? 0.2 : (a - part) * 0.05), (bob ? 0.13 : 0.06) - 0.12 * Math.pow(Math.abs(a), 2) + k * 0.03, 0.03, dark, [0.98, 1.05, 1.06]); }
-  const front = bob ? [[-0.86, 0.12], [-0.6, 0.14], [-0.36, 0.17], [-0.12, 0.15], [0.12, 0.17], [0.36, 0.15], [0.6, 0.15], [0.86, 0.1]] : swept ? [[-0.72, 0.2], [-0.42, 0.24], [-0.12, 0.16], [0.18, 0.1], [0.46, 0.04], [0.72, -0.06], [0.95, -0.2]] : [[-0.9, -0.14], [-0.64, 0.02], [-0.4, 0.1], [-0.14, 0.03], [0.08, 0.17], [0.32, 0.06], [0.58, 0.04], [0.86, -0.12]];
-  front.forEach(([a, e], i) => { const s = a > part ? 1 : -1; L(lerp(part, a, 0.42), 1.22, a + (swept ? 0.26 : s * 0.1), e, 0.031 + (i % 2) * 0.005, shade(i), [0.99, 1.115, 1.09 + (swept ? 0.05 : 0.02) * (i % 2)], { n: 7 }); });
-  for (let i = 0; i < 4; i++) L(part + (i - 1.5) * 0.3, 1.3, -0.75 + i * 0.5 + (swept ? 0.3 : 0), 0.34 + (i % 2) * 0.05, 0.012, light, [1.02, 1.13, 1.125], { n: 6, opt: { fine: true, ot: 0.35 } }); // loose strands
-  // side locks in front of the ears
-  const sd = long ? -0.95 : pony ? -0.68 : bob ? -0.62 : -0.42;
-  for (const s of [-1, 1]) for (let i = 0; i < 3; i++) L(s * (0.75 + i * 0.1), 0.85, s * (1.02 + i * 0.17), sd + i * 0.1 - (i === 1 ? 0.12 : 0), 0.027 - i * 0.002, shade(i + (s > 0 ? 1 : 0)), [1.0, 1.09, long ? 1.24 : 1.13], { n: 7 });
-  // over the crown and down the back
-  const crown = (n, e1, r, w, wob = 0.08) => { for (let i = 0; i < n; i++) { const a = PI * 0.42 + (i / (n - 1)) * PI * 1.16; L(a + (PI - a) * 0.3, 1.25, a + (i % 2 ? 0.06 : -0.04), e1 + ((i * 7) % 5) * 0.035 - 0.07 + wob * (i % 2), w, shade(i), r, { n: 6 }); } };
-  if (!cap) { // a whorl at the crown
-    const nW = 9; for (let i = 0; i < nW; i++) { const a = (i / nW) * PI * 2 + 0.3; if (Math.cos(a) > 0.75) continue; L(a - 0.5, 1.5, a, st === 'spiky' ? 0.62 : 0.5, 0.034, shade(i + 1), [1.0, 1.09, st === 'spiky' ? 1.24 : 1.1]); }
-  }
-  if (st === 'spiky') { // tufts standing out from the head in three rings
-    crown(11, -0.42, [1.0, 1.07, 1.12], 0.036);
-    const rings = cap ? [[-0.02, 7, 1.34, 0.036]] : [[0.62, 7, 1.42, 0.04], [0.22, 8, 1.44, 0.04], [-0.14, 7, 1.34, 0.036]];
-    rings.forEach(([e, n, r, w], k) => { for (let i = 0; i < n; i++) { const a = 1.25 + ((i + (k % 2) * 0.5) / (n - 0.5)) * (PI * 2 - 2.5), j = ((i * 5 + k * 3) % 7) / 7; const p0 = P(a - 0.08, e + 0.42, 0.98), p1 = P(a, e + 0.18, 1.14), p2 = P(a + 0.03, e - 0.02, r + j * 0.12).add(V(0, -0.006, 0)); B.add('head', lock([p0, p1, p2], (w + j * 0.006) * hs, cen, { n: 6, thick: 0.45, tip: 1.7 }), shade(i + k), Hm); } });
-    if (!cap) { for (const [a, e, r] of [[0.35, 1.25, 1.4], [-0.5, 1.2, 1.36], [2.2, 1.2, 1.42], [-2.4, 1.15, 1.44]]) B.add('head', lock([P(a, 1.45, 0.98), P(a, e + 0.05, 1.18), P(a, e - 0.22, r)], 0.034 * hs, cen, { n: 5, thick: 0.45, tip: 1.7 }), shade(Math.round(a * 4)), Hm); B.add('head', lock([V(0.004, C.y + rr * 0.97, 0), V(0.02, C.y + rr * 1.2, 0.012), V(0.052, C.y + rr * 1.25, 0.045)], 0.012 * hs, () => V(0, C.y + rr * 0.9, -0.1), { n: 6 }), hcol, { ...Hm, ot: 0.45 }); } // a cowlick
-    for (let i = 0; i < 6; i++) { const a = PI + (i - 2.5) * 0.3; L(a, -0.1, a + (i - 2.5) * 0.05, -0.74 - (i % 2) * 0.09, 0.027, shade(i), [1.02, 1.05, 1.06], { end: [0, -0.012, -0.006] }); }
-  }
-  if (swept) { // everything combed over to the left and back
-    for (let k = 0; k < 3; k++) for (let i = 0; i < 7; i++) { const a = 1.12 + k * 0.08 + (i / 6) * (PI * 2 - 2.4 - k * 0.08), e = 0.55 - k * 0.42; L(a - 0.34, e + 0.55, a + 0.22, e - 0.14 - (i % 2) * 0.06, 0.038, shade(i + k), [1.0, 1.12, 1.28 - k * 0.05 + (i % 3) * 0.04], { n: 6, thick: 0.4 }); }
-    for (let i = 0; i < 6; i++) { const a = PI + (i - 2.5) * 0.3; L(a - 0.15, -0.1, a + 0.1, -0.72 - (i % 2) * 0.08, 0.027, shade(i), [1.02, 1.05, 1.06], { end: [0.006, -0.012, -0.004] }); }
-  }
-  if (bob) { // falls straight to the jaw, the tips turned in
-    const ring = (n, e0, y, r, w, sh) => { for (let i = 0; i < n; i++) { const a = 1.12 + (i / (n - 1)) * (PI * 2 - 2.24), x = Math.sin(a), z = Math.cos(a), k = 1 + 0.05 * (i % 2); B.add('head', lock([P(a, e0 + 0.35, 1.01), P(a, e0 - 0.1, 1.08), V(x * rr * r * k, C.y - hr * (y * 0.55), z * rr * r * k * 0.96), V(x * rr * r * 0.96, C.y - hr * (y + 0.05 * (i % 2)), z * rr * r * 0.93), V(x * rr * r * 0.78, C.y - hr * (y + 0.16), z * rr * r * 0.76)], w * hs, (p) => V(0, p.y, 0), { n: 8, tip: 4, thick: 0.4 }), shade(i + sh), Hm); } };
-    ring(13, 0.35, 0.86, 1.1, 0.043, 0); ring(12, 0.62, 0.66, 1.17, 0.038, 1);
-  }
-  if (pony) { // combed back to the tie
-    for (let i = 0; i < 13; i++) { const a = 1.05 + (i / 12) * (PI * 2 - 2.1), e = -0.28 + 0.1 * Math.cos(a); const q = V(0, hc + hr * 0.4, -hr * 0.98); const p0 = P(a, e + 0.16, 1.03), p1 = P(lerp(a, PI, 0.5), lerp(e, 0.3, 0.5), 1.1); B.add('head', lock([p0, p1, q], 0.03 * hs, cen, { n: 6, tip: 5 }), shade(i), Hm); }
-    for (let i = 0; i < 7; i++) { const a = -1.5 + i * 0.5; B.add('head', lock([P(a, 1.0, 1.02), P(a * 1.45, 1.25, 1.09), P(PI * Math.sign(a || 1), 0.85, 1.09), V(0, hc + hr * 0.42, -hr * 1.0)], 0.032 * hs, cen, { n: 7, tip: 5 }), shade(i + 1), Hm); }
-    for (let i = 0; i < 4; i++) L(PI + (i - 1.5) * 0.3, -0.35, PI + (i - 1.5) * 0.36, -0.68 - (i % 2) * 0.06, 0.013, shade(i), [1.02, 1.03, 1.02]);
-    const tie = sp.hairTie || '#e04a5a'; B.add('hair1', at(torus(0.03, 0.0125, 7, 16), 0, 0, 0, H - 0.3), tie, { m: 'cloth', ot: 0.6 }); for (const s of [-1, 1]) { B.add('hair1', at(warp(ellipsoid(0.036, 0.021, 0.01, 10, 7), (x, y, z) => [x, y * (0.5 + Math.abs(x + s * 0.03) * 11), z]), s * 0.036, 0.006, -0.03, 0, 0, s * 0.3), tie, { m: 'cloth', ot: 0.5 }); B.add('hair1', at(warp(rbox(0.018, 0.09, 0.006, 0.002), (x, y, z) => [x * (1 - y * 5), y, z]), s * 0.022, -0.045, -0.034, 0.1, 0, s * 0.35), shadeOf(tie, 0.1), { m: 'cloth', ot: 0.45 }); }
-    const tail = (bone, y0, y1, r0, r1, n, w, tip, sh) => { for (let i = 0; i < n; i++) { const a = (i / n) * PI * 2, x = Math.cos(a), z = Math.sin(a), j = ((i * 5) % 7) / 7; B.add(bone, lock([[x * r0 * 0.5, y0, z * r0 * 0.5], [x * r0, lerp(y0, y1, 0.3), z * r0], [x * r1, lerp(y0, y1, 0.68), z * r1], [x * r1 * tip, y1 - j * 0.03, z * r1 * tip - 0.004]], w * hs, (p) => V(0, p.y, 0), { n: 7, tip: tip < 0.6 ? 2.4 : 5, thick: 0.55 }), shade(i + sh), Hm); } };
-    tail('hair1', 0.012, -0.22 * hs, 0.05 * hs, 0.05 * hs, 8, 0.036, 0.85, 0); tail('hair2', 0.045 * hs, -0.21 * hs, 0.046 * hs, 0.04 * hs, 8, 0.032, 0.3, 1); B.add('hair1', limb(0.036 * hs, 0.17 * hs, 0.036 * hs, 8), dark, { m: 'hair', outline: false });
-  }
-  if (long) { // down the back in two lengths, joined at hair2
-    crown(12, -0.4, [1.0, 1.08, 1.13], 0.04);
-    const fall = (bone, n, y0, y1, r, w, sh, tip, wide) => { for (let i = 0; i < n; i++) { const u = (i / (n - 1)) * 2 - 1, x = u * hr * wide, z = -r * Math.sqrt(1 - u * u * 0.72) * hr + hr * 0.62, j = ((i * 5) % 7) / 7; B.add(bone, lock([[x * 0.94, y0, z + hr * 0.05], [x, lerp(y0, y1, 0.35), z], [x * 0.98 + Math.sin(i * 2.1) * 0.006, lerp(y0, y1, 0.7), z - 0.008], [x * (tip ? 0.72 : 0.98), y1 - (tip ? j * 0.07 : 0), z + (tip ? 0.012 : 0)]], w * hs, (p) => V(0, p.y, hr * 1.4), { n: 7, tip: tip ? 2.6 : 8, thick: 0.4 }), shade(i + sh), Hm); } };
-    fall('hair1', 9, hr * 0.1, -0.235 * hs, 0.72, 0.038, 0, false, 0.96); fall('hair1', 8, hr * 0.16, -0.225 * hs, 0.84, 0.036, 1, false, 0.82); fall('hair2', 9, 0.05 * hs, -0.22 * hs, 0.72, 0.038, 1, true, 0.94); fall('hair2', 7, 0.05 * hs, -0.17 * hs, 0.84, 0.034, 0, true, 0.78);
-    if (sp.braid) { for (let i = 0; i < 7; i++) for (const s of [-1, 1]) B.add(i < 3 ? 'hair1' : 'hair2', at(ellipsoid(0.026, 0.034, 0.02, 9, 7), s * 0.014, (i < 3 ? -0.09 - i * 0.042 : 0.02 - (i - 3) * 0.042), -hr * 0.36, 0, 0, s * 0.62), (i + (s > 0 ? 1 : 0)) % 2 ? light : hcol, { m: 'hair', ot: 0.5 }); B.add('hair2', at(torus(0.018, 0.007, 5, 12), 0, -0.135, -hr * 0.36, H), sp.hairTie || '#e7c45a', { m: 'cloth', ot: 0.4 }); B.add('hair2', lock([[0, -0.13, -hr * 0.36], [0.004, -0.17, -hr * 0.38], [0, -0.21, -hr * 0.34]], 0.02, (p) => V(0, p.y, 0), { n: 4, thick: 0.7 }), hcol, Hm); }
   }
 }
 
@@ -608,14 +550,14 @@ function buildHelmet(B, sp, hc, hr, kind, hs) {
     return;
   }
   // great helm: a skull cap with a comb, a brow plate and a hinged visor with a sight and breaths, lames over the neck
-  const R = hr * 1.18, prof = [[R * 0.8, -hr * 0.98], [R * 0.94, -hr * 0.7], [R * 1.0, -hr * 0.25], [R * 1.0, hr * 0.15], [R * 0.95, hr * 0.5], [R * 0.78, hr * 0.85], [R * 0.45, hr * 1.1], [0.0001, hr * 1.2]], RR = profR(prof), Q = (o) => at(shell({ R: RR, zs: 1.06, ...o }), 0, hc, 0);
-  add(at(warp(sphere(hr * 1.06, 18, 12), headWarp(hr)), 0, hc, 0.004), '#120c16', { outline: false });
+  const R = hr * 1.1, prof = [[R * 0.74, -hr * 1.06], [R * 0.87, -hr * 0.78], [R * 0.98, -hr * 0.3], [R * 1.0, hr * 0.15], [R * 0.95, hr * 0.5], [R * 0.78, hr * 0.82], [R * 0.45, hr * 1.04], [0.0001, hr * 1.13]], RR = profR(prof), Q = (o) => at(shell({ R: RR, zs: 1.08, ...o }), 0, hc, 0);
+  add(at(warp(sphere(hr * 1.02, 18, 12), headWarp(hr)), 0, hc, 0.004), '#120c16', { outline: false });
   const sight = hr * 0.07, comb = (a) => 0.013 * Math.exp(-Math.pow(a / 0.13, 2));
-  add(Q({ y0: hr * 0.42, y1: hr * 1.18, a0: -PI, a1: PI, off: 0, th: 0.01, na: 40, ny: 8, bump: (a, v) => (comb(a) + 0.012 * Math.exp(-Math.pow((Math.abs(a) - PI) / 0.13, 2))) * (1 - v * 0.9) }), m, M);
-  add(Q({ y0: -hr * 0.96, y1: hr * 0.44, a0: 1.28, a1: PI * 2 - 1.28, off: 0, th: 0.01, na: 26, ny: 6 }), m, M);
-  add(tube([[0, hc + hr * 0.46, -R * 1.07], [0, hc + hr * 0.95, -R * 0.68], [0, hc + hr * 1.24, 0], [0, hc + hr * 0.95, R * 0.74], [0, hc + hr * 0.5, R * 1.06]], (t) => 0.0085 + 0.004 * Math.sin(t * PI), 6, { n: 18, flat: 1.5 }), tr, { ...M, ot: 0.5 }); // comb
+  add(Q({ y0: hr * 0.42, y1: hr * 1.115, a0: -PI, a1: PI, off: 0, th: 0.01, na: 40, ny: 8, bump: (a, v) => (comb(a) + 0.012 * Math.exp(-Math.pow((Math.abs(a) - PI) / 0.13, 2))) * (1 - v * 0.9) }), m, M);
+  add(Q({ y0: -hr * 1.05, y1: hr * 0.44, a0: 1.28, a1: PI * 2 - 1.28, off: 0, th: 0.01, na: 26, ny: 6 }), m, M);
+  add(tube([[0, hc + hr * 0.46, -R * 1.07], [0, hc + hr * 0.91, -R * 0.7], [0, hc + hr * 1.17, 0], [0, hc + hr * 0.91, R * 0.75], [0, hc + hr * 0.5, R * 1.06]], (t) => 0.0085 + 0.004 * Math.sin(t * PI), 6, { n: 18, flat: 1.5 }), tr, { ...M, ot: 0.5 }); // comb
   add(Q({ y0: (u) => sight + hr * 0.05 - 0.01 * Math.exp(-Math.pow((u - 0.5) / 0.07, 2)), y1: (u) => hr * 0.44 + hr * 0.12 * Math.exp(-Math.pow((u - 0.5) / 0.16, 2)), a0: -1.34, a1: 1.34, off: 0.011, th: 0.011, na: 24, ny: 3, bump: comb }), lt, { ...M, ot: 0.6 }); // brow plate
-  add(Q({ y0: (u) => -hr * 0.98 - 0.02 * Math.exp(-Math.pow((u - 0.5) / 0.2, 2)), y1: (u) => sight - hr * 0.06 - 0.008 * Math.exp(-Math.pow((u - 0.5) / 0.08, 2)), a0: -1.36, a1: 1.36, off: 0.011, th: 0.012, na: 28, ny: 8, bump: (a, v) => 0.032 * Math.exp(-Math.pow(a / 0.42, 2)) * Math.sin(PI * Math.min(1, 0.2 + v * 0.85)) + comb(a) * 0.6 }), m, M); // visor, coming to a keel
+  add(Q({ y0: (u) => -hr * 1.05 - 0.016 * Math.exp(-Math.pow((u - 0.5) / 0.2, 2)), y1: (u) => sight - hr * 0.06 - 0.008 * Math.exp(-Math.pow((u - 0.5) / 0.08, 2)), a0: -1.36, a1: 1.36, off: 0.011, th: 0.012, na: 28, ny: 8, bump: (a, v) => 0.032 * Math.exp(-Math.pow(a / 0.42, 2)) * Math.sin(PI * Math.min(1, 0.2 + v * 0.85)) + comb(a) * 0.6 }), m, M); // visor, coming to a keel
   add(Q({ y0: sight - hr * 0.095, y1: sight - hr * 0.055, a0: -1.3, a1: 1.3, off: 0.016, th: 0.008, na: 24, ny: 1, bump: (a) => 0.026 * Math.exp(-Math.pow(a / 0.42, 2)) }), tr, { ...M, ot: 0.4 });
   const fz = (a, y) => { const v = (y + hr * 0.98) / (hr * 0.99), r = RR(y) + 0.0135 + 0.032 * Math.exp(-Math.pow(a / 0.42, 2)) * Math.sin(PI * Math.min(1, 0.2 + v * 0.85)); return [Math.sin(a) * r, hc + y, Math.cos(a) * r * 1.05]; };
   for (const s of [-1, 1]) for (let r = 0; r < 3; r++) for (let i = 0; i < 4 - r % 2; i++) add(at(ellipsoid(0.0042, 0.0085, 0.005, 6, 5), ...fz(s * (0.22 + i * 0.16 + (r % 2) * 0.08), -hr * (0.34 + r * 0.17)), 0, s * 0.4, 0), '#1a1220', { m: 'plain', fine: true }); // breaths
@@ -630,7 +572,7 @@ function buildHelmet(B, sp, hc, hr, kind, hs) {
     const p = [0, hc + hr * 0.55, R * 1.05 + 0.022]; add(at(new THREE.OctahedronGeometry(0.017, 1), ...p, -0.3, 0, 0, 0.85, 1.3, 0.7), eqh.gem || '#d59bff', { glow: 0.6, m: 'crystal', outline: false }); add(at(torus(0.019, 0.0036, 4, 14), p[0], p[1], p[2] - 0.003, -0.3, 0, 0, 0.9, 1.25, 1), tr, MF);
   }
   if (sp.horns) for (const s of [-1, 1]) { const pts = [[s * hr * 0.92, hc + hr * 0.5, 0], [s * hr * 1.5, hc + hr * 0.78, -hr * 0.1], [s * hr * 1.82, hc + hr * 1.35, -hr * 0.22], [s * hr * 1.62, hc + hr * 2.05, -hr * 0.1]]; add(tube(pts, (t) => 0.042 * Math.pow(1 - t, 0.75) + 0.002, 9, { n: 16 }), sp.horns, { m: 'bone' }); for (let i = 0; i < 4; i++) { const t = 0.06 + i * 0.12, c = new THREE.CatmullRomCurve3(pts.map((p) => V(...p)), false, 'catmullrom', 0.5), p = c.getPointAt(t), d = c.getTangentAt(t), g = torus(0.042 * Math.pow(1 - t, 0.75) + 0.002, 0.0045, 4, 14); g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(V(0, 0, 1), d)); g.translate(p.x, p.y, p.z); add(g, i ? lightOf(sp.horns, 0.1) : tr, { m: i ? 'bone' : 'metal', ot: 0.35, fine: i > 0 }); } }
-  if (sp.plume) { add(at(cyl(0.013, 0.017, 0.05, 10), 0, hc + hr * 1.22, -hr * 0.12, -0.2), tr, { ...M, ot: 0.5 }); for (let r = 0; r < 3; r++) for (let i = 0; i < 6 - r; i++) { const t = i / 5; add(lock([[(r - 1) * 0.012, hc + hr * 1.3, -hr * 0.12], [(r - 1) * 0.03, hc + hr * (1.95 - t * 0.22), -hr * (0.1 + t * 0.55)], [(r - 1) * 0.036, hc + hr * (1.75 - t * 0.6), -hr * (0.8 + t * 0.7)], [(r - 1) * 0.026, hc + hr * (1.0 - t * 0.55), -hr * (1.2 + t * 0.62)]], 0.026, (p) => V(0, hc + hr * 0.8, p.z * 0.4), { n: 8, thick: 0.5 }), (i + r) % 2 ? sp.plume : shadeOf(sp.plume, 0.1), { m: 'hair', ot: 0.55 }); } }
+  if (sp.plume) { add(at(cyl(0.013, 0.017, 0.05, 10), 0, hc + hr * 1.16, -hr * 0.12, -0.2), tr, { ...M, ot: 0.5 }); for (let r = 0; r < 3; r++) for (let i = 0; i < 6 - r; i++) { const t = i / 5; add(lock([[(r - 1) * 0.012, hc + hr * 1.3, -hr * 0.12], [(r - 1) * 0.03, hc + hr * (1.95 - t * 0.22), -hr * (0.1 + t * 0.55)], [(r - 1) * 0.036, hc + hr * (1.75 - t * 0.6), -hr * (0.8 + t * 0.7)], [(r - 1) * 0.026, hc + hr * (1.0 - t * 0.55), -hr * (1.2 + t * 0.62)]], 0.026, (p) => V(0, hc + hr * 0.8, p.z * 0.4), { n: 8, thick: 0.5 }), (i + r) % 2 ? sp.plume : shadeOf(sp.plume, 0.1), { m: 'hair', ot: 0.55 }); } }
 }
 
 // a shield's board: half width hw(v) and height y(u, v) (u -1..1 across, v 0 bottom .. 1 top), bulging forward (+z) by k

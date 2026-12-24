@@ -12,7 +12,7 @@ export class Actor {
     this.model = new Model3D(type, { scale: o.scale || 1, shadow: o.shadow });
     this.puppet = this.model; // legacy alias
     this.anim = makeAnimator3D(this.model);
-    this.x = o.x || 0; this.z = o.z || 0; this.y = 0; this.lift = 0; this.vy = 0;
+    this.x = o.x || 0; this.z = o.z || 0; this.y = 0; this.lift = 0; this.vy = 0; this.pave = null;
     this.vx = 0; this.vz = 0; this.speed = 0;
     this.face = o.face ?? 0; this.radius = o.radius || 0.45; this.scale = o.scale || 1;
     this.flashT = 0; this.flashColor = '#ffffff'; this.dead = false; this.remove = false;
@@ -41,7 +41,9 @@ export class Actor {
   }
   syncPuppet(dt, st = {}) {
     this.y = this.groundY();
-    this.root.position.set(this.x, this.y + this.lift, this.z);
+    const A = this.game.area, pv = A && A.paveAt ? A.paveAt(this.x, this.z, this.y) : 0; // stand on the paving, not in it
+    this.pave = this.pave === null ? pv : damp(this.pave, pv, 18, dt);
+    this.root.position.set(this.x, this.y + this.pave + this.lift, this.z);
     this.root.rotation.set(0, this.face + (this.anim.yaw || 0), 0);
     this.anim.update(dt, st);
     const u = this.model.u;

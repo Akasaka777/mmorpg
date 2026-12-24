@@ -24,7 +24,7 @@ export function renderPortrait(type, key, size = 256, o = {}) {
   m.root.rotation.y = o.yaw ?? 0.35; scene.add(m.root);
   const meta = type.meta; const H = meta.height || 1.6;
   if (o.full) { cam.aspect = o.aspect || 0.75; cam.position.set(0, H * 0.55, H * 3.3); cam.lookAt(0, H * 0.5, 0); R.setSize(Math.round(size * cam.aspect), size); }
-  else if (meta.rig === 'biped') { cam.aspect = 1; const hy = H - 0.2; cam.position.set(0, hy + 0.02, 1.55); cam.lookAt(0, hy - 0.07, 0); R.setSize(size, size); }
+  else if (meta.rig === 'biped') { cam.aspect = 1; const hy = meta.headY || H - 0.2, k = (meta.headR || 0.14) / 0.14; cam.position.set(0, hy + 0.02 * k, 1.6 * k); cam.lookAt(0, hy - 0.045 * k, 0); R.setSize(size, size); }
   else { cam.aspect = 1; cam.position.set(0, H * 0.7, H * 2.6 + 1); cam.lookAt(0, H * 0.5, 0); R.setSize(size, size); }
   cam.updateProjectionMatrix();
   R.setClearColor(0x000000, 0); R.render(scene, cam);

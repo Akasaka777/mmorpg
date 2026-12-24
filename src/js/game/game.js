@@ -1016,12 +1016,12 @@ export class Game {
     const p = this.player;
     this.fx.update(dt); this.fx.ambientTick(dt, p.pos);
     this.fx.beginShadows();
-    this.fx.shadow(p.x, p.y, p.z, 0.55);
-    for (const e of this.enemies) if (!e.dead || e.deathT < 0.8) this.fx.shadow(e.x, e.y, e.z, e.shadowR() * (e.kind.fly ? 0.7 : 1));
-    for (const n of this.npcs) this.fx.shadow(n.x, n.y, n.z, 0.5);
-    for (const a of this.allies) this.fx.shadow(a.x, a.y, a.z, 0.5);
-    for (const c of this.party) this.fx.shadow(c.x, c.y, c.z, 0.5);
-    for (const k in this.storyActors) { const a = this.storyActors[k]; if (!a.giant) this.fx.shadow(a.x, a.y, a.z, 0.5); }
+    this.fx.shadow(p.x, p.y + p.pave, p.z, 0.55);
+    for (const e of this.enemies) if (!e.dead || e.deathT < 0.8) this.fx.shadow(e.x, e.y + e.pave, e.z, e.shadowR() * (e.kind.fly ? 0.7 : 1));
+    for (const n of this.npcs) this.fx.shadow(n.x, n.y + n.pave, n.z, 0.5);
+    for (const a of this.allies) this.fx.shadow(a.x, a.y + a.pave, a.z, 0.5);
+    for (const c of this.party) this.fx.shadow(c.x, c.y + c.pave, c.z, 0.5);
+    for (const k in this.storyActors) { const a = this.storyActors[k]; if (!a.giant) this.fx.shadow(a.x, a.y + a.pave, a.z, 0.5); }
     this.fx.endShadows();
     const follow = new THREE.Vector3(p.x, p.y, p.z);
     this.cam.update(dt, follow, this.area.col, this.inTower ? null : this.area.heightAt);

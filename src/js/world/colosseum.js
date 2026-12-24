@@ -142,6 +142,8 @@ export function buildColosseum(o) {
     if (d <= 0.2 || inPass(lx, lz)) return y;
     return y + ht(Math.min(TIERS, Math.max(1, Math.ceil((d - 0.2) / DEPTH))));
   };
+  // the sand and the floors of the passages are drawn a little above y (see paveAt in field.js); null = outside
+  const paveAt = (x, z) => { const lx = x - cx, lz = z - cz; if (Math.abs(lx) > outer[0] + 1 || Math.abs(lz) > outer[1] + 1) return null; if ((lx / A) ** 2 + (lz / B) ** 2 < 1) return 0.06; return inPass(lx, lz) ? 0.05 : null; };
   const inArena = (x, z, pad = 0) => { const lx = x - cx, lz = z - cz; return (lx / (A - pad)) ** 2 + (lz / (B - pad)) ** 2 < 1; };
   // spectators' seats (facing the sand) and the receptionist by the main gate
   const rng = new RNG(o.seed || 99), seats = [];
@@ -153,7 +155,7 @@ export function buildColosseum(o) {
   }
   const gateX = cx + side * (ra(TIERS) + 3.5);
   return {
-    group, heightAt, inArena, seats, x: cx, z: cz, y, A, B, extent: outer,
+    group, heightAt, paveAt, inArena, seats, x: cx, z: cz, y, A, B, extent: outer,
     c: [cx, cz], r: Math.min(A, B), duelStart: [[cx - side * 8, cz], [cx + side * 8, cz]], watch: [[cx + side * (A + 3), cz - 1.6], [cx + side * (A + 3), cz + 1.6]],
     receptionist: { pos: [gateX, cz - HW - 5.5], face: [gateX + side * 6, cz - HW - 5.5] }, gate: [gateX, cz],
   };

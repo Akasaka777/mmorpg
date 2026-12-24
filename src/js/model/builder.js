@@ -23,7 +23,7 @@ export class ModelBuilder {
   add(boneName, geo, color, o = {}) {
     const b = this.byName[boneName]; if (!b) throw new Error('no bone ' + boneName);
     const g = fromGeometry(geo, b.world[0], b.world[1], b.world[2], o.flat); _c.set(color);
-    this.parts.push({ g, rgb: [_c.r, _c.g, _c.b], mat: MAT[o.m || this.m] || 0, outline: o.hullOnly || (o.outline !== false && !o.glow && !(o.fine && !o.ot)), bone: b.idx, ot: o.ot || 1, fine: !!o.fine, hullOnly: !!o.hullOnly, glow: o.glow ? +o.glow : 0, noAo: !!o.noAo });
+    this.parts.push({ g, rgb: [_c.r, _c.g, _c.b], mat: MAT[o.m || this.m] || 0, outline: o.hullOnly || (o.outline !== false && !o.glow && !(o.fine && !o.ot)), bone: b.idx, ot: o.ot || 1, fine: !!o.fine, hullOnly: !!o.hullOnly, glow: o.glow ? +o.glow : 0, noAo: !!o.noAo, bend: o.bend && o.bend.map(([n, y0, y1]) => [this.byName[n].idx, b.world[1] + y0, b.world[1] + y1]) }); // (bend: heights in the frame of boneName)
     return this;
   }
   // only the outline of a shape (blades: one closed outline around several open facets)

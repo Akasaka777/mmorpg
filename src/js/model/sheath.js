@@ -28,7 +28,7 @@ function basis(yv, zHint) {
 // dims: { wp (pelvis half width), T (torso), sh (shoulder half width), fz (chest half depth), W (bulk) }
 export function buildSheath(B, w, dims, o = {}) {
   const type = w.type || 'sword', kind = sheathKind(type, o.pos), L = weaponLength(w), alt = kind !== sheathKind(type) ? o.pos : '';
-  const { wp, T, sh, fz } = dims;
+  const { wp, T, sh, fz } = dims, cape = !!o.cape; // (on the back: close along it, standing off further where a cape hangs between)
   const leather = o.leather || '#4a3326', fit = w.hilt || '#c79a3e';
   let parent, grip, d, zHint, ins, hold = 0, mouth = null, seat = -1;
   if (kind === 'hipL') {
@@ -44,13 +44,13 @@ export function buildSheath(B, w, dims, o = {}) {
     parent = 'hips'; zHint = V(0, 0, 1); d = V(-0.16, -0.9, -0.42).normalize();
     grip = V(-(wp * 1.2 + 0.045), 0.045, 0.03); ins = 0.16;
   } else if (kind === 'backD') { // a one-handed sword slung across the back: hilt behind the right shoulder, tip at the left hip
-    parent = 'chest'; zHint = V(0, 0, 1); d = V(0.42, -0.89, -0.12).normalize();
-    const g = 0.085; grip = V(-sh * 0.82, T * 0.66 + 0.02, -(fz + 0.055 + (o.mirror ? 0.04 : 0))).addScaledVector(d, -g); ins = L * 0.42; mouth = g + 0.02; // (the left hand's sword lies on top: the two cross)
+    parent = 'chest'; zHint = V(0, 0, 1); d = V(0.42, -0.89, cape ? -0.12 : -0.06).normalize();
+    const g = 0.085; grip = V(-sh * 0.82, T * 0.66 + 0.02, -(fz + (cape ? 0.055 : 0.043) + (o.mirror ? 0.04 : 0))).addScaledVector(d, -g); ins = L * 0.42; mouth = g + 0.02; // (the left hand's sword lies on top: the two cross)
   } else if (kind === 'backX') {
-    parent = 'chest'; zHint = V(0, 0, 1); d = V(0.36, -0.91, -0.2).normalize();
+    parent = 'chest'; zHint = V(0, 0, 1); d = V(0.36, -0.91, cape ? -0.2 : -0.03).normalize();
     grip = V(-sh * 1.05, T * 0.62 + 0.06, -(fz + 0.06)); ins = 0.3;
   } else { // backS: head up over the right shoulder, the shaft's middle on the middle of the back
-    parent = 'chest'; zHint = V(0, 0, 1); d = V(-0.36, 0.92, -0.12).normalize();
+    parent = 'chest'; zHint = V(0, 0, 1); d = V(-0.36, 0.92, cape ? -0.12 : -0.05).normalize();
     const bot = type === 'staff' ? -0.55 : -0.6, top = type === 'staff' ? L + 0.16 : L + 0.3, mid = (bot + top) / 2;
     grip = V(0.0, T * 0.25, -(fz + 0.055)).addScaledVector(d, -mid); ins = 0.2; hold = mid + 0.28; seat = 1;
   }
@@ -111,10 +111,12 @@ export function buildSheath(B, w, dims, o = {}) {
   } else {
     // a leather harness: a strap from the right shoulder to the left hip, front and back, and loops holding the weapon
     baldric(0.036, 1, 0.002, (o.outfit || '') !== 'leather');
+    // a leather band from each loop to the back it hangs on (the loops stand off the body: room for the hilt and for a cape)
+    const tie = (y, w1) => { const a = d.clone().multiplyScalar(y).add(grip), e = V(Math.max(-sh * 0.5, Math.min(sh * 0.5, a.x)), Math.max(-T * 0.4, Math.min(T * 0.4, a.y)), -fz * 0.72), v = e.clone().sub(a), g = chamf(w1, v.length(), 0.014, 0.003).applyQuaternion(basis(v, V(1, 0, 0))); g.translate((a.x + e.x) / 2, (a.y + e.y) / 2, (a.z + e.z) / 2); B.add(parent, g, shadeOf(leather, 0.12), LE); };
     if (kind === 'backX') {
-      for (const y of [0.24, 0.52]) { put(at(rbox(0.24, 0.045, 0.05, 0.012), 0, y, 0), leather, LE); for (const e of [-1, 1]) put(at(new THREE.BoxGeometry(0.232, 0.003, 0.0515), 0, y + e * 0.017, 0), lightOf(leather, 0.24), LF); put(at(chamf(0.052, 0.052, 0.056, 0.006), 0, y, 0), fit, { ...ME, ot: 0.4 }); for (const x of [-0.095, 0.095]) for (const z of [-1, 1]) put(at(new THREE.OctahedronGeometry(0.0075, 1), x, y, z * 0.025), fitL, MF); put(at(torus(0.017, 0.0032, 4, 14), 0, y, -0.0285), fitL, MF); }
+      for (const y of [0.24, 0.52]) { tie(y, 0.05); put(at(rbox(0.24, 0.045, 0.05, 0.012), 0, y, 0), leather, LE); for (const e of [-1, 1]) put(at(new THREE.BoxGeometry(0.232, 0.003, 0.0515), 0, y + e * 0.017, 0), lightOf(leather, 0.24), LF); put(at(chamf(0.052, 0.052, 0.056, 0.006), 0, y, 0), fit, { ...ME, ot: 0.4 }); for (const x of [-0.095, 0.095]) for (const z of [-1, 1]) put(at(new THREE.OctahedronGeometry(0.0075, 1), x, y, z * 0.025), fitL, MF); put(at(torus(0.017, 0.0032, 4, 14), 0, y, -0.0285), fitL, MF); }
     } else {
-      for (const k of [-0.32, 0.18]) { const y = hold - 0.28 + k; put(at(lathe([[0.022, -0.018], [0.031, -0.017], [0.032, 0.017], [0.022, 0.018]], 14), 0, y, 0), leather, LE); for (const e of [-1, 1]) put(at(torus(0.032, 0.0022, 4, 16), 0, y + e * 0.012, 0, Math.PI / 2), lightOf(leather, 0.24), LF); put(at(torus(0.012, 0.0032, 4, 4), 0, 0, 0.033, 0, 0, Math.PI / 4).translate(0, y, 0), fit, MF); }
+      for (const k of [-0.32, 0.18]) { const y = hold - 0.28 + k; tie(y, 0.034); put(at(lathe([[0.022, -0.018], [0.031, -0.017], [0.032, 0.017], [0.022, 0.018]], 14), 0, y, 0), leather, LE); for (const e of [-1, 1]) put(at(torus(0.032, 0.0022, 4, 16), 0, y + e * 0.012, 0, Math.PI / 2), lightOf(leather, 0.24), LF); put(at(torus(0.012, 0.0032, 4, 4), 0, 0, 0.033, 0, 0, Math.PI / 4).translate(0, y, 0), fit, MF); }
     }
   }
   return { kind, alt, parent, q: [q.x, q.y, q.z, q.w], ins, seat, hold, mouth, len: L };
