@@ -1,5 +1,6 @@
-// Hair (v0.9): a few large clumps instead of many thin locks. Every clump starts near the whorl or the parting, follows the skull
-// and ends in a point that swings clear of the head, so the outline of each style reads from a distance.
+// Hair (v0.9): every clump starts near the whorl or the parting, follows the skull and ends in a point that swings clear of the
+// head, so the outline of each style reads from a distance. Since v0.9.1 a clump is one broad strand with slim ones splitting off
+// towards the tip, dark at the root and running out into a lighter, slightly shifted colour.
 import * as THREE from 'three';
 import { at, clump, torus, ellipsoid, rbox, warp, limb } from './shapes.js';
 import { shadeOf, lightOf, mixHex } from '../core/util.js';
@@ -16,19 +17,40 @@ export function scalp(r, line, o = {}) {
 }
 
 
+// the fringe of each style: [angle, elevation of the tip, width, sideways swing of the tip] (the face draws its shadow from the same list)
+export const FRINGE = {
+  spiky: [[-0.98, -0.34, 0.2, -0.05], [-0.7, 0.03, 0.25, -0.1], [-0.36, 0.12, 0.25, -0.1], [-0.05, -0.13, 0.2, 0.05], [0.24, 0.12, 0.25, 0.12], [0.58, 0.04, 0.26, 0.12], [0.9, -0.3, 0.2, 0.08]],
+  swept: [[0.3, 0.2, 0.2, -0.16], [0.02, 0.12, 0.25, -0.2], [-0.3, 0.05, 0.27, -0.24], [-0.6, -0.1, 0.27, -0.22], [-0.88, -0.42, 0.24, -0.14], [0.68, 0.16, 0.2, 0.18], [0.9, -0.1, 0.22, 0.16]],
+  bob: [[-0.86, -0.02, 0.23, -0.04], [-0.58, 0.05, 0.23, -0.03], [-0.29, 0.02, 0.23, -0.02], [0, 0.07, 0.22, 0.03], [0.29, 0.02, 0.23, 0.02], [0.58, 0.05, 0.23, 0.03], [0.86, -0.02, 0.23, 0.04]],
+  pony: [[-0.94, -0.3, 0.2, -0.05], [-0.66, 0.03, 0.24, -0.12], [-0.34, 0.08, 0.25, -0.12], [-0.02, -0.08, 0.2, -0.05], [0.3, 0.16, 0.22, 0.08], [0.6, 0.06, 0.25, 0.14], [0.92, -0.24, 0.2, 0.08]],
+  long: [[-0.95, -0.42, 0.21, -0.03], [-0.68, -0.02, 0.24, -0.13], [-0.36, 0.13, 0.24, -0.16], [0.03, -0.1, 0.15, 0.07], [0.32, 0.14, 0.24, 0.16], [0.64, 0.0, 0.24, 0.14], [0.93, -0.4, 0.21, 0.04]],
+};
+
+// the colour hair runs out to at its tips: lighter, blond and red a little warmer, the cool colours a little fresher
+function tipOf(col) { const c = new THREE.Color(col), h = { h: 0, s: 0, l: 0 }; c.getHSL(h); const warm = h.h < 0.2 || h.h > 0.9; c.setHSL((h.h + (warm ? 0.012 : -0.025) + 1) % 1, h.s, Math.min(0.92, h.l + (h.l < 0.25 ? 0.07 : 0.1))); return '#' + c.getHexString(); }
 // styles: 'spiky' (short, ruffled), 'swept' (parted at the side, combed over), 'bob', 'pony', 'long'. cap: something is worn over it
 export function buildHair(B, sp, hc, hr, cap) {
-  const col = sp.hair.color, st = sp.hair.style, dark = mixHex(col, shadeOf(col, 0.1), 0.45), light = lightOf(col, 0.03), Hm = { m: 'hair', ot: 0.62 };
+  const col = sp.hair.color, st = sp.hair.style, dark = mixHex(col, shadeOf(col, 0.1), 0.45), light = lightOf(col, 0.03), Hm = { m: 'hair', ot: 0.5, tip: tipOf(col) };
   const tone = (i) => [col, dark, light, col, dark][((i % 5) + 5) % 5], cen = (p) => V(0, Math.min(p.y, hc), p.y < hc ? -hr * 0.12 : 0);
   // points in head radii: P on the skull (angle a: 0 = front, + = the character's left; elevation e), Q at a height y
-  const P = (a, e, r) => { if (cap && e > 0.25) r = Math.min(r, 1.04); const c = Math.cos(e) * r, z = Math.cos(a); return V(Math.sin(a) * c * hr, hc + Math.sin(e) * r * hr, z * c * hr * (z < 0 ? 1.03 : 1)); };
-  const Q = (a, y, r) => V(Math.sin(a) * r * hr, hc + y * hr, Math.cos(a) * r * hr * (Math.cos(a) < 0 ? 1.0 : 1));
-  const add = (pts, w, c, o = {}) => B.add(o.bone || 'head', clump(pts, w * hr, o.cen || cen, o), c, { ...Hm, bend: o.bend, ...(o.op || {}) });
+  const P = (a, e, r) => { if (cap && e > 0.25) r = Math.min(r, 1.04); r = near(r); const c = Math.cos(e) * r, z = Math.cos(a); return V(Math.sin(a) * c * hr, hc + Math.sin(e) * r * hr, z * c * hr * (z < 0 ? 1.03 : 1)); };
+  const Q = (a, y, r) => (r = near(r), V(Math.sin(a) * r * hr, hc + y * hr, Math.cos(a) * r * hr));
+  let nth = 0; const near = (r) => 1 + (r - 1) * (r > 1.3 ? 0.86 : 0.78), one = (pts, w, c, o) => B.add(o.bone || 'head', clump(pts, w * hr, o.cen || cen, o), c, { ...Hm, bend: o.bend, ...(o.op || {}) });
+  const add = (pts, w, c, o = {}) => {
+    const k = nth++, cn = o.cen || cen; if (o.whole) { one(pts, w, c, o); return; }
+    one(pts, w * 0.86, c, o);
+    const m = pts.length, N = V(0, 0, 0), T = V(0, 0, 0), S = V(0, 0, 0);
+    for (const s of o.sides || [-1, 1]) { // the slim strands: they lie on the edge of the broad one and part from it on the way down
+      const r = ((k * 7 + (s > 0 ? 3 : 0)) % 10) / 9, len = 0.8 + r * 0.34, out = 0.5 + r * 0.25, q = [];
+      pts.forEach((p, i) => { const t = i / (m - 1); T.copy(pts[Math.min(m - 1, i + 1)]).sub(pts[Math.max(0, i - 1)]).normalize(); N.copy(p).sub(cn(p)); N.addScaledVector(T, -N.dot(T)).normalize(); S.crossVectors(T, N).normalize(); q.push(p.clone().addScaledVector(S, s * w * hr * (0.42 + out * t * t * 0.75)).addScaledVector(N, hr * (0.012 - 0.03 * t * r))); });
+      q[m - 1].lerpVectors(q[m - 2], q[m - 1], len); one(q, w * (0.3 + 0.12 * (1 - r)), (k + (s > 0 ? 1 : 0)) % 2 ? dark : light, { ...o, thin: true, n: Math.max(6, Math.round((o.n || 10) * 0.62)), thick: 0.5, root: Math.min(0.35, o.root ?? 0.35), peak: 0.5, sharp: 1.6, op: { ot: 0.36, ...(o.op || {}) } });
+    }
+  };
   const long = st === 'long', bob = st === 'bob', pony = st === 'pony', swept = st === 'swept';
   // the scalp under it all: high over the forehead, down in front of the ears, low at the nape
   const back = long || bob ? -0.66 : pony ? -0.5 : -0.62, side = long || bob ? -0.3 : -0.02;
   const line = (a) => { const k = Math.abs(a); return k < 0.85 ? 0.62 - k * 0.14 : k < 1.25 ? lerp(0.5, side, (k - 0.85) / 0.4) : k < 1.8 ? lerp(side, back * 0.8, (k - 1.25) / 0.55) : lerp(back * 0.8, back, (k - 1.8) / 1.35); };
-  B.add('head', at(scalp(hr * 1.07, line, { th: hr * 0.09, na: 44 }), 0, hc, 0), dark, { m: 'hair', ot: 0.8 });
+  B.add('head', at(scalp(hr * 1.055, line, { th: hr * 0.075, na: 44 }), 0, hc, 0), dark, { m: 'hair', ot: 0.8 });
   // the fringe: each clump falls from the parting to its tip [angle, elevation of the tip, width, sideways swing of the tip]
   const fringe = (part, list, o = {}) => list.forEach(([a, e, w, l], i) => add([P(lerp(part, a, 0.3), 1.25, 1.04), P(lerp(part, a, 0.72), 0.86, 1.17), P(a - l * 0.2, 0.46, 1.2), P(a + l * 0.35, lerp(0.46, e, 0.62), 1.17), P(a + l, e, o.tip || 1.08)], w, tone(i + 1), { sharp: o.sharp || 1.9, root: 0.5, peak: 0.42, roll: o.roll ? o.roll * Math.sign(l || 1) : 0 }));
   // rows of clumps round the back: q(i, a) returns the points for the angle a
@@ -36,7 +58,7 @@ export function buildHair(B, sp, hc, hr, cap) {
   const jit = (i, k = 7) => ((i * 5 + 2) % k) / (k - 1) - 0.5;
 
   if (st === 'spiky') {
-    fringe(-0.2, [[-0.98, -0.34, 0.2, -0.05], [-0.7, 0.03, 0.25, -0.1], [-0.36, 0.12, 0.25, -0.1], [-0.05, -0.13, 0.2, 0.05], [0.24, 0.12, 0.25, 0.12], [0.58, 0.04, 0.26, 0.12], [0.9, -0.3, 0.2, 0.08]]);
+    fringe(-0.2, FRINGE.spiky);
     for (const s of [-1, 1]) { add([P(s * 0.9, 0.95, 1.08), P(s * 1.1, 0.4, 1.17), Q(s * 1.2, -0.1, 1.12), Q(s * 1.16, -0.62, 1.0)], 0.2, tone(s), { peak: 0.45 }); add([P(s * 1.15, 0.9, 1.08), P(s * 1.4, 0.35, 1.2), Q(s * 1.52, -0.12, 1.24), Q(s * 1.5, -0.46, 1.36)], 0.22, tone(s + 2)); }
     // nape, then the back in two rows whose tips stand away from the head, then the crown
     row(5, PI - 0.95, PI + 0.95, 0.27, (i, a) => [P(a, 0.15, 1.05), Q(a, -0.35, 1.08), Q(a + jit(i) * 0.12, -0.78, 0.9), Q(a + jit(i) * 0.3, -1.12 - 0.1 * (i % 2), 0.84)], { sh: 1 });
@@ -47,9 +69,9 @@ export function buildHair(B, sp, hc, hr, cap) {
     add([V(0.0, hc + hr * 1.08, -hr * 0.1), V(hr * 0.06, hc + hr * 1.32, 0), V(hr * 0.26, hc + hr * 1.42, hr * 0.16)], 0.075, col, { n: 8, root: 0.8, peak: 0.3, op: { ot: 0.5 } }); // a cowlick
   } else if (swept) {
     // parted over the left eye; the long side falls across the forehead, the short one is tucked behind the ear
-    const w = [[0.3, 0.2, 0.2, -0.16], [0.02, 0.12, 0.25, -0.2], [-0.3, 0.05, 0.27, -0.24], [-0.6, -0.1, 0.27, -0.22], [-0.88, -0.42, 0.24, -0.14]];
+    const w = FRINGE.swept.slice(0, 5);
     w.forEach(([a, e, wd, l], i) => add([P(0.52, 1.12, 1.05), P(lerp(0.5, a, 0.62), 0.94, 1.2), P(lerp(0.5, a, 0.96) + 0.06, 0.52, 1.26), P(a + l * 0.4, lerp(0.5, e, 0.64), 1.21), P(a + l, e, 1.1)], wd, tone(i + 1), { root: 0.5, peak: 0.45 }));
-    [[0.68, 0.16, 0.2, 0.18], [0.9, -0.1, 0.22, 0.16]].forEach(([a, e, wd, l], i) => add([P(0.55, 1.1, 1.05), P(lerp(0.55, a, 0.7), 0.82, 1.15), P(a, 0.42, 1.17), P(a + l, e, 1.1)], wd, tone(i), { root: 0.5 }));
+    FRINGE.swept.slice(5).forEach(([a, e, wd, l], i) => add([P(0.55, 1.1, 1.05), P(lerp(0.55, a, 0.7), 0.82, 1.15), P(a, 0.42, 1.17), P(a + l, e, 1.1)], wd, tone(i), { root: 0.5 }));
     add([P(-0.8, 1.0, 1.1), P(-1.08, 0.4, 1.22), Q(-1.18, -0.2, 1.16), Q(-1.1, -0.86, 0.98)], 0.23, light, { peak: 0.5 }); add([P(1.0, 0.95, 1.08), P(1.25, 0.35, 1.15), Q(1.34, -0.12, 1.12), Q(1.5, -0.44, 1.12)], 0.2, dark);
     row(6, PI - 1.05, PI + 1.05, 0.27, (i, a) => [P(a, 0.1, 1.06), Q(a, -0.42, 1.1), Q(a - 0.05, -0.86, 0.94), Q(a - 0.16, -1.24 - 0.12 * (i % 2), 0.94)], { sh: 1 });
     row(7, 1.55, PI * 2 - 1.55, 0.31, (i, a) => [P(a + 0.12, 0.8, 1.08), P(a, 0.25, 1.2), P(a - 0.05, -0.2, 1.22), P(a - 0.24, -0.6 - 0.07 * (i % 2), 1.26)], {});
@@ -57,18 +79,18 @@ export function buildHair(B, sp, hc, hr, cap) {
     row(7, 1.0, PI * 2 - 0.95, 0.35, (i, a) => [P(a + 0.45, 1.35, 1.06), P(a + 0.2, 0.95, 1.2), P(a, 0.5, 1.28), P(a - 0.3, 0.12 - 0.08 * (i % 2), 1.35)], { sh: 2, sharp: 2 });
     for (const [a, e, r] of [[-0.5, 0.62, 1.36], [-1.3, 0.7, 1.38], [1.9, 0.8, 1.32]]) add([P(0.6, 1.3, 1.06), P(lerp(0.5, a, 0.5), 1.2, 1.2), P(a * 0.85, 0.95, 1.3), P(a, e, r)], 0.28, tone(Math.round(a * 4)), { peak: 0.45 }); // lift over the parting
   } else if (bob) {
-    fringe(0.0, [[-0.86, -0.02, 0.23, -0.04], [-0.58, 0.05, 0.23, -0.03], [-0.29, 0.02, 0.23, -0.02], [0, 0.07, 0.22, 0.03], [0.29, 0.02, 0.23, 0.02], [0.58, 0.05, 0.23, 0.03], [0.86, -0.02, 0.23, 0.04]], { sharp: 3.6 });
+    fringe(0.0, FRINGE.bob, { sharp: 3 });
     // a bell from the crown to the jaw, its ends turned in under the chin
     for (const s of [-1, 1]) { add([P(s * 0.82, 0.95, 1.1), P(s * 1.02, 0.4, 1.2), Q(s * 1.06, -0.2, 1.2), Q(s * 0.98, -0.75, 1.14), Q(s * 0.8, -1.22, 1.02)], 0.25, tone(s), { peak: 0.6, sharp: 2.4, n: 12 }); }
     row(9, 1.32, PI * 2 - 1.32, 0.36, (i, a) => [P(a, 0.7, 1.1), P(a, 0.1, 1.25), Q(a, -0.45, 1.3), Q(a, -0.86, 1.18), Q(a + jit(i) * 0.1, -1.16 - 0.05 * (i % 2), 0.9)], { sharp: 3.2, peak: 0.55, n: 12 });
     row(8, 1.2, PI * 2 - 1.2, 0.36, (i, a) => [P(a, 1.35, 1.05), P(a, 0.85, 1.2), P(a, 0.3, 1.31), Q(a, -0.25, 1.37), Q(a + jit(i) * 0.1, -0.78 - 0.08 * (i % 2), 1.27)], { sh: 2, sharp: 2.6, peak: 0.5, n: 12 });
     if (!cap) for (const s of [-1, 1]) add([P(s * 0.25, 1.4, 1.05), P(s * 0.55, 1.0, 1.21), P(s * 0.95, 0.55, 1.27), P(s * 1.12, 0.05, 1.3)], 0.27, tone(s + 3), { peak: 0.5 });
   } else if (pony) {
-    fringe(0.28, [[-0.94, -0.3, 0.2, -0.05], [-0.66, 0.03, 0.24, -0.12], [-0.34, 0.08, 0.25, -0.12], [-0.02, -0.08, 0.2, -0.05], [0.3, 0.16, 0.22, 0.08], [0.6, 0.06, 0.25, 0.14], [0.92, -0.24, 0.2, 0.08]]);
+    fringe(0.28, FRINGE.pony);
     for (const s of [-1, 1]) add([P(s * 0.85, 0.95, 1.08), P(s * 1.04, 0.35, 1.16), Q(s * 1.08, -0.3, 1.1), Q(s * 0.98, -0.95, 1.0), Q(s * 1.04, -1.62, 0.96)], 0.17, tone(s + 1), { peak: 0.42, n: 12, sharp: 1.6 });
     // combed back tight: everything runs over the skull to the tie
     const tie = V(0, 0.42, -0.91), G = (a, e, t, r) => { const p = V(Math.sin(a) * Math.cos(e), Math.sin(e), Math.cos(a) * Math.cos(e)), w = Math.acos(Math.max(-1, Math.min(1, p.dot(tie)))), k = Math.sin(w) || 1; return p.multiplyScalar(Math.sin((1 - t) * w) / k).addScaledVector(tie, Math.sin(t * w) / k).multiplyScalar(r * hr).add(V(0, hc, 0)); };
-    const comb = (n, a0, a1, e, w, sh) => row(n, a0, a1, w, (i, a) => { const e0 = typeof e === 'function' ? e(a) : e; return [G(a, e0, 0, 1.03), G(a, e0, 0.3, 1.13), G(a, e0, 0.68, 1.15), G(a, e0, 0.93, 1.13)]; }, { sh, root: 0.8, sharp: 3.5, peak: 0.35, thick: 0.3 });
+    const comb = (n, a0, a1, e, w, sh) => row(n, a0, a1, w, (i, a) => { const e0 = typeof e === 'function' ? e(a) : e; return [G(a, e0, 0, 1.03), G(a, e0, 0.3, 1.13), G(a, e0, 0.68, 1.15), G(a, e0, 0.93, 1.13)]; }, { sh, root: 0.02, sharp: 3.5, peak: 0.4, thick: 0.34 });
     comb(11, 1.2, PI * 2 - 1.2, (a) => (Math.cos(a) < -0.5 ? -0.62 : Math.cos(a) < 0 ? -0.42 : -0.16), 0.27, 0); if (!cap) comb(7, -1.25, 1.25, 0.9, 0.31, 1);
     row(3, PI - 0.3, PI + 0.3, 0.12, (i, a) => [P(a, -0.35, 1.03), Q(a, -0.62, 0.98), Q(a + jit(i) * 0.2, -1.0 - 0.12 * (i % 2), 0.86)], {}); // short hairs at the nape
     const tc = sp.hairTie || '#e04a5a', T = (g, c, o) => B.add('hair1', g, c, { m: 'cloth', ot: 0.55, ...o }); T(at(torus(hr * 0.22, hr * 0.085, 7, 16), 0, 0, 0, H - 0.75), tc);
@@ -78,7 +100,7 @@ export function buildHair(B, sp, hc, hr, cap) {
     const bend = [['hair2', -hr * 0.55, -hr * 1.75]], tail = (n, r, w, len, sh) => { for (let i = 0; i < n; i++) { const a = (i / n) * PI * 2 + sh * 0.5, x = Math.sin(a), z = Math.cos(a), j = jit(i, 5) * 0.8; add([V(x * hr * 0.1, -hr * 0.02, z * hr * 0.1 + hr * 0.02), V(x * hr * r * 0.7, hr * 0.1, z * hr * r * 0.55 - hr * 0.42), V(x * hr * r, -hr * 0.6, z * hr * r * 0.85 - hr * 0.6), V(x * hr * r * 1.02, -hr * 1.5, z * hr * r * 0.85 - hr * 0.55), V(x * hr * r * 0.86, -hr * (2.4 + j * 0.3), z * hr * r * 0.62 - hr * 0.38), V(x * hr * r * (0.42 + j * 0.4), -hr * (len + j), z * hr * r * 0.4 - hr * 0.12)], w, tone(i + sh), { bone: 'hair1', bend, cen: (p) => V(0, p.y, -hr * lerp(0.52, 0.1, Math.min(1, Math.max(0, (-p.y / hr - 1.2) / 2.4)))), root: 0.5, sharp: 2.2, peak: 0.42, n: 18 }); } };
     tail(6, 0.38, 0.33, 3.5, 0); tail(3, 0.2, 0.26, 4.0, 1); B.add('hair1', at(limb(hr * 0.24, hr * 1.5, hr * 0.3, 8), 0, -hr * 0.12, -hr * 0.42), dark, { m: 'hair', outline: false, bend });
   } else if (long) {
-    fringe(-0.04, [[-0.95, -0.42, 0.21, -0.03], [-0.68, -0.02, 0.24, -0.13], [-0.36, 0.13, 0.24, -0.16], [0.03, -0.1, 0.15, 0.07], [0.32, 0.14, 0.24, 0.16], [0.64, 0.0, 0.24, 0.14], [0.93, -0.4, 0.21, 0.04]]);
+    fringe(-0.04, FRINGE.long);
     for (const s of [-1, 1]) { add([P(s * 0.85, 0.95, 1.08), P(s * 1.05, 0.35, 1.19), Q(s * 1.12, -0.35, 1.14), Q(s * 1.0, -1.05, 1.02), Q(s * 0.98, -1.95, 1.06)], 0.21, tone(s + 1), { peak: 0.45, n: 13, sharp: 1.7 }); add([P(s * 1.15, 0.9, 1.08), P(s * 1.36, 0.3, 1.21), Q(s * 1.46, -0.4, 1.2), Q(s * 1.5, -1.1, 1.12), Q(s * 1.42, -1.62, 1.1)], 0.25, tone(s + 3), { peak: 0.5, n: 12, sharp: 1.8 }); }
     if (!cap) row(8, 1.25, PI * 2 - 1.25, 0.37, (i, a) => [P(a, 1.4, 1.05), P(a, 0.92, 1.2), P(a, 0.4, 1.28), P(a, -0.05, 1.29), Q(a + jit(i) * 0.12, -0.62 - 0.12 * (i % 2), 1.27)], { sh: 2, sharp: 2.2, peak: 0.5, n: 12 });
     row(7, 1.6, PI * 2 - 1.6, 0.38, (i, a) => [P(a, 0.6, 1.08), P(a, 0.1, 1.2), Q(a, -0.45, 1.24), Q(a, -1.05, 1.16)], { sharp: 5, peak: 0.5 });

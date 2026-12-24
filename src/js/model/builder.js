@@ -22,8 +22,9 @@ export class ModelBuilder {
   // geometry is given in the bone's local frame (rest pose)
   add(boneName, geo, color, o = {}) {
     const b = this.byName[boneName]; if (!b) throw new Error('no bone ' + boneName);
-    const g = fromGeometry(geo, b.world[0], b.world[1], b.world[2], o.flat); _c.set(color);
-    this.parts.push({ g, rgb: [_c.r, _c.g, _c.b], mat: MAT[o.m || this.m] || 0, outline: o.hullOnly || (o.outline !== false && !o.glow && !(o.fine && !o.ot)), bone: b.idx, ot: o.ot || 1, fine: !!o.fine, hullOnly: !!o.hullOnly, glow: o.glow ? +o.glow : 0, noAo: !!o.noAo, bend: o.bend && o.bend.map(([n, y0, y1]) => [this.byName[n].idx, b.world[1] + y0, b.world[1] + y1]) }); // (bend: heights in the frame of boneName)
+    const [bx, by, bz] = b.world, g = fromGeometry(geo, bx, by, bz, o.flat); let tip = null; if (o.tip) { _c.set(o.tip); tip = [_c.r, _c.g, _c.b]; } _c.set(color); // (o.tip: the colour the part runs out to, see clump)
+    if (o.nrm) for (let i = 0; i < g.P.length; i += 3) { const n = o.nrm(g.P[i] - bx, g.P[i + 1] - by, g.P[i + 2] - bz), l = Math.hypot(...n) || 1; g.N[i] = n[0] / l; g.N[i + 1] = n[1] / l; g.N[i + 2] = n[2] / l; } // light falls on a simpler shape than the one that is drawn (faces)
+    this.parts.push({ g, tip, rgb: [_c.r, _c.g, _c.b], mat: MAT[o.m || this.m] || 0, outline: o.hullOnly || (o.outline !== false && !o.glow && !(o.fine && !o.ot)), bone: b.idx, ot: o.ot || 1, fine: !!o.fine, hullOnly: !!o.hullOnly, glow: o.glow ? +o.glow : 0, noAo: !!o.noAo, otf: o.otf && ((x, y, z) => o.otf(x - bx, y - by, z - bz)), bend: o.bend && o.bend.map(([n, y0, y1]) => [this.byName[n].idx, b.world[1] + y0, b.world[1] + y1]), weigh: (o.weigh || (!o.bend && this.soft && this.soft[boneName])) && ((x, y, z) => { const [p, q, t] = (o.weigh || this.soft[boneName])(x - bx, y - by, z - bz); return [this.byName[p].idx, this.byName[q].idx, t]; }) }); // (bend: heights in the frame of boneName; this.soft: how parts of a bone share their points with its neighbour)
     return this;
   }
   // only the outline of a shape (blades: one closed outline around several open facets)
@@ -77,7 +78,7 @@ let outlineMaterial = null;
 export function skinnedOutlineMat() {
   if (outlineMaterial) return outlineMaterial;
   outlineMaterial = new THREE.ShaderMaterial({
-    uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { color: { value: new THREE.Color(0x231a24) }, thickness: { value: 0.0104 } }]),
+    uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { color: { value: new THREE.Color(0x231a24) }, thickness: { value: 0.0082 } }]),
     vertexShader: /* glsl */`
       uniform float thickness; attribute float aThick; attribute vec3 aInk; varying vec3 vInk;
       #include <common>
@@ -169,7 +170,7 @@ function makeBodyMaterial() {
         int agM = int(vMat + 0.5); float agW = length(fwidth(vLocal));
         // figures are cut in two clean tones; skin turns to a warm rose in the shade, everything else to a cool one
         agBand = vec2(-0.03, 0.09); agShade = vec3(0.60, 0.60, 0.79); agTurn = vec3(1.08, 0.94, 0.88);
-        if (agM == 1) { agShade = vec3(0.80, 0.56, 0.56); agTurn = vec3(1.12, 0.9, 0.86); } else if (agM == 5) agShade = vec3(0.62, 0.58, 0.78); else if (agM == 11 || agM == 14) { agBand = vec2(-0.3, 0.5); agShade = vec3(0.5, 0.56, 0.72); }`)
+        if (agM == 1) { agBand = vec2(-0.07, 0.15); agShade = vec3(1.0, 0.82, 0.81); agTurn = vec3(1.03, 0.94, 0.92); } else if (agM == 5) agShade = vec3(0.62, 0.58, 0.78); else if (agM == 11 || agM == 14) { agBand = vec2(-0.3, 0.5); agShade = vec3(0.5, 0.56, 0.72); }`)
       .replace('#include <color_fragment>', `#include <color_fragment>
         if (agM == 2 || agM == 3 || agM == 5) diffuseColor.rgb = pow(diffuseColor.rgb, vec3(0.88)); // (no cloth, leather or hair is black)
         if (uDetail > 0.0 && agM > 0) { float k = agSurface(agM, vLocal, normalize(vRestN), agW); diffuseColor.rgb *= k > 1.0 ? vec3(k, k, 1.0 + (k - 1.0) * 0.6) : vec3(k * 0.97 + 0.03 * k * k, k * k * 0.35 + k * 0.65, k * 0.8 + 0.2); }`)
@@ -186,8 +187,8 @@ function makeBodyMaterial() {
             outgoingLight *= 0.8 + 0.2 * smoothstep(-0.2, -0.08, up) + 0.16 * smoothstep(0.3, 0.36, up) - 0.14 * (smoothstep(0.02, 0.05, up) - smoothstep(0.13, 0.17, up));
             outgoingLight += (vec3(0.16) + diffuseColor.rgb * 0.34) * (smoothstep(0.935, 0.95, agSp) + 0.4 * (smoothstep(0.85, 0.865, agSp) - smoothstep(0.89, 0.905, agSp)));
           } else if (agM == 5) { // hair: the ring of light
-            float st = agN(vec3(vLocal.x * 44.0, 1.0, vLocal.z * 44.0)), y = agVn.y - 0.52 - (st - 0.5) * 0.15; float ring = (1.0 - smoothstep(0.05, 0.075, abs(y))) + 0.45 * (1.0 - smoothstep(0.012, 0.03, abs(y + 0.13)));
-            outgoingLight += (diffuseColor.rgb * 0.62 + vec3(0.05, 0.045, 0.06)) * ring;
+            float st = agN(vec3(vLocal.x * 44.0, 1.0, vLocal.z * 44.0)), y = agVn.y - 0.52 - (st - 0.5) * 0.15; float ring = (1.0 - smoothstep(0.02, 0.085, abs(y))) + 0.3 * (1.0 - smoothstep(0.008, 0.04, abs(y + 0.13)));
+            outgoingLight += (diffuseColor.rgb * 0.46 + vec3(0.045, 0.04, 0.055)) * ring;
           } else if (agM == 3 || agM == 10) outgoingLight += (diffuseColor.rgb * 0.22 + vec3(0.03)) * smoothstep(0.9, 0.93, agSp); // worn leather, horn
           else if (agM == 7) outgoingLight += (diffuseColor.rgb * 0.2 + vec3(0.04)) * smoothstep(0.86, 0.9, agSp); // scales
           else if (agM == 11) { // slime: light gathers low inside the jelly, bubbles, and a wet highlight
@@ -208,7 +209,7 @@ function makeBodyMaterial() {
         gl_FragColor.rgb = mix(gl_FragColor.rgb, uFlashColor, uFlash);
         if (uDissolve > 0.0 && dn < uDissolve + 0.06) gl_FragColor.rgb = uEdgeColor;`);
   };
-  m.customProgramCacheKey = () => 'ag-body4';
+  m.customProgramCacheKey = () => 'ag-body5';
   m.userData.u = u;
   return m;
 }

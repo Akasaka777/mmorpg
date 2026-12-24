@@ -21,6 +21,7 @@ const out = process.argv[2] || '.';
   // the game's own clock: with a slow picture (no graphics card) few frames fit into a second, so waits also ask for enough game time
   const clock = () => ev(() => (window.__AG.game ? window.__AG.game.time : 0));
   const fast = async (ms, n = 6) => { await ev((n) => { window.__dbg.steps = n; }, n); const c0 = await clock(), t0 = Date.now(); await p.waitForTimeout(ms); while ((await clock()) - c0 < ms * 0.0007 && Date.now() - t0 < ms * 4) await p.waitForTimeout(50); await ev(() => { window.__dbg.steps = 1; }); };
+  await require('./testlock.cjs')(p);
   await p.goto('http://localhost:8080/'); await p.waitForFunction(() => window.__ready, null, { timeout: 90000 });
   await ev(() => localStorage.clear()); await p.click('text=はじめから'); await p.waitForTimeout(400);
   const eyeSw = await ev(() => [...document.querySelectorAll('[data-k="eyes"]')].map((e) => e.dataset.v)); await p.click('[data-k="eyes"][data-v="#26222b"]').catch(() => {}); await p.waitForTimeout(300);
@@ -888,6 +889,7 @@ const out = process.argv[2] || '.';
       for (let i = 0; i < 90; i++) { await new Promise((q) => setTimeout(q, 120)); if (AB.boss.cur && AB.boss.cur.anim) moves[AB.boss.cur.anim + (AB.boss.cur.special ? '/' + AB.boss.cur.special : '')] = 1; if (i === 45) AB.boss.hp = AB.boss.maxHp * 0.45; }
       window.__dbg.steps = 1; res.moves = Object.keys(moves); res.phase = AB.boss.phase;
       const g0 = g.save.gear.length, inv0 = { ...g.save.inv };
+      res.minions = g.enemies.filter((e) => e.minion && !e.dead).length; // (they fall with it, and each may drop a gem of its own, 1.5 %)
       AB.boss.takeDamage(AB.boss.hp + 10, { dir: [0, 0] });
       await new Promise((q) => setTimeout(q, 600));
       const got = g.save.gear.slice(g0); res.got = got.map((x) => x.name + '|' + x.named + '|' + window.__dbg.v5.gradeOf(x) + '|' + x.tier + '|' + x.iv);
@@ -901,7 +903,7 @@ const out = process.argv[2] || '.';
     });
     const NM = await ev(() => window.__dbg.f50.NAMED.coaris.names);
     ok('v4.2 area boss fight: dragon moves (bite/claw/tail/breath/leap...), enrages at half HP', ab2.moves.length >= 4 && ab2.phase === 2, JSON.stringify(ab2.moves));
-    ok('v4.2 area boss defeat: a named Coaris piece (grade 3, IV 50+, upgraded with the snowfield\'s materials), a gem; back 30 minutes (play time) later', ab2.got.length >= 1 && ab2.got.every((s) => Object.values(NM).includes(s.split('|')[0]) && s.split('|')[1] === 'coaris' && s.split('|')[2] === '3' && s.split('|')[3] === '7' && +s.split('|')[4] >= 50) && ab2.flag && ab2.gem === 1 && !ab2.early && ab2.left > 1700 && ab2.back, JSON.stringify(ab2));
+    ok('v4.2 area boss defeat: a named Coaris piece (grade 3, IV 50+, upgraded with the snowfield\'s materials), a gem; back 30 minutes (play time) later', ab2.got.length >= 1 && ab2.got.every((s) => Object.values(NM).includes(s.split('|')[0]) && s.split('|')[1] === 'coaris' && s.split('|')[2] === '3' && s.split('|')[3] === '7' && +s.split('|')[4] >= 50) && ab2.flag && ab2.gem >= 1 && ab2.gem <= 1 + ab2.minions && !ab2.early && ab2.left > 1700 && ab2.back, JSON.stringify(ab2));
     // named tables: 13 pieces each, random over all 13
     const nt = await ev(() => {
       const F = window.__dbg.f50, res = {};

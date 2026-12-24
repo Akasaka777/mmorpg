@@ -54,12 +54,13 @@ export function equipLook(gear) {
 // jerkin, metal = the coat under a breastplate; legs: cloth = trousers and shoes, leather = trousers and boots, metal =
 // boots with greaves. With nothing in the body / legs slot the character is in plain underwear (undershirt / shorts,
 // bare arms and feet). A gear object without a 'body' / 'legs' key (previews, companions) wears the starting clothes.
+const coatBorder = (c) => (parseInt(c.slice(1, 3), 16) + parseInt(c.slice(3, 5), 16) + parseInt(c.slice(5, 7), 16) > 540 ? '#5b6c98' : '#f0e8d8'); // the broad edge of the coat: ivory, on light coats slate blue
 const SKIN_C = '#ffe6d6', UNDER = '#d4dbe4', SHORTS = '#4c5468'; // undershirt (light grey) and shorts (slate)
 export function playerSpec(app, gear = {}) {
   const coat = app.coat || COAT_COLORS[0].c;
   const body = gear.body; const tier = body ? Math.min(4, gradeOf(body)) : -1;
   const bodyKind = 'body' in gear ? (body ? armorKind(body) : null) : 'cloth', legsKind = 'legs' in gear ? (gear.legs ? armorKind(gear.legs) : null) : 'leather';
-  let outfit = { type: 'coat', main: coat, sub: '#f1ece2', trim: tier >= 3 ? '#f2cf6a' : '#d6b25a', belt: '#5a3b2a', coatTail: true, tailLen: 0.44, glove: '#4e3a30', bracer: '#6b4a38' };
+  let outfit = { type: 'coat', main: coat, sub: '#f1ece2', trim: tier >= 3 ? '#f2cf6a' : '#d6b25a', belt: '#5a3b2a', coatTail: true, tailLen: 0.44, glove: '#4e3a30', bracer: '#6b4a38', strap: '#4a3226', guard: '#6b4a38', border: coatBorder(coat) };
   if (bodyKind === 'leather') outfit = { type: 'leather', main: shadeOf(coat, 0.18), trim: tier >= 3 ? '#f2cf6a' : '#c8a050', strap: '#3a2a20', belt: '#4a3222', glove: '#4e3a30', bracer: '#5a3f2e', scarf: lightOf(coat, 0.35) };
   if (!bodyKind) outfit = { type: 'under', main: UNDER, sleeve: SKIN_C, bareArms: true, belt: false, pouch: false };
   const legs = legsKind === 'cloth' ? { pants: '#5a5070', boots: '#8a6a50', shoes: true } : legsKind ? { pants: '#4c4462', boots: '#7a5644' } : { pants: SKIN_C, boots: SKIN_C, bare: true, shorts: SHORTS };

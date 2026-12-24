@@ -61,16 +61,8 @@ export function buildSheath(B, w, dims, o = {}) {
   // geometry is authored in the sheathed weapon's own frame (grip at origin, blade along +Y)
   const put = (g, col, opt) => { g.applyQuaternion(q); B.add(bone, g, col, opt); };
   const LE = { m: 'leather', ot: 0.6 }, LF = { m: 'leather', fine: true }, ME = { m: 'metal', ot: 0.6 }, MF = { m: 'metal', fine: true }, dark = shadeOf(leather, 0.16), fitL = lightOf(fit, 0.18), fitD = mixHex(fit, '#2a2230', 0.28);
-  // a strap across the body in short pieces that follow the chest: from the right shoulder to the left hip (side -1: the other way)
-  const baldric = (w0, side, lift, front) => {
-    const n = 7, A = (t, back) => { const x = lerp(-sh * 0.62, sh * 0.72, t) * side, y = lerp(T * 0.55, -T * 0.09, t), k = Math.sqrt(Math.max(0.12, 1 - Math.pow(x / (sh * 1.02), 2))), dep = y > T * 0.44 ? 1 - (y - T * 0.44) / (T * 0.3) : 1; return V(x, y, (back ? -(fz * 1.02) : fz * 1.04) * k * dep + (back ? -(0.012 + lift) : 0.012 + lift)); };
-    for (const back of front ? [0, 1] : [1]) for (let i = 0; i < n; i++) {
-      const p0 = A(i / n, back), p1 = A((i + 1.12) / n, back), dd = p1.clone().sub(p0), mid = p0.clone().add(p1).multiplyScalar(0.5), qq = new THREE.Quaternion().setFromUnitVectors(V(0, -1, 0), dd.clone().normalize());
-      const piece = (g, c, op) => { g.applyQuaternion(qq); g.translate(mid.x, mid.y, mid.z); B.add('chest', g, c, op); };
-      piece(chamf(w0, dd.length(), 0.01, 0.0025), shadeOf(leather, 0.05), LE); for (const e of [-1, 1]) piece(new THREE.BoxGeometry(0.0022, dd.length(), 0.0125).translate(e * (w0 / 2 - 0.004), 0, 0), lightOf(leather, 0.22), LF);
-      if (!back && i === 2) { piece(at(torus(w0 * 0.62, 0.0038, 4, 4), 0, 0, 0.007, 0, 0, Math.PI / 4), fit, MF); piece(chamf(w0 * 0.9, 0.006, 0.006, 0.0015).translate(0, 0, 0.009), fitL, MF); }
-    }
-  };
+  // a strap across the body from the right shoulder to the left hip (side -1: the other way); the body lays it over its own shape (dims.strap)
+  const baldric = (w0, side, lift) => dims.strap && dims.strap(shadeOf(leather, 0.05), w0, -side, lift);
   if (kind === 'hipL' || kind === 'back' || kind === 'backD') {
     const katana = type === 'katana', rapier = type === 'rapier', dagger = type === 'dagger';
     const g0 = katana ? 0.06 : rapier ? 0.09 : dagger ? 0.055 : 0.08, y1 = L + (rapier ? 0.11 : katana ? 0.09 : 0.03);
@@ -100,7 +92,7 @@ export function buildSheath(B, w, dims, o = {}) {
     const top = new THREE.Vector3(0, g0 + 0.03, 0).applyQuaternion(q).add(grip);
     const hang = (x, y, z, h, w1) => { const r = kind === 'back' ? 0 : H * (x > 0 ? 1 : -1); const put2 = (g, c, op) => B.add(parent, g.rotateY(kind === 'back' ? Math.PI : r).translate(x, y, z), c, op); put2(chamf(w1, h, 0.012, 0.003), dark, LE); put2(at(torus(w1 * 0.42, 0.0032, 4, 4), 0, h * 0.12, 0.0075, 0, 0, Math.PI / 4), fit, MF); for (const e of [-1, 1]) put2(new THREE.BoxGeometry(0.002, h * 0.92, 0.0135).translate(e * (w1 / 2 - 0.004), 0, 0), lightOf(leather, 0.24), LF); };
     if (kind === 'backD') { // a baldric from the right shoulder to the left hip (the left hand's: the other way, the two crossing), and two bands round the scabbard
-      baldric(0.032, o.mirror ? -1 : 1, o.mirror ? 0.009 : 0, (o.outfit || '') !== 'leather' || o.mirror);
+      baldric(0.03, o.mirror ? -1 : 1, o.mirror ? 0.009 : 0);
       for (const k of [0.1, 0.62]) { const y = g0 + len * k; put(at(rbox(hw * 2 + 0.03, 0.03, th * 2 + 0.012, 0.006), xo, y, 0), shadeOf(leather, 0.12), LE); put(at(torus(0.014, 0.0032, 4, 4), 0, y, -(th + 0.009), 0, 0, Math.PI / 4), fit, MF); }
     } else hang(top.x - (kind === 'back' ? 0 : o.mirror ? -0.004 : 0.004), top.y + 0.025, top.z, 0.07, 0.03);
     if (kind === 'back') { const t2 = new THREE.Vector3(0, g0 + len * 0.7, 0).applyQuaternion(q).add(grip); hang(t2.x, t2.y + 0.03, t2.z, 0.07, 0.026); }
@@ -110,7 +102,7 @@ export function buildSheath(B, w, dims, o = {}) {
     B.add('hips', at(rbox(0.012, h, 0.03, 0.005), top.x + 0.03, (top.y + 0.06) / 2, top.z), dark, LE); B.add('hips', at(new THREE.OctahedronGeometry(0.006, 1), top.x + 0.022, (top.y + 0.06) / 2 + h * 0.25, top.z), fit, MF); B.add('hips', at(rbox(0.018, 0.034, 0.038, 0.005), top.x + 0.03, 0.062, top.z), shadeOf(leather, 0.05), LE);
   } else {
     // a leather harness: a strap from the right shoulder to the left hip, front and back, and loops holding the weapon
-    baldric(0.036, 1, 0.002, (o.outfit || '') !== 'leather');
+    baldric(0.034, 1, 0.002);
     // a leather band from each loop to the back it hangs on (the loops stand off the body: room for the hilt and for a cape)
     const tie = (y, w1) => { const a = d.clone().multiplyScalar(y).add(grip), e = V(Math.max(-sh * 0.5, Math.min(sh * 0.5, a.x)), Math.max(-T * 0.4, Math.min(T * 0.4, a.y)), -fz * 0.72), v = e.clone().sub(a), g = chamf(w1, v.length(), 0.014, 0.003).applyQuaternion(basis(v, V(1, 0, 0))); g.translate((a.x + e.x) / 2, (a.y + e.y) / 2, (a.z + e.z) / 2); B.add(parent, g, shadeOf(leather, 0.12), LE); };
     if (kind === 'backX') {

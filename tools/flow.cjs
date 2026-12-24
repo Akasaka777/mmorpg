@@ -71,6 +71,7 @@ const out = process.argv[2] || '.';
     for (let k = 0; k < 24; k++) { const dead = await ev(() => { const g = window.__AG.game; const b = g.boss; if (b.dead) return true; const a = Math.atan2(g.player.x - b.x, g.player.z - b.z); g.player.x = b.x + Math.sin(a) * (b.radius + 1.2); g.player.z = b.z + Math.cos(a) * (b.radius + 1.2); g.player.y = b.y; g.player.face = g.player.angleTo(b); g.player.hp = g.player.stats.maxHp; return false; }); if (dead) break; await p.mouse.down({ button: 'left' }); await p.waitForTimeout(60); await p.mouse.up({ button: 'left' }); await p.waitForTimeout(400); }
     await p.waitForTimeout(3500);
   };
+  await require('./testlock.cjs')(p);
   await p.goto('http://localhost:8080/'); await p.waitForFunction(() => window.__ready, null, { timeout: 90000 });
   await ev(() => localStorage.clear());
   await p.click('text=はじめから'); await p.waitForTimeout(400); await p.click('text=刀剣'); await p.waitForTimeout(300); await p.click('#cGo'); await p.waitForTimeout(1200);

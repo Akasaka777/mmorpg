@@ -57,7 +57,7 @@ export function curve(P, t) {
 // rounded caps on both joints. o.front / o.back = [[t, k], ...] scale the depth (z) in front of / behind the bone
 // (biceps, calves), o.sx scales the width.
 export function limbP(len, prof, seg = 14, o = {}) {
-  const r0 = prof[0][1], r1 = prof[prof.length - 1][1], pts = [], C = 4, N = 9;
+  const r0 = prof[0][1], r1 = prof[prof.length - 1][1], pts = [], C = 4, N = o.n || 9;
   for (let i = 0; i <= C; i++) { const a = -Math.PI / 2 + (i / C) * (Math.PI / 2); pts.push(new THREE.Vector2(Math.cos(a) * r1, -len + Math.sin(a) * r1)); }
   for (let i = N - 1; i >= 1; i--) { const t = i / N; pts.push(new THREE.Vector2(curve(prof, t), -t * len)); }
   for (let i = 0; i <= C; i++) { const a = (i / C) * (Math.PI / 2); pts.push(new THREE.Vector2(Math.cos(a) * r0, Math.sin(a) * r0)); }
@@ -151,6 +151,17 @@ export function shell(o) {
   if (o.back) surf(na, ny, (u, v) => P(u, v, th), new THREE.Vector3(-Math.sin((A0 + A1) / 2), 0, -Math.cos((A0 + A1) / 2)));
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals(); return g;
 }
+// a plate lying on any surface: at(u, v, d) = the point at u, v (0..1) and d below its outside, th = thickness; outside and rims only
+export function panel(at, th, nu = 6, nv = 4) {
+  const pos = [], idx = [], P = (u, v, d) => new THREE.Vector3(...at(u, v, d)), surf = (n, m, fn, ref) => {
+    const b = pos.length / 3; for (let j = 0; j <= m; j++) for (let i = 0; i <= n; i++) pos.push(...fn(i / n, j / m)); const q = [], g = (i, j) => new THREE.Vector3().fromArray(pos, (b + j * (n + 1) + i) * 3);
+    const i = n >> 1, j = m >> 1, A = g(i, j), sw = g(Math.min(n, i + 1), j).sub(A).cross(g(i, Math.min(m, j + 1)).sub(A)); const flip = (i < n && j < m ? sw : g(1, 0).sub(g(0, 0)).cross(g(0, 1).sub(g(0, 0)))).dot(ref) < 0;
+    for (let y = 0; y < m; y++) for (let x = 0; x < n; x++) { const a = b + y * (n + 1) + x, w = n + 1; if (flip) q.push(a, a + w, a + 1, a + 1, a + w, a + w + 1); else q.push(a, a + 1, a + w, a + 1, a + w + 1, a + w); } idx.push(...q);
+  }, D = (u, v, u2, v2) => P(u, v, 0).sub(P(u2, v2, 0));
+  surf(nu, nv, (u, v) => at(u, v, 0), P(0.5, 0.5, 0).sub(P(0.5, 0.5, th)));
+  surf(nu, 1, (u, v) => at(u, 1, v * th), D(0.5, 1, 0.5, 0.8)); surf(nu, 1, (u, v) => at(u, 0, v * th), D(0.5, 0, 0.5, 0.2)); surf(1, nv, (u, v) => at(0, v, u * th), D(0, 0.5, 0.2, 0.5)); surf(1, nv, (u, v) => at(1, v, u * th), D(1, 0.5, 0.8, 0.5));
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals(); return g;
+}
 // radius of a lathe profile [[r, y], ...] (y rising) at height y
 export const profR = (P) => (y) => { if (y <= P[0][1]) return P[0][0]; for (let i = 1; i < P.length; i++) if (y <= P[i][1]) { const t = (y - P[i - 1][1]) / (P[i][1] - P[i - 1][1] || 1); return P[i - 1][0] + (P[i][0] - P[i - 1][0]) * t; } return P[P.length - 1][0]; };
 // a lock of hair (or a tuft of fur): a flattened, tapering strand through the points, turned so its flat side faces away from
@@ -168,16 +179,17 @@ export function lock(points, w, centre, o = {}) {
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals(); return g;
 }
 // a clump of hair (v0.9): a leaf-shaped strand with a rounded back, widest at o.peak, drawn out to a point; o.root = its width where it
-// leaves the head, o.sharp = how late it narrows (1.4 a flame, 5 a blunt end), o.roll = how far it twists on its way (radians)
+// leaves the head, o.sharp = how late it narrows (1.4 a flame, 5 a blunt end), o.roll = how far it twists on its way (radians),
+// o.thin = a slim strand with fewer edges
 export function clump(points, w, centre, o = {}) {
   const c = new THREE.CatmullRomCurve3(points.map((p) => (p.isVector3 ? p : new THREE.Vector3(...p))), false, 'centripetal'), n = o.n || 10, th = o.thick ?? 0.42, peak = o.peak ?? 0.38, root = o.root ?? 0.6, sharp = o.sharp || 1.8, roll = o.roll || 0;
-  const ring = [[-1, 0], [-0.74, 0.55], [-0.36, 0.92], [0, 1.0], [0.36, 0.92], [0.74, 0.55], [1, 0], [0.42, -0.3], [-0.42, -0.3]], m = ring.length, pos = [], idx = [], N = new THREE.Vector3(), S = new THREE.Vector3(), q = new THREE.Quaternion();
+  const ring = o.thin ? [[-1, 0], [-0.45, 0.85], [0.45, 0.85], [1, 0], [0, -0.35]] : [[-1, 0], [-0.74, 0.55], [-0.36, 0.92], [0, 1.0], [0.36, 0.92], [0.74, 0.55], [1, 0], [0.42, -0.3], [-0.42, -0.3]], m = ring.length, pos = [], idx = [], tip = [], N = new THREE.Vector3(), S = new THREE.Vector3(), q = new THREE.Quaternion();
   for (let i = 0; i <= n; i++) {
-    const t = i / n, p = c.getPointAt(t), T = c.getTangentAt(t); N.copy(p).sub(centre(p)); N.addScaledVector(T, -N.dot(T)).normalize(); if (roll) N.applyQuaternion(q.setFromAxisAngle(T, roll * t)); S.crossVectors(T, N).normalize();
+    const t = i / n, tq = Math.max(0, (t - 0.45) / 0.55), p = c.getPointAt(t), T = c.getTangentAt(t); N.copy(p).sub(centre(p)); N.addScaledVector(T, -N.dot(T)).normalize(); if (roll) N.applyQuaternion(q.setFromAxisAngle(T, roll * t)); S.crossVectors(T, N).normalize();
     const u = Math.min(1, t / peak), v = Math.max(0, (t - peak) / (1 - peak)), k = w * (t < peak ? root + (1 - root) * u * u * (3 - 2 * u) : Math.pow(Math.max(0, 1 - Math.pow(v, sharp)), 0.9)) + 0.0005;
-    for (const [a, b] of ring) pos.push(p.x + S.x * a * k + N.x * b * k * th, p.y + S.y * a * k + N.y * b * k * th, p.z + S.z * a * k + N.z * b * k * th);
+    for (const [a, b] of ring) { tip.push(tq * tq * (3 - 2 * tq)); pos.push(p.x + S.x * a * k + N.x * b * k * th, p.y + S.y * a * k + N.y * b * k * th, p.z + S.z * a * k + N.z * b * k * th); }
   }
   for (let i = 0; i < n; i++) for (let j = 0; j < m; j++) { const a = i * m + j, b = i * m + ((j + 1) % m), d = a + m, e = b + m; idx.push(a, b, d, b, e, d); }
   for (let j = 1; j < m - 1; j++) idx.push(0, j + 1, j);
-  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals(); return g;
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('tip', new THREE.Float32BufferAttribute(tip, 1)); g.setIndex(idx); g.computeVertexNormals(); return g;
 }
