@@ -55,32 +55,43 @@ export function equipLook(gear) {
 // boots with greaves. With nothing in the body / legs slot the character is in plain underwear (undershirt / shorts,
 // bare arms and feet). A gear object without a 'body' / 'legs' key (previews, companions) wears the starting clothes.
 const coatBorder = (c) => (parseInt(c.slice(1, 3), 16) + parseInt(c.slice(3, 5), 16) + parseInt(c.slice(5, 7), 16) > 540 ? '#5b6c98' : '#f0e8d8'); // the broad edge of the coat: ivory, on light coats slate blue
+// v0.9.2: what is worn with each coat: trousers, boots and their cuffs, leather, the shoulder plates, the skirt and a clear accent
+const SCHEMES = {
+  '#2f4a8a': { pants: '#dfe0ea', tights: '#3b4066', boots: '#454a72', cuff: '#eef0f6', leather: '#5b4650', plate: '#dfe6f2', skirt: '#e9ecf5', accent: '#6fcbe6' },
+  '#a83a3a': { pants: '#4a4660', tights: '#3e3a52', boots: '#5a3a42', cuff: '#efe4d2', leather: '#54404a', plate: '#e6dccb', skirt: '#4c4766', accent: '#f0bc58' },
+  '#2f7a52': { pants: '#e6dfcc', tights: '#3d4a48', boots: '#6a4f3e', cuff: '#efe6d0', leather: '#5e4838', plate: '#e3dcc4', skirt: '#efe8d4', accent: '#f0c25a' },
+  '#e8ecf2': { pants: '#4a5684', tights: '#3c4570', boots: '#dfe4ee', cuff: '#5b6c98', leather: '#50486a', plate: '#c9d6ea', skirt: '#5468a4', accent: '#6fd2d8' },
+  '#2e2a36': { pants: '#6a6680', tights: '#38343f', boots: '#3a3446', cuff: '#a8404c', leather: '#443a48', plate: '#cfd0dc', skirt: '#a8404c', accent: '#e06a72' },
+};
 const SKIN_C = '#ffe6d6', UNDER = '#d4dbe4', SHORTS = '#4c5468'; // undershirt (light grey) and shorts (slate)
 export function playerSpec(app, gear = {}) {
   const coat = app.coat || COAT_COLORS[0].c;
   const body = gear.body; const tier = body ? Math.min(4, gradeOf(body)) : -1;
   const bodyKind = 'body' in gear ? (body ? armorKind(body) : null) : 'cloth', legsKind = 'legs' in gear ? (gear.legs ? armorKind(gear.legs) : null) : 'leather';
-  let outfit = { type: 'coat', main: coat, sub: '#f1ece2', trim: tier >= 3 ? '#f2cf6a' : '#d6b25a', belt: '#5a3b2a', coatTail: true, tailLen: 0.44, glove: '#4e3a30', bracer: '#6b4a38', strap: '#4a3226', guard: '#6b4a38', border: coatBorder(coat) };
+  const S = SCHEMES[coat] || SCHEMES[COAT_COLORS[0].c];
+  let outfit = { type: 'coat', main: coat, sub: '#f1ece2', trim: tier >= 3 ? '#f2cf6a' : '#d6b25a', belt: S.leather, coatTail: true, tailLen: 0.44, glove: shadeOf(S.leather, 0.08), cuff: coatBorder(coat), strap: shadeOf(S.leather, 0.1), pouch: S.leather, guard: S.plate, guardM: 'metal', border: coatBorder(coat), gem: S.accent };
+  const skirted = app.female && bodyKind === 'cloth'; if (skirted) Object.assign(outfit, { skirt: S.skirt, skirtLen: 0.285, skirtTrim: coat });
   if (bodyKind === 'leather') outfit = { type: 'leather', main: shadeOf(coat, 0.18), trim: tier >= 3 ? '#f2cf6a' : '#c8a050', strap: '#3a2a20', belt: '#4a3222', glove: '#4e3a30', bracer: '#5a3f2e', scarf: lightOf(coat, 0.35) };
   if (!bodyKind) outfit = { type: 'under', main: UNDER, sleeve: SKIN_C, bareArms: true, belt: false, pouch: false };
-  const legs = legsKind === 'cloth' ? { pants: '#5a5070', boots: '#8a6a50', shoes: true } : legsKind ? { pants: '#4c4462', boots: '#7a5644' } : { pants: SKIN_C, boots: SKIN_C, bare: true, shorts: SHORTS };
+  const legs = legsKind === 'cloth' ? { pants: skirted ? S.tights : mixHex(S.pants, '#7a7090', 0.25), boots: S.leather, shoes: true, stripe: skirted ? undefined : coat } : legsKind ? { pants: skirted ? S.tights : S.pants, boots: S.boots, cuff: S.cuff, stripe: skirted ? undefined : coat } : { pants: SKIN_C, boots: SKIN_C, bare: true, shorts: SHORTS };
   const twoHanded = ['great', 'spear', 'katana'].includes(gear.weapon && gear.weapon.wtype) || !!gear.weapon2; // (二刀流: no shield)
   const holy = !!(gear.weapon && gear.weapon.wtype === 'holy'); // 神聖剣: the set's own shield
+  const onBack = String(gear.sheathPos || '').startsWith('back') || ['great', 'spear', 'katana'].includes(gear.weapon && gear.weapon.wtype), halfCape = bodyKind === 'cloth' && !skirted && !onBack && !gear.arms; // (nothing hangs over a blade on the back)
   const eq = equipLook({ ...gear, shield: holy ? HOLY_SHIELD : twoHanded ? null : gear.shield });
   return {
     body: BODY[app.female ? 'female' : 'hero'], female: !!app.female, skin: SKIN_C,
     hair: { style: app.hair || 'spiky', color: app.hairColor || HAIR_COLORS[0].c }, eyes: app.eyes || EYE_COLORS[0], hairTie: '#e04a5a',
     outfit, legs, equip: eq,
-    weapon: weaponLook(gear.weapon), weapon2: gear.weapon2 ? weaponLook(gear.weapon2) : undefined, sheath: true, sheathPos: gear.sheathPos, cape: tier >= 4 ? { color: shadeOf(coat, 0.1), lining: '#f2cf6a', len: 0.72, w: 0.14 } : null,
+    weapon: weaponLook(gear.weapon), weapon2: gear.weapon2 ? weaponLook(gear.weapon2) : undefined, sheath: true, sheathPos: gear.sheathPos, cape: tier >= 4 ? { color: shadeOf(coat, 0.1), lining: '#f2cf6a', len: 0.72, w: 0.14 } : halfCape ? { half: true, color: mixHex(coat, coatBorder(coat), 0.06), lining: '#d6b25a', inner: S.accent, len: 0.36 } : null,
   };
 }
 
 const SPECS = {
   // ---------------- NPCs
-  mira: () => ({ body: BODY.female, female: true, hair: { style: 'bob', color: '#5cc9b4' }, eyes: '#2f8f7f', hairpin: '#ffcf5a', outfit: { type: 'uniform', main: '#3d5a9a', sub: '#ffffff', trim: '#e0b040', skirt: '#2f467a', skirtLen: 0.24, skirtTrim: '#e0b040' }, legs: { pants: '#2f2a3a', boots: '#4a3a3a' } }),
+  mira: () => ({ body: BODY.female, female: true, hair: { style: 'bob', color: '#5cc9b4' }, eyes: '#2f8f7f', hairpin: '#ffcf5a', outfit: { type: 'uniform', main: '#3d5a9a', sub: '#ffffff', trim: '#e0b040', skirt: '#2f467a', skirtLen: 0.24, skirtTrim: '#e0b040' }, legs: { pants: '#35385a', boots: '#4a4a72', cuff: '#eef0f6' } }),
   garrd: () => ({ body: BODY.burly, hair: { style: 'bald', color: '#6a4030' }, beard: '#8a5a3a', eyeStyle: 'stern', eyes: '#5a3a2a', skin: '#f2cdb2', headwear: 'bandana', headwearColor: '#c0453a', outfit: { type: 'apron', main: '#6e8a9a', sub: '#7a5232', pocket: true, sleeve: '#f2cdb2', bareArms: true, gloveHand: true, handColor: '#5a3a2a', bracer: '#3d2c22', pouch: false }, legs: { pants: '#3d3a40', boots: '#3a2a22' }, weapon: { type: 'hammer', len: 0.42, rest: -1.62 } }),
-  elna: () => ({ body: BODY.female, female: true, hair: { style: 'long', color: '#c97a3a' }, braid: true, eyes: '#3d9a6a', headwear: 'scarf', headwearColor: '#e7c45a', outfit: { type: 'apron', main: '#8a4f6a', sub: '#f6efe0', skirt: '#8a4f6a', skirtLen: 0.3, skirtTrim: '#f6efe0' }, legs: { pants: '#4a3540', boots: '#5a3f33' }, mouth: 'grin' }),
-  rio: () => ({ body: BODY.hero, hair: { style: 'swept', color: '#d2453f' }, eyes: '#c2832a', eyeStyle: 'stern', mouth: 'grin', outfit: { type: 'leather', main: '#4a5a3a', trim: '#d6b25a', scarf: '#e8e2d0', pauldron: '#9aa6b5', strap: '#3a2a20' }, legs: { pants: '#2f2a30', boots: '#4a3428' }, weapon: { type: 'spear', len: 0.9, rest: -1.62, metal: '#d8e2ee', tassel: '#d2453f' }, cape: { color: '#c4473f', len: 0.55, w: 0.12 } }),
+  elna: () => ({ body: BODY.female, female: true, hair: { style: 'long', color: '#c97a3a' }, braid: true, eyes: '#3d9a6a', headwear: 'scarf', headwearColor: '#e7c45a', outfit: { type: 'apron', main: '#8a4f6a', sub: '#f6efe0', skirt: '#8a4f6a', skirtLen: 0.3, skirtTrim: '#f6efe0' }, legs: { pants: '#4a3a50', boots: '#7a5242', cuff: '#f3e8d4' }, mouth: 'grin' }),
+  rio: () => ({ body: BODY.hero, hair: { style: 'swept', color: '#d2453f' }, eyes: '#c2832a', eyeStyle: 'stern', mouth: 'grin', outfit: { type: 'leather', main: '#4a5a3a', trim: '#d6b25a', scarf: '#e8e2d0', pauldron: '#9aa6b5', strap: '#4a3438', glove: '#5e4440' }, legs: { pants: '#e2d9c6', boots: '#5e4440', cuff: '#c9b28a', stripe: '#4a5a3a' }, weapon: { type: 'spear', len: 0.9, rest: -1.62, metal: '#d8e2ee', tassel: '#d2453f' }, cape: { color: '#c4473f', len: 0.55, w: 0.12 } }),
   ordo: () => ({ body: BODY.robe, headType: 'hood', hoodColor: '#e9edf5', mask: '#f8f6f0', maskLine: '#d9b24c', outfit: { type: 'robe', main: '#eef0f6', sub: '#1f2440', trim: '#d9b24c', skirtLen: 0.78 }, legs: { pants: '#eef0f6', boots: '#eef0f6' }, cape: { color: '#2a3060', lining: '#d9b24c', len: 1.2, w: 0.2 } }),
   guard: () => ({ body: BODY.hero, helmet: 'great', helmetColor: '#a7b2c0', outfit: { type: 'armor', main: '#9aa6b5', trim: '#d6b25a', tabard: '#2f4a8a', handColor: '#8a95a5', bracer: '#6a7585' }, legs: { pants: '#3a3a48', boots: '#4a4a55', greave: '#a7b2c0' }, weapon: { type: 'spear', len: 0.95, rest: -1.62 }, cape: { color: '#2f4a8a', len: 0.65, w: 0.13 } }),
   // ---------------- humanoid enemies
@@ -186,12 +197,15 @@ export function townsfolkType(seed, civ) {
   const sp = {
     body: BODY[fem ? 'female' : 'hero'], female: fem, hair: { style: styles[r(3)], color: HAIR_COLORS[r(6)].c }, eyes: EYE_COLORS[r(EYE_COLORS.length)],
     outfit: r(3) === 0 ? { type: 'leather', main: coats[r(7)], trim: '#d6b25a', scarf: r(2) ? '#e8e2d0' : undefined } : { type: 'coat', main: coats[r(7)], sub: '#efe9dc', trim: '#d6b25a', coatTail: r(2) === 1, tailLen: 0.38 },
-    legs: { pants: ['#3b3346', '#4a3a2a', '#2a3a4a'][r(3)], boots: ['#5a3f33', '#3a2a22'][r(2)] },
+    legs: { pants: ['#453d58', '#e0d8c8', '#3d4a68'][r(3)], boots: ['#6a4a40', '#4a4258'][r(2)] },
     weapon: wt === 'staff' ? { type: 'staff', len: 0.9, gem: '#7fd6ff' } : { type: wt }, sheath: true,
     shield: r(3) === 0 && ['sword', 'mace', 'dagger'].includes(wt) ? { type: r(2) ? 'round' : 'kite', color: coats[r(7)], metal: '#a9b0bb' } : undefined,
     mouth: r(3) === 0 ? 'grin' : undefined,
   };
-  if (fem && sp.outfit.type === 'coat' && r(2)) { sp.outfit.skirt = shadeOf(sp.outfit.main, 0.1); sp.outfit.skirtLen = 0.22; }
+  if (sp.outfit.type === 'coat') { // (v0.9.2: turned-back cuffs and pale borders like the player's; a pleated skirt, dark or pale)
+    const o = sp.outfit, bor = coatBorder(o.main); Object.assign(o, { cuff: bor, border: bor, belt: '#5b4650', pouch: '#5b4650', glove: '#54404a', gem: ['#6fcbe6', '#f0bc58', '#e06a72'][r(3)] }); sp.legs.cuff = bor;
+    if (fem && r(2)) { Object.assign(o, { skirt: r(2) ? '#ece6da' : mixHex(shadeOf(o.main, 0.3), '#4a4766', 0.5), skirtLen: 0.27, skirtTrim: o.main }); sp.legs.pants = '#403a56'; } else sp.legs.stripe = o.main;
+  }
   if (civ && CIV[civ]) { delete sp.weapon; delete sp.shield; delete sp.sheath; Object.assign(sp, CIV[civ]); if (fem && civ !== 'driver') { sp.outfit = { ...sp.outfit, skirt: sp.outfit.main, skirtLen: 0.28 }; } }
   const t = new PuppetType(bipedDef(k, sp));
   cache.set(k, t);

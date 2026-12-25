@@ -68,17 +68,17 @@ export function faceTexture(o = {}) {
       g.globalAlpha = 0.42; g.fillStyle = '#ff7a9a'; for (const s of [-1, 1]) { g.beginPath(); g.ellipse(W / 2 + s * W * 0.26, H * 0.58, W * 0.052, H * 0.026, 0, 0, 7); g.fill(); } g.globalAlpha = 1; g.restore(); continue;
     }
     if (o.fringe) fringeShadow(g, W, H, o.fringe, skin);
-    const ex = W * (fem ? 0.232 : 0.228), ey = H * (fem ? 0.38 : 0.374), hw = W * (fem ? 0.134 : 0.124), hh = H * (fem ? 0.102 : 0.086) * (stern ? 0.84 : 1), ink = mixHex(INK, o.brow || INK, 0.22);
-    for (const s of [-1, 1]) { const x = W / 2 + s * W * 0.27, y = H * 0.525; g.save(); g.translate(x, y); g.scale(1, 0.5); const r = g.createRadialGradient(0, 0, 0, 0, 0, W * 0.12); r.addColorStop(0, `rgba(255,120,120,${fem ? 0.3 : 0.13})`); r.addColorStop(0.5, `rgba(255,128,124,${fem ? 0.16 : 0.07})`); r.addColorStop(1, 'rgba(255,130,120,0)'); g.fillStyle = r; g.beginPath(); g.arc(0, 0, W * 0.12, 0, 7); g.fill(); g.restore(); } // blush
-    for (const side of [-1, 1]) { const x = W / 2 + side * ex; if (f === 1 || style === 'closed') closedEye(g, x, ey, hw, hh, { fem, side, skin, ink }); else eye(g, x, ey, hw, hh, iris, { side, skin, fem, stern, ink, lash: fem ? 1.3 : 1.2 }); }
+    const ex = W * (fem ? 0.228 : 0.226), ey = H * (fem ? 0.408 : 0.4), hw = W * (fem ? 0.15 : 0.138), hh = H * (fem ? 0.113 : 0.097) * (stern ? 0.84 : 1), ink = mixHex(INK, o.brow || INK, 0.22);
+    for (const s of [-1, 1]) { const x = W / 2 + s * W * 0.27, y = H * 0.558; g.save(); g.translate(x, y); g.scale(1, 0.5); const r = g.createRadialGradient(0, 0, 0, 0, 0, W * 0.12); r.addColorStop(0, `rgba(255,120,120,${fem ? 0.3 : 0.13})`); r.addColorStop(0.5, `rgba(255,128,124,${fem ? 0.16 : 0.07})`); r.addColorStop(1, 'rgba(255,130,120,0)'); g.fillStyle = r; g.beginPath(); g.arc(0, 0, W * 0.12, 0, 7); g.fill(); g.restore(); } // blush
+    for (const side of [-1, 1]) { const x = W / 2 + side * ex; if (f === 1 || style === 'closed') closedEye(g, x, ey, hw, hh, { fem, side, skin, ink }); else eye(g, x, ey, hw, hh, iris, { side, skin, fem, stern, ink, lash: fem ? 1.6 : 1.35 }); }
     // brows: a calm, slender arch, a little fuller towards the nose
-    g.fillStyle = o.brow || '#3a3040'; const by = ey - H * (stern ? 0.142 : fem ? 0.186 : 0.158), bw = H * (fem ? 0.0075 : 0.011);
+    g.fillStyle = o.brow || '#3a3040'; const by = ey - H * (stern ? 0.15 : fem ? 0.198 : 0.168), bw = H * (fem ? 0.0075 : 0.011);
     for (const s of [-1, 1]) { const x0 = W / 2 + s * (ex - hw * 0.84), x1 = W / 2 + s * (ex + hw * 1.0), y0 = by + H * (stern ? 0.032 : fem ? 0.008 : 0.016), y1 = by + H * (stern ? 0.002 : fem ? 0.016 : 0.008), m = W / 2 + s * (ex + hw * 0.2), my = by - H * (fem ? 0.017 : 0.012); g.beginPath(); g.moveTo(x0, y0 - bw * 0.8); g.quadraticCurveTo(m, my - bw, x1, y1); g.quadraticCurveTo(m, my + bw * 0.9, x0 + s * W * 0.004, y0 + bw); g.closePath(); g.fill(); }
     // nose: a touch of shade beside its tip, a touch of light on it
-    g.fillStyle = mixHex(skin, '#cf7468', 0.5); g.beginPath(); g.moveTo(W * 0.491, H * 0.553); g.quadraticCurveTo(W * 0.5, H * 0.562, W * 0.512, H * 0.552); g.quadraticCurveTo(W * 0.502, H * 0.571, W * 0.491, H * 0.553); g.fill();
-    g.fillStyle = 'rgba(255,255,255,0.5)'; g.beginPath(); g.ellipse(W * 0.497, H * 0.537, W * 0.006, H * 0.0075, 0, 0, 7); g.fill();
+    g.fillStyle = mixHex(skin, '#cf7468', 0.5); g.beginPath(); g.moveTo(W * 0.491, H * 0.571); g.quadraticCurveTo(W * 0.5, H * 0.58, W * 0.512, H * 0.57); g.quadraticCurveTo(W * 0.502, H * 0.589, W * 0.491, H * 0.571); g.fill();
+    g.fillStyle = 'rgba(255,255,255,0.5)'; g.beginPath(); g.ellipse(W * 0.497, H * 0.555, W * 0.006, H * 0.0075, 0, 0, 7); g.fill();
     // mouth
-    const my = H * 0.672, lip = mixHex(skin, '#8a3440', 0.74); g.lineCap = 'round'; const L = (y0, y1, x, w) => { g.lineWidth = w; g.beginPath(); g.moveTo(W * (0.5 - x), my + H * y0); g.quadraticCurveTo(W / 2, my + H * y1, W * (0.5 + x), my + H * y0); g.stroke(); };
+    const my = H * 0.676, lip = mixHex(skin, '#8a3440', 0.74); g.lineCap = 'round'; const L = (y0, y1, x, w) => { g.lineWidth = w; g.beginPath(); g.moveTo(W * (0.5 - x), my + H * y0); g.quadraticCurveTo(W / 2, my + H * y1, W * (0.5 + x), my + H * y0); g.stroke(); };
     if (o.mouth === 'grin') { g.fillStyle = '#8a2f3c'; g.beginPath(); g.moveTo(W * 0.418, my - H * 0.012); g.quadraticCurveTo(W / 2, my + H * 0.016, W * 0.582, my - H * 0.012); g.quadraticCurveTo(W * 0.556, my + H * 0.05, W / 2, my + H * 0.053); g.quadraticCurveTo(W * 0.444, my + H * 0.05, W * 0.418, my - H * 0.012); g.fill(); g.fillStyle = '#fffaf5'; g.beginPath(); g.moveTo(W * 0.434, my - H * 0.004); g.quadraticCurveTo(W / 2, my + H * 0.02, W * 0.566, my - H * 0.004); g.lineTo(W * 0.554, my + H * 0.013); g.quadraticCurveTo(W / 2, my + H * 0.031, W * 0.446, my + H * 0.013); g.fill(); g.fillStyle = '#e8808a'; g.beginPath(); g.ellipse(W / 2, my + H * 0.043, W * 0.034, H * 0.0085, 0, 0, 7); g.fill(); g.strokeStyle = INK; L(-0.014, 0.017, 0.088, H * 0.0075); }
     else if (o.mouth === 'frown') { g.strokeStyle = lip; L(0.008, -0.009, 0.06, H * 0.0085); }
     else { g.strokeStyle = lip; L(-0.004, 0.0085, fem ? 0.037 : 0.045, H * 0.0072); g.fillStyle = lip; for (const s of [-1, 1]) { g.beginPath(); g.ellipse(W * (0.5 + s * (fem ? 0.037 : 0.045)), my - H * 0.004, W * 0.005, H * 0.005, 0, 0, 7); g.fill(); } if (fem) { g.globalAlpha = 0.34; g.fillStyle = '#e8606e'; g.beginPath(); g.ellipse(W / 2, my + H * 0.0125, W * 0.024, H * 0.0075, 0, 0, 7); g.fill(); g.globalAlpha = 1; } }
@@ -92,7 +92,7 @@ export function faceTexture(o = {}) {
 }
 // The human head from a sphere: every ring of the sphere (height v = -1 chin .. 1 crown) gets its own half width, front, back and
 // widest point, all in head radii. The face shell is bent the same way. o.jaw: width of the jaw (1 = slim, more = square)
-const KX = [[-1, 0.84], [-0.97, 0.8], [-0.9, 0.8], [-0.8, 0.826], [-0.65, 0.88], [-0.45, 0.92], [-0.2, 0.926], [0, 0.925], [0.3, 0.95], [0.6, 0.975], [1, 0.98]];
+const KX = [[-1, 0.7], [-0.97, 0.66], [-0.9, 0.715], [-0.8, 0.785], [-0.65, 0.86], [-0.45, 0.91], [-0.2, 0.925], [0, 0.93], [0.3, 0.95], [0.6, 0.975], [1, 0.98]];
 const FR = [[-1, 0.6], [-0.97, 0.745], [-0.9, 0.83], [-0.8, 0.868], [-0.65, 0.895], [-0.45, 0.92], [-0.2, 0.94], [0, 0.955]], BK = [[-1, 0.6], [-0.97, 0.38], [-0.9, 0.2], [-0.8, -0.04], [-0.65, -0.42], [-0.45, -0.78], [-0.2, -0.97], [0, -1.02]], MD = [[-1, 0.6], [-0.97, 0.56], [-0.9, 0.48], [-0.8, 0.34], [-0.65, 0.15], [-0.45, 0.04], [-0.2, 0], [0, 0]];
 // the light on a face falls on a much simpler shape than the face itself, so the shade stays one clean form (used for the head and the drawn face)
 export const faceLight = (hr) => (x, y, z) => { const v = y / hr, low = smoothstep(-0.84, -1.06, v); return [x * 1.05, y * 0.22 - low * hr * 1.6, z + (z > 0 ? 0.32 * hr : 0)]; };
@@ -107,7 +107,7 @@ export function headWarp(hr, o = {}) {
       z += -0.022 * G(-0.14, 0.12, 0.13) + 0.07 * G(-0.405, 0.075, 0.062) + 0.022 * G(-0.3, 0.12, 0.06) + 0.018 * G(-0.6, 0.05, 0.12) - 0.012 * G(-0.7, 0.05, 0.14) + 0.03 * G(-0.92, 0.09, 0.17);
       z = z0 + (z - z0) * smoothstep(0, 0.4, c); // (fades out towards the side of the head, so front and back meet without a step)
     }
-    return [x * k * hr, v * k * hr, z * k * hr];
+    return [x * k * hr, (v < -0.3 ? -0.3 + (v + 0.3) * 0.9 : v) * k * hr, z * k * hr]; // (a short chin: big eyes need little face below them)
   };
 }
 // curved shell matching the head sphere (front region); radius r, centred at the head centre
@@ -121,7 +121,7 @@ export function makeFaceMesh(tex, r, center, opts) {
   const t = tex.clone(); t.needsUpdate = true; t.repeat.set(1, 0.5); t.offset.set(0, 0.5);
   const g = faceShell(r, opts); if (opts.light) { const p = g.attributes.position, n = g.attributes.normal, v = new THREE.Vector3(); for (let i = 0; i < p.count; i++) { v.set(...opts.light(p.getX(i), p.getY(i), p.getZ(i))).normalize(); n.setXYZ(i, v.x, v.y, v.z); } }
   const mat = new THREE.MeshToonMaterial({ map: t, gradientMap: gradientMap(), transparent: true, alphaTest: opts.light ? 0.02 : 0.08, depthWrite: false }), m = new THREE.Mesh(g, mat);
-  if (opts.light) { mat.onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('void main() {', 'void main() { agBand = vec2(-0.03, 0.1); agShade = vec3(0.94, 0.85, 0.88); agTurn = vec3(1.0);'); }; mat.customProgramCacheKey = () => 'ag-face1'; } // eyes stay clear in the shade
+  if (opts.light) { mat.color.setRGB(1.1, 1.15, 1.32); mat.onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('void main() {', 'void main() { agBand = vec2(-0.03, 0.1); agShade = vec3(0.94, 0.85, 0.88); agTurn = vec3(1.0);'); }; mat.customProgramCacheKey = () => 'ag-face1'; } // eyes stay clear in the shade
   m.position.set(...center); m.userData.face = t; m.userData.ownMap = true; m.renderOrder = 1; m.castShadow = false;
   return m;
 }

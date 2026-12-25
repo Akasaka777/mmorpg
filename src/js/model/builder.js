@@ -40,7 +40,7 @@ export class ModelBuilder {
       p.c = [(x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2]; p.h = [Math.max(1e-6, (x1 - x0) / 2), Math.max(1e-6, (y1 - y0) / 2), Math.max(1e-6, (z1 - z0) / 2)]; p.r = Math.cbrt(Math.max(1e-9, p.h[0] * p.h[1] * p.h[2])); if (p.r > 0.02) occ.push(p);
     }
     for (const p of this.parts) {
-      if (!p.c || p.noAo) continue;
+      if (!p.c || p.noAo) continue; const own = p.g.K; // (shade a shape brings along itself, see clump)
       // only the parts whose reach (1.7 times their ellipsoid) touches this one
       const list = occ.filter((q) => q !== p && q.r > p.r * 0.35 && near(q.bone, p.bone) && [0, 1, 2].every((k) => Math.abs(q.c[k] - p.c[k]) < q.h[k] * 1.7 + p.h[k])); if (!list.length) continue;
       const { P, N } = p.g, n = P.length / 3, K = p.g.K = new Float32Array(n), L = new Float32Array(list.length * 6); list.forEach((q, a) => L.set([q.c[0], q.c[1], q.c[2], 1 / q.h[0], 1 / q.h[1], 1 / q.h[2]], a * 6));
@@ -51,7 +51,7 @@ export class ModelBuilder {
           const f = (N[i] * dx + N[i + 1] * dy + N[i + 2] * dz) / (Math.sqrt(dx * dx + dy * dy + dz * dz) + 1e-6); if (f < -0.15) continue;
           const w = Math.min(1, (1.7 - Math.max(1, Math.sqrt(e2))) / 0.7) * Math.min(1, (f + 0.15) * 1.3); if (w > k) k = w;
         }
-        K[v] = k;
+        K[v] = own ? Math.max(k, own[v]) : k;
       }
     }
   }
@@ -135,7 +135,7 @@ const BODY_SURFACE = /* glsl */`
         if (m == 4) { float a = agN(p * vec3(14.0, 5.0, 14.0)); return 1.0 - 0.05 * smoothstep(0.54, 0.7, a); } // metal: nearly clean, the reflections do the work
         if (m == 5) { // hair: broad locks
           float a = agN(vec3(p.x * 46.0, p.y * 4.0, p.z * 46.0)), c = agN(vec3(p.x * 120.0, p.y * 5.0, p.z * 120.0));
-          return 1.0 - 0.13 * smoothstep(0.52, 0.64, a) + 0.08 * smoothstep(0.34, 0.22, a) - 0.05 * agSee(0.012, w) * smoothstep(0.58, 0.7, c);
+          return 1.0 - 0.08 * smoothstep(0.5, 0.66, a) + 0.05 * smoothstep(0.36, 0.22, a) - 0.05 * agSee(0.012, w) * smoothstep(0.58, 0.7, c);
         }
         if (m == 6) { // fur: large tufts lying back along the body
           vec3 q = vec3(p.x * 22.0, p.y * 14.0 + p.z * 7.0, p.z * 9.0); float a = agN(q); return 1.0 - 0.08 * smoothstep(0.52, 0.62, a) + 0.06 * smoothstep(0.36, 0.26, a);
@@ -173,6 +173,7 @@ function makeBodyMaterial() {
         if (agM == 1) { agBand = vec2(-0.07, 0.15); agShade = vec3(1.0, 0.82, 0.81); agTurn = vec3(1.03, 0.94, 0.92); } else if (agM == 5) agShade = vec3(0.62, 0.58, 0.78); else if (agM == 11 || agM == 14) { agBand = vec2(-0.3, 0.5); agShade = vec3(0.5, 0.56, 0.72); }`)
       .replace('#include <color_fragment>', `#include <color_fragment>
         if (agM == 2 || agM == 3 || agM == 5) diffuseColor.rgb = pow(diffuseColor.rgb, vec3(0.88)); // (no cloth, leather or hair is black)
+        if (agM == 1) diffuseColor.rgb *= vec3(1.1, 1.15, 1.32); // (the warm sun must not turn skin tan)
         if (uDetail > 0.0 && agM > 0) { float k = agSurface(agM, vLocal, normalize(vRestN), agW); diffuseColor.rgb *= k > 1.0 ? vec3(k, k, 1.0 + (k - 1.0) * 0.6) : vec3(k * 0.97 + 0.03 * k * k, k * k * 0.35 + k * 0.65, k * 0.8 + 0.2); }`)
       .replace('#include <opaque_fragment>', `
         vec3 agVn = normalize(normal), agV = normalize(vViewPosition);
@@ -187,7 +188,7 @@ function makeBodyMaterial() {
             outgoingLight *= 0.8 + 0.2 * smoothstep(-0.2, -0.08, up) + 0.16 * smoothstep(0.3, 0.36, up) - 0.14 * (smoothstep(0.02, 0.05, up) - smoothstep(0.13, 0.17, up));
             outgoingLight += (vec3(0.16) + diffuseColor.rgb * 0.34) * (smoothstep(0.935, 0.95, agSp) + 0.4 * (smoothstep(0.85, 0.865, agSp) - smoothstep(0.89, 0.905, agSp)));
           } else if (agM == 5) { // hair: the ring of light
-            float st = agN(vec3(vLocal.x * 44.0, 1.0, vLocal.z * 44.0)), y = agVn.y - 0.52 - (st - 0.5) * 0.15; float ring = (1.0 - smoothstep(0.02, 0.085, abs(y))) + 0.3 * (1.0 - smoothstep(0.008, 0.04, abs(y + 0.13)));
+            float st = agN(vec3(vLocal.x * 62.0, 1.0, vLocal.z * 62.0)), y = agVn.y - 0.56 - (st - 0.5) * 0.2; float ring = smoothstep(-0.075, -0.045, y) * (1.0 - smoothstep(0.03, 0.12, y)) + 0.3 * (1.0 - smoothstep(0.006, 0.03, abs(y + 0.13)));
             outgoingLight += (diffuseColor.rgb * 0.46 + vec3(0.045, 0.04, 0.055)) * ring;
           } else if (agM == 3 || agM == 10) outgoingLight += (diffuseColor.rgb * 0.22 + vec3(0.03)) * smoothstep(0.9, 0.93, agSp); // worn leather, horn
           else if (agM == 7) outgoingLight += (diffuseColor.rgb * 0.2 + vec3(0.04)) * smoothstep(0.86, 0.9, agSp); // scales
@@ -204,12 +205,13 @@ function makeBodyMaterial() {
         gl_FragColor.rgb = mix(gl_FragColor.rgb, vColor.rgb * 1.15, vGlow);
         // stepped rim light: a thin bright band along the silhouette, the way cel-shaded art separates a figure from the scene
         float agRim = 1.0 - clamp(dot(agVn, agV), 0.0, 1.0);
-        gl_FragColor.rgb += smoothstep(0.68, 0.76, agRim) * (diffuseColor.rgb * 0.42 + vec3(0.035, 0.034, 0.04)) * (1.0 - vGlow);
+        float agRk = 0.45 + 0.55 * smoothstep(-0.35, 0.55, agVn.y + 0.35 * abs(agVn.x)); // (it comes from the sky: strongest on shoulders and hair, faint low down)
+        gl_FragColor.rgb += smoothstep(0.66, 0.78, agRim) * agRk * (diffuseColor.rgb * 0.46 + vec3(0.05, 0.05, 0.06)) * (1.0 - vGlow);
         gl_FragColor.rgb *= uTint;
         gl_FragColor.rgb = mix(gl_FragColor.rgb, uFlashColor, uFlash);
         if (uDissolve > 0.0 && dn < uDissolve + 0.06) gl_FragColor.rgb = uEdgeColor;`);
   };
-  m.customProgramCacheKey = () => 'ag-body5';
+  m.customProgramCacheKey = () => 'ag-body6';
   m.userData.u = u;
   return m;
 }

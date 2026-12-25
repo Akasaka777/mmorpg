@@ -180,16 +180,21 @@ export function lock(points, w, centre, o = {}) {
 }
 // a clump of hair (v0.9): a leaf-shaped strand with a rounded back, widest at o.peak, drawn out to a point; o.root = its width where it
 // leaves the head, o.sharp = how late it narrows (1.4 a flame, 5 a blunt end), o.roll = how far it twists on its way (radians),
-// o.thin = a slim strand with fewer edges
+// o.thin = a slim strand with fewer edges, o.round(p) = the way out of the head at a point: the light then falls on the round mass of
+// the hair and not on each strand; what tells the strands apart is the soft shade along their edges (attribute dim); o.tipAt(y) = how far the colour
+// has turned at a height (so that clumps which cross each other have the same colour there)
+const q0 = new THREE.Vector3(), T0 = new THREE.Vector3();
 export function clump(points, w, centre, o = {}) {
   const c = new THREE.CatmullRomCurve3(points.map((p) => (p.isVector3 ? p : new THREE.Vector3(...p))), false, 'centripetal'), n = o.n || 10, th = o.thick ?? 0.42, peak = o.peak ?? 0.38, root = o.root ?? 0.6, sharp = o.sharp || 1.8, roll = o.roll || 0;
-  const ring = o.thin ? [[-1, 0], [-0.45, 0.85], [0.45, 0.85], [1, 0], [0, -0.35]] : [[-1, 0], [-0.74, 0.55], [-0.36, 0.92], [0, 1.0], [0.36, 0.92], [0.74, 0.55], [1, 0], [0.42, -0.3], [-0.42, -0.3]], m = ring.length, pos = [], idx = [], tip = [], N = new THREE.Vector3(), S = new THREE.Vector3(), q = new THREE.Quaternion();
+  const ring = o.thin ? [[-1, 0], [-0.45, 0.85], [0.45, 0.85], [1, 0], [0, -0.35]] : [[-1, 0], [-0.74, 0.55], [-0.36, 0.92], [0, 1.0], [0.36, 0.92], [0.74, 0.55], [1, 0], [0.42, -0.3], [-0.42, -0.3]], m = ring.length, pos = [], idx = [], tip = [], dim = [], N = new THREE.Vector3(), S = new THREE.Vector3(), q = new THREE.Quaternion();
   for (let i = 0; i <= n; i++) {
     const t = i / n, tq = Math.max(0, (t - 0.45) / 0.55), p = c.getPointAt(t), T = c.getTangentAt(t); N.copy(p).sub(centre(p)); N.addScaledVector(T, -N.dot(T)).normalize(); if (roll) N.applyQuaternion(q.setFromAxisAngle(T, roll * t)); S.crossVectors(T, N).normalize();
     const u = Math.min(1, t / peak), v = Math.max(0, (t - peak) / (1 - peak)), k = w * (t < peak ? root + (1 - root) * u * u * (3 - 2 * u) : Math.pow(Math.max(0, 1 - Math.pow(v, sharp)), 0.9)) + 0.0005;
-    for (const [a, b] of ring) { tip.push(tq * tq * (3 - 2 * tq)); pos.push(p.x + S.x * a * k + N.x * b * k * th, p.y + S.y * a * k + N.y * b * k * th, p.z + S.z * a * k + N.z * b * k * th); }
+    for (const [a, b] of ring) { tip.push(o.tipAt ? o.tipAt(p.y) : tq * tq * (3 - 2 * tq)); dim.push(b < 0 ? 0.62 : (o.thin ? 0.3 : 0.5) * Math.pow(Math.abs(a), 2.4) * (1 - 0.6 * tq)); pos.push(p.x + S.x * a * k + N.x * b * k * th, p.y + S.y * a * k + N.y * b * k * th, p.z + S.z * a * k + N.z * b * k * th); }
   }
   for (let i = 0; i < n; i++) for (let j = 0; j < m; j++) { const a = i * m + j, b = i * m + ((j + 1) % m), d = a + m, e = b + m; idx.push(a, b, d, b, e, d); }
   for (let j = 1; j < m - 1; j++) idx.push(0, j + 1, j);
-  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('tip', new THREE.Float32BufferAttribute(tip, 1)); g.setIndex(idx); g.computeVertexNormals(); return g;
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('tip', new THREE.Float32BufferAttribute(tip, 1)); g.setAttribute('dim', new THREE.Float32BufferAttribute(dim, 1)); g.setIndex(idx); g.computeVertexNormals();
+  if (o.round) { const A = g.attributes.normal; for (let i = 0; i < A.count; i++) { const d = i * 3; o.round(q0.set(pos[d], pos[d + 1], pos[d + 2]), N); T0.fromBufferAttribute(A, i); const f = T0.dot(N), k = f < -0.1 ? 0 : Math.min(1, (f + 0.1) / 0.4) * 0.74; T0.lerp(N, k).normalize(); A.setXYZ(i, T0.x, T0.y, T0.z); } }
+  return g;
 }

@@ -25,7 +25,7 @@ export function fromGeometry(geo, x, y, z, flat) {
   const pa = geo.attributes.position, src = pa.array, n = pa.count; let P = new Float32Array(n * 3); for (let i = 0; i < n * 3; i += 3) { P[i] = src[i] + x; P[i + 1] = src[i + 1] + y; P[i + 2] = src[i + 2] + z; }
   let I = geo.index ? Uint32Array.from(geo.index.array) : null, N = geo.attributes.normal ? geo.attributes.normal.array : null;
   if (flat && I) { const Q = new Float32Array(I.length * 3); for (let i = 0; i < I.length; i++) { const v = I[i] * 3; Q[i * 3] = P[v]; Q[i * 3 + 1] = P[v + 1]; Q[i * 3 + 2] = P[v + 2]; } P = Q; I = null; }
-  if (I) return { P, N: N ? Float32Array.from(N) : faceNormals(P, I), I, T: geo.attributes.tip ? geo.attributes.tip.array : undefined };
+  if (I) return { P, N: N ? Float32Array.from(N) : faceNormals(P, I), I, T: geo.attributes.tip ? geo.attributes.tip.array : undefined, K: geo.attributes.dim ? geo.attributes.dim.array : undefined };
   const m = P.length / 3, own = new Uint32Array(m); for (let i = 0; i < m; i++) own[i] = i; if (flat || !N) N = faceNormals(P, own);
   const Q = new Int32Array(m * 6); for (let i = 0; i < m; i++) for (let k = 0; k < 3; k++) { Q[i * 6 + k] = Math.round(P[i * 3 + k] * 1e5); Q[i * 6 + 3 + k] = Math.round(N[i * 3 + k] * 500); }
   const d = distinct(Q, 6, m); return { P: pick(P, d.first, d.n), N: pick(N, d.first, d.n), I: Uint32Array.from(d.id) };
