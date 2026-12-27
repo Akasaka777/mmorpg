@@ -1,6 +1,6 @@
 // Player progression: save-data shape, level curve, derived stats from level + allocated points + skills + gear + buffs.
 import { SKILL_BY_ID, reqMet, rankOf, baseSkills, OLD_SKILL_COST, COMMON_COST, uniqueOn, UNIQUES } from '../data/skills.js';
-import { gearMain, starterGear, WEAPON_TYPES, DUAL_TYPE, HOLY_TYPE, OFF_ATK, SLOTS, gearWeight, upOf, initGearV4, initGearV5, UP_PT, ARM_CAP, ivWeight, ivWeightOld, armorKind } from '../data/items.js';
+import { gearMain, starterGear, WEAPON_TYPES, DUAL_TYPE, HOLY_TYPE, OFF_ATK, SLOTS, gearWeight, upOf, initGearV4, initGearV5, UP_PT, ARM_CAP, ivWeight, ivWeightOld, armorKind, convertSlot, starterTrousers } from '../data/items.js';
 import { MAX_LEVEL, expToNext } from '../data/levels.js';
 export { MAX_LEVEL, expToNext };
 
@@ -28,9 +28,9 @@ export const PER_POINT = { strAtk: 2, strStr: 2, agiMove: 10, vitHp: 15, vitDef:
 export function newSave(name, app) {
   const gear = starterGear(app.weapon || 'sword');
   return {
-    v: 9, name: name || 'カイ', app, level: 1, exp: 0, cr: 120,
+    v: 10, name: name || 'カイ', app, level: 1, exp: 0, cr: 120,
     statPoints: 0, stats: { str: 0, agi: 0, dex: 0, vit: 0, luk: 0 }, skillPoints: 1, skills: baseSkills(), skillSet: [null, null, null, null],
-    inv: { potion_s: 5, feather: 1 }, belt: ['potion_s'], beltI: 0, gear, equipped: { weapon: gear[0].uid, weapon2: null, body: gear[1].uid, legs: gear[2].uid, shield: null, head: null, arms: null, hands: null }, uniques: {},
+    inv: { potion_s: 5, feather: 1 }, belt: ['potion_s'], beltI: 0, gear, equipped: { weapon: gear[0].uid, weapon2: null, body: gear[1].uid, lower: gear[2].uid, feet: gear[3].uid, shield: null, head: null, hands: null }, uniques: {},
     floor: 1, unlocked: 1, cleared: [], quests: {}, flags: {}, kills: {}, playTime: 0, chests: {}, beacons: {}, explored: {}, towers: {}, party: [], duelWins: 0, messages: [], kingdom: { renown: 0, codex: {} },
     settings: null, created: Date.now(),
   };
@@ -46,6 +46,12 @@ export function migrateSave(s) {
     const spent = Object.entries(s.skills || {}).reduce((a, [id, r]) => a + r, 0);
     s.skillPoints = (s.skillPoints || 0) + spent + 1; s.skills = { core: 1 }; s.skillSet = [null, null, null, null];
     s.app = { ...s.app, weapon: 'sword' }; s.v = 2;
+  }
+  // v9 -> v10 (v0.10): the armour slots are now hat, upper body, lower body, hands and feet (done first: the steps below use the new
+  // slots; the rest of it is at the end)
+  if ((s.v || 1) < 10) {
+    for (const g of s.gear || []) convertSlot(g);
+    const eq = s.equipped = s.equipped || {}; if (eq.lower === undefined) { eq.lower = eq.arms || null; eq.feet = eq.legs || null; delete eq.arms; delete eq.legs; }
   }
   // v2 -> v3 (v2.2): the skill tree was split into a common tree and one tree per weapon type -> refund every point once
   if ((s.v || 1) < 3) {
@@ -93,6 +99,12 @@ export function migrateSave(s) {
   if (s.v === 8) {
     const n = (s.stats && s.stats.str) || 0; if (n > 0) { s.stats.str = 0; s.statPoints = (s.statPoints || 0) + n; s.flags.strRefund = n; }
     s.v = 9;
+  }
+  // v9 -> v10: whoever wears clothes but has nothing on the lower body gets plain trousers (the first boots become as much lighter)
+  if (s.v === 9) {
+    const eq = s.equipped = s.equipped || {}; for (const g of s.gear || []) if (g.name === '革のブーツ' && g.weight === 10) g.weight = 5;
+    if (!eq.lower && (eq.body || eq.feet)) { const t = starterTrousers(); (s.gear = s.gear || []).push(t); eq.lower = t.uid; }
+    s.v = 10;
   }
   s.skills = s.skills || {}; for (const id of Object.keys(s.skills)) if (!SKILL_BY_ID[id]) delete s.skills[id];
   s.skillSet = (s.skillSet || []).map((id) => (id && SKILL_BY_ID[id] ? id : null)); while (s.skillSet.length < 4) s.skillSet.push(null);

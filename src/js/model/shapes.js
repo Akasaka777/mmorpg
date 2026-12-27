@@ -31,11 +31,6 @@ export function slab(pts, depth = 0.02, bevel = 0.004) {
   const g = new THREE.ExtrudeGeometry(s, { depth, bevelEnabled: bevel > 0, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 1, curveSegments: 4 });
   g.translate(0, 0, -depth / 2); return g;
 }
-// smooth closed curve -> slab
-export function curveSlab(pts, depth, bevel = 0.004, div = 6) {
-  const curve = new THREE.CatmullRomCurve3(pts.map(([x, y]) => new THREE.Vector3(x, y, 0)), true, 'catmullrom', 0.5);
-  return slab(curve.getPoints(pts.length * div).map((v) => [v.x, v.y]), depth, bevel);
-}
 // deform vertices with a function (x,y,z)->[x,y,z]
 export function warp(g, fn) { const p = g.attributes.position; for (let i = 0; i < p.count; i++) { const r = fn(p.getX(i), p.getY(i), p.getZ(i)); p.setXYZ(i, r[0], r[1], r[2]); } g.computeVertexNormals(); return g; }
 // remove triangles whose centroid matches predicate (for open shells like hair caps)
@@ -65,30 +60,6 @@ export function limbP(len, prof, seg = 14, o = {}) {
   const g = new THREE.LatheGeometry(pts, seg);
   if (o.front || o.back || o.sx) warp(g, (x, y, z) => { const t = Math.min(1, Math.max(0, -y / len)); const k = z > 0 ? (o.front ? curve(o.front, t) : 1) : (o.back ? curve(o.back, t) : 1); return [x * (o.sx || 1), y, z * k]; });
   return g;
-}
-// thick curved panel around the vertical axis (coat tails, skirts): angle a0..a1 (0 = straight back, + towards +X),
-// from y = 0 down to y = -h, radius rf(t) and outward kick kf(t) (t = 0 top .. 1 bottom), depth squashed by o.zs
-export function arcPanel(a0, a1, h, th, rf, o = {}) {
-  const na = o.na || 10, ny = o.ny || 4, zs = o.zs || 1, kf = o.kick || (() => 0);
-  const pos = [], idx = [];
-  const P = (a, t, off) => { const r = rf(t) + off; return [Math.sin(a) * r, -t * h, -Math.cos(a) * r * zs - kf(t)]; };
-  const surf = (nu, nv, f, ref) => {
-    const b = pos.length / 3; for (let j = 0; j <= nv; j++) for (let i = 0; i <= nu; i++) pos.push(...f(i / nu, j / nv));
-    const q = []; for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) { const A = b + j * (nu + 1) + i, B = A + 1, Cc = A + nu + 1, D = Cc + 1; q.push(A, Cc, B, B, Cc, D); }
-    // orient the faces so the first one points along ref
-    const v = (k) => new THREE.Vector3(pos[q[k] * 3], pos[q[k] * 3 + 1], pos[q[k] * 3 + 2]);
-    const n = v(1).sub(v(0)).cross(v(2).sub(v(0)));
-    if (n.dot(ref) < 0) for (let k = 0; k < q.length; k += 3) { const t = q[k + 1]; q[k + 1] = q[k + 2]; q[k + 2] = t; }
-    idx.push(...q);
-  };
-  const A = (u) => a0 + (a1 - a0) * u;
-  surf(na, ny, (u, v) => P(A(u), v, th), new THREE.Vector3(Math.sin(a0), 0, -Math.cos(a0)));
-  surf(na, ny, (u, v) => P(A(u), v, 0), new THREE.Vector3(-Math.sin(a0), 0, Math.cos(a0)));
-  surf(na, 1, (u, v) => P(A(u), 0, v * th), new THREE.Vector3(0, 1, 0));
-  surf(na, 1, (u, v) => P(A(u), 1, v * th), new THREE.Vector3(0, -1, 0));
-  surf(1, ny, (u, v) => P(a0, v, u * th), new THREE.Vector3(-Math.cos(a0), 0, -Math.sin(a0)));
-  surf(1, ny, (u, v) => P(a1, v, u * th), new THREE.Vector3(Math.cos(a1), 0, Math.sin(a1)));
-  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals(); return g;
 }
 
 // ---------------------------------------------------------------- v0.7: finer shapes
@@ -162,8 +133,6 @@ export function panel(at, th, nu = 6, nv = 4) {
   surf(nu, 1, (u, v) => at(u, 1, v * th), D(0.5, 1, 0.5, 0.8)); surf(nu, 1, (u, v) => at(u, 0, v * th), D(0.5, 0, 0.5, 0.2)); surf(1, nv, (u, v) => at(0, v, u * th), D(0, 0.5, 0.2, 0.5)); surf(1, nv, (u, v) => at(1, v, u * th), D(1, 0.5, 0.8, 0.5));
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals(); return g;
 }
-// radius of a lathe profile [[r, y], ...] (y rising) at height y
-export const profR = (P) => (y) => { if (y <= P[0][1]) return P[0][0]; for (let i = 1; i < P.length; i++) if (y <= P[i][1]) { const t = (y - P[i - 1][1]) / (P[i][1] - P[i - 1][1] || 1); return P[i - 1][0] + (P[i][0] - P[i - 1][0]) * t; } return P[P.length - 1][0]; };
 // a lock of hair (or a tuft of fur): a flattened, tapering strand through the points, turned so its flat side faces away from
 // centre(p) ; w = half width at its widest, o.tip = how late it narrows, o.thick = thickness / width
 export function lock(points, w, centre, o = {}) {
@@ -186,15 +155,15 @@ export function lock(points, w, centre, o = {}) {
 const q0 = new THREE.Vector3(), T0 = new THREE.Vector3();
 export function clump(points, w, centre, o = {}) {
   const c = new THREE.CatmullRomCurve3(points.map((p) => (p.isVector3 ? p : new THREE.Vector3(...p))), false, 'centripetal'), n = o.n || 10, th = o.thick ?? 0.42, peak = o.peak ?? 0.38, root = o.root ?? 0.6, sharp = o.sharp || 1.8, roll = o.roll || 0;
-  const ring = o.thin ? [[-1, 0], [-0.45, 0.85], [0.45, 0.85], [1, 0], [0, -0.35]] : [[-1, 0], [-0.74, 0.55], [-0.36, 0.92], [0, 1.0], [0.36, 0.92], [0.74, 0.55], [1, 0], [0.42, -0.3], [-0.42, -0.3]], m = ring.length, pos = [], idx = [], tip = [], dim = [], N = new THREE.Vector3(), S = new THREE.Vector3(), q = new THREE.Quaternion();
+  const ring = o.thin ? [[-1, 0], [-0.45, 0.85], [0.45, 0.85], [1, 0], [0, -0.35]] : [[-1, 0], [-0.74, 0.55], [-0.36, 0.92], [0, 1.0], [0.36, 0.92], [0.74, 0.55], [1, 0], [0.42, -0.3], [-0.42, -0.3]], m = ring.length, pos = [], idx = [], tip = [], dim = [], uv = [], N = new THREE.Vector3(), S = new THREE.Vector3(), q = new THREE.Quaternion();
   for (let i = 0; i <= n; i++) {
     const t = i / n, tq = Math.max(0, (t - 0.45) / 0.55), p = c.getPointAt(t), T = c.getTangentAt(t); N.copy(p).sub(centre(p)); N.addScaledVector(T, -N.dot(T)).normalize(); if (roll) N.applyQuaternion(q.setFromAxisAngle(T, roll * t)); S.crossVectors(T, N).normalize();
     const u = Math.min(1, t / peak), v = Math.max(0, (t - peak) / (1 - peak)), k = w * (t < peak ? root + (1 - root) * u * u * (3 - 2 * u) : Math.pow(Math.max(0, 1 - Math.pow(v, sharp)), 0.9)) + 0.0005;
-    for (const [a, b] of ring) { tip.push(o.tipAt ? o.tipAt(p.y) : tq * tq * (3 - 2 * tq)); dim.push(b < 0 ? 0.62 : (o.thin ? 0.3 : 0.5) * Math.pow(Math.abs(a), 2.4) * (1 - 0.6 * tq)); pos.push(p.x + S.x * a * k + N.x * b * k * th, p.y + S.y * a * k + N.y * b * k * th, p.z + S.z * a * k + N.z * b * k * th); }
+    for (const [a, b] of ring) { uv.push(a, t); tip.push(o.tipAt ? o.tipAt(p.y) : tq * tq * (3 - 2 * tq)); dim.push(b < 0 ? 0.62 : (o.thin ? 0.3 : 0.5) * Math.pow(Math.abs(a), 2.4) * (1 - 0.6 * tq)); pos.push(p.x + S.x * a * k + N.x * b * k * th, p.y + S.y * a * k + N.y * b * k * th, p.z + S.z * a * k + N.z * b * k * th); }
   }
   for (let i = 0; i < n; i++) for (let j = 0; j < m; j++) { const a = i * m + j, b = i * m + ((j + 1) % m), d = a + m, e = b + m; idx.push(a, b, d, b, e, d); }
   for (let j = 1; j < m - 1; j++) idx.push(0, j + 1, j);
-  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('tip', new THREE.Float32BufferAttribute(tip, 1)); g.setAttribute('dim', new THREE.Float32BufferAttribute(dim, 1)); g.setIndex(idx); g.computeVertexNormals();
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('tip', new THREE.Float32BufferAttribute(tip, 1)); g.setAttribute('dim', new THREE.Float32BufferAttribute(dim, 1)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals(); // (uv: across -1..1, along 0..1)
   if (o.round) { const A = g.attributes.normal; for (let i = 0; i < A.count; i++) { const d = i * 3; o.round(q0.set(pos[d], pos[d + 1], pos[d + 2]), N); T0.fromBufferAttribute(A, i); const f = T0.dot(N), k = f < -0.1 ? 0 : Math.min(1, (f + 0.1) / 0.4) * 0.74; T0.lerp(N, k).normalize(); A.setXYZ(i, T0.x, T0.y, T0.z); } }
   return g;
 }

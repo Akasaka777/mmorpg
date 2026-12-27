@@ -1,8 +1,9 @@
 // Character & creature catalogue (all original designs). Builds PuppetTypes lazily and caches them.
 import { BODY } from '../art/biped.js';
 import { buildHumanoid } from '../model/humanoid.js';
+import { buildAvatar } from '../model/avatar/index.js';
 import { buildQuad, buildBlob, buildFlyer, buildDragon } from '../model/creatures3d.js';
-const bipedDef = (name, sp) => buildHumanoid(name, sp);
+const bipedDef = (name, sp) => (sp.parts ? buildAvatar(name, sp) : buildHumanoid(name, sp)); // (people: avatars of nine parts; bone men and golems: the old builder)
 const quadDef = (name, sp) => buildQuad(name, sp);
 const blobDef = (name, sp) => buildBlob(name, sp);
 const flyerDef = (name, sp) => buildFlyer(name, sp);
@@ -36,73 +37,63 @@ export function weaponLook(item) {
   if (holy) Object.assign(base, HOLY_TINT, { tier: 4, holy: true });
   return base;
 }
-const RCOL = ['#9aa3ad', '#8fb59a', '#7fa6d8', '#a98ad8', '#e8c462'];
-const dim = (c) => mixHex(c, '#2a2230', 0.15); // the darker plates (a shade that keeps the metal's own hue)
-// equipment visuals for head / body / arms / hands / legs / shield
-export function equipLook(gear) {
-  const e = {};
-  const col = (it, i) => it.color || RCOL[gradeOf(it)];
-  if (gear.head) e.head = { kind: gear.head.look || ['cap', 'cap', 'circlet', 'helm', 'helm'][gradeOf(gear.head)], color: col(gear.head), trim: gradeOf(gear.head) >= 3 ? '#e8c462' : undefined, gem: RARITY_GLOW[gradeOf(gear.head)] || '#8fd0ff', tier: gradeOf(gear.head) };
-  if (gear.body && armorKind(gear.body) === 'metal') e.body = { plate: col(gear.body), tier: gradeOf(gear.body), gem: RARITY_GLOW[gradeOf(gear.body)] || undefined }; // v0.5.2: plates only on metal armour
-  if (gear.arms) e.arms = { pauldron: col(gear.arms), bracer: dim(col(gear.arms)), tier: gradeOf(gear.arms), gem: RARITY_GLOW[gradeOf(gear.arms)] || undefined };
-  if (gear.hands) e.hands = { color: dim(col(gear.hands)), cuff: col(gear.hands), tier: gradeOf(gear.hands) };
-  if (gear.legs && armorKind(gear.legs) === 'metal') e.legs = { greave: col(gear.legs), tier: gradeOf(gear.legs), gem: RARITY_GLOW[gradeOf(gear.legs)] || undefined };
-  if (gear.shield) e.shield = { type: gear.shield.look || ['round', 'round', 'kite', 'kite', 'tower'][gradeOf(gear.shield)], color: gear.shield.color || ['#6a4a32', '#4a6a4a', '#2f4a8a', '#5a3a7a', '#f0e6d0'][gradeOf(gear.shield)], metal: RCOL[gradeOf(gear.shield)], gem: gradeOf(gear.shield) >= 3 ? RARITY_GLOW[gradeOf(gear.shield)] : undefined, tier: gradeOf(gear.shield) };
-  return e;
-}
-// v0.5.2: the clothes are the armour. Body: cloth = the coat (in the colour picked at creation), leather = a leather
-// jerkin, metal = the coat under a breastplate; legs: cloth = trousers and shoes, leather = trousers and boots, metal =
-// boots with greaves. With nothing in the body / legs slot the character is in plain underwear (undershirt / shorts,
-// bare arms and feet). A gear object without a 'body' / 'legs' key (previews, companions) wears the starting clothes.
-const coatBorder = (c) => (parseInt(c.slice(1, 3), 16) + parseInt(c.slice(3, 5), 16) + parseInt(c.slice(5, 7), 16) > 540 ? '#5b6c98' : '#f0e8d8'); // the broad edge of the coat: ivory, on light coats slate blue
-// v0.9.2: what is worn with each coat: trousers, boots and their cuffs, leather, the shoulder plates, the skirt and a clear accent
+const RCOL = ['#9aa3ad', '#8fb59a', '#7fa6d8', '#a98ad8', '#e8c462'], RTRIM = ['#c9a86a', '#d6b25a', '#dfe6f0', '#e8c462', '#fff0c0'];
+const steelOf = (it) => (it.color ? mixHex('#d3dbe6', it.color, 0.5) : mixHex('#c6cfdb', RCOL[gradeOf(it)], [0.1, 0.3, 0.34, 0.34, 0.42][gradeOf(it)])); // plates: steel, tinted by the grade or the named set
+const pickOf = (it, n) => { let h = 0; for (const c of (it.name || '') + (it.uid || '')) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h % n; }; // (a piece keeps its own look)
+export function shieldLook(sh) { return { type: sh.look || ['round', 'round', 'kite', 'kite', 'tower'][gradeOf(sh)], color: sh.color || ['#6a4a32', '#4a6a4a', '#2f4a8a', '#5a3a7a', '#f0e6d0'][gradeOf(sh)], metal: RCOL[gradeOf(sh)], gem: gradeOf(sh) >= 3 ? RARITY_GLOW[gradeOf(sh)] : undefined, tier: gradeOf(sh) }; }
+// v0.10: what is worn makes the avatar. Hat, upper body, lower body, hands and feet each come in cloth, leather and metal
+// (items.js: armorKind); a slot with nothing in it shows the underwear and the skin. A gear object without the key (previews,
+// companions) wears the starting clothes.
+const coatBorder = (c) => (parseInt(c.slice(1, 3), 16) + parseInt(c.slice(3, 5), 16) + parseInt(c.slice(5, 7), 16) > 540 ? '#4c5c8c' : '#f0e8d8'); // the broad edge of the coat: ivory, on light coats slate blue
+// what is worn with each coat: the shirt under it, trousers, boots and their cuffs, leather, tights and skirt, a clear accent
 const SCHEMES = {
-  '#2f4a8a': { pants: '#dfe0ea', tights: '#3b4066', boots: '#454a72', cuff: '#eef0f6', leather: '#5b4650', plate: '#dfe6f2', skirt: '#e9ecf5', accent: '#6fcbe6' },
-  '#a83a3a': { pants: '#4a4660', tights: '#3e3a52', boots: '#5a3a42', cuff: '#efe4d2', leather: '#54404a', plate: '#e6dccb', skirt: '#4c4766', accent: '#f0bc58' },
-  '#2f7a52': { pants: '#e6dfcc', tights: '#3d4a48', boots: '#6a4f3e', cuff: '#efe6d0', leather: '#5e4838', plate: '#e3dcc4', skirt: '#efe8d4', accent: '#f0c25a' },
-  '#e8ecf2': { pants: '#4a5684', tights: '#3c4570', boots: '#dfe4ee', cuff: '#5b6c98', leather: '#50486a', plate: '#c9d6ea', skirt: '#5468a4', accent: '#6fd2d8' },
-  '#2e2a36': { pants: '#6a6680', tights: '#38343f', boots: '#3a3446', cuff: '#a8404c', leather: '#443a48', plate: '#cfd0dc', skirt: '#a8404c', accent: '#e06a72' },
+  '#2f4a8a': { inner: '#39405f', pants: '#dfe0ea', tights: '#3b4066', boots: '#5a4a5c', leather: '#5b4650', skirt: '#e9ecf5', accent: '#6fcbe6' },
+  '#a83a3a': { inner: '#3e3a52', pants: '#4a4660', tights: '#3e3a52', boots: '#5a3a42', leather: '#54404a', skirt: '#4c4766', accent: '#f0bc58' },
+  '#2f7a52': { inner: '#34403e', pants: '#e6dfcc', tights: '#3d4a48', boots: '#6a4f3e', leather: '#5e4838', skirt: '#efe8d4', accent: '#f0c25a' },
+  '#e8ecf2': { inner: '#39456e', pants: '#4a5684', tights: '#3c4570', boots: '#6a5a68', leather: '#50486a', skirt: '#5468a4', accent: '#6fd2d8' },
+  '#2e2a36': { inner: '#5a2c3a', pants: '#6a6680', tights: '#38343f', boots: '#3a3446', leather: '#443a48', skirt: '#a8404c', accent: '#e06a72' },
 };
-const SKIN_C = '#ffe6d6', UNDER = '#d4dbe4', SHORTS = '#4c5468'; // undershirt (light grey) and shorts (slate)
+const SKIN_C = '#ffe6d6';
 export function playerSpec(app, gear = {}) {
-  const coat = app.coat || COAT_COLORS[0].c;
-  const body = gear.body; const tier = body ? Math.min(4, gradeOf(body)) : -1;
-  const bodyKind = 'body' in gear ? (body ? armorKind(body) : null) : 'cloth', legsKind = 'legs' in gear ? (gear.legs ? armorKind(gear.legs) : null) : 'leather';
-  const S = SCHEMES[coat] || SCHEMES[COAT_COLORS[0].c];
-  let outfit = { type: 'coat', main: coat, sub: '#f1ece2', trim: tier >= 3 ? '#f2cf6a' : '#d6b25a', belt: S.leather, coatTail: true, tailLen: 0.44, glove: shadeOf(S.leather, 0.08), cuff: coatBorder(coat), strap: shadeOf(S.leather, 0.1), pouch: S.leather, guard: S.plate, guardM: 'metal', border: coatBorder(coat), gem: S.accent };
-  const skirted = app.female && bodyKind === 'cloth'; if (skirted) Object.assign(outfit, { skirt: S.skirt, skirtLen: 0.285, skirtTrim: coat });
-  if (bodyKind === 'leather') outfit = { type: 'leather', main: shadeOf(coat, 0.18), trim: tier >= 3 ? '#f2cf6a' : '#c8a050', strap: '#3a2a20', belt: '#4a3222', glove: '#4e3a30', bracer: '#5a3f2e', scarf: lightOf(coat, 0.35) };
-  if (!bodyKind) outfit = { type: 'under', main: UNDER, sleeve: SKIN_C, bareArms: true, belt: false, pouch: false };
-  const legs = legsKind === 'cloth' ? { pants: skirted ? S.tights : mixHex(S.pants, '#7a7090', 0.25), boots: S.leather, shoes: true, stripe: skirted ? undefined : coat } : legsKind ? { pants: skirted ? S.tights : S.pants, boots: S.boots, cuff: S.cuff, stripe: skirted ? undefined : coat } : { pants: SKIN_C, boots: SKIN_C, bare: true, shorts: SHORTS };
-  const twoHanded = ['great', 'spear', 'katana'].includes(gear.weapon && gear.weapon.wtype) || !!gear.weapon2; // (二刀流: no shield)
-  const holy = !!(gear.weapon && gear.weapon.wtype === 'holy'); // 神聖剣: the set's own shield
-  const onBack = String(gear.sheathPos || '').startsWith('back') || ['great', 'spear', 'katana'].includes(gear.weapon && gear.weapon.wtype), halfCape = bodyKind === 'cloth' && !skirted && !onBack && !gear.arms; // (nothing hangs over a blade on the back)
-  const eq = equipLook({ ...gear, shield: holy ? HOLY_SHIELD : twoHanded ? null : gear.shield });
+  const coat = app.coat || COAT_COLORS[0].c, S = SCHEMES[coat] || SCHEMES[COAT_COLORS[0].c], fem = !!app.female, border = coatBorder(coat);
+  const kindOf = (slot, def) => (slot in gear ? (gear[slot] ? armorKind(gear[slot]) : null) : def), gr = (it) => (it ? gradeOf(it) : 0), G = gear, trim = (it) => (it && it.color ? mixHex(it.color, '#ffe9b0', 0.35) : RTRIM[gr(it)]);
+  const uk = kindOf('body', 'cloth'), lk = kindOf('lower', 'cloth'), hk = kindOf('hands', 'body' in gear ? null : 'leather'), fk = kindOf('feet', 'leather'), ek = kindOf('head', null), ug = gr(G.body), tint = (it, base, k = 0.3) => (it && it.color ? mixHex(base, it.color, 0.55) : gr(it) ? mixHex(base, RCOL[gr(it)], k) : base);
+  const upper = uk === 'cloth' ? { k: 'jacket', met: trim(G.body) } : uk === 'leather' ? { k: 'jerkin', c: tint(G.body, mixHex('#7d5238', coat, 0.22), 0.16), sh: '#efe8da', both: ug >= 3, met: trim(G.body), guard: ug >= 2 ? steelOf(G.body) : undefined } : uk ? { k: 'plate', plate: steelOf(G.body), ptrim: trim(G.body), tier: ug, gem: RARITY_GLOW[ug] || undefined } : null;
+  const lower = lk === 'cloth' ? (fem ? { k: 'skirt', skirt: tint(G.lower, S.skirt, 0.18), tights: S.tights, strim: coat } : { k: 'trousers', leg: tint(G.lower, S.pants, 0.18) }) : lk === 'leather' ? { k: 'breeches', leg: S.tights, legl: tint(G.lower, S.leather, 0.2), met: trim(G.lower) } : lk ? { k: 'cuisses', plate: steelOf(G.lower), ptrim: trim(G.lower), leg: S.tights, tier: gr(G.lower) } : null;
+  const hands = hk === 'cloth' ? { k: 'cloth', c: tint(G.hands, border, 0.25), met: trim(G.hands) } : hk === 'leather' ? { k: 'gloves', glove: tint(G.hands, shadeOf(S.leather, 0.06), 0.2), met: trim(G.hands) } : hk ? { k: 'gauntlets', plate: steelOf(G.hands), ptrim: trim(G.hands), tier: gr(G.hands) } : null;
+  const feet = fk === 'cloth' ? { k: 'shoes', boot: tint(G.feet, S.leather, 0.2), wrap: '#ded6c6', socks: fem, strim: coat } : fk === 'leather' ? { k: 'boots', boot: tint(G.feet, S.boots, 0.16), met: trim(G.feet) } : fk ? { k: 'greaves', plate: steelOf(G.feet), ptrim: trim(G.feet), tier: gr(G.feet) } : null;
+  const hl = G.head && (G.head.look || (ek === 'cloth' ? 'cap' : ek === 'metal' ? 'helm' : 'cap')), hat = !G.head ? null : hl === 'circlet' ? { k: 'circlet', c: G.head.color ? mixHex(G.head.color, '#e8c462', 0.4) : RTRIM[Math.max(1, gr(G.head))], gem: RARITY_GLOW[gr(G.head)] || '#8fd0ff' } : hl === 'helm' ? { k: 'helm', c: steelOf(G.head), trim: trim(G.head), tier: gr(G.head), plume: gr(G.head) >= 3 ? coat : undefined } : pickOf(G.head, 2) ? { k: 'brim', c: tint(G.head, mixHex('#7a5a42', coat, 0.12), 0.25), feather: RCOL[gr(G.head)] } : { k: 'cap', c: tint(G.head, coat, 0.35), c2: border, met: trim(G.head) };
+  const twoHanded = ['great', 'spear', 'katana'].includes(G.weapon && G.weapon.wtype) || !!G.weapon2, holy = !!(G.weapon && G.weapon.wtype === 'holy'); // (二刀流: no shield; 神聖剣: the set's own shield)
+  const onBack = String(G.sheathPos || '').startsWith('back') || twoHanded, sh = holy ? HOLY_SHIELD : twoHanded ? null : G.shield, acc = [];
+  if (uk || lk) acc.push({ k: 'belt', pouch: uk !== 'metal' });
+  if (ug >= 4) acc.push({ k: 'cape', c: shadeOf(coat, 0.1), trim: '#e8c462', len: 0.72, w: 0.14 }); else if (ug === 3 && !onBack && uk !== 'metal') acc.push({ k: 'cape', half: true, c: mixHex(coat, border, 0.06), trim: '#d6b25a', inner: S.accent, len: 0.36 }); // (nothing hangs over a blade on the back)
   return {
-    body: BODY[app.female ? 'female' : 'hero'], female: !!app.female, skin: SKIN_C,
-    hair: { style: app.hair || 'spiky', color: app.hairColor || HAIR_COLORS[0].c }, eyes: app.eyes || EYE_COLORS[0], hairTie: '#e04a5a',
-    outfit, legs, equip: eq,
-    weapon: weaponLook(gear.weapon), weapon2: gear.weapon2 ? weaponLook(gear.weapon2) : undefined, sheath: true, sheathPos: gear.sheathPos, cape: tier >= 4 ? { color: shadeOf(coat, 0.1), lining: '#f2cf6a', len: 0.72, w: 0.14 } : halfCape ? { half: true, color: mixHex(coat, coatBorder(coat), 0.06), lining: '#d6b25a', inner: S.accent, len: 0.36 } : null,
+    body: BODY[fem ? 'female' : 'hero'], female: fem, skin: SKIN_C, texture: 'main', pal: { c: coat, c2: border, in: S.inner, leg: S.pants, boot: S.boots, lea: S.leather, met: '#d6b25a', glove: S.leather, gem: S.accent, skirt: S.skirt, tights: S.tights, strim: coat },
+    parts: { hair: { style: app.hair || 'spiky', color: app.hairColor || HAIR_COLORS[0].c, tie: '#e04a5a' }, face: { eyes: app.eyes || EYE_COLORS[0] }, upper, lower, hands, feet, hat, acc },
+    weapon: weaponLook(G.weapon), weapon2: G.weapon2 ? weaponLook(G.weapon2) : undefined, shield: sh ? shieldLook(sh) : undefined, sheath: true, sheathPos: G.sheathPos,
   };
 }
 
+// the people of the story: face, hair, the five garments and what they carry; pal = the colours their clothes share
+const WHO = (body, pal, parts, o = {}) => ({ body: BODY[body], female: body === 'female', skin: o.skin || SKIN_C, pal: { lea: '#5b4650', met: '#d6b25a', ...pal }, parts: { ...parts, face: { eyes: '#3a6fc4', ...parts.face } }, ...o });
+const PEOPLE = {
+  mira: () => WHO('female', { c: '#3d5a9a', c2: '#e0b040', sh: '#f6f3ea', skirt: '#2f467a', strim: '#e0b040', tights: '#35385a', boot: '#4a4460' }, { hair: { style: 'bob', color: '#5cc9b4' }, face: { eyes: '#2f8f7f' }, upper: { k: 'tunic', vest: true, tie: '#c4473f' }, lower: { k: 'skirt' }, feet: { k: 'shoes', socks: true, wrap: '#f0ece2', strim: '#3d5a9a' }, acc: [{ k: 'hairpin', c: '#ffcf5a' }] }),
+  garrd: () => WHO('burly', { c: '#6e8a9a', c2: '#dfe4e6', lea: '#4b3428', leg: '#3d3a40', boot: '#3a2a22', glove: '#5a3a2a' }, { hair: { style: 'bald', color: '#6a4030' }, face: { style: 'stern', eyes: '#5a3a2a', beard: '#8a5a3a' }, hat: { k: 'bandana', c: '#c0453a' }, upper: { k: 'tunic', short: true, lace: true, neck: false }, lower: { k: 'trousers' }, hands: { k: 'gloves' }, feet: { k: 'boots' }, acc: [{ k: 'apron', c: '#7a5232', pocket: true }, { k: 'belt', pouch: false }] }, { skin: '#f2cdb2', weapon: { type: 'hammer', len: 0.42, rest: -1.62 } }),
+  elna: () => WHO('female', { c: '#8a4f6a', c2: '#f6efe0', skirt: '#8a4f6a', strim: '#f6efe0', tights: '#4a3a50', boot: '#7a5242' }, { hair: { style: 'long', color: '#c97a3a', braid: true }, face: { eyes: '#3d9a6a', mouth: 'grin' }, hat: { k: 'kerchief', c: '#e7c45a', c2: '#fff6dc' }, upper: { k: 'tunic', short: true }, lower: { k: 'long' }, feet: { k: 'shoes' }, acc: [{ k: 'apron', c: '#f6efe0', trim: '#e7c45a', bib: true }] }),
+  rio: () => WHO('hero', { c: '#4a5a3a', c2: '#d6b25a', leg: '#e2d9c6', boot: '#5e4440', lea: '#4a3438', glove: '#5e4440', guard: '#9aa6b5' }, { hair: { style: 'swept', color: '#d2453f' }, face: { eyes: '#c2832a', style: 'stern', mouth: 'grin' }, upper: { k: 'jerkin', sh: '#e8e2d0', both: true }, lower: { k: 'breeches', leg: '#e2d9c6', legl: '#6a4c44' }, hands: { k: 'gloves' }, feet: { k: 'boots' }, acc: [{ k: 'belt' }, { k: 'scarf', c: '#c4473f' }, { k: 'cape', c: '#c4473f', len: 0.55, w: 0.12 }] }, { weapon: { type: 'spear', len: 0.9, rest: -1.62, metal: '#d8e2ee', tassel: '#d2453f' } }),
+  ordo: () => WHO('robe', { c: '#eef0f6', c2: '#1f2440', met: '#d9b24c', boot: '#3a3a56' }, { hair: null, hat: { k: 'hood', c: '#e9edf5', trim: '#d9b24c', mask: '#f8f6f0', line: '#d9b24c' }, upper: { k: 'robe' }, feet: { k: 'shoes', wrap: '#3a3a56' }, acc: [{ k: 'cape', c: '#2a3060', trim: '#d9b24c', len: 1.1, w: 0.2 }] }),
+  guard: () => WHO('hero', { c: '#2f4a8a', c2: '#dfe4ee', in: '#33384e', leg: '#3a3a48', boot: '#4a4a55', plate: '#a7b2c0', glove: '#3e3a48' }, { hair: { style: 'swept', color: '#3a3446' }, hat: { k: 'great', c: '#a7b2c0' }, upper: { k: 'plate', tabard: '#2f4a8a', tier: 2 }, lower: { k: 'cuisses' }, hands: { k: 'gauntlets' }, feet: { k: 'greaves' }, acc: [{ k: 'belt', pouch: false }, { k: 'cape', c: '#2f4a8a', trim: '#d6b25a', len: 0.65, w: 0.13 }] }, { weapon: { type: 'spear', len: 0.95, rest: -1.62 } }),
+  // ---------------- enemies
+  bandit: () => WHO('hero', { c: '#4a3b46', c2: '#9a7a4a', sh: '#5f4d58', leg: '#2e2832', lea: '#33262a', met: '#9a7a4a', boot: '#2f242c', glove: '#33262a' }, { hair: null, hat: { k: 'hood', c: '#3d3446', scarf: '#6a2a35', glow: '#ff6a5a' }, upper: { k: 'jerkin', long: true }, lower: { k: 'breeches', legl: '#3d3036' }, hands: { k: 'gloves' }, feet: { k: 'shoes', wrap: '#5a4e52' }, acc: [{ k: 'belt' }, { k: 'sling' }] }, { weapon: { type: 'dagger', len: 0.36, metal: '#bfc6cf' } }),
+  bandit_boss: () => WHO('burly', { c: '#3a2a36', c2: '#c79a3e', sh: '#4a3a44', leg: '#2a2228', lea: '#2a1c20', met: '#c79a3e', boot: '#2a1f26', glove: '#2a1c20', guard: '#6a5a62' }, { hair: null, hat: { k: 'hood', c: '#2a2030', trim: '#c79a3e', scarf: '#5a1f2a', glow: '#ff4a3a' }, upper: { k: 'jerkin', long: true, both: true }, lower: { k: 'breeches', legl: '#3a2c32' }, hands: { k: 'gloves' }, feet: { k: 'boots' }, acc: [{ k: 'belt' }, { k: 'sling' }, { k: 'cape', c: '#5a1f2a', trim: '#c79a3e', len: 0.7, w: 0.16, tattered: true }] }, { weapon: { type: 'axe', len: 0.7, metal: '#c8ccd2' } }),
+  knight_boss: () => WHO('knight', { c: '#2a2632', c2: '#8a6ac0', in: '#1f1a28', leg: '#2a2632', boot: '#2a2632', lea: '#2a2232', met: '#8a6ac0', plate: '#57506a', ptrim: '#8a6ac0', glove: '#2a2232', gem: '#c77dff' }, { hair: null, hat: { k: 'great', c: '#57506a', glow: '#c77dff', horns: '#2a2232' }, upper: { k: 'plate', tier: 3, big: true, spikes: '#2a2232' }, lower: { k: 'cuisses', tier: 3 }, hands: { k: 'gauntlets', tier: 3 }, feet: { k: 'greaves', tier: 3 }, acc: [{ k: 'belt', pouch: false }, { k: 'cape', c: '#3a1f4a', trim: '#8a6ac0', len: 0.95, w: 0.2, tattered: true }] }, { texture: 'main', weapon: { type: 'cursed', len: 1.05, metal: '#4a4060', hilt: '#2a2232', glow: '#c77dff', grip: '#2a2232' } }),
+  ordo_boss: () => WHO('knight', { c: '#2a2f50', c2: '#d9b24c', in: '#1f2440', leg: '#2a2f50', boot: '#d8dce6', lea: '#3a3a56', met: '#d9b24c', plate: '#e6e9f1', ptrim: '#d9b24c', glove: '#3a3a56', gem: '#ffd36b' }, { hair: null, hat: { k: 'great', c: '#eef0f6', glow: '#ffd36b', plume: '#d9b24c' }, upper: { k: 'plate', tier: 3, big: true, tabard: '#1f2440' }, lower: { k: 'cuisses', tier: 3 }, hands: { k: 'gauntlets', tier: 3 }, feet: { k: 'greaves', tier: 3 }, acc: [{ k: 'belt', pouch: false }, { k: 'cape', c: '#1f2440', trim: '#d9b24c', len: 1.0, w: 0.2 }] }, { texture: 'main', weapon: { type: 'great', len: 1.1, metal: '#f5efe0', hilt: '#d9b24c', glow: '#ffd36b' } }),
+};
 const SPECS = {
-  // ---------------- NPCs
-  mira: () => ({ body: BODY.female, female: true, hair: { style: 'bob', color: '#5cc9b4' }, eyes: '#2f8f7f', hairpin: '#ffcf5a', outfit: { type: 'uniform', main: '#3d5a9a', sub: '#ffffff', trim: '#e0b040', skirt: '#2f467a', skirtLen: 0.24, skirtTrim: '#e0b040' }, legs: { pants: '#35385a', boots: '#4a4a72', cuff: '#eef0f6' } }),
-  garrd: () => ({ body: BODY.burly, hair: { style: 'bald', color: '#6a4030' }, beard: '#8a5a3a', eyeStyle: 'stern', eyes: '#5a3a2a', skin: '#f2cdb2', headwear: 'bandana', headwearColor: '#c0453a', outfit: { type: 'apron', main: '#6e8a9a', sub: '#7a5232', pocket: true, sleeve: '#f2cdb2', bareArms: true, gloveHand: true, handColor: '#5a3a2a', bracer: '#3d2c22', pouch: false }, legs: { pants: '#3d3a40', boots: '#3a2a22' }, weapon: { type: 'hammer', len: 0.42, rest: -1.62 } }),
-  elna: () => ({ body: BODY.female, female: true, hair: { style: 'long', color: '#c97a3a' }, braid: true, eyes: '#3d9a6a', headwear: 'scarf', headwearColor: '#e7c45a', outfit: { type: 'apron', main: '#8a4f6a', sub: '#f6efe0', skirt: '#8a4f6a', skirtLen: 0.3, skirtTrim: '#f6efe0' }, legs: { pants: '#4a3a50', boots: '#7a5242', cuff: '#f3e8d4' }, mouth: 'grin' }),
-  rio: () => ({ body: BODY.hero, hair: { style: 'swept', color: '#d2453f' }, eyes: '#c2832a', eyeStyle: 'stern', mouth: 'grin', outfit: { type: 'leather', main: '#4a5a3a', trim: '#d6b25a', scarf: '#e8e2d0', pauldron: '#9aa6b5', strap: '#4a3438', glove: '#5e4440' }, legs: { pants: '#e2d9c6', boots: '#5e4440', cuff: '#c9b28a', stripe: '#4a5a3a' }, weapon: { type: 'spear', len: 0.9, rest: -1.62, metal: '#d8e2ee', tassel: '#d2453f' }, cape: { color: '#c4473f', len: 0.55, w: 0.12 } }),
-  ordo: () => ({ body: BODY.robe, headType: 'hood', hoodColor: '#e9edf5', mask: '#f8f6f0', maskLine: '#d9b24c', outfit: { type: 'robe', main: '#eef0f6', sub: '#1f2440', trim: '#d9b24c', skirtLen: 0.78 }, legs: { pants: '#eef0f6', boots: '#eef0f6' }, cape: { color: '#2a3060', lining: '#d9b24c', len: 1.2, w: 0.2 } }),
-  guard: () => ({ body: BODY.hero, helmet: 'great', helmetColor: '#a7b2c0', outfit: { type: 'armor', main: '#9aa6b5', trim: '#d6b25a', tabard: '#2f4a8a', handColor: '#8a95a5', bracer: '#6a7585' }, legs: { pants: '#3a3a48', boots: '#4a4a55', greave: '#a7b2c0' }, weapon: { type: 'spear', len: 0.95, rest: -1.62 }, cape: { color: '#2f4a8a', len: 0.65, w: 0.13 } }),
-  // ---------------- humanoid enemies
-  bandit: () => ({ body: BODY.hero, headType: 'hood', hoodColor: '#3d3446', scarf: '#2a2230', eyeGlow: '#ff6a5a', outfit: { type: 'leather', main: '#4a3b46', trim: '#9a7a4a', strap: '#2a1f22', belt: '#2a1f22' }, legs: { pants: '#2e2832', boots: '#2a2028' }, weapon: { type: 'dagger', len: 0.36, metal: '#bfc6cf' } }),
-  bandit_boss: () => ({ body: BODY.burly, headType: 'hood', hoodColor: '#2a2030', eyeGlow: '#ff4a3a', scarf: '#5a1f2a', outfit: { type: 'leather', main: '#3a2a36', trim: '#c79a3e', pauldron: '#5a4a52', strap: '#1f1618' }, legs: { pants: '#2a2228', boots: '#1f1a20' }, weapon: { type: 'axe', len: 0.7, metal: '#c8ccd2' }, cape: { color: '#5a1f2a', len: 0.7, w: 0.16, tattered: true } }),
+  ...PEOPLE,
   skeleton: () => ({ body: BODY.thin, headType: 'skull', boneColor: '#e9e2cc', eyeGlow: '#7fe3ff', outfit: { type: 'bones', armor: '#7a6a5a' }, legs: { pants: '#000', boots: '#000' }, weapon: { type: 'sword', len: 0.66, metal: '#9a8f86', hilt: '#5a4a3a' }, shield: { color: '#6a4a32', metal: '#7a7a80' } }),
   golem_small: () => ({ body: BODY.golem, headType: 'golem', rock: '#9a8f84', eyeGlow: '#ffb347', outfit: { type: 'rock' }, legs: { pants: '#000', boots: '#000' } }),
-  // ---------------- bosses
   golem_boss: () => ({ body: BODY.golem, headType: 'golem', rock: '#a08a72', moss: '#6d9a4a', eyeGlow: '#ff9a3a', outfit: { type: 'rock' }, legs: { pants: '#000', boots: '#000' } }),
-  knight_boss: () => ({ body: BODY.knight, helmet: 'great', helmetColor: '#4a4458', visorGlow: '#c77dff', horns: '#2a2232', outfit: { type: 'armor', main: '#3e3850', trim: '#8a6ac0', spikes: '#2a2232', belt: '#2a2232', handColor: '#4a4458', bracer: '#2a2232', sleeve: '#3e3850' }, legs: { pants: '#2a2632', boots: '#2a2632', greave: '#4a4458', thighArmor: '#3e3850' }, weapon: { type: 'cursed', len: 1.05, metal: '#4a4060', hilt: '#2a2232', glow: '#c77dff', grip: '#2a2232' }, cape: { color: '#3a1f4a', lining: '#8a6ac0', len: 0.95, w: 0.2, tattered: true } }),
-  ordo_boss: () => ({ body: BODY.knight, helmet: 'great', helmetColor: '#eef0f6', visorGlow: '#ffd36b', plume: '#d9b24c', outfit: { type: 'armor', main: '#e3e6ee', trim: '#d9b24c', tabard: '#1f2440', handColor: '#d8dce6', bracer: '#b9a050' }, legs: { pants: '#2a2f50', boots: '#d8dce6', greave: '#eef0f6' }, weapon: { type: 'great', len: 1.1, metal: '#f5efe0', hilt: '#d9b24c', glow: '#ffd36b' }, cape: { color: '#1f2440', lining: '#d9b24c', len: 1.0, w: 0.2 } }),
 };
 
 const QUADS = {
@@ -138,6 +129,10 @@ const FLYERS = {
 };
 
 const cache = new Map();
+// what is no longer in use: townsfolk and the player's earlier looks are dropped, oldest first, once there are more than `n` idle ones
+// (each carries a painted picture and three meshes)
+function trim(prefix, n) { const idle = []; for (const [k, t] of cache) if (k.startsWith(prefix) && !t.users) idle.push(k); for (const k of idle.slice(0, Math.max(0, idle.length - n))) { cache.get(k).dispose(); cache.delete(k); } }
+const recall = (k) => { const t = cache.get(k); cache.delete(k); cache.set(k, t); return t; }; // (used again: the newest)
 import { PPU } from '../art/paint.js';
 // scale > 1 bakes the puppet at a higher texture density with thinner relative lines, so large monsters keep
 // the same on-screen resolution and outline weight as everyone else.
@@ -162,7 +157,7 @@ export function variantType(id, hue, key, scale = 1) {
   if (cache.has(k)) return cache.get(k);
   const src = SPECS[id] || QUADS[id] || BLOBS[id] || FLYERS[id] || DRAGONS[id];
   const sp = src();
-  const shift = (o) => { for (const kk in o) { const v = o[kk]; if (typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v) && !['eye', 'skin'].includes(kk)) o[kk] = hueShift(v, hue, 0.02, 0); else if (v && typeof v === 'object' && !Array.isArray(v)) shift(v); } };
+  const shift = (o) => { for (const kk in o) { const v = o[kk]; if (typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v) && !['eye', 'skin'].includes(kk)) o[kk] = hueShift(v, hue, 0.02, 0); else if (v && typeof v === 'object') shift(v); } };
   shift(sp);
   const def = SPECS[id] ? bipedDef(k, sp) : QUADS[id] ? quadDef(k, sp) : BLOBS[id] ? blobDef(k, sp) : DRAGONS[id] ? dragonDef(k, sp) : flyerDef(k, sp);
   const t = new PuppetType(applyScale(def, scale));
@@ -172,7 +167,8 @@ export function variantType(id, hue, key, scale = 1) {
 export function gearKey(gear) { return Object.keys(gear).sort().map((k) => (typeof gear[k] === 'string' ? k + gear[k] : gear[k] ? k + gear[k].uid + gradeOf(gear[k]) : '')).join('|'); } // (sheathPos: a string)
 export function playerType(app, gear) {
   const key = 'player:' + JSON.stringify(app) + ':' + gearKey(gear);
-  if (cache.has(key)) return cache.get(key);
+  if (cache.has(key)) return recall(key);
+  trim('player:', 4);
   const t = new PuppetType(bipedDef('player', playerSpec(app, gear)));
   cache.set(key, t);
   return t;
@@ -180,33 +176,23 @@ export function playerType(app, gear) {
 // random townsfolk / other "players" for the online atmosphere
 // civ (v2.9): townsfolk who work in the kingdom (no weapon) dressed for the job: 'cook' | 'baker' | 'clerk' | 'driver'
 const CIV = {
-  cook: { outfit: { type: 'apron', main: '#7a5a3a', sub: '#f6efe0', pocket: true }, headwear: 'bandana', headwearColor: '#f6efe0' },
-  baker: { outfit: { type: 'apron', main: '#c87a4a', sub: '#fff6e6' }, headwear: 'scarf', headwearColor: '#fff2d0' },
-  clerk: { outfit: { type: 'uniform', main: '#3a3f6a', sub: '#f4f0e6', trim: '#e0b040' } },
-  driver: { outfit: { type: 'leather', main: '#6a4a2a', trim: '#c8a050', scarf: '#c0453a' } },
+  cook: () => ({ pal: { c: '#e9e4da', c2: '#c0453a', leg: '#4a4650' }, upper: { k: 'tunic', short: true }, hat: { k: 'bandana', c: '#f6efe0' }, apron: { c: '#7a5a3a', pocket: true, bib: true } }),
+  baker: () => ({ pal: { c: '#c87a4a', c2: '#fff6e6', leg: '#5a4a52', skirt: '#a85f3e', strim: '#fff6e6' }, upper: { k: 'tunic', short: true }, hat: { k: 'kerchief', c: '#fff2d0', c2: '#e0a060' }, apron: { c: '#fff6e6', trim: '#c87a4a', bib: true } }),
+  clerk: () => ({ pal: { c: '#3a3f6a', c2: '#e0b040', sh: '#f4f0e6', leg: '#3e3f58', skirt: '#33385e', strim: '#e0b040' }, upper: { k: 'tunic', vest: true, tie: '#7a3a4a' } }),
+  driver: () => ({ pal: { c: '#6a4a2a', c2: '#c8a050', leg: '#5a5348' }, upper: { k: 'jerkin', sh: '#d9ccb4', guard: false }, lower: { k: 'breeches', legl: '#6a4c34' }, hat: { k: 'brim', c: '#7a5a3a' }, scarf: '#c0453a' }),
 };
 export function townsfolkType(seed, civ) {
   const k = 'folk' + seed + (civ ? ':' + civ : '');
-  if (cache.has(k)) return cache.get(k);
-  const r = (n) => { seed = (seed * 9301 + 49297) % 233280; return Math.floor((seed / 233280) * n); };
-  const fem = r(2) === 1;
-  const styles = fem ? ['pony', 'bob', 'long'] : ['spiky', 'swept', 'bob'];
-  const coats = ['#2f4a8a', '#a83a3a', '#2f7a52', '#6a4a8a', '#8a6a3a', '#3a6a7a', '#7a3a5a'];
-  const wtypes = ['sword', 'spear', 'staff', 'rapier', 'katana', 'mace', 'dagger', 'great'];
-  const wt = wtypes[r(wtypes.length)];
-  const sp = {
-    body: BODY[fem ? 'female' : 'hero'], female: fem, hair: { style: styles[r(3)], color: HAIR_COLORS[r(6)].c }, eyes: EYE_COLORS[r(EYE_COLORS.length)],
-    outfit: r(3) === 0 ? { type: 'leather', main: coats[r(7)], trim: '#d6b25a', scarf: r(2) ? '#e8e2d0' : undefined } : { type: 'coat', main: coats[r(7)], sub: '#efe9dc', trim: '#d6b25a', coatTail: r(2) === 1, tailLen: 0.38 },
-    legs: { pants: ['#453d58', '#e0d8c8', '#3d4a68'][r(3)], boots: ['#6a4a40', '#4a4258'][r(2)] },
-    weapon: wt === 'staff' ? { type: 'staff', len: 0.9, gem: '#7fd6ff' } : { type: wt }, sheath: true,
-    shield: r(3) === 0 && ['sword', 'mace', 'dagger'].includes(wt) ? { type: r(2) ? 'round' : 'kite', color: coats[r(7)], metal: '#a9b0bb' } : undefined,
-    mouth: r(3) === 0 ? 'grin' : undefined,
-  };
-  if (sp.outfit.type === 'coat') { // (v0.9.2: turned-back cuffs and pale borders like the player's; a pleated skirt, dark or pale)
-    const o = sp.outfit, bor = coatBorder(o.main); Object.assign(o, { cuff: bor, border: bor, belt: '#5b4650', pouch: '#5b4650', glove: '#54404a', gem: ['#6fcbe6', '#f0bc58', '#e06a72'][r(3)] }); sp.legs.cuff = bor;
-    if (fem && r(2)) { Object.assign(o, { skirt: r(2) ? '#ece6da' : mixHex(shadeOf(o.main, 0.3), '#4a4766', 0.5), skirtLen: 0.27, skirtTrim: o.main }); sp.legs.pants = '#403a56'; } else sp.legs.stripe = o.main;
-  }
-  if (civ && CIV[civ]) { delete sp.weapon; delete sp.shield; delete sp.sheath; Object.assign(sp, CIV[civ]); if (fem && civ !== 'driver') { sp.outfit = { ...sp.outfit, skirt: sp.outfit.main, skirtLen: 0.28 }; } }
+  if (cache.has(k)) return recall(k);
+  trim('folk', 30);
+  const r = (n) => { seed = (seed * 9301 + 49297) % 233280; return Math.floor((seed / 233280) * n); }, of = (l) => l[r(l.length)];
+  const fem = r(2) === 1, c = of(['#2f4a8a', '#a83a3a', '#2f7a52', '#6a4a8a', '#8a6a3a', '#3a6a7a', '#7a3a5a', '#4a4f68']), bor = coatBorder(c), lea = of(['#5b4650', '#5e4838', '#4c4048']), wt = of(['sword', 'spear', 'staff', 'rapier', 'katana', 'mace', 'dagger', 'great']), job = civ && CIV[civ] ? CIV[civ]() : null;
+  const pal = { c, c2: bor, in: of(['#39405f', '#4a3a4c', '#3a4640']), sh: of(['#f3eee2', '#e6e2ee', '#efe0c8']), leg: of(['#453d58', '#e0d8c8', '#3d4a68', '#6a5a4c']), boot: of(['#6a4a40', '#4a4258', '#5a4a3a']), lea, glove: shadeOf(lea, 0.06), met: of(['#d6b25a', '#c8ccd6']), skirt: of(['#ece6da', mixHex(shadeOf(c, 0.3), '#4a4766', 0.5), c]), strim: bor, tights: of(['#403a56', '#4a4048', '#3a4258']) };
+  const hair = { style: of(fem ? ['pony', 'bob', 'long'] : ['spiky', 'swept', 'bob']), color: of(HAIR_COLORS).c }, face = { eyes: of(EYE_COLORS), mouth: r(3) === 0 ? 'grin' : undefined }, kind = r(4), acc = [{ k: 'belt', pouch: r(3) > 0 }];
+  let upper = [{ k: 'jacket' }, { k: 'jerkin', c: mixHex('#7a5238', c, 0.35), guard: r(2) ? undefined : false }, { k: 'tunic', short: r(2) === 1, lace: r(2) === 1 }, { k: 'tunic', vest: true, tie: r(2) ? of(['#c4473f', '#3a6fc4', '#e0b040']) : undefined, short: r(2) === 1 }][kind], lower = fem && r(3) ? { k: kind === 2 && r(2) ? 'long' : 'skirt' } : { k: r(3) ? 'trousers' : 'breeches' }, hands = r(3) ? { k: 'gloves' } : null, hat = r(6) === 0 ? { k: of(['cap', 'brim']), c: r(2) ? c : '#7a5a42', c2: bor } : null;
+  const feet = r(3) ? { k: 'boots' } : { k: 'shoes', socks: fem, wrap: fem ? '#f0ece2' : '#cfc5b4', strim: c }; if (r(4) === 0) acc.push({ k: 'scarf', c: of(['#c4473f', '#e8e2d0', '#3a6a7a']) }); else if (r(4) === 0) acc.push({ k: 'cape', half: true, c: mixHex(c, bor, 0.08), trim: pal.met, len: 0.34 }); if (r(6) === 0) acc.push({ k: 'glasses' }); if (fem && r(4) === 0) acc.push({ k: 'hairpin', c: of(['#ffcf5a', '#ff9ab0', '#8fd0ff']) });
+  if (job) { Object.assign(pal, job.pal); upper = job.upper; hat = job.hat || null; hands = null; lower = job.lower || (fem ? { k: 'long' } : { k: 'trousers' }); acc.length = 1; if (job.apron) acc.push({ k: 'apron', ...job.apron }); if (job.scarf) acc.push({ k: 'scarf', c: job.scarf }); }
+  const sp = WHO(fem ? 'female' : 'hero', pal, { hair, face, upper, lower, hands, feet, hat, acc }, job ? { texture: 'folk' } : { texture: 'folk', weapon: wt === 'staff' ? { type: 'staff', len: 0.9, gem: '#7fd6ff' } : { type: wt }, sheath: true, shield: r(3) === 0 && ['sword', 'mace', 'dagger'].includes(wt) ? { type: r(2) ? 'round' : 'kite', color: of([c, '#6a4a32', '#4a6a4a']), metal: '#a9b0bb' } : undefined });
   const t = new PuppetType(bipedDef(k, sp));
   cache.set(k, t);
   return t;

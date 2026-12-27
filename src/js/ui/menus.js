@@ -6,7 +6,7 @@
 import { ITEMS, WEAPON_TYPES, WTYPE_IDS, weaponTypeLabel, weaponTypeDef, OFF_ATK, AFFIXES, SLOTS, SLOT_LABEL, gearMain, upgradeCost, MAX_PLUS, genEquipment, MAT_BY_TIER, gearWeight, maxDurOf, UP_DEFS, applyUpgrade, repairCost, gradeOf, upIdsOf, upDesc, addProf, profNext, PROF_MAX, PROF_EFFECT_LV, MAX_EFFECTS, BELT_TYPES, BELT_MAX, armorKind, KIND_LABEL } from '../data/items.js';
 import { ACTIONS, DEFAULT_BINDS, RESERVED_KEYS, keyLabel } from '../core/input.js';
 import { ARTS, BRANCHES, BRANCH_BY_ID, TREE_BY_ID, WT_LABEL, SKILL_BY_ID, UNIQUES, UNIQUE_BY_ID, uniqueOn, skillsOfTree, treeLayout, rootOf, rankOf, baseSkills, reqMet, artUsable, artBlockReason } from '../data/skills.js';
-import { STAT_DEFS, STAT_CAP, computeStats, expToNext, MAX_LEVEL, equippedItem, canLearn, dualOff, SHEATH_POS, sheathKey, sheathPosOf } from '../game/stats.js';
+import { STAT_DEFS, STAT_CAP, computeStats, expToNext, MAX_LEVEL, equippedItem, canLearn, SHEATH_POS, sheathKey, sheathPosOf } from '../game/stats.js';
 import { QUESTS } from '../data/quests.js';
 import { getFloor, MAX_FLOOR } from '../data/floors.js';
 import { COMPANIONS, COMPANION_BY_ID, MAX_PARTY, DUELISTS, guildRank, GUILD_RANKS, GUILD_FOUND_COST, GUILD_FOUND_RANK, EMBLEM_COLORS, NPC_GUILDS, NPC_GUILD_BY_ID, GUILD_RECRUIT, GUILD_MIN_LV, GUILD_MAX_MEMBERS, defaultGuildSettings, guildCondList, guildBonus } from '../data/party.js';
@@ -371,7 +371,7 @@ export class Menus {
     }
     return {
       title: 'Equipment　装備', cls: 'wide',
-      body: `<div class="equip3"><div class="doll"><div class="scol">${['head', 'body', 'arms'].map(slotBtn).join('')}</div><img class="fig" src="${this.playerFull()}"><div class="scol">${['weapon', 'shield', 'hands', 'legs'].map(slotBtn).join('')}</div>
+      body: `<div class="equip3"><div class="doll"><div class="scol">${['head', 'body', 'lower'].map(slotBtn).join('')}</div><img class="fig" src="${this.playerFull()}"><div class="scol">${['weapon', 'shield', 'hands', 'feet'].map(slotBtn).join('')}</div>
         <div class="dstat">攻撃 <b>${S.atk}</b>　防御 <b>${S.def}</b>　HP <b>${S.maxHp}</b><br>${weaponTypeLabel(wt)}${S.hasShield ? '＋盾' : ''}${this.sheathRow()}</div></div>
         <div class="elist"><h3>${slotName[slot]}${multi ? '<small class="uqtag">✦ 二刀流：2本まで選べる</small>' : ''}</h3><div class="list">${items}</div></div><div class="edet">${detail}</div></div>`,
     };
@@ -657,7 +657,7 @@ export class Menus {
     else body = `<div class="card"><h3>セーブ</h3><p style="color:var(--sub)">街に入る・クエスト報告・ボス撃破・宿屋・安息の結晶・階の移動で自動セーブされます。</p><button class="btn" data-save>今すぐセーブ</button></div>
       <div class="card"><h3>書き出し・読み込み</h3><p style="color:var(--sub)">新しいバージョンを別のフォルダに展開したときなど、進行状況を引き継ぐためにセーブデータをファイルに書き出せます。</p><div class="acts"><button class="btn sub" data-export>ファイルに書き出す</button> <button class="btn sub" data-import>ファイルから読み込む</button></div><input type="file" id="svFile" accept=".json,application/json" style="display:none"></div>
       <div class="card"><h3>セーブデータの削除</h3><p style="color:var(--sub)">セーブデータを削除してタイトルに戻ります。元に戻せません。</p><button class="btn red" data-delsave>セーブデータを削除する</button></div>
-      <div class="card"><h3>保存場所</h3><p style="color:var(--sub)">${window.agNative ? 'デスクトップ版では、ゲームを展開したフォルダ内の <b>userdata</b> フォルダに保存されます。フォルダごと削除するとセーブデータも消えます。' : 'ブラウザ版では、このブラウザのサイトデータ（localStorage）に保存されます。'}</p><p>Ars Gladii v${window.AG_VERSION || '0.9.2.1'}</p></div>`;
+      <div class="card"><h3>保存場所</h3><p style="color:var(--sub)">${window.agNative ? 'デスクトップ版では、ゲームを展開したフォルダ内の <b>userdata</b> フォルダに保存されます。フォルダごと削除するとセーブデータも消えます。' : 'ブラウザ版では、このブラウザのサイトデータ（localStorage）に保存されます。'}</p><p>Ars Gladii v${window.AG_VERSION || '0.10.0.0'}</p></div>`;
     void st;
     return { title: 'System　システム', tabs: [['settings', '設定'], ['keys', 'キー配置'], ['controls', '操作'], ['dev', '開発者モード'], ['data', 'データ']], cur: t, onTab: (k) => { this.cancelKeyWait(); this.sysTab = k; }, body };
   }

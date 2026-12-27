@@ -1,0 +1,61 @@
+// Shields: round, kite, tower and the holy set's own.
+import * as THREE from 'three';
+import { cyl, cone, torus, lathe, at, slab, chamf, tube } from './shapes.js';
+import { shadeOf, lightOf, mixHex } from '../core/util.js';
+const PI = Math.PI, H = Math.PI / 2, M = { m: 'metal', ot: 0.75 }, MF = { m: 'metal', fine: true };
+const dim = (c, k) => mixHex(c, '#2a2230', k * 1.15), stud = (r = 0.0055) => new THREE.OctahedronGeometry(r, 1), V = (x, y, z) => new THREE.Vector3(x, y, z), lerp = (p, q, t) => p + (q - p) * t, latheDown = (pts, seg) => lathe(pts.slice().reverse(), seg);
+
+// a shield's board: half width hw(v) and height y(u, v) (u -1..1 across, v 0 bottom .. 1 top), bulging forward (+z) by k
+function board(y0, y1, hw, k, th, o = {}) {
+  const nu = o.nu || 12, nv = o.nv || 14, pos = [], idx = [], top = o.top || (() => 0), Z = (u, v) => k * (1 - u * u) + (o.kv || 0) * (1 - Math.pow(v * 2 - 1, 2));
+  const P = (u, v, d) => { const w = hw(v); return [u * w, y0 + (y1 - y0) * v + top(u) * Math.max(0, (v - 0.8) / 0.2), Z(u, v) - d]; };
+  for (const d of [0, th]) for (let j = 0; j <= nv; j++) for (let i = 0; i <= nu; i++) pos.push(...P((i / nu) * 2 - 1, j / nv, d));
+  const w = nu + 1, N = w * (nv + 1); for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) { const a = j * w + i; idx.push(a, a + 1, a + w, a + 1, a + w + 1, a + w, N + a, N + a + w, N + a + 1, N + a + 1, N + a + w, N + a + w + 1); }
+  const e = (a, b) => idx.push(a, N + a, b, b, N + a, N + b); for (let i = 0; i < nu; i++) { e(i + 1, i); e(nv * w + i, nv * w + i + 1); } for (let j = 0; j < nv; j++) { e(j * w, (j + 1) * w); e((j + 1) * w + nu, j * w + nu); }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals(); g.userData.P = P; return g;
+}
+// seen from the outside, the face is towards +x of the bone; tier (0-4): the make
+export function buildShield(B, bone, s) {
+  const c = s.color || '#6a4a32', m = s.metal || '#a9b0bb', t = s.tier ?? (s.type === 'tower' ? 4 : s.type === 'kite' ? 2 : 0), md = dim(m, 0.24), ml = lightOf(m, 0.2);
+  const S = (g, col, o) => B.add(bone, g.rotateY(H), col, o), nd = (x, y, z, r = 0.0062) => S(at(stud(r), x, y, z), ml, MF); // built facing +z
+  const strap = (y0, y1, z) => { for (const y of [y0, y1]) { S(at(torus(0.036, 0.0075, 5, 14, PI), 0, y, z, 0, H, H).rotateX(0), '#4a3226', { m: 'leather', ot: 0.5 }); for (const k of [-1, 1]) S(at(stud(0.006), 0, y + k * 0.036, z - 0.002), m, MF); } };
+  if (s.type === 'round' || !s.type) {
+    const R = 0.172, dome = (r) => 0.034 * (1 - Math.pow(r / R, 2)), n = 7, wood = (i) => (i % 3 === 0 ? shadeOf(c, 0.1) : i % 3 === 1 ? c : lightOf(c, 0.07));
+    for (let i = 0; i < n; i++) { const x0 = -R + (2 * R * i) / n + 0.0012, x1 = -R + (2 * R * (i + 1)) / n - 0.0012, h = (x) => Math.sqrt(Math.max(0.0004, R * R - x * x)), xs = (u) => lerp(x0, x1, (u + 1) / 2); // planks
+      const g = new THREE.BufferGeometry(), pos = [], idx = [], nu = 3, nv = 10; for (const d of [0, 0.016]) for (let j = 0; j <= nv; j++) for (let k = 0; k <= nu; k++) { const x = xs((k / nu) * 2 - 1), y = h(x) * ((j / nv) * 2 - 1); pos.push(x, y, dome(Math.hypot(x, y)) - d); } const w = nu + 1, N = w * (nv + 1); for (let j = 0; j < nv; j++) for (let k = 0; k < nu; k++) { const a = j * w + k; idx.push(a, a + 1, a + w, a + 1, a + w + 1, a + w, N + a, N + a + w, N + a + 1, N + a + 1, N + a + w, N + a + w + 1); }
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals(); S(g, wood(i), { m: 'wood', outline: false }); }
+    S(at(cyl(R * 0.985, R * 0.985, 0.012, 28), 0, 0, 0.004, H), shadeOf(c, 0.36), { m: 'wood', outline: false });
+    S(at(torus(R, 0.0115, 7, 36), 0, 0, -0.002), m, M); S(at(latheDown([[R * 0.86, 0.0125], [R * 0.87, 0.016], [R * 1.0, 0.008], [R * 1.0, 0.0]], 36), 0, 0, 0, H), md, { ...M, ot: 0.4 });
+    for (let i = 0; i < 12; i++) { const a = (i / 12) * PI * 2; nd(Math.cos(a) * R * 0.93, Math.sin(a) * R * 0.93, 0.0135); }
+    if (t >= 1) for (let i = 0; i < 4; i++) { const a = i * H + PI / 4; S(at(chamf(0.02, R * 0.72, 0.006, 0.002), 0, R * 0.52, 0.026, -0.2).rotateZ(a), md, { ...M, ot: 0.4 }); for (const r of [0.42, 0.72]) nd(Math.cos(a + H) * R * r, Math.sin(a + H) * R * r, dome(R * r) + 0.0075, 0.005); }
+    S(at(latheDown([[0.0, 0.034], [0.022, 0.03], [0.038, 0.018], [0.045, 0.002], [0.064, -0.001], [0.066, -0.005]], 24), 0, 0, 0.034, H), m, M); S(at(torus(0.0465, 0.004, 5, 24), 0, 0, 0.037), ml, MF); for (let i = 0; i < 6; i++) { const a = (i / 6) * PI * 2; nd(Math.cos(a) * 0.056, Math.sin(a) * 0.056, 0.0345, 0.0048); } S(at(cone(0.008, 0.022, 8), 0, 0, 0.074, H), ml, { ...M, ot: 0.4 });
+    S(at(chamf(0.026, R * 1.7, 0.01, 0.003), 0, 0, -0.017), shadeOf(c, 0.28), { m: 'wood', ot: 0.5 }); strap(0.055, -0.055, -0.02); return;
+  }
+  if (s.type === 'holy') { // 神聖剣's shield (v0.6.1): white, edged in gold, a golden sun on its face
+    const gold = s.gem || '#ffd36b', hw = (v) => 0.165 * Math.pow(Math.min(1, v / 0.62), 0.62) * (1 - 0.06 * Math.max(0, (v - 0.62) / 0.38)), top = (u) => 0.03 * (1 - Math.abs(u)) - 0.012 * Math.sin(Math.abs(u) * PI), y0 = -0.32, y1 = 0.21, K = 0.034, g = board(y0, y1, hw, K, 0.016, { top, nu: 16, nv: 18, kv: 0.008 }), P = g.userData.P; S(g, c, { m: 'metal' });
+    const edge = (e, d, k = 1) => { const pts = []; for (let i = 0; i <= 14; i++) pts.push(V(...P(-e, lerp(1 - (1 - e) * 0.6, 0.015 / e, i / 14), 0))); for (let i = 1; i <= 14; i++) pts.push(V(...P(e, lerp(0.015 / e, 1 - (1 - e) * 0.6, i / 14), 0))); for (let i = 1; i <= 12; i++) pts.push(V(...P(lerp(e, -e, i / 12), 1 - (1 - e) * 0.6, 0))); return tube(pts.map((p) => p.add(V(0, 0, d))), () => 0.0095 * k, 6, { n: 74, flat: 0.8 }); };
+    S(edge(1, -0.006), m, { ...M, ot: 0.6 }); S(edge(0.84, 0.0015, 0.34), m, MF); S(edge(0.78, 0.001, 0.22), lightOf(m, 0.2), MF);
+    const cy = -0.0, cz = K + 0.008; S(at(latheDown([[0.0, 0.02], [0.03, 0.016], [0.047, 0.006], [0.054, 0.0], [0.056, -0.006]], 28), 0, cy, cz, H), gold, { glow: 0.25, m: 'metal' }); S(at(torus(0.06, 0.0065, 6, 30), 0, cy, cz - 0.002), m, { ...M, ot: 0.4 }); S(at(stud(0.018), 0, cy, cz + 0.019, 0, 0, 0, 1, 1, 0.6), '#fff6cf', { glow: 0.8, outline: false });
+    for (let k = 0; k < 16; k++) { const a = k * PI / 8, l = k % 4 === 0 ? 0.075 : k % 2 ? 0.026 : 0.045, w2 = k % 2 ? 0.0055 : 0.0085; S(at(slab([[-w2, 0], [w2, 0], [0, l]], 0.004, 0.0015), 0, 0.068, 0).rotateZ(a).translate(0, cy, cz - 0.006 - (k % 4 === 0 ? 0.0035 : 0)), gold, { glow: 0.2, m: 'metal', outline: false }); }
+    for (const k of [-1, 1]) for (let i = 0; i < 4; i++) { const v = 0.86 - i * 0.045, p = P(k * (0.36 + i * 0.02), v, -0.003), q = P(k * (0.7 - i * 0.07), v + 0.05 - i * 0.02, -0.003); S(tube([p, [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2 - 0.006, (p[2] + q[2]) / 2 + 0.001], q], (r) => 0.0038 * (1 - r * 0.7), 5, { n: 5, flat: 0.5 }), m, MF); } // wings above the sun
+    { const p = P(0, 0.12, -0.004); S(at(new THREE.OctahedronGeometry(0.015, 1), p[0], p[1] + 0.02, p[2] + 0.002, 0, 0, 0, 0.9, 1.4, 0.6), '#8fd0ff', { glow: 0.6, m: 'crystal', outline: false }); S(at(torus(0.017, 0.0034, 4, 14), p[0], p[1] + 0.02, p[2], 0, 0, 0, 0.9, 1.35, 1), m, MF); }
+    strap(0.06, -0.06, -0.006); return;
+  }
+  // kite / tower
+  const tower = s.type === 'tower', hw = tower ? (v) => 0.158 * Math.pow(Math.min(1, v / 0.3), 0.42) : (v) => 0.15 * Math.pow(Math.min(1, v / 0.66), 0.72) * (1 - 0.05 * Math.max(0, (v - 0.66) / 0.34)), y0 = tower ? -0.36 : -0.29, y1 = tower ? 0.25 : 0.18, K = tower ? 0.045 : 0.036, top = tower ? (u) => 0.022 * (1 - u * u) : (u) => 0.022 * Math.pow(1 - Math.abs(u), 0.8);
+  const g = board(y0, y1, hw, K, 0.016, { top, nu: 16, nv: 18 }), P = g.userData.P; S(g, c, { m: tower ? 'metal' : 'leather' });
+  const edge = (e, d, k, col, o) => { const pts = [], v1 = 1 - (1 - e) * 0.5; for (let i = 0; i <= 14; i++) pts.push(V(...P(-e, lerp(v1, 0.012 + (1 - e) * 0.35, i / 14), 0))); for (let i = 1; i <= 14; i++) pts.push(V(...P(e, lerp(0.012 + (1 - e) * 0.35, v1, i / 14), 0))); for (let i = 1; i <= 12; i++) pts.push(V(...P(lerp(e, -e, i / 12), v1, 0))); S(tube(pts.map((p) => p.add(V(0, 0, d))), () => 0.0092 * k, 6, { n: 74, flat: 0.85 }), col, o); };
+  edge(1, -0.006, 1, m, { ...M, ot: 0.6 }); edge(0.85, 0.001, 0.36, t >= 3 ? ml : md, MF);
+  for (const u of [-1, 1]) for (let i = 0; i < 6; i++) { const p = P(u * 0.925, 0.2 + i * 0.145, 0); nd(p[0], p[1], p[2] + 0.001, 0.0055); } for (const u of [-0.55, 0, 0.55]) { const p = P(u, 0.965, 0); nd(p[0], p[1], p[2] + 0.001, 0.0055); }
+  // the bars: an upright rib and a cross bar following the curve, a boss (with a stone on the better makes) where they meet
+  const rib = []; for (let i = 0; i <= 10; i++) rib.push(V(...P(0, lerp(0.05, 0.97, i / 10), -0.003))); S(tube(rib, () => 0.0135, 6, { n: 14, flat: 0.5 }), m, { ...M, ot: 0.4 }); const vb = tower ? 0.6 : 0.66, bar = []; for (let i = 0; i <= 10; i++) bar.push(V(...P(lerp(-0.96, 0.96, i / 10), vb, -0.003))); S(tube(bar, () => 0.0125, 6, { n: 14, flat: 0.5 }), m, { ...M, ot: 0.4 });
+  const cp = P(0, vb, 0); S(at(latheDown([[0.0, 0.026], [0.02, 0.023], [0.034, 0.012], [0.04, 0.0], [0.042, -0.006]], 22), cp[0], cp[1], cp[2] + 0.003, H), t >= 3 ? ml : m, { ...M, ot: 0.55 }); S(at(torus(0.0415, 0.0045, 5, 22), cp[0], cp[1], cp[2] + 0.004), md, MF);
+  if (s.gem) { S(at(new THREE.OctahedronGeometry(0.02, 1), cp[0], cp[1], cp[2] + 0.028, 0, 0, 0, 1, 1, 0.7), s.gem, { glow: 0.55, m: 'crystal', outline: false }); S(at(torus(0.0205, 0.004, 5, 18), cp[0], cp[1], cp[2] + 0.025), ml, MF); }
+  const em = lightOf(c, t >= 4 ? -0.0 : 0.26), ec = t >= 4 ? m : em; // emblems in the quarters
+  for (const k of [-1, 1]) {
+    { const p = P(k * 0.5, tower ? 0.82 : 0.84, -0.001); S(at(slab([[0, 0.022], [0.008, 0.007], [0.022, 0], [0.008, -0.007], [0, -0.022], [-0.008, -0.007], [-0.022, 0], [-0.008, 0.007]], 0.003, 0.0012), 0, 0, 0, 0, k * 0.24).translate(...p), ec, { ...MF, m: t >= 3 ? 'metal' : 'leather' }); }
+    for (let i = 0; i < 3; i++) { const v = (tower ? 0.42 : 0.5) - i * 0.085, p = P(k * 0.16, v - 0.05, -0.002), q = P(k * (0.72 - i * 0.1), v + 0.03, -0.002); S(tube([p, [(p[0] * 1.1 + q[0]) / 2, (p[1] + q[1]) / 2 - 0.007, (p[2] + q[2]) / 2 + 0.001], q], () => 0.0044, 5, { n: 5, flat: 0.45 }), ec, { ...MF, m: t >= 3 ? 'metal' : 'leather' }); }
+  }
+  if (tower) for (const v of [0.13, 0.86]) { const b2 = []; for (let i = 0; i <= 10; i++) b2.push(V(...P(lerp(-0.96, 0.96, i / 10), v, -0.002))); S(tube(b2, () => 0.0095, 5, { n: 12, flat: 0.5 }), md, { ...M, ot: 0.35 }); }
+  for (const x of [-0.05, 0.05]) S(at(chamf(0.018, tower ? 0.4 : 0.28, 0.008, 0.002), x, tower ? -0.03 : 0.0, K * 0.86 - 0.021), shadeOf(tower ? '#6a5a4a' : c, 0.3), { m: 'wood', ot: 0.4 }); strap(0.06, -0.06, K * 0.8 - 0.022);
+}

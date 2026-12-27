@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { clamp } from '../core/util.js';
 import { anime } from './cel.js';
 import { bodyDetail } from '../model/builder.js';
+import { setTexSize } from '../model/avatar/atlas.js';
 
 export class Renderer {
   constructor(container) {
@@ -41,7 +42,7 @@ export class Renderer {
     window.addEventListener('resize', () => this.resize());
   }
   setQuality(q) {
-    this.quality = q; bodyDetail.value = q === 'low' ? 0 : 1; // (the weave, grain and scratches of materials)
+    this.quality = q; bodyDetail.value = q === 'low' ? 0 : 1; setTexSize(q); // (the weave, grain and scratches of materials)
     this.pixelRatioCap = q === 'high' ? 1.5 : q === 'mid' ? 1.15 : 0.85;
     this.renderer.shadowMap.enabled = q !== 'low';
     this.sun.castShadow = q !== 'low';

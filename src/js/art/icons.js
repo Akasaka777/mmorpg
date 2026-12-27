@@ -38,7 +38,7 @@ export function itemIcon(id, def) {
 const RCOL = ['#c8ccd4', '#9ef0a0', '#8fd0ff', '#d59bff', '#ffd36b'];
 export function gearIcon(it) {
   const gr = gradeOf(it);
-  return mk('gear:' + it.slot + (it.wtype || '') + (it.look || '') + gr, (g) => {
+  return mk('gear:' + it.slot + (it.wtype || '') + (it.look || '') + (it.slot === 'lower' ? it.kind || '' : '') + gr, (g) => {
     const rc = RCOL[gr]; const metal = '#dfe6ef', dark = shadeOf(rc, 0.35);
     const glow = g.createRadialGradient(48, 48, 6, 48, 48, 46); glow.addColorStop(0, rc + '88'); glow.addColorStop(1, rc + '00'); g.fillStyle = glow; g.fillRect(0, 0, 96, 96);
     const P = (pts) => { g.beginPath(); pts.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.closePath(); };
@@ -67,9 +67,9 @@ export function gearIcon(it) {
         else { g.beginPath(); g.moveTo(20, 66); g.quadraticCurveTo(18, 18, 48, 16); g.quadraticCurveTo(78, 18, 76, 66); g.lineTo(62, 70); g.lineTo(60, 52); g.lineTo(36, 52); g.lineTo(34, 70); g.closePath(); fs(g, metal, 4.5); g.beginPath(); g.roundRect(30, 44, 36, 6, 2); fs(g, '#3a3a48', 3); g.beginPath(); g.moveTo(48, 16); g.lineTo(48, 44); g.strokeStyle = rc; g.lineWidth = 5; g.stroke(); }
         break;
       case 'body': P([[30, 18], [48, 26], [66, 18], [84, 32], [74, 48], [70, 44], [68, 82], [28, 82], [26, 44], [22, 48], [12, 32]]); fs(g, rc); g.strokeStyle = dark; g.lineWidth = 3; g.beginPath(); g.moveTo(48, 28); g.lineTo(48, 80); g.stroke(); g.beginPath(); g.roundRect(28, 60, 40, 7, 2); fs(g, '#6a4a3a', 3); break;
-      case 'arms': g.beginPath(); g.ellipse(36, 34, 20, 14, -0.3, 0, 7); fs(g, metal, 4.5); g.beginPath(); g.roundRect(34, 40, 22, 40, 8); fs(g, rc, 4.5); g.beginPath(); g.roundRect(32, 56, 26, 6, 2); fs(g, dark, 3); break;
+      case 'lower': { const kd = it.kind === 'metal', lea = it.kind === 'leather'; P([[27, 14], [69, 14], [75, 84], [54, 84], [48, 42], [42, 84], [21, 84]]); fs(g, kd ? dark : rc, 4.5); if (kd) for (const x of [-1, 1]) { P([[48 + x * 7, 28], [48 + x * 22, 24], [48 + x * 24, 52], [48 + x * 10, 54]]); fs(g, metal, 3.5); g.beginPath(); g.ellipse(48 + x * 17, 62, 9, 7, 0, 0, 7); fs(g, metal, 3.5); } else if (lea) for (const x of [-1, 1]) { P([[48 + x * 9, 50], [48 + x * 24, 48], [48 + x * 25, 68], [48 + x * 9, 68]]); fs(g, dark, 3); } g.beginPath(); g.roundRect(26, 13, 44, 9, 2); fs(g, '#6a4a3a', 3.5); g.beginPath(); g.roundRect(43, 12, 10, 11, 2); fs(g, '#e0b040', 2.5); break; }
       case 'hands': g.beginPath(); g.moveTo(30, 84); g.lineTo(30, 46); g.quadraticCurveTo(30, 34, 38, 34); g.lineTo(38, 22); g.quadraticCurveTo(44, 16, 48, 22); g.lineTo(48, 18); g.quadraticCurveTo(54, 12, 58, 20); g.lineTo(60, 26); g.quadraticCurveTo(66, 22, 68, 30); g.lineTo(68, 56); g.quadraticCurveTo(80, 44, 82, 52); g.lineTo(66, 84); g.closePath(); fs(g, rc, 4.5); g.beginPath(); g.roundRect(28, 70, 40, 12, 3); fs(g, dark, 3.5); break;
-      case 'legs': g.beginPath(); g.moveTo(32, 12); g.lineTo(54, 12); g.lineTo(54, 58); g.lineTo(80, 68); g.quadraticCurveTo(84, 82, 74, 84); g.lineTo(28, 84); g.closePath(); fs(g, rc, 4.5); g.beginPath(); g.roundRect(30, 30, 26, 7, 2); fs(g, metal, 3); break;
+      case 'feet': g.beginPath(); g.moveTo(32, 12); g.lineTo(54, 12); g.lineTo(54, 58); g.lineTo(80, 68); g.quadraticCurveTo(84, 82, 74, 84); g.lineTo(28, 84); g.closePath(); fs(g, rc, 4.5); g.beginPath(); g.roundRect(30, 30, 26, 7, 2); fs(g, metal, 3); break;
       case 'shield': {
         if (it.look === 'round') { g.beginPath(); g.arc(48, 48, 34, 0, 7); fs(g, rc, 5); g.beginPath(); g.arc(48, 48, 24, 0, 7); g.strokeStyle = dark; g.lineWidth = 3; g.stroke(); g.beginPath(); g.arc(48, 48, 9, 0, 7); fs(g, metal, 4); }
         else if (it.look === 'tower') { g.beginPath(); g.roundRect(24, 10, 48, 76, 8); fs(g, rc, 5); g.beginPath(); g.moveTo(48, 16); g.lineTo(48, 80); g.moveTo(30, 40); g.lineTo(66, 40); g.strokeStyle = metal; g.lineWidth = 5; g.stroke(); }

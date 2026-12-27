@@ -30,7 +30,7 @@ function eye(g, cx, cy, hw, hh, iris, o) {
   const pp = g.createRadialGradient(ix, iy - ry * 0.05, 0, ix, iy - ry * 0.05, ry * 0.46); pp.addColorStop(0, mixHex(deep, '#140a24', 0.6)); pp.addColorStop(0.72, mixHex(deep, '#140a24', 0.4)); pp.addColorStop(1, deep + '00'); g.fillStyle = pp; ell(ix, iy - ry * 0.05, rx * 0.44, ry * 0.46); // pupil with a soft edge
   g.restore();
   const sh = g.createLinearGradient(0, Y(-1), 0, Y(-0.12)); sh.addColorStop(0, 'rgba(38,18,58,0.72)'); sh.addColorStop(0.5, 'rgba(38,18,58,0.34)'); sh.addColorStop(1, 'rgba(38,18,58,0)'); g.fillStyle = sh; box(-1.1, -0.1); // the shadow of the lid
-  g.fillStyle = '#ffffff'; ell(ix - rx * 0.34, iy - ry * 0.34, rx * 0.25, ry * 0.2, -0.3); g.globalAlpha = 0.9; ell(ix + rx * 0.4, iy + ry * 0.36, rx * 0.12, ry * 0.085, -0.3); g.globalAlpha = 0.5; ell(ix + rx * 0.24, iy + ry * 0.56, rx * 0.07, ry * 0.045); g.globalAlpha = 1;
+  g.fillStyle = '#ffffff'; ell(ix - rx * 0.36, iy - ry * 0.32, rx * 0.2, ry * 0.15, -0.3); g.globalAlpha = 0.6; ell(ix + rx * 0.4, iy + ry * 0.38, rx * 0.1, ry * 0.06, -0.3); g.globalAlpha = 1;
   g.restore();
   // the upper lash line: fine at the nose, broad over the temple, ending in a short flick; it warms up towards the skin
   const lg = g.createLinearGradient(X(-1), Y(0.2), X(1), Y(-0.6)); lg.addColorStop(0, mixHex(ink, o.skin, 0.42)); lg.addColorStop(0.32, ink); lg.addColorStop(1, ink); g.fillStyle = lg;
@@ -68,11 +68,11 @@ export function faceTexture(o = {}) {
       g.globalAlpha = 0.42; g.fillStyle = '#ff7a9a'; for (const s of [-1, 1]) { g.beginPath(); g.ellipse(W / 2 + s * W * 0.26, H * 0.58, W * 0.052, H * 0.026, 0, 0, 7); g.fill(); } g.globalAlpha = 1; g.restore(); continue;
     }
     if (o.fringe) fringeShadow(g, W, H, o.fringe, skin);
-    const ex = W * (fem ? 0.228 : 0.226), ey = H * (fem ? 0.408 : 0.4), hw = W * (fem ? 0.15 : 0.138), hh = H * (fem ? 0.113 : 0.097) * (stern ? 0.84 : 1), ink = mixHex(INK, o.brow || INK, 0.22);
+    const ex = W * (fem ? 0.228 : 0.226), ey = H * (fem ? 0.416 : 0.41), hw = W * (fem ? 0.142 : 0.13), hh = H * (fem ? 0.1 : 0.085) * (stern ? 0.84 : 1), ink = mixHex(INK, o.brow || INK, 0.22);
     for (const s of [-1, 1]) { const x = W / 2 + s * W * 0.27, y = H * 0.558; g.save(); g.translate(x, y); g.scale(1, 0.5); const r = g.createRadialGradient(0, 0, 0, 0, 0, W * 0.12); r.addColorStop(0, `rgba(255,120,120,${fem ? 0.3 : 0.13})`); r.addColorStop(0.5, `rgba(255,128,124,${fem ? 0.16 : 0.07})`); r.addColorStop(1, 'rgba(255,130,120,0)'); g.fillStyle = r; g.beginPath(); g.arc(0, 0, W * 0.12, 0, 7); g.fill(); g.restore(); } // blush
     for (const side of [-1, 1]) { const x = W / 2 + side * ex; if (f === 1 || style === 'closed') closedEye(g, x, ey, hw, hh, { fem, side, skin, ink }); else eye(g, x, ey, hw, hh, iris, { side, skin, fem, stern, ink, lash: fem ? 1.6 : 1.35 }); }
     // brows: a calm, slender arch, a little fuller towards the nose
-    g.fillStyle = o.brow || '#3a3040'; const by = ey - H * (stern ? 0.15 : fem ? 0.198 : 0.168), bw = H * (fem ? 0.0075 : 0.011);
+    g.fillStyle = o.brow || '#3a3040'; const by = ey - H * (stern ? 0.142 : fem ? 0.184 : 0.158), bw = H * (fem ? 0.0075 : 0.011);
     for (const s of [-1, 1]) { const x0 = W / 2 + s * (ex - hw * 0.84), x1 = W / 2 + s * (ex + hw * 1.0), y0 = by + H * (stern ? 0.032 : fem ? 0.008 : 0.016), y1 = by + H * (stern ? 0.002 : fem ? 0.016 : 0.008), m = W / 2 + s * (ex + hw * 0.2), my = by - H * (fem ? 0.017 : 0.012); g.beginPath(); g.moveTo(x0, y0 - bw * 0.8); g.quadraticCurveTo(m, my - bw, x1, y1); g.quadraticCurveTo(m, my + bw * 0.9, x0 + s * W * 0.004, y0 + bw); g.closePath(); g.fill(); }
     // nose: a touch of shade beside its tip, a touch of light on it
     g.fillStyle = mixHex(skin, '#cf7468', 0.5); g.beginPath(); g.moveTo(W * 0.491, H * 0.571); g.quadraticCurveTo(W * 0.5, H * 0.58, W * 0.512, H * 0.57); g.quadraticCurveTo(W * 0.502, H * 0.589, W * 0.491, H * 0.571); g.fill();

@@ -80,12 +80,14 @@ export const HOLY_TINT = { metal: '#f6f1e2', glow: '#ffe9a0', hilt: '#e0b040', g
 export const HOLY_SHIELD = { uid: 'holy_shield', slot: 'shield', look: 'holy', color: '#f2efe6', grade: 4 }; // (its look only)
 export const weaponTypeDef = (wt) => WEAPON_TYPES[wt] || (wt === 'dual' ? DUAL_TYPE : wt === 'holy' ? HOLY_TYPE : WEAPON_TYPES.sword);
 export const weaponTypeLabel = (wt) => weaponTypeDef(wt).label;
-export const SLOTS = ['weapon', 'shield', 'head', 'body', 'arms', 'hands', 'legs'];
-export const SLOT_LABEL = { weapon: '武器', shield: '盾', head: '頭', body: '胴体', arms: '腕', hands: '手', legs: '脚' };
-const SLOT_W = { head: 0.16, body: 0.36, arms: 0.12, hands: 0.1, legs: 0.18, shield: 0.12 };
+// v0.10: what is worn = the exchangeable parts of the avatar: hat, upper body, lower body, hands, feet (before: head, body, arms, hands, legs)
+export const SLOTS = ['weapon', 'shield', 'head', 'body', 'lower', 'hands', 'feet'];
+export const WEAR_SLOTS = ['head', 'body', 'lower', 'hands', 'feet'];
+export const SLOT_LABEL = { weapon: '武器', shield: '盾', head: '帽子', body: '上半身', lower: '下半身', hands: '手', feet: '足' };
+const SLOT_W = { head: 0.16, body: 0.36, lower: 0.18, hands: 0.1, feet: 0.12, shield: 0.12 };
 // v4: weight (compared with the player's strength), durability (0 = the item breaks and is lost) and upgrade parameters
 export const WEAPON_WEIGHT = { dagger: 20, rapier: 30, sword: 50, katana: 60, mace: 80, spear: 90, great: 130 }; // v4.1: x10 (strength 5 -> 50)
-export const ARMOR_WEIGHT = { head: 20, body: 50, arms: 20, hands: 10, legs: 30, shield: 40 };
+export const ARMOR_WEIGHT = { head: 20, body: 50, lower: 30, hands: 10, feet: 20, shield: 40 };
 export const UP_IDS = ['sharp', 'speed', 'acc', 'heavy', 'sturdy'];
 export const ARMOR_UP_IDS = ['speed', 'heavy', 'sturdy']; // v5: armour has its own three
 export const upIdsOf = (it) => (it && it.slot === 'weapon' ? UP_IDS : ARMOR_UP_IDS);
@@ -173,15 +175,15 @@ export function addProf(it, n, rnd = Math.random) {
 const NAME_PREFIX = { 1: ['灰狼の', '牙王の', '草原の'], 2: ['岩窟の', '紅岩の', '巨像の'], 3: ['霧影の', '亡霊王の', '月下の'], 4: ['天空の', '星屑の', '蒼穹の'], 5: ['竜鱗の', '覇者の', '紅蓮の'], 6: ['神域の', '天頂の', '終焉の'] };
 const NAME_BASE = {
   sword: ['ブレード', 'ソード', 'エッジ'], dagger: ['ダガー', 'スティレット', 'ファング'], great: ['クレイモア', 'グレートソード', 'バスター'], katana: ['太刀', '打刀', '月影'], rapier: ['レイピア', 'エストック', 'フルーレ'], mace: ['メイス', 'モーニングスター', 'ウォーハンマー'], spear: ['スピア', 'ランス', 'パイク'],
-  head: ['帽子', 'サークレット', '兜'], body: ['外套', '軽鎧', '胸当て'], arms: ['肩当て', '腕甲', 'ガントレット'], hands: ['手袋', '籠手', 'グローブ'], legs: ['脚絆', 'グリーヴ', 'ブーツ'], shield: ['バックラー', 'カイトシールド', 'タワーシールド'],
+  head: ['帽子', 'サークレット', '兜'], body: ['外套', '軽鎧', '胸当て'], lower: ['ズボン', '革脚衣', '腿当て'], hands: ['手袋', '籠手', 'グローブ'], feet: ['脚絆', 'グリーヴ', 'ブーツ'], shield: ['バックラー', 'カイトシールド', 'タワーシールド'],
 };
 // armour kinds (v0.5.2): cloth / leather / metal, by the piece's name (外套 = cloth, 軽鎧 = leather, 胸当て = metal ...);
-// the kind sets how it looks on the body (cloth: the coat, leather: a leather jerkin / boots, metal: plates / greaves)
-export const ARMOR_KIND = { head: ['cloth', 'metal', 'metal'], body: ['cloth', 'leather', 'metal'], arms: ['leather', 'metal', 'metal'], hands: ['cloth', 'metal', 'leather'], legs: ['cloth', 'metal', 'leather'], shield: ['leather', 'metal', 'metal'] };
+// the kind sets how it looks on the body (cloth: jacket, trousers, shoes; leather: jerkin, breeches, boots; metal: plate, cuisses, greaves)
+export const ARMOR_KIND = { head: ['cloth', 'metal', 'metal'], body: ['cloth', 'leather', 'metal'], lower: ['cloth', 'leather', 'metal'], hands: ['cloth', 'metal', 'leather'], feet: ['cloth', 'metal', 'leather'], shield: ['leather', 'metal', 'metal'] };
 export const KIND_LABEL = { cloth: '布', leather: '革', metal: '金属' };
 export function armorKind(it) {
   if (!it || it.slot === 'weapon') return null; if (it.kind) return it.kind;
-  if (it.name === '旅人の外套') return 'cloth'; if (it.name === '革のブーツ') return 'leather';
+  if (it.name === '旅人の外套' || it.name === '旅人のズボン') return 'cloth'; if (it.name === '革のブーツ') return 'leather';
   const bases = NAME_BASE[it.slot] || []; const i = bases.findIndex((b) => it.name && it.name.endsWith(b));
   if (i >= 0) return ARMOR_KIND[it.slot][i];
   if (it.named) return it.slot === 'head' && it.look === 'cap' ? 'cloth' : 'metal';
@@ -218,10 +220,10 @@ export function genEquipment(floor, slot, iv, rng = new RNG(Math.random() * 1e9)
 export const NAMED = {
   valgrim: { grade: 4, iv: 70, mul: 1.15, effects: 2, color: '#d9b25a', tint: { metal: '#f2e2b0', glow: '#ffd36b', hilt: '#4e5a6e', gem: '#ffcf4a', guard: 'wing' },
     names: { sword: '始原竜鱗剣《プライモーディアル》', dagger: '眠れる古龍の爪《ドーマント・クロウ》', rapier: '星屑を貫く竜翼細剣《アストラル・ピアサー》', great: '大地を裂く古龍顎剣《アースシェイカー》', mace: '竜心核の戦棍《ドラゴンハート・メイス》', spear: '天を衝く古龍角槍《スカイピアサー》', katana: '星屑を断つ始原竜太刀《プライモーディアル・カタナ》',
-      head: '太古竜の王冠《エンシェント・クラウン》', body: '始原竜鱗の鎧《プライモーディアル・メイル》', arms: '竜翼の腕甲《ドラゴンウィング・ガード》', hands: '古龍爪の籠手《エンシェント・タロン》', legs: '大地を踏む竜脚甲《アースウォーカー》', shield: '不滅竜心盾《イモータル・ハート》' } },
+      head: '太古竜の王冠《エンシェント・クラウン》', body: '始原竜鱗の鎧《プライモーディアル・メイル》', lower: '竜翼の腿甲《ドラゴンウィング・キュイス》', hands: '古龍爪の籠手《エンシェント・タロン》', feet: '大地を踏む竜脚甲《アースウォーカー》', shield: '不滅竜心盾《イモータル・ハート》' } },
   coaris: { grade: 3, iv: 50, mul: 1.08, effects: 1, color: '#8fd0f0', tint: { metal: '#dff4ff', glow: '#8fe8ff', hilt: '#5a8ab0', gem: '#7ff0ff', guard: 'wing' },
     names: { sword: '氷帝の騎士剣《コアリス・エッジ》', dagger: '氷帝のダガー《コアリス・ダガー》', rapier: '氷帝のレイピア《コアリス・レイピア》', great: '氷帝の大剣《コアリス・ブレード》', mace: '氷帝のメイス《コアリス・メイス》', spear: '氷帝のランス《コアリス・ランス》', katana: '氷帝の刀《コアリス・カタナ》',
-      head: '氷帝の頭巾《コアリス・ヘルム》', body: '氷帝の胸当て《コアリス・アーマー》', arms: '氷帝のアームガード《コアリス・ガード》', hands: '氷帝のグローブ《コアリス・ガントレット》', legs: '氷帝のグリーヴ《コアリス・グリーヴ》', shield: '氷帝のシールド《コアリス・シールド》' } },
+      head: '氷帝の頭巾《コアリス・ヘルム》', body: '氷帝の胸当て《コアリス・アーマー》', lower: '氷帝の腿当て《コアリス・キュイス》', hands: '氷帝のグローブ《コアリス・ガントレット》', feet: '氷帝のグリーヴ《コアリス・グリーヴ》', shield: '氷帝のシールド《コアリス・シールド》' } },
 };
 // the 神聖剣 set at the given floor's strength (sword: a sword of that floor's make HOLY_IV; shield: a shield's defence, HP
 // and guard). syncHoly raises an existing one to a new floor, keeping its proficiency, upgrades and wear ratio
@@ -237,7 +239,7 @@ export function syncHoly(it, floor) {
   if (!it || it.wtype !== 'holy' || (it.floor || 1) >= floor) return false;
   const r = (it.dur ?? maxDurOf(it)) / Math.max(1, maxDurOf(it)); Object.assign(it, holyStats(floor)); it.dur = Math.max(0, Math.round(maxDurOf(it) * r)); return true;
 }
-export const NAMED_KEYS = [...WTYPE_IDS, 'head', 'body', 'arms', 'hands', 'legs', 'shield']; // 13 pieces
+export const NAMED_KEYS = [...WTYPE_IDS, ...WEAR_SLOTS, 'shield']; // 13 pieces
 export function genNamed(set, key, rng = new RNG(Math.random() * 1e9), floor = 50) {
   const N = NAMED[set]; if (!N) return null;
   key = key || rng.pick(NAMED_KEYS);
@@ -256,14 +258,24 @@ export function genNamed(set, key, rng = new RNG(Math.random() * 1e9), floor = 5
 }
 export function starterGear(wtype = 'sword') {
   const names = { sword: '旅立ちの片手剣', dagger: '旅立ちの短剣', great: '旅立ちの両手剣', katana: '旅立ちの刀', rapier: '旅立ちの細剣', mace: '旅立ちの片手棍', spear: '旅立ちの槍' };
-  // light starter kit: weapon + coat + boots weigh at most 50 (the starting strength)
+  // light starter kit: weapon + coat + trousers + boots weigh at most 50 (the starting strength)
   const ww = Math.min(30, Math.max(10, Math.round((WEAPON_WEIGHT[wtype] || 50) * 0.35)));
   const d = (it) => { it.up = {}; it.dur = it.durBase; return it; };
   return [
     d({ uid: newUid(), slot: 'weapon', wtype, name: names[wtype] || names.sword, iv: 50, floor: 1, tier: 1, plus: 0, atk: Math.round(7 * WEAPON_TYPES[wtype].mul / (wtype === 'dagger' ? 0.85 : 1)), affixes: [], value: 20, weight: ww, durBase: baseDur('weapon', 1), prof: newProf() }),
     d({ uid: newUid(), slot: 'body', name: '旅人の外套', kind: 'cloth', iv: 50, floor: 1, tier: 1, plus: 0, def: 3, hp: 10, affixes: [], value: 15, weight: 10, durBase: baseDur('body', 1) }),
-    d({ uid: newUid(), slot: 'legs', name: '革のブーツ', kind: 'leather', iv: 50, floor: 1, tier: 1, plus: 0, def: 1, hp: 4, affixes: [], value: 10, weight: 10, durBase: baseDur('legs', 1) }),
+    starterTrousers(),
+    d({ uid: newUid(), slot: 'feet', name: '革のブーツ', kind: 'leather', iv: 50, floor: 1, tier: 1, plus: 0, def: 1, hp: 2, affixes: [], value: 8, weight: 5, durBase: baseDur('feet', 1) }),
   ];
+}
+export function starterTrousers() { const it = { uid: newUid(), slot: 'lower', name: '旅人のズボン', kind: 'cloth', iv: 50, floor: 1, tier: 1, plus: 0, def: 1, hp: 2, affixes: [], value: 8, weight: 5, durBase: baseDur('lower', 1), up: {} }; it.dur = it.durBase; return it; }
+// v0.10: older pieces: arm guards become lower-body gear of the same make (their numbers stay), leg gear becomes footwear
+export function convertSlot(g) {
+  if (g.slot === 'arms') {
+    const old = { 肩当て: ['革脚衣', 'leather'], 腕甲: ['腿当て', 'metal'], ガントレット: ['腿当て', 'metal'] }, k = Object.keys(old).find((n) => g.name && g.name.endsWith(n)); g.slot = 'lower';
+    if (g.named && NAMED[g.named]) { g.name = NAMED[g.named].names.lower; g.kind = 'metal'; } else if (k) { g.name = g.name.slice(0, -k.length) + old[k][0]; g.kind = old[k][1]; } else g.kind = g.kind || 'metal';
+  } else if (g.slot === 'legs') g.slot = 'feet';
+  return g;
 }
 export function gearMain(item) {
   // weapons: proficiency and sharpness (+2% a point) raise attack; armour: every upgrade raises defence and HP (+10% each)

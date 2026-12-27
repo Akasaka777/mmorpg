@@ -28,18 +28,29 @@ export const FRINGE = {
 
 // the colour hair runs out to at its tips: lighter, blond and red a little warmer, the cool colours a little fresher
 function tipOf(col) { const c = new THREE.Color(col), h = { h: 0, s: 0, l: 0 }; c.getHSL(h); const warm = h.h < 0.2 || h.h > 0.9; c.setHSL((h.h + (warm ? 0.012 : -0.025) + 1) % 1, h.s, Math.min(0.92, h.l + (h.l < 0.25 ? 0.07 : 0.1))); return '#' + c.getHexString(); }
+// the picture hair is cut from: three strands side by side (its colour, a darker and a lighter one), each with a dark root, drawn
+// lines that follow it and a shaded edge
+function hairRegion(F, col, dark, light) {
+  return F.atlas.region('hair', { w: 0.24, h: 0.34, x: (x) => x / 3, y: (y) => y, base: col, tone: mixHex('#a59cc4', col, 0.15), paint: (p) => { [col, mixHex(col, shadeOf(col, 0.1), 0.22), mixHex(col, lightOf(col, 0.1), 0.35)].forEach((c, i) => {
+    const X = (x) => i + x, ln = mixHex(c, '#1a1226', 0.5); p.fill([[X(-0.02), -0.05], [X(1.02), -0.05], [X(1.02), 1.05], [X(-0.02), 1.05]], c, { smooth: false }); p.shade([[X(0), 0], [X(1), 0], [X(0.86), 0.16], [X(0.62), 0.07], [X(0.4), 0.2], [X(0.2), 0.08]], 0.6, { smooth: false });
+    p.shade([[X(0), 0], [X(0.16), 0.2], [X(0.13), 0.7], [X(0.3), 1], [X(0), 1]], 0.75); p.light([[X(0.6), 0.5], [X(0.74), 0.55], [X(0.7), 0.9], [X(0.55), 1]], 0.16);
+    for (const [a, b, t0, t1, w] of [[[0.36, 0.3], [0.44, 0.42], 0.04, 0.66, 1.5], [[0.66, 0.72], [0.62, 0.5], 0.1, 0.8, 1.3], [[0.5, 0.52], [0.54, 0.5], 0.5, 0.98, 1.4]][i === 1 ? 'slice' : 'filter'](i === 1 ? 0 : (q, n) => n !== (i ? 0 : 1))) p.ink([[X(a[0]), t0], [X((a[0] + b[0]) / 2 + 0.02), (t0 + t1) / 2], [X(b[1]), t1]], w, { c: ln, a: 0.75 });
+  }); } });
+}
 // styles: 'spiky' (short, ruffled), 'swept' (parted at the side, combed over), 'bob', 'pony', 'long'. cap: something is worn over it
 export function buildHair(B, sp, hc, hr, cap) {
   const col = sp.hair.color, st = sp.hair.style, dark = mixHex(col, shadeOf(col, 0.1), 0.2), light = lightOf(col, 0.02), Hm = { m: 'hair', ot: 0.46, tip: tipOf(col), noAo: true };
   const tone = (i) => [col, dark, light, col, dark][((i % 5) + 5) % 5], cen = (p) => V(0, Math.min(p.y, hc), p.y < hc ? -hr * 0.12 : 0);
   // points in head radii: P on the skull (angle a: 0 = front, + = the character's left; elevation e), Q at a height y
-  const P = (a, e, r) => { if (cap && e > 0.25) r = Math.min(r, 1.04); r = near(r); const c = Math.cos(e) * r, z = Math.cos(a); return V(Math.sin(a) * c * hr, hc + Math.sin(e) * r * hr, z * c * hr * (z < 0 ? 1.03 : 1)); };
-  const Q = (a, y, r) => (r = near(r), V(Math.sin(a) * r * hr, hc + y * hr, Math.cos(a) * r * hr));
+  const P = (a, e, r) => { if (cap && e > 0.25) r = Math.min(r, 1.04); r = near(r); if (cap === 'helm') r = Math.min(r, Math.cos(a) > 0.5 ? 1.13 : 0.98); const c = Math.cos(e) * r, z = Math.cos(a); return V(Math.sin(a) * c * hr, hc + Math.sin(e) * r * hr, z * c * hr * (z < 0 ? 1.03 : 1)); };
+  const Q = (a, y, r) => (r = near(r), cap === 'helm' && y > -0.8 && (r = Math.min(r, 1.04)), V(Math.sin(a) * r * hr, hc + y * hr, Math.cos(a) * r * hr));
   const low = st === 'long' ? 3.9 : st === 'pony' ? 1.7 : 1.3, high = st === 'long' ? 0.5 : st === 'pony' ? 0.2 : 0.1, run = (y) => smoothstep(high, low, (hc - y) / hr); // the hair turns lighter towards its ends
-  let nth = 0; const near = (r) => 1 + (r - 1) * (r > 1.3 ? 0.86 : 0.78), round = (p, n) => n.set(p.x, p.y > hc ? p.y - hc : (p.y - hc) * 0.12, p.z).normalize(), one = (pts, w, c, o) => B.add(o.bone || 'head', clump(pts, w * hr, o.cen || cen, { round: o.bone ? undefined : round, tipAt: o.bone || o.front ? undefined : run, ...o }), c, { ...Hm, bend: o.bend, ...(o.op || {}) });
+  let nth = 0; const near = (r) => 1 + (r - 1) * (r > 1.3 ? 0.86 : 0.78), round = (p, n) => n.set(p.x, p.y > hc ? p.y - hc : (p.y - hc) * 0.12, p.z).normalize(), one = (pts, w, c, o) => (F ? drawn(pts, w, c, o) : B.add(o.bone || 'head', clump(pts, w * hr, o.cen || cen, { round: o.bone ? undefined : round, tipAt: o.bone || o.front ? undefined : run, ...o }), c, { ...Hm, bend: o.bend, ...(o.op || {}) }));
+  // v0.10: hair painted with drawn lines (region 'hair', see avatar/figure.js): larger, simpler shapes
+  const F = sp.F, reg = F && hairRegion(F, col, dark, light), drawn = (pts, w, c, o) => F.raw(o.bone || 'head', (k) => { const g = clump(pts, w * hr, o.cen || cen, { round: o.bone ? undefined : round, ...o, thick: o.thick ?? 0.36, n: k ? Math.max(4, Math.round((o.n || 10) / (k + 1))) : o.n || 10, thin: o.thin || k > 0 }), u = g.attributes.uv, v = c === dark ? 1 : c === light ? 2 : 0; for (let i = 0; i < u.count; i++) u.setXY(i, v + 0.5 + u.getX(i) * 0.46, u.getY(i)); g.deleteAttribute('dim'); g.deleteAttribute('tip'); return g; }, reg, { m: 'hair', c, ot: 0.62, bend: o.bend, ...(o.op || {}), fine: false });
   const add = (pts, w, c, o = {}) => {
     const k = nth++, cn = o.cen || cen; if (o.whole) { one(pts, w, c, o); return; }
-    one(pts, w * 0.86, c, o);
+    one(pts, w * (F ? 1 : 0.86), c, o); if (F && !(o.front || k % 3 === 0)) return;
     const m = pts.length, N = V(0, 0, 0), T = V(0, 0, 0), S = V(0, 0, 0);
     for (const s of o.sides || [k % 2 ? 1 : -1]) { // the slim strands: they lie on the edge of the broad one and part from it on the way down
       const r = ((k * 7 + (s > 0 ? 3 : 0)) % 10) / 9, len = 0.8 + r * 0.34, out = 0.5 + r * 0.25, q = [];
@@ -51,12 +62,12 @@ export function buildHair(B, sp, hc, hr, cap) {
   // the scalp under it all: high over the forehead, down in front of the ears, low at the nape
   const back = long || bob ? -0.66 : pony ? -0.5 : -0.62, side = long || bob ? -0.3 : -0.02;
   const line = (a) => { const k = Math.abs(a); return k < 0.85 ? 0.62 - k * 0.14 : k < 1.25 ? lerp(0.5, side, (k - 0.85) / 0.4) : k < 1.8 ? lerp(side, back * 0.8, (k - 1.25) / 0.55) : lerp(back * 0.8, back, (k - 1.8) / 1.35); };
-  B.add('head', at(scalp(hr * 1.055, line, { th: hr * 0.075, na: 44 }), 0, hc, 0), dark, { m: 'hair', ot: 0.8 });
+  B.add('head', at(scalp(hr * 1.055, line, { th: hr * 0.075, na: 44 }), 0, hc, 0), sp.F ? mixHex(col, shadeOf(col, 0.2), 0.45) : dark, { m: 'hair', ot: 0.8, noAo: !!sp.F });
   // the fringe: each clump falls from the parting to its tip [angle, elevation of the tip, width, sideways swing of the tip]
   const fringe = (part, list, o = {}) => list.forEach(([a, e, w, l], i) => { add([P(lerp(part, a, 0.3), 1.25, 1.04), P(lerp(part, a, 0.72), 0.86, 1.17), P(a - l * 0.24, 0.46, 1.2), P(a + l * 0.12, lerp(0.46, e, 0.6), 1.18), P(a + l, e, o.tip || 1.08)], w, tone(i + 1), { front: true, sides: o.sides ? o.sides(i) : [l < 0 ? -1 : 1], sharp: o.sharp || 1.9, root: 0.5, peak: 0.42, roll: o.roll ? o.roll * Math.sign(l || 1) : 0 });
     if (i % 2 && i < list.length - 1) { const k = l < 0 ? -1 : 1, b = a + k * w * 0.62, f = e - 0.1; one([P(lerp(part, b, 0.72), 0.86, 1.19), P(b - l * 0.2, 0.46, 1.23), P(b + l * 0.3, lerp(0.46, f, 0.6), 1.2), P(b + l * 1.25, f, 1.1)], 0.045, light, { front: true, thin: true, n: 7, thick: 0.6, root: 0.4, peak: 0.45, sharp: 1.5, op: { ot: 0.3, fine: true } }); } }); // (and a few single hairs)
   // rows of clumps round the back: q(i, a) returns the points for the angle a
-  const row = (n, a0, a1, w, q, o = {}) => { for (let i = 0; i < n; i++) { const a = lerp(a0, a1, n > 1 ? i / (n - 1) : 0.5); add(q(i, a), typeof w === 'function' ? w(i) : w, tone(i + (o.sh || 0)), o); } };
+  const row = (n, a0, a1, w, q, o = {}) => { if (F && n > 4) { const m = Math.max(4, Math.round(n * 0.78)), f = n / m, w1 = w; n = m; w = typeof w1 === 'function' ? (i) => w1(i) * f : w1 * f * 0.96; } for (let i = 0; i < n; i++) { const a = lerp(a0, a1, n > 1 ? i / (n - 1) : 0.5); add(q(i, a), typeof w === 'function' ? w(i) : w, tone(i + (o.sh || 0)), o); } };
   const jit = (i, k = 7) => ((i * 5 + 2) % k) / (k - 1) - 0.5;
 
   if (st === 'spiky') {

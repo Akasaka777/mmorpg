@@ -24,7 +24,7 @@ export class ModelBuilder {
     const b = this.byName[boneName]; if (!b) throw new Error('no bone ' + boneName);
     const [bx, by, bz] = b.world, g = fromGeometry(geo, bx, by, bz, o.flat); let tip = null; if (o.tip) { _c.set(o.tip); tip = [_c.r, _c.g, _c.b]; } _c.set(color); // (o.tip: the colour the part runs out to, see clump)
     if (o.nrm) for (let i = 0; i < g.P.length; i += 3) { const n = o.nrm(g.P[i] - bx, g.P[i + 1] - by, g.P[i + 2] - bz), l = Math.hypot(...n) || 1; g.N[i] = n[0] / l; g.N[i + 1] = n[1] / l; g.N[i + 2] = n[2] / l; } // light falls on a simpler shape than the one that is drawn (faces)
-    this.parts.push({ g, tip, rgb: [_c.r, _c.g, _c.b], mat: MAT[o.m || this.m] || 0, outline: o.hullOnly || (o.outline !== false && !o.glow && !(o.fine && !o.ot)), bone: b.idx, ot: o.ot || 1, fine: !!o.fine, hullOnly: !!o.hullOnly, glow: o.glow ? +o.glow : 0, noAo: !!o.noAo, otf: o.otf && ((x, y, z) => o.otf(x - bx, y - by, z - bz)), bend: o.bend && o.bend.map(([n, y0, y1]) => [this.byName[n].idx, b.world[1] + y0, b.world[1] + y1]), weigh: (o.weigh || (!o.bend && this.soft && this.soft[boneName])) && ((x, y, z) => { const [p, q, t] = (o.weigh || this.soft[boneName])(x - bx, y - by, z - bz); return [this.byName[p].idx, this.byName[q].idx, t]; }) }); // (bend: heights in the frame of boneName; this.soft: how parts of a bone share their points with its neighbour)
+    this.parts.push({ g, tip, rgb: [_c.r, _c.g, _c.b], mat: MAT[o.m || this.m] || 0, outline: o.hullOnly || (o.outline !== false && !o.glow && !(o.fine && !o.ot)), bone: b.idx, ot: o.ot || 1, fine: !!o.fine, hullOnly: !!o.hullOnly, glow: o.glow ? +o.glow : 0, noAo: !!o.noAo, lods: o.lods && o.lods.map((q) => fromGeometry(q, bx, by, bz)), otf: o.otf && ((x, y, z) => o.otf(x - bx, y - by, z - bz)), bend: o.bend && o.bend.map(([n, y0, y1]) => [this.byName[n].idx, b.world[1] + y0, b.world[1] + y1]), weigh: (o.weigh || (!o.bend && this.soft && this.soft[boneName])) && ((x, y, z) => { const [p, q, t] = (o.weigh || this.soft[boneName])(x - bx, y - by, z - bz); return [this.byName[p].idx, this.byName[q].idx, t]; }) }); // (bend: heights in the frame of boneName; this.soft: how parts of a bone share their points with its neighbour)
     return this;
   }
   // only the outline of a shape (blades: one closed outline around several open facets)
@@ -63,11 +63,11 @@ export class ModelBuilder {
     // outline hull: smooth normals per part (no welding across parts)
     const hulls = this.parts.filter((p) => p.outline).map((p) => [skin(p.g), p]), hull = join(hulls, true);
     // what is drawn further away: without the fine parts, the others with nearby points joined; and once more, coarser, for the distance
-    const far = solid.filter((p) => !p.fine).map((p) => [simplify(p.g, false, big), p]).filter((l) => l[0]), farH = hulls.filter(([, p]) => !p.fine).map(([g, p]) => [simplify(g, true, big), p]).filter((l) => l[0]);
+    const far = solid.filter((p) => !p.fine).map((p) => [p.lods ? p.lods[0] : simplify(p.g, false, big), p]).filter((l) => l[0]), farH = hulls.filter(([, p]) => !p.fine).map(([g, p]) => [p.lods ? skin(p.lods[0]) : simplify(g, true, big), p]).filter((l) => l[0]);
     meta.farGeometry = join(far) || geometry; meta.farHull = hull && (join(farH, true) || hull);
-    meta.lowGeometry = join(far.map(([g, p]) => [simplify(g, false, big, true), p])) || meta.farGeometry; meta.lowHull = hull && (join(farH.map(([g, p]) => [simplify(g, true, big, true), p]), true) || meta.farHull);
+    meta.lowGeometry = join(far.map(([g, p]) => [p.lods ? p.lods[1] : simplify(g, false, big, true), p])) || meta.farGeometry; meta.lowHull = hull && (join(farH.map(([g, p]) => [p.lods ? skin(p.lods[1]) : simplify(g, true, big, true), p]), true) || meta.farHull);
     meta.lowGeometry.boundingSphere = geometry.boundingSphere;
-    meta.farGeometry.boundingSphere = geometry.boundingSphere; this.parts.length = 0;
+    meta.farGeometry.boundingSphere = geometry.boundingSphere; this.parts.length = 0; meta.map = this.map || null; meta.mapScale = this.mapScale || 0; // (map: the painted picture of the figure, see avatar/atlas.js)
     return new ModelType(this.name, geometry, hull, this.bones.map((b) => ({ name: b.name, parent: b.parent, pos: b.pos, world: b.world })), this.attachments, meta);
   }
 }
@@ -153,9 +153,9 @@ const BODY_SURFACE = /* glsl */`
         if (m == 13) { float a = agN(p * vec3(11.0)); return 1.0 - 0.13 * (1.0 - smoothstep(0.02, 0.07, abs(a - 0.5))) - 0.06 * smoothstep(0.55, 0.7, agN(p * 4.0)); } // wing membrane: veins
         return 1.0;
       }`;
-function makeBodyMaterial() {
+function makeBodyMaterial(map) {
   const u = { uFade: { value: 0 }, uFlash: { value: 0 }, uFlashColor: { value: new THREE.Color(1, 1, 1) }, uDissolve: { value: 0 }, uEdgeColor: { value: new THREE.Color(0.75, 0.95, 1.0) }, uTint: { value: new THREE.Color(1, 1, 1) }, uDetail: bodyDetail };
-  const m = new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: gradientMap() });
+  const m = new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: gradientMap(), map: map || null });
   m.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, u);
     sh.vertexShader = 'attribute float aGlow; attribute float aMat; varying float vGlow; varying vec3 vLocal; varying vec3 vRestN; flat varying float vMat;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vGlow = aGlow; vLocal = position; vRestN = normal; vMat = aMat;');
@@ -167,14 +167,18 @@ function makeBodyMaterial() {
         if (uFade > 0.0 && agH(floor(gl_FragCoord.xy)) < uFade) discard;
         float dn = uDissolve > 0.0 ? agN(vLocal * 9.0) : 1.0;
         if (uDissolve > 0.0 && dn < uDissolve) discard;
-        int agM = int(vMat + 0.5); float agW = length(fwidth(vLocal));
+        int agM = int(vMat + 0.5); bool agP = agM > 31; if (agP) agM -= 32; float agW = length(fwidth(vLocal));
         // figures are cut in two clean tones; skin turns to a warm rose in the shade, everything else to a cool one
         agBand = vec2(-0.03, 0.09); agShade = vec3(0.60, 0.60, 0.79); agTurn = vec3(1.08, 0.94, 0.88);
         if (agM == 1) { agBand = vec2(-0.07, 0.15); agShade = vec3(1.0, 0.82, 0.81); agTurn = vec3(1.03, 0.94, 0.92); } else if (agM == 5) agShade = vec3(0.62, 0.58, 0.78); else if (agM == 11 || agM == 14) { agBand = vec2(-0.3, 0.5); agShade = vec3(0.5, 0.56, 0.72); }`)
+      .replace('#include <map_fragment>', `
+        #ifdef USE_MAP
+          vec4 agT = texture2D(map, vMapUv); if (agP) diffuseColor.rgb *= agT.rgb;
+        #endif`)
       .replace('#include <color_fragment>', `#include <color_fragment>
-        if (agM == 2 || agM == 3 || agM == 5) diffuseColor.rgb = pow(diffuseColor.rgb, vec3(0.88)); // (no cloth, leather or hair is black)
+        if (!agP) if (agM == 2 || agM == 3 || agM == 5) diffuseColor.rgb = pow(diffuseColor.rgb, vec3(0.88)); // (no cloth, leather or hair is black)
         if (agM == 1) diffuseColor.rgb *= vec3(1.1, 1.15, 1.32); // (the warm sun must not turn skin tan)
-        if (uDetail > 0.0 && agM > 0) { float k = agSurface(agM, vLocal, normalize(vRestN), agW); diffuseColor.rgb *= k > 1.0 ? vec3(k, k, 1.0 + (k - 1.0) * 0.6) : vec3(k * 0.97 + 0.03 * k * k, k * k * 0.35 + k * 0.65, k * 0.8 + 0.2); }`)
+        if (uDetail > 0.0 && agM > 0 && !agP) { float k = agSurface(agM, vLocal, normalize(vRestN), agW); diffuseColor.rgb *= k > 1.0 ? vec3(k, k, 1.0 + (k - 1.0) * 0.6) : vec3(k * 0.97 + 0.03 * k * k, k * k * 0.35 + k * 0.65, k * 0.8 + 0.2); }`)
       .replace('#include <opaque_fragment>', `
         vec3 agVn = normalize(normal), agV = normalize(vViewPosition);
         if (uDetail > 0.0 && vGlow < 0.05) {
@@ -211,25 +215,25 @@ function makeBodyMaterial() {
         gl_FragColor.rgb = mix(gl_FragColor.rgb, uFlashColor, uFlash);
         if (uDissolve > 0.0 && dn < uDissolve + 0.06) gl_FragColor.rgb = uEdgeColor;`);
   };
-  m.customProgramCacheKey = () => 'ag-body7';
+  m.customProgramCacheKey = () => 'ag-body8';
   m.userData.u = u;
   return m;
 }
 
 export class ModelType {
   constructor(name, geometry, hull, bones, attachments, meta) { this.name = name; this.geometry = geometry; this.hull = hull; this.bones = bones; this.attachments = attachments; this.meta = meta; this.index = {}; bones.forEach((b, i) => (this.index[b.name] = i)); }
-  dispose() { for (const g of [this.geometry, this.hull, this.meta.farGeometry, this.meta.farHull, this.meta.lowGeometry, this.meta.lowHull]) if (g) g.dispose(); }
+  dispose() { for (const g of [this.geometry, this.hull, this.meta.farGeometry, this.meta.farHull, this.meta.lowGeometry, this.meta.lowHull, this.meta.map]) if (g) g.dispose(); }
 }
 
 // One instance of a model in the scene
 export class Model3D {
   constructor(type, o = {}) {
-    this.type = type;
+    this.type = type; type.users = (type.users || 0) + 1; // (how many figures use it now, see cast.js: trim)
     this.root = new THREE.Group(); this.root.name = 'model:' + type.name;
     const bones = type.bones.map((b) => { const bone = new THREE.Bone(); bone.name = b.name; bone.position.set(...b.pos); return bone; });
     type.bones.forEach((b, i) => { if (b.parent) bones[type.index[b.parent]].add(bones[i]); });
     this.bones = bones; this.b = {}; type.bones.forEach((b, i) => { this.b[b.name] = bones[i]; bones[i].userData.rest = bones[i].position.clone(); });
-    this.mat = makeBodyMaterial(); this.u = this.mat.userData.u;
+    this.mat = makeBodyMaterial(type.meta.map); this.u = this.mat.userData.u;
     this.mesh = new THREE.SkinnedMesh(type.geometry, this.mat);
     this.mesh.add(bones[0]);
     const sk = new THREE.Skeleton(bones);
@@ -247,6 +251,6 @@ export class Model3D {
   flash(v, color) { this.u.uFlash.value = v; if (color) this.u.uFlashColor.value.set(color); }
   resetPose() { for (const b of this.bones) { b.rotation.set(0, 0, 0); b.position.copy(b.userData.rest); b.scale.set(1, 1, 1); } }
   worldOf(name, local, out = new THREE.Vector3()) { const b = this.b[name]; out.copy(local || _zero); this.root.updateMatrixWorld(); return b.localToWorld(out); }
-  dispose() { this.mat.dispose(); for (const e of this.extras) { e.traverse((o) => { if (o.material) { if (o.material.map && o.userData.ownMap) o.material.map.dispose(); o.material.dispose(); } }); } }
+  dispose() { if (!this.gone) { this.gone = true; this.type.users--; } this.mat.dispose(); for (const e of this.extras) { e.traverse((o) => { if (o.material) { if (o.material.map && o.userData.ownMap) o.material.map.dispose(); o.material.dispose(); } }); } }
 }
 const _zero = new THREE.Vector3();

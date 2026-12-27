@@ -5,7 +5,7 @@ import { Actor } from './actor.js';
 import { playerType } from '../data/cast.js';
 import { computeStats, equippedItem, STA, dualOff, sheathPosOf } from './stats.js';
 import { SKILL_BY_ID, artUsable, artBlockReason } from '../data/skills.js';
-import { ITEMS, SLOTS, maxDurOf, addProf, profStage, PROF_XP, AFFIXES, BELT_TYPES, BELT_MAX, weaponTypeDef, HOLY_DRAIN } from '../data/items.js';
+import { ITEMS, SLOTS, WEAR_SLOTS, maxDurOf, addProf, profStage, PROF_XP, AFFIXES, BELT_TYPES, BELT_MAX, weaponTypeDef, HOLY_DRAIN } from '../data/items.js';
 import { clamp, wrapAngle, rand, damp } from '../core/util.js';
 import { afterimage3D } from '../model/fx3d.js';
 import { Projectile } from './enemy.js';
@@ -447,7 +447,7 @@ export class Player extends Actor {
   }
   wearArmor(guarded) {
     if (guarded) { const sh = this.stats.shield; if (sh) this.wear(sh, 1); else { const w = equippedItem(this.save, 'weapon'); if (w) this.wear(w, 1); } return; }
-    for (const slot of ['head', 'body', 'arms', 'hands', 'legs']) { const it = equippedItem(this.save, slot); if (it) this.wear(it, 1); }
+    for (const slot of WEAR_SLOTS) { const it = equippedItem(this.save, slot); if (it) this.wear(it, 1); }
   }
   // ---- item belt (v0.5.1): recovery / buff items set in the Items menu; switch with next / prev, use with the use key
   belt() {
