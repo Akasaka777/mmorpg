@@ -1,6 +1,6 @@
 // Player progression: save-data shape, level curve, derived stats from level + allocated points + skills + gear + buffs.
 import { SKILL_BY_ID, reqMet, rankOf, baseSkills, OLD_SKILL_COST, COMMON_COST, uniqueOn, UNIQUES } from '../data/skills.js';
-import { gearMain, starterGear, WEAPON_TYPES, DUAL_TYPE, HOLY_TYPE, OFF_ATK, SLOTS, gearWeight, upOf, initGearV4, initGearV5, UP_PT, ARM_CAP, ivWeight, ivWeightOld, armorKind, convertSlot, starterTrousers } from '../data/items.js';
+import { gearMain, starterGear, WEAPON_TYPES, DUAL_TYPE, HOLY_TYPE, OFF_ATK, SLOTS, gearWeight, upOf, initGearV4, initGearV5, UP_PT, ARM_CAP, ivWeight, ivWeightOld, armorKind, convertSlot, convertHat, starterTrousers } from '../data/items.js';
 import { MAX_LEVEL, expToNext } from '../data/levels.js';
 export { MAX_LEVEL, expToNext };
 
@@ -87,7 +87,7 @@ export function migrateSave(s) {
   // v6 -> v7 (v0.5.2): a higher IV now makes a piece heavier instead of lighter (IV 50 stays the same); armour gets its
   // kind (cloth / leather / metal) from its name
   if (s.v === 6) { for (const g of s.gear || []) if (!conv.has(g) && g.weight != null && g.iv != null) g.weight = Math.max(1, Math.round(g.weight / ivWeightOld(g.iv) * ivWeight(g.iv))); s.v = 7; }
-  for (const g of s.gear || []) if (g.slot !== 'weapon' && !g.kind) g.kind = armorKind(g);
+  for (const g of s.gear || []) { convertHat(g); if (g.slot !== 'weapon' && !g.kind) g.kind = armorKind(g); } // (v0.10.0.1: hats became circlets)
   // v7 -> v8 (v0.6): the common skill tree is gone -> the points spent on it come back (the weapon trees are kept);
   // unique skills (二刀流) and the left-hand weapon slot
   if (s.v === 7) {

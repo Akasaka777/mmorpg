@@ -83,7 +83,7 @@ export const weaponTypeLabel = (wt) => weaponTypeDef(wt).label;
 // v0.10: what is worn = the exchangeable parts of the avatar: hat, upper body, lower body, hands, feet (before: head, body, arms, hands, legs)
 export const SLOTS = ['weapon', 'shield', 'head', 'body', 'lower', 'hands', 'feet'];
 export const WEAR_SLOTS = ['head', 'body', 'lower', 'hands', 'feet'];
-export const SLOT_LABEL = { weapon: '武器', shield: '盾', head: '帽子', body: '上半身', lower: '下半身', hands: '手', feet: '足' };
+export const SLOT_LABEL = { weapon: '武器', shield: '盾', head: '頭', body: '上半身', lower: '下半身', hands: '手', feet: '足' };
 const SLOT_W = { head: 0.16, body: 0.36, lower: 0.18, hands: 0.1, feet: 0.12, shield: 0.12 };
 // v4: weight (compared with the player's strength), durability (0 = the item breaks and is lost) and upgrade parameters
 export const WEAPON_WEIGHT = { dagger: 20, rapier: 30, sword: 50, katana: 60, mace: 80, spear: 90, great: 130 }; // v4.1: x10 (strength 5 -> 50)
@@ -175,18 +175,17 @@ export function addProf(it, n, rnd = Math.random) {
 const NAME_PREFIX = { 1: ['灰狼の', '牙王の', '草原の'], 2: ['岩窟の', '紅岩の', '巨像の'], 3: ['霧影の', '亡霊王の', '月下の'], 4: ['天空の', '星屑の', '蒼穹の'], 5: ['竜鱗の', '覇者の', '紅蓮の'], 6: ['神域の', '天頂の', '終焉の'] };
 const NAME_BASE = {
   sword: ['ブレード', 'ソード', 'エッジ'], dagger: ['ダガー', 'スティレット', 'ファング'], great: ['クレイモア', 'グレートソード', 'バスター'], katana: ['太刀', '打刀', '月影'], rapier: ['レイピア', 'エストック', 'フルーレ'], mace: ['メイス', 'モーニングスター', 'ウォーハンマー'], spear: ['スピア', 'ランス', 'パイク'],
-  head: ['帽子', 'サークレット', '兜'], body: ['外套', '軽鎧', '胸当て'], lower: ['ズボン', '革脚衣', '腿当て'], hands: ['手袋', '籠手', 'グローブ'], feet: ['脚絆', 'グリーヴ', 'ブーツ'], shield: ['バックラー', 'カイトシールド', 'タワーシールド'],
+  head: ['サークレット', '兜'], body: ['外套', '軽鎧', '胸当て'], lower: ['ズボン', '革脚衣', '腿当て'], hands: ['手袋', '籠手', 'グローブ'], feet: ['脚絆', 'グリーヴ', 'ブーツ'], shield: ['バックラー', 'カイトシールド', 'タワーシールド'],
 };
 // armour kinds (v0.5.2): cloth / leather / metal, by the piece's name (外套 = cloth, 軽鎧 = leather, 胸当て = metal ...);
 // the kind sets how it looks on the body (cloth: jacket, trousers, shoes; leather: jerkin, breeches, boots; metal: plate, cuisses, greaves)
-export const ARMOR_KIND = { head: ['cloth', 'metal', 'metal'], body: ['cloth', 'leather', 'metal'], lower: ['cloth', 'leather', 'metal'], hands: ['cloth', 'metal', 'leather'], feet: ['cloth', 'metal', 'leather'], shield: ['leather', 'metal', 'metal'] };
+export const ARMOR_KIND = { head: ['metal', 'metal'], body: ['cloth', 'leather', 'metal'], lower: ['cloth', 'leather', 'metal'], hands: ['cloth', 'metal', 'leather'], feet: ['cloth', 'metal', 'leather'], shield: ['leather', 'metal', 'metal'] };
 export const KIND_LABEL = { cloth: '布', leather: '革', metal: '金属' };
 export function armorKind(it) {
   if (!it || it.slot === 'weapon') return null; if (it.kind) return it.kind;
   if (it.name === '旅人の外套' || it.name === '旅人のズボン') return 'cloth'; if (it.name === '革のブーツ') return 'leather';
   const bases = NAME_BASE[it.slot] || []; const i = bases.findIndex((b) => it.name && it.name.endsWith(b));
   if (i >= 0) return ARMOR_KIND[it.slot][i];
-  if (it.named) return it.slot === 'head' && it.look === 'cap' ? 'cloth' : 'metal';
   return 'metal';
 }
 let uidSeq = Date.now() % 100000;
@@ -206,10 +205,10 @@ export function genEquipment(floor, slot, iv, rng = new RNG(Math.random() * 1e9)
     item.atk = Math.round((8 + 7 * scale + 0.9 * sq) * m * WEAPON_TYPES[wt].mul);
     item.prof = newProf();
   } else {
-    const k = SLOT_W[slot] || 0.15; const i = rng.int(0, 2);
+    const k = SLOT_W[slot] || 0.15; const i = rng.int(0, NAME_BASE[slot].length - 1);
     item.name = pre + NAME_BASE[slot][i]; item.kind = (ARMOR_KIND[slot] || [])[i] || 'metal';
     item.def = Math.max(1, Math.round((4 + 4.2 * scale + 0.5 * sq) * m * 1.15 * k * 2.4)); item.hp = Math.round((20 + 22 * scale + 9 * sq) * m * 1.15 * k * 2.2);
-    if (slot === 'head') item.look = ['cap', 'circlet', 'helm'][i];
+    if (slot === 'head') item.look = ['circlet', 'helm'][i];
     if (slot === 'shield') { item.look = ['round', 'kite', 'tower'][i]; item.guard = Math.round((0.05 + iv * 0.001) * 100) / 100; }
   }
   item.weight = weightOf(slot, item.wtype, gf, iv); item.up = {}; item.durBase = Math.round(baseDur(slot, gf) * ivDur(iv)); item.dur = maxDurOf(item);
@@ -239,6 +238,7 @@ export function syncHoly(it, floor) {
   if (!it || it.wtype !== 'holy' || (it.floor || 1) >= floor) return false;
   const r = (it.dur ?? maxDurOf(it)) / Math.max(1, maxDurOf(it)); Object.assign(it, holyStats(floor)); it.dur = Math.max(0, Math.round(maxDurOf(it) * r)); return true;
 }
+const NAMED_HEAD = { valgrim: 'circlet', coaris: 'helm' };
 export const NAMED_KEYS = [...WTYPE_IDS, ...WEAR_SLOTS, 'shield']; // 13 pieces
 export function genNamed(set, key, rng = new RNG(Math.random() * 1e9), floor = 50) {
   const N = NAMED[set]; if (!N) return null;
@@ -250,8 +250,8 @@ export function genNamed(set, key, rng = new RNG(Math.random() * 1e9), floor = 5
   if (it.def) it.def = Math.round(it.def * N.mul);
   if (it.hp) it.hp = Math.round(it.hp * N.mul);
   if (weapon) { const r = () => rng.next(); for (let i = 0; i < N.effects; i++) addEffect(it, r); it.tint = { ...N.tint }; } else it.color = N.color; // its weapons start with effects of their own
-  if (key === 'head') it.look = set === 'valgrim' ? 'circlet' : 'cap';
-  if (!weapon) it.kind = key === 'head' && it.look === 'cap' ? 'cloth' : 'metal';
+  if (key === 'head') it.look = NAMED_HEAD[set];
+  if (!weapon) it.kind = 'metal';
   if (key === 'shield') it.look = set === 'valgrim' ? 'tower' : 'kite';
   it.value = Math.round(it.value * 1.5);
   return it;
@@ -270,6 +270,13 @@ export function starterGear(wtype = 'sword') {
 }
 export function starterTrousers() { const it = { uid: newUid(), slot: 'lower', name: '旅人のズボン', kind: 'cloth', iv: 50, floor: 1, tier: 1, plus: 0, def: 1, hp: 2, affixes: [], value: 8, weight: 5, durBase: baseDur('lower', 1), up: {} }; it.dur = it.durBase; return it; }
 // v0.10: older pieces: arm guards become lower-body gear of the same make (their numbers stay), leg gear becomes footwear
+// v0.10.0.1: there are no more hats for the head (they had brims). One from an older save becomes a circlet of the same floor and
+// numbers, the ice emperor's hood a helm; nothing happens to a piece that is no hat, so it can run on every load
+export function convertHat(g) {
+  if (!g || g.slot !== 'head' || !(g.look === 'cap' || g.kind === 'cloth' || /帽子$/.test(g.name || ''))) return;
+  if (g.named) g.look = NAMED_HEAD[g.named] || 'helm'; else { g.name = (g.name || '').replace(/帽子$/, 'サークレット'); g.look = 'circlet'; }
+  g.kind = 'metal';
+}
 export function convertSlot(g) {
   if (g.slot === 'arms') {
     const old = { 肩当て: ['革脚衣', 'leather'], 腕甲: ['腿当て', 'metal'], ガントレット: ['腿当て', 'metal'] }, k = Object.keys(old).find((n) => g.name && g.name.endsWith(n)); g.slot = 'lower';

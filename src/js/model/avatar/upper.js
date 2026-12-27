@@ -57,6 +57,7 @@ export function highNeck(F, c, h = 0.03, met = '#c8a45a', trim) {
 // hem, a = 0 .. 2 PI round from the front over the left side. Returns the brushes' helpers for its picture.
 export function coat(F, o) {
   const { M } = F, { q } = M, at = hang(M, o.hang), top = q(1.02), X0 = -0.75, X1 = P2 + 0.75, low = o.low, r = F.region(o.key || 'coat', { x0: X0, x1: X1, y0: top, y1: low - 0.004, w: M.trunk.W * (X1 - X0) / P2, base: o.c, tone: tone(o.c), wrap: false, paint: (p) => { p.all(o.c); o.paint(p); } });
+  const was = M.standsOut; M.standsOut = (h) => Math.max(was ? was(h) : 0, h > o.hem(H) ? at.S(H, h, (o.off ?? 0.0125) + 0.006)[0] : 0); // (the hanging arms keep clear of it)
   const eh = o.hem(0), hv = (v) => lerp(top, eh, v), x0 = (v) => o.L(hv(v)), x1 = (v) => P2 - o.R(hv(v)), split = (a) => smoothstep(PI - 0.7, PI + 0.7, a), tails = o.tail !== false && low < -0.16;
   F.piece(at, { r, x0, x1, y0: top, y1: (u) => o.hem(x0(1) + (x1(1) - x0(1)) * u), nu: 46, ys: rows(top, eh, 26), off: (a) => (o.off ?? 0.0125) - 0.004 * split(a), th: 0.006, back: true, inner: 0.42, c: o.c, m: o.m || 'cloth', ot: 0.9, otf: (x, y) => 1 - 0.55 * smoothstep(q(0.9), q(1.0), y),
     weigh: (x, y, z) => (y > 0.02 ? M.trunk.weigh(x, y) : tails ? (z < 0 ? ['hips', 'tail', smoothstep(-0.03, -0.2, y) * smoothstep(0, -0.06, z)] : ['hips', x > 0 ? 'thighL' : 'thighR', hipBend(-y - M.HJ) * smoothstep(0, 0.04, z)]) : ['hips', x > 0 ? 'thighL' : 'thighR', hipBend(-y - M.HJ) * smoothstep(0.0, 0.06, Math.abs(x)) * 0.86]) });
@@ -97,10 +98,10 @@ export const UPPER = {
     // lapels
     for (const [k, e, s] of [['lapL', L, 1], ['lapR', R, -1]]) { const y1 = q(k === 'lapL' ? 0.7 : 0.78), w = (h) => 0.36 * Math.pow(Math.sin(PI * Math.min(0.88, Math.max(0, (h - y1) / (q(1.02) - y1) * 0.92))), 0.8) + 0.004, y0 = q(0.985), hv = (v) => lerp(y0, y1, v), r = F.region('lapel', { x0: 0, x1: 0.6, y0, y1: q(0.7), w: M.trunk.W * 0.6 / P2, base: C.c2, tone: tone(C.c2), wrap: false, paint: (p) => { p.all(C.c2); p.ink([[0.3, q(0.94)], [0.42, q(0.915)], [0.6, q(0.93)]], 1.5); } }), at = { ...M.trunk, S: (x, y, d) => M.trunk.S(s * (e(y) + x), y, d) }; F.piece(at, { r, x0: -0.0, x1: (v) => w(hv(v)), y0, y1, nu: 6, nv: 18, off: 0.0195, th: 0.005, c: C.c2, ot: 0.6 }); }
     collar(F, { c: C.c, trim: C.c2, open: 0.62, h: 0.036, w: 0.42, tw: 0.012 });
-    const end = U + f * 0.8, c0 = U + f * 0.42, c1 = U + f * 0.72;
-    sleeves(F, { c: C.c, end, off: (x, t) => 0.0075 + 0.003 * smoothstep(U * 0.7, U, t), paint: (p) => { p.ink([[-0.05, -0.02], [-0.02, U * 0.5], [0, U + f * 0.5]], 1.2, { a: 0.7 }); p.ink([[-2.2, M.ar * 0.5], [-1.2, -M.ar * 0.1], [0, -M.ar * 0.35], [1.2, -M.ar * 0.1], [2.2, M.ar * 0.5]], 1.6); p.drop([[-PI, c1], [PI, c1]], 7); } });
-    cuffs(F, { c: C.c2, trim: C.met, y0: c0, y1: c1, off: 0.0125, flare: 0.1, top: (x) => c0 - 0.012 * Math.exp(-Math.pow(x / 0.4, 2)), paint: (p) => { for (const y of [0.25, 0.6]) p.dot([0, lerp(c0, c1, y)], 3.4, C.met); } });
-    return { trunk: q(0.9), hem: -0.12, arm: c1 - 0.01 };
+    const tucked = o.hands === 'gauntlets', end = U + f * (tucked ? 0.64 : 0.8), c0 = U + f * 0.42, c1 = U + f * 0.72; // (steel gauntlets close over the sleeve: no turned-up cuffs)
+    sleeves(F, { c: C.c, end, off: (x, t) => 0.0075 + 0.003 * smoothstep(U * 0.7, U, t), paint: (p) => { p.ink([[-0.05, -0.02], [-0.02, U * 0.5], [0, U + f * 0.5]], 1.2, { a: 0.7 }); p.ink([[-2.2, M.ar * 0.5], [-1.2, -M.ar * 0.1], [0, -M.ar * 0.35], [1.2, -M.ar * 0.1], [2.2, M.ar * 0.5]], 1.6); if (!tucked) p.drop([[-PI, c1], [PI, c1]], 7); } });
+    if (!tucked) cuffs(F, { c: C.c2, trim: C.met, y0: c0, y1: c1, off: 0.0125, flare: 0.1, top: (x) => c0 - 0.012 * Math.exp(-Math.pow(x / 0.4, 2)), paint: (p) => { for (const y of [0.25, 0.6]) p.dot([0, lerp(c0, c1, y)], 3.4, C.met); } });
+    return { trunk: q(0.9), hem: -0.12, arm: tucked ? end - 0.004 : c1 - 0.01 };
   },
   // a leather jerkin over a shirt: buckled at the side, a stitched yoke, the shirt's sleeves turned up; one shoulder guard
   jerkin(F, C, o = {}) {

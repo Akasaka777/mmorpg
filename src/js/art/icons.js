@@ -62,8 +62,7 @@ export function gearIcon(it) {
         g.restore(); break;
       }
       case 'head':
-        if (it.look === 'cap') { g.beginPath(); g.ellipse(48, 58, 32, 10, 0, 0, 7); fs(g, dark, 4); g.beginPath(); g.moveTo(22, 58); g.quadraticCurveTo(26, 22, 50, 22); g.quadraticCurveTo(72, 24, 74, 58); g.closePath(); fs(g, rc, 4.5); g.beginPath(); g.moveTo(64, 30); g.quadraticCurveTo(86, 16, 80, 8); g.lineWidth = 4; g.strokeStyle = INK; g.stroke(); }
-        else if (it.look === 'circlet') { g.beginPath(); g.ellipse(48, 54, 30, 12, 0, 0, 7); g.lineWidth = 12; g.strokeStyle = INK; g.stroke(); g.lineWidth = 6; g.strokeStyle = '#e0b040'; g.stroke(); P([[48, 30], [57, 42], [48, 52], [39, 42]]); fs(g, rc, 4); }
+        if (it.look === 'circlet') { g.beginPath(); g.ellipse(48, 54, 30, 12, 0, 0, 7); g.lineWidth = 12; g.strokeStyle = INK; g.stroke(); g.lineWidth = 6; g.strokeStyle = '#e0b040'; g.stroke(); P([[48, 30], [57, 42], [48, 52], [39, 42]]); fs(g, rc, 4); }
         else { g.beginPath(); g.moveTo(20, 66); g.quadraticCurveTo(18, 18, 48, 16); g.quadraticCurveTo(78, 18, 76, 66); g.lineTo(62, 70); g.lineTo(60, 52); g.lineTo(36, 52); g.lineTo(34, 70); g.closePath(); fs(g, metal, 4.5); g.beginPath(); g.roundRect(30, 44, 36, 6, 2); fs(g, '#3a3a48', 3); g.beginPath(); g.moveTo(48, 16); g.lineTo(48, 44); g.strokeStyle = rc; g.lineWidth = 5; g.stroke(); }
         break;
       case 'body': P([[30, 18], [48, 26], [66, 18], [84, 32], [74, 48], [70, 44], [68, 82], [28, 82], [26, 44], [22, 48], [12, 32]]); fs(g, rc); g.strokeStyle = dark; g.lineWidth = 3; g.beginPath(); g.moveTo(48, 28); g.lineTo(48, 80); g.stroke(); g.beginPath(); g.roundRect(28, 60, 40, 7, 2); fs(g, '#6a4a3a', 3); break;

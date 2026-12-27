@@ -294,7 +294,7 @@ export class HumanoidAnimator {
     const aw = this.armW, ST = this.stance;
     const aimWeapon = (c, W) => this.weaponRest - W - c.pelvis - c.torso - c.upperArmF - c.foreArmF;
     // ---- idle: relaxed ready stance, blade lowered forward (two-handed weapons held in front of the body)
-    const out = this.shield || this.dual ? 0 : this.meta.armOut || 0; // (hanging arms keep clear of a wide skirt)
+    const out = this.meta.armOut || 0; // (hanging arms keep clear of a wide skirt or the tails of a coat)
     const ch = {
       torso: -0.03 + br * 0.012 * a[0], head: 0.03 + Math.sin(w - 0.7) * 0.026 * a[1],
       upperArmF: lerp(0.05, ST.uF, aw) + Math.sin(w - 0.35) * 0.03, foreArmF: lerp(0.2, ST.fF, aw) + Math.sin(w - 0.6) * 0.035 * a[2],
@@ -353,7 +353,7 @@ export class HumanoidAnimator {
         foreArmF: lerp(elbow + lerp(0.12, 0.35, ra) * Math.max(0, -Math.cos(cl)), lerp(0.32, 0.45, ra), aw),
         weapon: 0, rootY: lerp(-0.022, lerp(-0.035, -0.045, ri), ra) * s + bounce, handYaw: lerp(-0.22, -0.55, ra) * aw, rootX: 0, pelvis: 0,
         footF: R[0], footB: Lg[0], liftF: R[1], liftB: Lg[1], pitchF: R[2], pitchB: Lg[2], toeF: R[3], toeB: Lg[3],
-        twist: 0, armZ: lerp(lerp(0.1 + out, 0.2, ra), lerp(0.15, 0.3, ra), aw), armLZ: lerp(0.1 + out, 0.2, ra),
+        twist: 0, armZ: lerp(lerp(0.12 + out, 0.2 + out * 0.8, ra), lerp(0.15 + out, 0.3, ra), aw), armLZ: lerp(0.12 + out, 0.2 + out * 0.8, ra),
         hipYaw: lerp(0.1, lerp(0.12, 0.16, ri), ra) * Math.cos(c), hipRoll: -lerp(0.05, 0.03, ra) * Math.cos(TAU * (p - duty / 2)), hipX: -lerp(0.018, 0.007, ra) * s * Math.cos(TAU * (p - duty / 2)),
       };
       loc.weapon = aimWeapon(loc, lerp(2.2, lerp(2.3, 2.4, ri), ra)); // blade forward-down (running: turned out, clear of the legs)

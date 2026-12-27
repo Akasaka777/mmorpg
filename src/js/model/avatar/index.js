@@ -29,7 +29,7 @@ export function buildAvatar(name, sp) {
   const F = new Figure(B, sp, M, texSize[sp.texture] || sp.texture || texSize.cast), C = { met: '#d6b25a', lea: '#5b4650', glove: '#4e4250', ...sp.pal }, pal = (g) => ({ ...C, ...g });
   const shd = sp.shield, grip = { R: !!sp.weapon, L: !!(shd || sp.weapon2) };
   neck(F);
-  const lo = P.lower ? LOWER[P.lower.k](F, pal(P.lower), P.lower) : {}, up = P.upper ? UPPER[P.upper.k](F, pal(P.upper), { ...P.upper, lower: P.lower, below: lo }) : {};
+  const lo = P.lower ? LOWER[P.lower.k](F, pal(P.lower), P.lower) : {}, up = P.upper ? UPPER[P.upper.k](F, pal(P.upper), { ...P.upper, lower: P.lower, below: lo, hands: P.hands && P.hands.k }) : {};
   const ha = HANDS[P.hands ? P.hands.k : 'bare'](F, pal(P.hands || {}), { ...P.hands, grip }), fe = FEET[P.feet ? P.feet.k : 'bare'](F, pal(P.feet || {}), { ...P.feet, below: lo });
   // what is left open shows the skin and the underwear
   const seg = [], shorts = !P.lower && !up.robe; if (!P.upper) seg.push([M.q(1.1), P.lower ? 0.045 : 0.03]); else { if (up.trunk !== undefined) seg.push([M.q(1.1), up.trunk - 0.02]);  }
@@ -45,8 +45,8 @@ export function buildAvatar(name, sp) {
     sheath = buildSheath(B, sp.weapon, dims, o); if (sp.weapon2) sheath2 = buildSheath(B, sp.weapon2, dims, { ...o, bone: 'sheath2', mirror: true });
   }
   F.flush();
-  // arms that hang down keep clear of a wide skirt: how much further out than usual (radians, for the animator)
-  let armOut = 0; if (M.skirtSide) { const ys = 0.06 + T * 0.45 + shY, l0 = b.armU + b.armF, inside = (a) => { for (const t of [l0 - 0.03, l0 + 0.03, l0 + 0.09]) if (sh + Math.sin(0.12 + a) * t - 0.026 < M.skirtSide(ys - Math.cos(0.12 + a) * t)) return true; return false; }; while (armOut < 0.2 && inside(armOut)) armOut += 0.01; }
+  // arms that hang down keep clear of a wide skirt, the tails of a coat and the thighs: how much further out than usual (radians, for the animator)
+  let armOut = 0; { const side = (h) => Math.max(M.standsOut ? M.standsOut(h) : 0, h < 0 ? hx + M.lr * 1.1 + 0.012 : 0), ys = 0.06 + T * 0.45 + shY, l0 = b.armU + b.armF, inside = (a) => { for (const t of [l0 - 0.03, l0 + 0.03, l0 + 0.09, l0 + 0.13, l0 + 0.17]) if (sh + Math.sin(0.12 + a) * t - 0.04 < side(ys - Math.cos(0.12 + a) * t)) return true; return false; }; while (armOut < 0.24 && inside(armOut)) armOut += 0.01; }
   const height = hipY + T + neckLen + hc + hr + 0.02, hs = P.hair && P.hair.style;
   return B.build({ rig: 'biped', avatar: true, hipY, thigh: L1, shin: L2, footH: FH, torso: T, sh: b.sh, shoulderY: 0.06 + T * 0.45 + shY, armU: b.armU, armF: b.armF, height, headY: hipY + T + neckLen + hc, headR: hr, hasWeapon: !!sp.weapon, hasWeapon2: !!sp.weapon2, sheath2, weaponType: sp.weapon && sp.weapon.type, weaponLen: sp.weapon ? (sp.weapon.len || 0.8) : 0, longSkirt: !!up.robe, armOut, spec: sp, hairChain: hs === 'pony' || hs === 'long', hasCape: caped, hasTail: !!up.tail, hasSkirt: !!(up.skirt || lo.skirt), sheath });
 }
