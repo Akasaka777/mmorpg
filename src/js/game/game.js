@@ -686,7 +686,7 @@ export class Game {
     // equipment drops (bosses only)
     const rng = new RNG(Math.floor(Math.random() * 1e9));
     const gear = [];
-    const count = first ? 3 : (Math.random() < 0.4 * (1 + (this.player.stats.drop || 0)) ? 2 : 1); const wtNow = this.player.stats.itemType;
+    const count = first ? 3 : (Math.random() < 0.4 * (1 + (this.player.stats.drop || 0)) ? 2 : 1); const inHand = this.player.stats.itemType, wtNow = WEAPON_TYPES[inHand] ? inHand : 'sword'; // (神聖剣 is a kind no guardian drops: one-handed swords for it)
     for (let i = 0; i < count; i++) {
       let iv = rollIV(rng, (this.player.stats.drop || 0) + (b.fb.echo ? 0 : 0.15)); if (first && i === 0) iv = Math.max(iv, rollIV(rng, 0, 50)); // v5: hidden individual value (LUK helps)
       const slot = first && i === 0 ? 'weapon' : first && i === 1 ? pick(['body', 'head', 'shield']) : pick(SLOTS);
