@@ -686,11 +686,11 @@ export class Game {
     // equipment drops (bosses only)
     const rng = new RNG(Math.floor(Math.random() * 1e9));
     const gear = [];
-    const count = first ? 3 : (Math.random() < 0.4 * (1 + (this.player.stats.drop || 0)) ? 2 : 1); const inHand = this.player.stats.itemType, wtNow = WEAPON_TYPES[inHand] ? inHand : 'sword'; // (神聖剣 is a kind no guardian drops: one-handed swords for it)
+    const count = first ? 3 : (Math.random() < 0.4 * (1 + (this.player.stats.drop || 0)) ? 2 : 1);
     for (let i = 0; i < count; i++) {
       let iv = rollIV(rng, (this.player.stats.drop || 0) + (b.fb.echo ? 0 : 0.15)); if (first && i === 0) iv = Math.max(iv, rollIV(rng, 0, 50)); // v5: hidden individual value (LUK helps)
       const slot = first && i === 0 ? 'weapon' : first && i === 1 ? pick(['body', 'head', 'shield']) : pick(SLOTS);
-      const it = b.fb.drops ? genNamed(b.fb.drops, null, rng, n) : genEquipment(n, slot, iv, rng, slot === 'weapon' && Math.random() < 0.6 ? wtNow : undefined); gear.push(it); s.gear.push(it); // v4.2: named guardians drop one of their 13 pieces at random
+      const it = b.fb.drops ? genNamed(b.fb.drops, null, rng, n) : genEquipment(n, slot, iv, rng); gear.push(it); s.gear.push(it); // v4.2: named guardians drop one of their 13 pieces at random; v0.11.0.1: any kind of weapon is as likely, whatever is in hand
     }
     this.msg('system', `${b.fb.name}を討伐。装備 ${gear.map((g) => g.name).join('、')} を入手。`);
     s.inv.gem = (s.inv.gem || 0) + (first ? 2 : 1);
