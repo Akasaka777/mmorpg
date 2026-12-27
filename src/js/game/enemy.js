@@ -25,7 +25,7 @@ export class Enemy extends Actor {
   }
   get alive() { return !this.dead; }
   playerRef() { return this.game.player; }
-  get hidden() { return this.state === 'lurk'; }
+  get lurking() { return this.state === 'lurk'; }
   // v0.11: out of the tall grass with a leap (its telegraph shows as always); the others of the pack that lie near follow
   spring() {
     const g = this.game, a = (this.kind.attacks || []).find((q) => q.anim === 'q_pounce');

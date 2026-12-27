@@ -3,7 +3,7 @@
 空に浮かぶ百層の巨大な城《アルス・スパイア》。層ごとに一つの大地が広がり、上の層へ迷宮楼が伸びている。
 ログアウトを封じられたVRMMOの世界で、剣の技《アルス》だけを頼りに百層の頂を目指す、オンラインアクションRPG です。
 
-**現在のバージョン：v0.10.0.1**（変更履歴は [CHANGELOG.md](CHANGELOG.md)）
+**現在のバージョン：v0.11.0.0**（変更履歴は [CHANGELOG.md](CHANGELOG.md)）
 
 > 本作のキャラクター・世界観・ストーリー・UI・ロゴ・音楽・効果音はすべてオリジナルです。
 > 「VRMMOに閉じ込められ、百層の塔を昇る」というジャンルの物語を、独自の設定（管理AI《オルド》、受付嬢ミラの秘密、相棒リオ など）で描いています。
@@ -171,11 +171,11 @@
 ## 遊び方
 
 ### Windows
-1. `dist/ArsGladii-v0.10.0.1-win32-x64.zip`（GitHub の Releases からも入手可）を展開
+1. `dist/ArsGladii-v0.11.0.0-win32-x64.zip`（GitHub の Releases からも入手可）を展開
 2. `ArsGladii.exe` を起動（F11 でフルスクリーン切替）
 
 ### Linux
-1. `dist/ArsGladii-v0.10.0.1-linux-x64.zip` を展開
+1. `dist/ArsGladii-v0.11.0.0-linux-x64.zip` を展開
 2. `./ArsGladii` を起動
 
 ### ソースから起動（Windows / macOS / Linux）

@@ -10,7 +10,7 @@ const PROFILES = {
   snow: { amp: 36, freq: 0.0024, terrace: 0, ridge: 0.6, valley: 0.2 },
   volcano: { amp: 30, freq: 0.0029, terrace: 0, ridge: 0.75, valley: 0.3 },
   mistwood: { amp: 22, freq: 0.0034, terrace: 0, ridge: 0.2, valley: 0.65 },
-  hills: { amp: 9.5, freq: 0.0034, terrace: 0, ridge: 0, valley: 0, flatCity: true },
+  hills: { amp: 18, freq: 0.0046, terrace: 0, ridge: 0, valley: 0, flatCity: true },
   sakura: { amp: 18, freq: 0.0030, terrace: 4.5, ridge: 0.15, valley: 0.25 },
 };
 

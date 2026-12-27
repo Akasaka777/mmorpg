@@ -11,16 +11,16 @@ const PUSH = 5; // how many walkers part the grass (the player and the nearest m
 // n blades (and `ears` stalks with a seed head) standing within `spread` of the origin
 function clump(seed, o) {
   const rng = new RNG(seed), pos = [], col = [];
-  const put = (x, y, z, k, w = 0) => { pos.push(x, y, z); col.push(k * (1 + w * 0.32), k * (1 + w * 0.1), k * (0.86 - w * 0.28)); }; // w: from green towards straw
+  const put = (x, y, z, k, w = 0) => { pos.push(x, y, z); col.push(k * (1 + w * 0.5), k * (1 - w * 0.02), k * (0.95 + w * 0.75)); }; // w: from green towards straw (1.6 = a ripe ear)
   const strip = (pts, sx, sz) => { for (let i = 0; i < pts.length - 1; i++) { const [a, b] = [pts[i], pts[i + 1]], q = (p, s) => put(p[0] + sx * p[3] * s, p[1], p[2] + sz * p[3] * s, p[4], p[5] || 0); q(a, -1); q(a, 1); q(b, 1); if (b[3] > 0) { q(a, -1); q(b, 1); q(b, -1); } } };
   const root = () => { const a = rng.range(0, 6.283), r = Math.sqrt(rng.next()) * o.spread; return [Math.cos(a) * r, Math.sin(a) * r]; };
   for (let i = 0; i < o.n; i++) {
     const [x, z] = root(), h = o.h * rng.range(0.62, 1.05), w = o.w * rng.range(0.8, 1.25), d = rng.range(0, 6.283), l = h * o.lean * rng.range(0.3, 1.25), tn = rng.range(0.9, 1.1), T = o.lite ? [0, 0.6, 1] : [0, 0.35, 0.68, 0.88, 1];
-    strip(T.map((t) => [x + Math.cos(d) * l * t * t, h * t * (1 - 0.16 * t * t), z + Math.sin(d) * l * t * t, w * (t < 0.99 ? 1 - 0.55 * t * t : 0), (0.5 + 0.68 * t) * tn, t * t * 0.5]), -Math.sin(d + 0.4), Math.cos(d + 0.4));
+    strip(T.map((t) => [x + Math.cos(d) * l * t * t, h * t * (1 - 0.16 * t * t), z + Math.sin(d) * l * t * t, w * (t < 0.99 ? 1 - 0.55 * t * t : 0), (0.46 + 0.62 * t) * tn, t * t * 0.28]), -Math.sin(d + 0.4), Math.cos(d + 0.4));
   }
   for (let i = 0; i < (o.ears || 0); i++) { // a thin stalk with a nodding seed head
     const [x, z] = root(), h = o.h * rng.range(1.0, 1.25), d = rng.range(0, 6.283), l = h * 0.2, P = (t) => [x + Math.cos(d) * l * t * t, h * t * (1 - 0.06 * t * t), z + Math.sin(d) * l * t * t];
-    for (const e of [0, 1.57]) { const sx = -Math.sin(d + e), sz = Math.cos(d + e); strip([0, 0.45, 0.8].map((t) => [...P(t), 0.008, 0.7 + 0.4 * t, 0.5]), sx, sz); strip([[0.78, 0.006], [0.84, 0.026], [0.92, 0.03], [1, 0]].map(([t, w]) => [...P(t), w, 1.08 + (t - 0.78), 1.15]), sx, sz); }
+    for (const e of [0, 1.57]) { const sx = -Math.sin(d + e), sz = Math.cos(d + e); strip([0, 0.45, 0.8].map((t) => [...P(t), 0.006, 0.66 + 0.3 * t, 0.5 + t * 0.4]), sx, sz); strip([[0.8, 0.005], [0.85, 0.015], [0.92, 0.016], [1, 0]].map(([t, w]) => [...P(t), w, 0.92 + (t - 0.8), 1.7]), sx, sz); }
   }
   const g = new THREE.BufferGeometry(), n = pos.length / 3, nor = new Float32Array(n * 3); for (let i = 0; i < n; i++) nor[i * 3 + 1] = 1;
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(n * 2), 2)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); return g;
@@ -56,8 +56,8 @@ export class TallGrass {
     return v;
   }
   build({ H, free, colour, quality }) {
-    const low = quality === 'low', step = low ? 1.25 : quality === 'mid' ? 0.95 : 0.78, rng = new RNG(this.seed + 17), mat = bladeMat(this.push), m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), v = new THREE.Vector3(), s = new THREE.Vector3(), c = new THREE.Color(), c2 = new THREE.Color('#b4cf5e'), done = new Set();
-    const near = clump(5, { n: low ? 8 : 12, ears: low ? 1 : 2, spread: step * 0.72, h: 1.42, w: 0.026, lean: 0.34 }), far = clump(9, { n: 5, spread: 0.75, h: 1.4, w: 0.075, lean: 0.3, lite: true });
+    const low = quality === 'low', step = low ? 1.25 : quality === 'mid' ? 0.95 : 0.78, rng = new RNG(this.seed + 17), mat = bladeMat(this.push), m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), v = new THREE.Vector3(), s = new THREE.Vector3(), c = new THREE.Color(), c2 = new THREE.Color('#9ccb62'), done = new Set();
+    const near = clump(5, { n: low ? 10 : 15, ears: low ? 1 : 2, spread: step * 0.72, h: 1.42, w: 0.03, lean: 0.34 }), far = clump(9, { n: 7, spread: 0.75, h: 1.4, w: 0.07, lean: 0.3, lite: true });
     for (const p of this.patches) {
       const pts = []; const R = p.r * 1.2, n = Math.ceil(R / step);
       for (let i = -n; i <= n; i++) for (let j = -n; j <= n; j++) {
@@ -73,15 +73,15 @@ export class TallGrass {
   // walkers: actors that part the grass (the first PUSH of them)
   update(x, z, walkers) {
     for (const p of this.patches) if (p.near) { const d = Math.hypot(x - p.c[0], z - p.c[1]) - p.r, on = d < this.nearD; p.near.visible = on; p.far.visible = !on && d < this.farD; }
-    for (let i = 0; i < PUSH; i++) { const w = walkers[i], u = this.push.value[i]; if (w) u.set(w.x, w.z, w.radius + 0.75, w.hidden ? 0.35 : 1); else u.w = 0; }
+    for (let i = 0; i < PUSH; i++) { const w = walkers[i], u = this.push.value[i]; if (w) u.set(w.x, w.z, w.radius + 0.75, w.lurking ? 0.35 : 1); else u.w = 0; }
   }
   // a random place in the grass within r of c where a beast can lie (null: none found)
   spot(c, r, rnd = Math.random) { for (let i = 0; i < 60; i++) { const a = rnd() * 6.283, d = Math.sqrt(rnd()) * r, x = c[0] + Math.cos(a) * d, z = c[1] + Math.sin(a) * d; if (this.at(x, z) > 0.75) return [x, z]; } return null; }
   // on the map: darker, tufted green
   draw(g, t, tz, u) {
     for (const p of this.patches) {
-      g.fillStyle = 'rgba(66,122,40,0.5)'; g.beginPath(); for (let i = 0; i <= 24; i++) { const a = i / 24 * 6.283, r = p.r * (0.94 - this.nz.noise(p.c[0] * 0.17 + Math.cos(a) * 1.6, p.c[1] * 0.17 + Math.sin(a) * 1.6) * 0.24); g[i ? 'lineTo' : 'moveTo'](t(p.c[0] + Math.cos(a) * r), tz(p.c[1] + Math.sin(a) * r)); } g.closePath(); g.fill();
-      g.strokeStyle = 'rgba(38,84,26,0.8)'; g.lineWidth = 1.5; const s = u(p.r) * 0.2; for (let i = 0; i < 9; i++) { const a = i * 2.4, r = Math.sqrt(i / 9) * 0.72 * p.r, x = t(p.c[0] + Math.cos(a) * r), z = tz(p.c[1] + Math.sin(a) * r); g.beginPath(); g.moveTo(x - s * 0.7, z - s); g.lineTo(x, z + s * 0.5); g.lineTo(x + s * 0.7, z - s); g.stroke(); }
+      g.fillStyle = 'rgba(44,112,34,0.74)'; g.beginPath(); for (let i = 0; i <= 24; i++) { const a = i / 24 * 6.283, r = p.r * (0.94 - this.nz.noise(p.c[0] * 0.17 + Math.cos(a) * 1.6, p.c[1] * 0.17 + Math.sin(a) * 1.6) * 0.24); g[i ? 'lineTo' : 'moveTo'](t(p.c[0] + Math.cos(a) * r), tz(p.c[1] + Math.sin(a) * r)); } g.closePath(); g.fill();
+      g.strokeStyle = 'rgba(196,222,112,0.85)'; g.lineWidth = 1.3; const s = u(p.r) * 0.2; for (let i = 0; i < 6; i++) { const a = i * 2.4, r = Math.sqrt(i / 6) * 0.72 * p.r, x = t(p.c[0] + Math.cos(a) * r), z = tz(p.c[1] + Math.sin(a) * r); g.beginPath(); g.moveTo(x - s * 0.7, z - s); g.lineTo(x, z + s * 0.5); g.lineTo(x + s * 0.7, z - s); g.stroke(); }
     }
   }
 }

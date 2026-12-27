@@ -59,8 +59,8 @@ const out = process.argv[2] || '.';
   ok('ring menu: 5 icons, context list, popup, Esc back; Quests under MAP (v0.6)', ring === 5 && ctx.join(',') === 'Player,Skills,Items,Equipment' && ctxMap.join(',') === 'Map,Quests' && pop && closed, `${ring} ${ctx.join(',')} map=${ctxMap.join(',')} pop=${pop} closed=${closed}`);
   // --- defence logic
   const r = await ev(() => {
-    const g = window.__AG.game, P = g.player; const z = g.zones.find((z) => z.def.enemies.includes('wolf')); P.x = z.c[0]; P.z = z.c[1]; g.activateZone(z, true);
-    let e = g.enemies.find((e) => e.kindId === 'wolf' && !e.dead) || g.spawnEnemy(window.__dbg.f50.ENEMIES.wolf, 1, P.x, P.z + 2, { id: 'wolf' }); e.x = P.x; e.z = P.z + 2; P.face = P.angleTo(e); e.face = e.angleTo(P); // (the zone's spawns are random: wolves or boars)
+    const g = window.__AG.game, P = g.player; const z = g.zones.find((z) => z.def.enemies.includes('bite_wolf')); P.x = z.c[0]; P.z = z.c[1]; g.activateZone(z, true);
+    let e = g.enemies.find((e) => e.kindId === 'bite_wolf' && !e.dead) || g.spawnEnemy(window.__dbg.f50.ENEMIES.bite_wolf, 1, P.x, P.z + 2, { id: 'bite_wolf' }); if (e.state === 'lurk') e.state = 'idle'; e.x = P.x; e.z = P.z + 2; P.face = P.angleTo(e); e.face = e.angleTo(P); // (the zone's spawns are random; v0.11: its wolves lie hidden in the tall grass at first)
     const res = {};
     P.state = 'guard'; P.parryT = 0.2; const hp0 = P.hp; res.parry = P.takeHit({ dmg: 30, src: e }); res.parryHp = P.hp === hp0; res.stagger = e.staggerT > 0;
     P.invuln = 0; P.parryT = 0; P.state = 'guard'; P.anim.stop(); const hp1 = P.hp; res.guard = P.takeHit({ dmg: 30, src: e }); res.guardDmg = hp1 - P.hp;
@@ -96,7 +96,7 @@ const out = process.argv[2] || '.';
   const wall = await ev(() => { const g = window.__AG.game, A = g.area; const box = A.col.boxes.find((b) => b.hx > 2 && b.hz > 1 && Math.hypot(b.x - A.townCenter[0], b.z - A.townCenter[1]) < 40); const e = g.enemies.find((e) => !e.dead); const ex = box.x + box.hx + 0.6, ez = box.z; e.x = ex; e.z = ez; e.state = 'idle'; for (let i = 0; i < 20; i++) e.takeDamage(0, { dir: [-1, 0], knock: 3 }); e.hp = e.maxHp; const [rx, rz] = A.col.resolve(e.x, e.z, e.radius); return { moved: Math.hypot(rx - e.x, rz - e.z), pos: [e.x - box.x, e.z - box.z], hx: box.hx }; });
   ok('knockback against a wall does not push enemies into it', wall.moved < 0.05, JSON.stringify(wall));
   // --- kill -> auto collect -> result popup after 1.5s
-  const before = await ev(() => { const g = window.__AG.game; const e = g.enemies.find((e) => !e.dead && e.kindId === 'wolf'); g.lastPlayerHit = g.time; g.player.dealDamage(e, { mul: 999 }); return { exp: g.save.exp, cr: g.save.cr, lv: g.save.level, dead: e.dead }; });
+  const before = await ev(() => { const g = window.__AG.game; const e = g.enemies.find((e) => !e.dead && e.kindId === 'bite_wolf'); g.lastPlayerHit = g.time; g.player.dealDamage(e, { mul: 999 }); return { exp: g.save.exp, cr: g.save.cr, lv: g.save.level, dead: e.dead }; });
   await p.waitForTimeout(500);
   const mid = await ev(() => !!document.querySelector('.result'));
   await fast(2500);
@@ -435,7 +435,9 @@ const out = process.argv[2] || '.';
     return { theme: A.floor.theme, relief: A.relief, ter: A.terraces && { walls: A.terraces.walls, stairs: A.terraces.stairs, notches: A.terraces.notches }, spread: +(hs[Math.floor(hs.length * 0.95)] - hs[Math.floor(hs.length * 0.05)]).toFixed(1), city: [+cmin.toFixed(2), +cmax.toFixed(2)], gate: gate.map((v) => +v.toFixed(2)), towerY: +A.towerY.toFixed(2), seal: A.seal ? +A.seal.position.y.toFixed(2) : null };
   }, n);
   const r1 = await reliefOf(1); await settle();
-  ok('v2.8 meadow floor: no relief, the country stays level', r1.relief === false && !r1.ter && r1.city[0] === 0 && r1.city[1] === 0 && r1.spread < 12, JSON.stringify(r1));
+  ok('v0.11 floor 1 (牙鳴りの草原): gentle hills outside, the country stays level', r1.theme === 'meadow' && r1.relief === true && !r1.ter && r1.city[0] === 0 && r1.city[1] === 0 && r1.gate.every((h) => Math.abs(h) < 0.05) && r1.spread > 9 && r1.spread < 30, JSON.stringify(r1));
+  const rm = await reliefOf(await ev(() => { for (let n = 4; n <= 100; n++) if (window.__dbg.lvl.getFloor(n).theme === 'meadow') return n; return 1; })); await settle();
+  ok('v2.8 the other meadow floors: no relief, the country stays level', rm.theme === 'meadow' && rm.relief === false && !rm.ter && rm.city[0] === 0 && rm.city[1] === 0 && rm.spread < 12, JSON.stringify(rm));
   const r3 = await reliefOf(3); await settle();
   ok('v2.8 the tower stands on its hill (seal and door follow it)', r3.relief === true && r3.spread > 10 && r3.seal !== null && Math.abs(r3.seal - (r3.towerY + 5.05)) < 0.02, JSON.stringify(r3));
   const r2 = await reliefOf(2); await settle();
@@ -494,7 +496,7 @@ const out = process.argv[2] || '.';
   const stJ2 = await ev(() => { const P = window.__AG.game.player; return { lift: +P.lift.toFixed(2), sta: +P.sta.toFixed(1), max: P.stats.maxSta }; });
   ok('v2.9 stamina: too little stamina -> no dodge, no jump (the bar flashes); a jump costs 10', stN.state !== 'dodge' && stN.sta === 10 && stN.flash && stN.deny && stJ.lift === 0 && stJ2.lift > 0 && stJ2.sta <= stJ2.max - 9.5, JSON.stringify({ stN, stJ, stJ2 }));
   await fast(800);
-  const gb = await ev(() => { const g = window.__AG.game, P = g.player; const z = g.zones.find((z) => z.def.enemies.includes('wolf')); g.activateZone(z, true); let e = g.enemies.find((e) => e.kindId === 'wolf' && !e.dead); for (let i = 0; i < 30 && !e; i++) { g.spawnInZone(z); e = g.enemies.find((e) => e.kindId === 'wolf' && !e.dead); } e.x = P.x; e.z = P.z + 2; P.face = P.angleTo(e);
+  const gb = await ev(() => { const g = window.__AG.game, P = g.player; const z = g.zones.find((z) => z.def.enemies.includes('bite_wolf')); g.activateZone(z, true); let e = g.enemies.find((e) => e.kindId === 'bite_wolf' && !e.dead); for (let i = 0; i < 30 && !e; i++) { g.spawnInZone(z); e = g.enemies.find((e) => e.kindId === 'bite_wolf' && !e.dead); } if (e.state === 'lurk') e.state = 'idle'; e.x = P.x; e.z = P.z + 2; P.face = P.angleTo(e);
     const res = {}; P.invuln = 0; P.parryT = 0; P.iframe = 0; P.state = 'guard'; P.anim.stop(); P.sta = 100; P.exhausted = false; const h0 = P.hp; res.g = P.takeHit({ dmg: 30, src: e }); res.gd = h0 - P.hp; res.cost = +(100 - P.sta).toFixed(1); res.need = +P.guardCost({ dmg: 30 }, e.lv).toFixed(1);
     P.invuln = 0; P.state = 'guard'; P.anim.stop(); P.sta = 4; const h1 = P.hp; res.b = P.takeHit({ dmg: 30, src: e }); res.bd = h1 - P.hp; res.bs = P.state; res.ex = P.exhausted;
     P.invuln = 0; P.state = 'move'; P.anim.stop(); const h2 = P.hp; P.takeHit({ dmg: 30, src: e }); res.hd = h2 - P.hp;

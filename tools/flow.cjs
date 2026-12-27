@@ -77,11 +77,11 @@ const out = process.argv[2] || '.';
   await p.click('text=はじめから'); await p.waitForTimeout(400); await p.click('text=刀剣'); await p.waitForTimeout(300); await p.click('#cGo'); await p.waitForTimeout(1200);
   await skipScenes(); await p.waitForTimeout(1200);
   await shot('01_town');
-  // ---- field combat (first quest: slimes)
-  await ev(() => { const g = window.__AG.game; const z = g.zones.find((z) => z.def.enemies.includes('slime')); g.player.x = z.c[0] + 8; g.player.z = z.c[1] + 8; g.cam.inited = false; });
+  // ---- field combat (first quest: スラリム)
+  await ev(() => { const g = window.__AG.game; const z = g.zones.find((z) => z.def.enemies.includes('slalim')); g.player.x = z.c[0] + 8; g.player.z = z.c[1] + 8; g.cam.inited = false; });
   await p.waitForTimeout(2500); await shot('02_field');
   for (let k = 0; k < 50; k++) {
-    const done = await ev(() => { const g = window.__AG.game; const q = g.save.quests.m1_1; if (q && q.state !== 'active') return true; const e = g.enemies.filter((e) => !e.dead && e.kindId === 'slime').sort((a, b) => a.distTo(g.player) - b.distTo(g.player))[0]; if (!e) return false; if (e.distTo(g.player) > 2.5) { const a = Math.atan2(g.player.x - e.x, g.player.z - e.z); g.player.x = e.x + Math.sin(a) * 1.8; g.player.z = e.z + Math.cos(a) * 1.8; } g.player.face = g.player.angleTo(e); return false; });
+    const done = await ev(() => { const g = window.__AG.game; const q = g.save.quests.m1_1; if (q && q.state !== 'active') return true; const e = g.enemies.filter((e) => !e.dead && e.kindId === 'slalim').sort((a, b) => a.distTo(g.player) - b.distTo(g.player))[0]; if (!e) return false; if (e.distTo(g.player) > 2.5) { const a = Math.atan2(g.player.x - e.x, g.player.z - e.z); g.player.x = e.x + Math.sin(a) * 1.8; g.player.z = e.z + Math.cos(a) * 1.8; } g.player.face = g.player.angleTo(e); return false; });
     if (done) break;
     await p.mouse.down({ button: 'left' }); await p.waitForTimeout(60); await p.mouse.up({ button: 'left' });
     await p.waitForTimeout(350);

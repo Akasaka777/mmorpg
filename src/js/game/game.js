@@ -546,16 +546,16 @@ export class Game {
   slowmo(t, s) { this.slowT = t; this.slowScale = s; }
   shake(a) { this.cam.shake(a); }
   popText(actor, text, kind, lift = 0) { this.ui.overlay.pop(actor.x, actor.y + (actor.height || 1.6) * 0.9 + 0.3 + lift, actor.z, text, kind); }
-  nearestEnemy(from, maxD) { let best = null, bd = maxD; for (const e of this.enemies) { if (e.dead || e.state === 'dormant' || Math.abs(e.y - from.y) > 3) continue; const d = from.distTo(e) - e.radius; if (d < bd) { bd = d; best = e; } } return best; }
+  nearestEnemy(from, maxD) { let best = null, bd = maxD; for (const e of this.enemies) { if (e.dead || e.state === 'dormant' || e.state === 'lurk' || Math.abs(e.y - from.y) > 3) continue; const d = from.distTo(e) - e.radius; if (d < bd) { bd = d; best = e; } } return best; }
   attackBusy(e) { if (e.isBoss) return false; let n = 0; for (const o of this.enemies) if (o !== e && !o.dead && (o.state === 'windup' || o.state === 'active')) n++; return n >= (this.floorN >= 3 ? 3 : 2); }
-  // v0.11: a wolf leaps out of the tall grass
-  // the tall grass: which patches are drawn, who parts it, and its rustle around the player
+  // v0.11: the tall grass: which patches are drawn, who parts it, and its rustle around the player
   updateTall(dt) {
     const T = this.area.tall, p = this.player; T.group.visible = !this.inTower; if (this.inTower) return;
     const near = []; for (const e of this.enemies) if (!e.dead && Math.hypot(e.x - p.x, e.z - p.z) < 26 && T.at(e.x, e.z) > 0) near.push(e); near.sort((a, b) => a.distTo(p) - b.distTo(p));
     T.update(p.x, p.z, [p, ...near]);
     if (p.speed > 1 && T.at(p.x, p.z) > 0.3) { this.grassT = (this.grassT || 0) - dt * Math.min(1.6, p.speed / 4); if (this.grassT <= 0) { this.grassT = 0.42; this.audio.play('rustle', { vol: 0.22, rate: rand(0.95, 1.25) }); if (Math.random() < 0.5) this.fx.leaves(new THREE.Vector3(p.x, p.y + 0.9, p.z), 2, 0.4); } }
   }
+  // a wolf leaps out of it
   onAmbush() { this.ui.toast('草むらから狼が飛びかかってきた！', 'warn'); if (!this.save.flags.ambushed) { this.save.flags.ambushed = true; this.msg('system', '背の高い草むらには狼が潜んでいる。草が不自然に揺れたら、身構えよう。'); } }
   onAggro(e) { if (e.elite || e.isElite) this.ui.toast(`強敵《${e.name}》が現れた！`, 'warn'); }
   onPlayerHit(e) { this.lastPlayerHit = this.time; }
