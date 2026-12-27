@@ -13,6 +13,8 @@
 
 | | |
 |---|---|
+| ![ボスの慣れと体術（v0.12）](docs/screenshots/v120_habit.jpg) | ![体術のスキル（v0.12）](docs/screenshots/v120_martial.jpg) |
+| v0.12：ボスのHPの下に、武器と体術への「慣れ」。蹴りで武器への慣れを下げる | どの武器でも使える「体術」のスキル |
 | ![緩やかな丘（v0.11）](docs/screenshots/v110_hills.jpg) | ![背の高い草むら（v0.11）](docs/screenshots/v110_grass.jpg) |
 | v0.11：第1層《牙鳴りの草原》。見通しのよい緩やかな丘。空には上の層の底を支える柱 | 胸の高さまである草むら。風に揺れ、人が通ると左右に分かれる |
 | ![草むらから飛び出す狼（v0.11）](docs/screenshots/v110_wolf.jpg) | ![エリアボスの広場（v0.11）](docs/screenshots/v110_lair.jpg) |
