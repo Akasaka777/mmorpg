@@ -119,6 +119,7 @@ export class FX {
   expOrbs(from, to, n = 6) {
     for (let i = 0; i < n; i++) this.add.spawn({ x: from.x + rand(-0.6, 0.6), y: from.y + rand(0.3, 1.2), z: from.z + rand(-0.6, 0.6), vx: (to.x - from.x) * rand(1.5, 2.2) + rand(-2, 2), vy: rand(3, 6), vz: (to.z - from.z) * rand(1.5, 2.2) + rand(-2, 2), life: rand(0.45, 0.65), size: 0.22, size1: 0.08, color: hex3(i % 2 ? '#9fffb0' : '#ffe68a'), frame: 0, gravity: 9, drag: 2.5 });
   }
+  leaves(pos, n = 20, scale = 1) { for (let i = 0; i < n; i++) { const a = rand(0, TAU), sp = rand(1.5, 4.5) * (0.7 + scale * 0.3); this.alpha.spawn({ x: pos.x + rand(-0.5, 0.5) * scale, y: pos.y + rand(-0.5, 0.5), z: pos.z + rand(-0.5, 0.5) * scale, vx: Math.cos(a) * sp, vy: rand(1.5, 4.5), vz: Math.sin(a) * sp, life: rand(0.7, 1.3), size: rand(0.14, 0.26), size1: 0.12, color: hex3(['#8ccb52', '#b4e070', '#6fae44', '#e0d880'][i % 4]), frame: 3, gravity: 5, drag: 2.4, vr: rand(-9, 9), alpha: 1 }); } }
   dust(pos, n = 6, color = '#d8ccb0') { this.burst(pos, { n, color, speed: 2.5, size: 0.5, size1: 0.9, frame: 6, alpha: true, gravity: -0.5, up: 0.3, life: 0.6, a: 0.55 }); }
   levelUp(pos) {
     for (let i = 0; i < 40; i++) { const a = (i / 40) * TAU; this.add.spawn({ x: pos.x + Math.cos(a) * 0.9, y: pos.y + 0.1, z: pos.z + Math.sin(a) * 0.9, vx: 0, vy: rand(3, 7), vz: 0, life: rand(0.7, 1.1), size: 0.25, size1: 0.05, color: hex3(i % 2 ? '#ffe68a' : '#9fffb0'), frame: i % 4 === 0 ? 5 : 0, drag: 0.5 }); }
@@ -154,12 +155,15 @@ export class FX {
   setAmbient(kind) { this.ambient = kind; }
   ambientTick(dt, center) {
     if (!this.ambient) return; this.ambT += dt;
-    const rate = { pollen: 0.05, dust: 0.04, firefly: 0.06, snow: 0.012, petal: 0.03, ember: 0.04 }[this.ambient] || 0.05;
+    const rate = { pollen: 0.05, dust: 0.04, firefly: 0.06, snow: 0.012, petal: 0.03, ember: 0.04, breeze: 0.045 }[this.ambient] || 0.05;
     while (this.ambT > rate) {
       this.ambT -= rate;
       const x = center.x + rand(-26, 26), z = center.z + rand(-26, 26), y = center.y + rand(0.5, 9);
       switch (this.ambient) {
         case 'pollen': this.add.spawn({ x, y, z, vx: rand(-0.4, 0.4), vy: rand(-0.1, 0.2), vz: rand(-0.4, 0.4), life: rand(3, 5), size: 0.08, size1: 0.08, color: hex3('#fff6c0'), alpha: 0.7, frame: 0, drag: 0, fadeIn: 1 }); break;
+        case 'breeze': // v0.11: a light wind from the west carries pollen and now and then a leaf
+          if (Math.random() < 0.22) this.alpha.spawn({ x: x - 6, y: center.y + rand(1.2, 6), z, vx: rand(1.8, 3.2), vy: rand(-0.5, 0.15), vz: rand(-0.5, 0.7), life: rand(4, 6.5), size: rand(0.12, 0.2), size1: 0.14, color: hex3(['#9ad45c', '#c2e27c', '#e8dc84'][(Math.random() * 3) | 0]), alpha: 0.95, frame: 3, vr: rand(-2.6, 2.6), drag: 0, fadeIn: 0.6 });
+          else this.add.spawn({ x, y, z, vx: rand(0.7, 1.5), vy: rand(-0.1, 0.2), vz: rand(-0.2, 0.4), life: rand(3, 5), size: 0.08, size1: 0.08, color: hex3('#fff6c0'), alpha: 0.7, frame: 0, drag: 0, fadeIn: 1 }); break;
         case 'dust': this.alpha.spawn({ x, y: y * 0.4, z, vx: rand(0.8, 1.6), vy: rand(-0.05, 0.1), vz: rand(-0.3, 0.3), life: rand(3, 5), size: 0.6, size1: 1.4, color: hex3('#e8d2b0'), alpha: 0.18, frame: 6, drag: 0, fadeIn: 1 }); break;
         case 'firefly': this.add.spawn({ x, y: center.y + rand(0.4, 3), z, vx: rand(-0.4, 0.4), vy: rand(-0.2, 0.3), vz: rand(-0.4, 0.4), life: rand(2.5, 4.5), size: 0.16, size1: 0.12, color: hex3(Math.random() < 0.5 ? '#c8ff8a' : '#9fe8ff'), alpha: 1, frame: 0, drag: 0, fadeIn: 0.8 }); break;
         case 'snow': for (let k = 0; k < 3; k++) this.alpha.spawn({ x: x + rand(-8, 8), y: center.y + rand(6, 14), z: z + rand(-8, 8), vx: rand(-0.5, 0.5), vy: -rand(1, 1.8), vz: rand(-0.3, 0.3), life: 7, size: 0.12, size1: 0.12, color: hex3('#ffffff'), alpha: 0.9, frame: 0, drag: 0, fadeIn: 0.5 }); break;

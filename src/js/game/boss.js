@@ -65,6 +65,37 @@ M.icedragon = {
   pillars: { ...M.dragon.pillars, count: 6, color: '#9fe0ff' },
   summon: { ...M.dragon.summon, summon: 'silver_elemental' },
 };
+// v0.11 (floor 1): ガルヴォルグ rends with its long fangs and, once enraged, hurls claw waves; ザ・グリーン・ボア gores, stamps and
+// charges again and again; ウルフ・オブ・メドウ vanishes into the grass and comes out behind its prey. (q: only used inside a sequence)
+M.fang = {
+  ...M.beast,
+  bite: { ...M.beast.bite, w: 2 },
+  jawQ: { anim: 'q_bite', range: 7, windup: 0.42, active: 0.2, recover: 0.2, dmg: 0.85, shape: 'arc', arc: 85, reach: 2.6, lunge: 2.6, q: true },
+  rendQ: { anim: 'q_maul', range: 8, windup: 0.7, active: 0.25, recover: 1.1, dmg: 1.45, shape: 'circle', reach: 3.6, offset: 2.0, heavy: true, q: true },
+  rend: { special: 'combo', seq: ['jawQ', 'jawQ', 'rendQ'], range: 6, w: 3, cd: 8 },
+  claws: { anim: 'q_swipe', special: 'fan', projectile: 'wave', color: '#ff7a5a', count: 1, range: 22, minRange: 5, windup: 0.8, active: 0.2, recover: 0.75, dmg: 1.05, phase: 2, w: 2, cd: 5 },
+  howl: { ...M.beast.howl, summon: 'bite_wolf' },
+};
+M.boar = {
+  tusk: { anim: 'q_bite', range: 5, windup: 0.6, active: 0.22, recover: 0.65, dmg: 1.0, shape: 'arc', arc: 95, reach: 2.6, lunge: 1.8, w: 3 },
+  gore: { anim: 'q_gore', range: 5, windup: 0.85, active: 0.22, recover: 0.85, dmg: 1.35, shape: 'arc', arc: 75, reach: 3.2, lunge: 1.6, heavy: true, w: 2, cd: 3 },
+  charge: { anim: 'q_charge', range: 24, minRange: 6, windup: 1.05, active: 0.95, recover: 1.1, dmg: 1.45, shape: 'line', charge: 21, heavy: true, w: 3, cd: 5 },
+  stomp: { anim: 'q_rear', special: 'shock', range: 11, windup: 1.2, active: 0.2, recover: 1.2, dmg: 1.15, r1: 11, unblockable: true, color: '#a8e070', w: 2, cd: 8 },
+  chargeQ: { anim: 'q_charge', range: 40, windup: 0.62, active: 0.8, recover: 0.3, dmg: 1.2, shape: 'line', charge: 21, heavy: true, q: true },
+  rampage: { special: 'combo', seq: ['chargeQ', 'chargeQ', 'chargeQ'], phase: 2, range: 26, minRange: 4, w: 2, cd: 12 },
+  enrage: { anim: 'q_rear', windup: 0.5, active: 0.9, recover: 0.5 },
+};
+M.meadow = {
+  bite: { anim: 'q_bite', range: 4.8, windup: 0.5, active: 0.2, recover: 0.5, dmg: 0.95, shape: 'arc', arc: 80, reach: 2.3, lunge: 2.2, w: 3 },
+  claw: { anim: 'q_swipe', range: 4.8, windup: 0.66, active: 0.2, recover: 0.65, dmg: 1.1, shape: 'arc', arc: 130, reach: 2.8, w: 2 },
+  pounce: { anim: 'q_pounce', special: 'leap', range: 17, minRange: 4.5, windup: 0.75, active: 0.5, recover: 0.7, dmg: 1.3, reach: 3.0, heavy: true, w: 2, cd: 4 },
+  gale: { anim: 'q_tail', special: 'fan', projectile: 'leaf', count: 5, range: 20, minRange: 5, windup: 0.8, active: 0.35, recover: 0.7, dmg: 0.6, w: 2, cd: 6 },
+  hide: { special: 'teleport', range: 30, w: 2, cd: 9, then: 'biteQ', leaves: true },
+  biteQ: { anim: 'q_bite', range: 7, windup: 0.5, active: 0.2, recover: 0.6, dmg: 1.1, shape: 'arc', arc: 80, reach: 2.4, lunge: 2.6, q: true },
+  dance: { special: 'combo', seq: ['pounce', 'pounce', 'claw'], phase: 2, range: 17, w: 2, cd: 11 },
+  howl: { anim: 'q_howl', special: 'summon', summon: 'bite_wolf', count: 2, windup: 0.5, active: 1.3, recover: 0.5 },
+  enrage: { anim: 'q_howl', windup: 0.4, active: 1.4, recover: 0.4 },
+};
 M.final = { ...M.knight, quake: { ...M.golem.quake, anim: 'e_slam' }, pillars: { ...M.golem.pillars, anim: 'e_roar' }, orbs: { anim: 'e_throw', special: 'fan', projectile: 'orb', count: 5, range: 24, minRange: 4, windup: 0.8, active: 0.2, recover: 0.7, dmg: 0.8, w: 2, cd: 5 } };
 
 export class Boss extends Enemy {
@@ -79,7 +110,7 @@ export class Boss extends Enemy {
     this.state = 'dormant';
   }
   wake() { this.state = 'chase'; this.atkCd = 1.2; }
-  roarAnim() { return ['beast', 'dragon', 'icedragon'].includes(this.ai) ? 'q_howl' : this.ai === 'slime' ? 'b_slam' : 'e_roar'; }
+  roarAnim() { return ['beast', 'dragon', 'icedragon', 'fang', 'meadow'].includes(this.ai) ? 'q_howl' : this.ai === 'boar' ? 'q_rear' : this.ai === 'slime' ? 'b_slam' : 'e_roar'; }
   chooseAttack(d) {
     if (this.queue.length) return this.moves[this.queue.shift()];
     const hpK = this.hp / this.maxHp;
@@ -87,7 +118,7 @@ export class Boss extends Enemy {
     if (this.phase === 1 && hpK <= 0.5) { this.phase = 2; this.speedMul = 1.18; this.windMul = 0.85; this.game.onBossPhase(this); return { ...this.moves.enrage, _enrage: true }; }
     const sm = this.moves.howl || this.moves.summon || this.moves.split;
     if (sm && ((!this.summoned.a && hpK < 0.7) || (!this.summoned.b && hpK < 0.35))) { if (!this.summoned.a) this.summoned.a = true; else this.summoned.b = true; return sm; }
-    const list = Object.entries(this.moves).filter(([k, m]) => !['enrage', 'howl', 'summon', 'split', 'slashQ', 'sweepQ', 'stabQ'].includes(k) && (m.phase || 1) <= this.phase && (this.cds[k] || 0) <= 0 && d <= (m.range || 6) + this.radius && d >= (m.minRange || 0));
+    const list = Object.entries(this.moves).filter(([k, m]) => !['enrage', 'howl', 'summon', 'split', 'slashQ', 'sweepQ', 'stabQ'].includes(k) && !m.q && (m.phase || 1) <= this.phase && (this.cds[k] || 0) <= 0 && d <= (m.range || 6) + this.radius && d >= (m.minRange || 0));
     if (!list.length) return null;
     let tot = list.reduce((s, [, m]) => s + (m.w || 1), 0), x = Math.random() * tot;
     for (const [k, m] of list) { x -= (m.w || 1); if (x <= 0) { if (m.cd) this.cds[k] = m.cd; if (m.special === 'combo') { this.queue = m.seq.slice(1); return this.moves[m.seq[0]]; } return m; } }
@@ -95,7 +126,7 @@ export class Boss extends Enemy {
   }
   startAttack(a) {
     const g = this.game, p = this.playerRef();
-    if (a.special === 'teleport') { this.cur = { ...a, windup: 0.45, active: 0.25, recover: 0.05 }; this.state = 'windup'; this.wt = 0; this.tp = true; g.audio.play('magic', { rate: 0.6 }); return; }
+    if (a.special === 'teleport') { this.cur = { ...a, windup: 0.45, active: 0.25, recover: 0.05 }; this.state = 'windup'; this.wt = 0; this.tp = true; if (a.leaves) { g.audio.play('rustle', { vol: 0.9 }); g.fx.leaves(new THREE.Vector3(this.x, this.y + 0.8, this.z), 40, this.scale); } else g.audio.play('magic', { rate: 0.6 }); return; }
     if (a._enrage) { this.invulnT = 1.6; }
     super.startAttack(a);
     if (a.special === 'leap' && p) {
@@ -113,7 +144,7 @@ export class Boss extends Enemy {
     if (this.tp) { // reappear behind the player
       const p = this.playerRef(); this.tp = false;
       if (p) { const bx = p.x - p.dirX() * 3.6, bz = p.z - p.dirZ() * 3.6; const [rx, rz] = g.area.col ? g.area.col.resolve(bx, bz, this.radius) : [bx, bz]; this.x = rx; this.z = rz; this.face = this.angleTo(p); }
-      g.fx.deathMotes(new THREE.Vector3(this.x, this.y + 1, this.z), '#c77dff', 30, 1.5);
+      if (a.leaves) { g.fx.leaves(new THREE.Vector3(this.x, this.y + 0.8, this.z), 40, this.scale); g.audio.play('rustle', { vol: 1, rate: 1.15 }); } else g.fx.deathMotes(new THREE.Vector3(this.x, this.y + 1, this.z), '#c77dff', 30, 1.5);
       this.state = 'recover'; this.wt = 0; this.cur = { recover: 0.05 }; this.queue.unshift(a.then); this.atkCd = 0; return;
     }
     super.beginActive();

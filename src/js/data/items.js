@@ -30,6 +30,7 @@ export const ITEMS = {
   jelly: { name: 'ぷるぷるゼリー', type: 'mat', tier: 1, price: 6, icon: 'jelly', color: '#7fd36a', desc: 'スライムの体の一部。' },
   fur: { name: '獣の毛皮', type: 'mat', tier: 1, price: 8, icon: 'fur', color: '#c9b9a0', desc: 'やわらかな毛皮。防具の強化に。' },
   fang: { name: '鋭い牙', type: 'mat', tier: 1, price: 10, icon: 'fang', color: '#f2eee2', desc: '武器の強化素材。' },
+  stinger: { name: '葉蜂の針', type: 'mat', tier: 1, price: 9, icon: 'fang', color: '#a8d06a', desc: 'リーフ・ワスプの細く鋭い針。先がほのかに緑を帯びている。' },
   iron: { name: '鉄鉱石', type: 'mat', tier: 2, price: 16, icon: 'ore', color: '#9aa4b4', desc: '峡谷で採れる良質な鉱石。' },
   wing: { name: '蝙蝠の翼膜', type: 'mat', tier: 2, price: 14, icon: 'wingm', color: '#8a6aa8', desc: '薄く丈夫な膜。' },
   core: { name: '岩の核', type: 'mat', tier: 2, price: 22, icon: 'gem', color: '#ffb347', desc: 'ゴーレムの動力源。' },
@@ -51,7 +52,7 @@ export const ITEMS = {
 // v0.5.1: the item belt holds recovery and buff items (switched in battle with the next / prev keys, used with the use key)
 export const BELT_TYPES = ['potion', 'buff'];
 export const BELT_MAX = 8;
-export const MAT_BY_TIER = { 1: ['jelly', 'fur', 'fang'], 2: ['iron', 'wing', 'core'], 3: ['bone', 'ecto', 'steel'], 4: ['star'], 5: ['scale'], 6: ['aether'], 7: ['mist_fur', 'frost_plume', 'frost_scale', 'silver_core', 'snow_jelly'] };
+export const MAT_BY_TIER = { 1: ['jelly', 'fur', 'fang', 'stinger'], 2: ['iron', 'wing', 'core'], 3: ['bone', 'ecto', 'steel'], 4: ['star'], 5: ['scale'], 6: ['aether'], 7: ['mist_fur', 'frost_plume', 'frost_scale', 'silver_core', 'snow_jelly'] };
 export const F50_MATS = MAT_BY_TIER[7];
 export function tierOfFloor(f) { return f <= 1 ? 1 : f <= 2 ? 2 : f <= 3 ? 3 : f <= 30 ? 4 : f <= 65 ? 5 : 6; }
 
@@ -172,7 +173,7 @@ export function addProf(it, n, rnd = Math.random) {
   if (P.lv >= PROF_MAX) P.xp = 0;
   return ups;
 }
-const NAME_PREFIX = { 1: ['灰狼の', '牙王の', '草原の'], 2: ['岩窟の', '紅岩の', '巨像の'], 3: ['霧影の', '亡霊王の', '月下の'], 4: ['天空の', '星屑の', '蒼穹の'], 5: ['竜鱗の', '覇者の', '紅蓮の'], 6: ['神域の', '天頂の', '終焉の'] };
+const NAME_PREFIX = { 1: ['牙鳴りの', '若草の', '草原の'], 2: ['岩窟の', '紅岩の', '巨像の'], 3: ['霧影の', '亡霊王の', '月下の'], 4: ['天空の', '星屑の', '蒼穹の'], 5: ['竜鱗の', '覇者の', '紅蓮の'], 6: ['神域の', '天頂の', '終焉の'] };
 const NAME_BASE = {
   sword: ['ブレード', 'ソード', 'エッジ'], dagger: ['ダガー', 'スティレット', 'ファング'], great: ['クレイモア', 'グレートソード', 'バスター'], katana: ['太刀', '打刀', '月影'], rapier: ['レイピア', 'エストック', 'フルーレ'], mace: ['メイス', 'モーニングスター', 'ウォーハンマー'], spear: ['スピア', 'ランス', 'パイク'],
   head: ['サークレット', '兜'], body: ['外套', '軽鎧', '胸当て'], lower: ['ズボン', '革脚衣', '腿当て'], hands: ['手袋', '籠手', 'グローブ'], feet: ['脚絆', 'グリーヴ', 'ブーツ'], shield: ['バックラー', 'カイトシールド', 'タワーシールド'],
@@ -215,8 +216,25 @@ export function genEquipment(floor, slot, iv, rng = new RNG(Math.random() * 1e9)
   item.value = Math.round((40 + gf * 30) * m * (slot === 'weapon' ? 1.2 : 0.7));
   return item;
 }
-// named gear (v4.2): the two dragons of floor 50 drop one of their 13 pieces (7 weapons + 6 armour) at random
+// named gear (v4.2): the two dragons of floor 50 drop one of their 13 pieces (7 weapons + 6 armour) at random; v0.11: so do the
+// three great beasts of floor 1 (the green boar's set has no spear). tier: whose materials upgrade it; kinds / looks / cols: what
+// the pieces are made of, how they look on the body and their colours (left out: metal, and the set's colour)
 export const NAMED = {
+  // ガルヴォルグ・ザ・ファング: the flowering meadow
+  galvorg: { grade: 2, iv: 60, mul: 1.1, effects: 1, tier: 1, color: '#6fa653', tint: { metal: '#e4f2da', glow: '#b6f08a', hilt: '#5f8a42', gem: '#ffdf6a' },
+    kinds: { body: 'cloth', lower: 'cloth', hands: 'leather', feet: 'leather' }, looks: { head: 'flower', shield: 'sunflower', lower: 'kilt' }, cols: { body: '#5f9a4e', lower: '#7fb262', hands: '#8a6a3e', feet: '#7a5f3c', head: '#e8c24a', shield: '#f2b92e' },
+    names: { sword: 'プラテンシス', dagger: 'グラミナ', rapier: 'ウィンドステッチ', great: 'メドウスプリッター', mace: 'ヴィーゼンシュラーク', spear: 'グリーンホーン', katana: '青嵐薙',
+      head: 'コロラフローラ', body: 'プレインズコート', lower: 'メドウキルト', hands: 'シードグリップ', feet: 'プレリアール', shield: 'サンフラワード' } },
+  // ザ・グリーン・ボア: bronze, wine and reed pipes (no spear)
+  satyros: { grade: 1, iv: 40, mul: 1.05, effects: 1, tier: 1, color: '#b07a3e', tint: { metal: '#f0dcb4', glow: '#ffc27a', hilt: '#94602e', gem: '#b8385e' },
+    kinds: { feet: 'leather' }, looks: { head: 'satyr', shield: 'kite', feet: 'sandal' }, cols: { feet: '#8a5a34', shield: '#7a3048' }, rim: '#c99a58',
+    names: { sword: 'マルシュアス', dagger: 'シレノス', rapier: 'シュリンクス', great: 'アウロス', mace: 'テュルソス', katana: '水神切兼光',
+      head: 'サテュロスヘルム', body: 'サテュロスキュイラス', lower: 'サテュロスクウィス', hands: 'サテュロスフィスト', feet: 'サテュロスサンダル', shield: 'サテュロスガード' } },
+  // ウルフ・オブ・メドウ: the world tree, its harts and the squirrel that runs on it
+  ratatosk: { grade: 1, iv: 40, mul: 1.05, effects: 1, tier: 1, color: '#b0643a', tint: { metal: '#dfeae6', glow: '#96e6c8', hilt: '#7d5232', gem: '#6fd8a4' },
+    kinds: { body: 'cloth', lower: 'cloth', hands: 'leather' }, looks: { head: 'acorn', shield: 'tower' }, cols: { body: '#a85a34', lower: '#6f7d52', hands: '#7a4a2e', feet: '#8fa58a', head: '#d9a24a', shield: '#4f7a58' }, rim: '#c9b27a',
+    names: { sword: 'ヴェズルフェルニル', dagger: 'ドゥネイル', rapier: 'ドヴァリン', great: 'ドゥラスロール', mace: 'レーラズ', spear: 'エイクスュルニル', katana: '若狭正宗',
+      head: 'ラタトスクサークレット', body: 'ラタトスクローブ', lower: 'ラタトスクホーゼン', hands: 'ラタトスクグリップ', feet: 'ラタトスクソルレット', shield: 'ラタトスクランパート' } },
   valgrim: { grade: 4, iv: 70, mul: 1.15, effects: 2, color: '#d9b25a', tint: { metal: '#f2e2b0', glow: '#ffd36b', hilt: '#4e5a6e', gem: '#ffcf4a', guard: 'wing' },
     names: { sword: '始原竜鱗剣《プライモーディアル》', dagger: '眠れる古龍の爪《ドーマント・クロウ》', rapier: '星屑を貫く竜翼細剣《アストラル・ピアサー》', great: '大地を裂く古龍顎剣《アースシェイカー》', mace: '竜心核の戦棍《ドラゴンハート・メイス》', spear: '天を衝く古龍角槍《スカイピアサー》', katana: '星屑を断つ始原竜太刀《プライモーディアル・カタナ》',
       head: '太古竜の王冠《エンシェント・クラウン》', body: '始原竜鱗の鎧《プライモーディアル・メイル》', lower: '竜翼の腿甲《ドラゴンウィング・キュイス》', hands: '古龍爪の籠手《エンシェント・タロン》', feet: '大地を踏む竜脚甲《アースウォーカー》', shield: '不滅竜心盾《イモータル・ハート》' } },
@@ -240,19 +258,22 @@ export function syncHoly(it, floor) {
 }
 const NAMED_HEAD = { valgrim: 'circlet', coaris: 'helm' };
 export const NAMED_KEYS = [...WTYPE_IDS, ...WEAR_SLOTS, 'shield']; // 13 pieces
+export const namedKeys = (set) => (NAMED[set] ? NAMED_KEYS.filter((k) => NAMED[set].names[k]) : []); // the pieces a set really has
 export function genNamed(set, key, rng = new RNG(Math.random() * 1e9), floor = 50) {
   const N = NAMED[set]; if (!N) return null;
-  key = key || rng.pick(NAMED_KEYS);
+  key = key || rng.pick(namedKeys(set)); if (!N.names[key]) return null;
   const weapon = WTYPE_IDS.includes(key);
   const it = genEquipment(floor, weapon ? 'weapon' : key, rollIV(rng, 0, N.iv), rng, weapon ? key : undefined); // a dragon's piece is never a poor one
-  it.name = N.names[key]; it.named = set; it.tier = 7; // upgraded with the snowfield's materials
+  it.name = N.names[key]; it.named = set; it.tier = N.tier || 7; // (7: upgraded with the snowfield's materials)
   if (it.atk) it.atk = Math.round(it.atk * N.mul);
   if (it.def) it.def = Math.round(it.def * N.mul);
   if (it.hp) it.hp = Math.round(it.hp * N.mul);
-  if (weapon) { const r = () => rng.next(); for (let i = 0; i < N.effects; i++) addEffect(it, r); it.tint = { ...N.tint }; } else it.color = N.color; // its weapons start with effects of their own
+  if (weapon) { const r = () => rng.next(); for (let i = 0; i < N.effects; i++) addEffect(it, r); it.tint = { ...N.tint }; } else it.color = (N.cols && N.cols[key]) || N.color; // its weapons start with effects of their own
   if (key === 'head') it.look = NAMED_HEAD[set];
-  if (!weapon) it.kind = 'metal';
+  if (!weapon) it.kind = (N.kinds && N.kinds[key]) || 'metal';
   if (key === 'shield') it.look = set === 'valgrim' ? 'tower' : 'kite';
+  if (N.looks && N.looks[key]) it.look = N.looks[key];
+  if (key === 'shield' && N.rim) it.rim = N.rim;
   it.value = Math.round(it.value * 1.5);
   return it;
 }

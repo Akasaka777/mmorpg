@@ -165,7 +165,7 @@ export class UI {
     const dot = (x, z, col, r = 1.6) => { g.fillStyle = col; g.beginPath(); g.arc(x, z, r, 0, 7); g.fill(); };
     const seen = (x, z) => !data.fog || data.fog.explored(x, z);
     const lab = A.lab, inT = game.inTower && lab, tk = game.towerK, same = (y) => !inT || Math.abs(y - p.y) < 3.5; // inside the tower: only this level
-    for (const e of game.enemies) if (!e.dead && e.state !== 'dormant' && same(e.y) && Math.hypot(e.x - p.x, e.z - p.z) < R * 1.2) dot(e.x, e.z, e.isBoss ? '#ff3030' : e.elite || e.duelist ? '#ff9a3a' : '#ff5a6a', (e.isBoss ? 3.5 : e.elite ? 2.4 : 1.4) * R / 60);
+    for (const e of game.enemies) if (!e.dead && e.state !== 'dormant' && e.state !== 'lurk' && same(e.y) && Math.hypot(e.x - p.x, e.z - p.z) < R * 1.2) dot(e.x, e.z, e.isBoss ? '#ff3030' : e.elite || e.duelist ? '#ff9a3a' : '#ff5a6a', (e.isBoss ? 3.5 : e.elite ? 2.4 : 1.4) * R / 60);
     if (!inT) for (const n of game.npcs) if (n.role !== 'spectator') dot(n.x, n.z, n.isPlayer ? '#8fd8ff' : '#ffe08a', 1.3 * R / 60);
     for (const m of game.party || []) if (same(m.y)) dot(m.x, m.z, '#8fffc0', 1.6 * R / 60);
     for (const b of game.beacons) if (!b.lit) icon(b.pos[0], b.pos[1], () => { g.fillStyle = '#ffb040'; g.rotate(Math.PI / 4); g.fillRect(-7, -7, 14, 14); });

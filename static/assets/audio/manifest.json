@@ -74,6 +74,7 @@
   "ui_open",
   "ui_close",
   "deny",
+  "rustle",
   "step",
   "blip",
   "bell",

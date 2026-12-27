@@ -21,7 +21,7 @@ export class Overlay {
     const p = game.player;
     // enemy bars
     if (!game.cutscene) for (const e of game.enemies) {
-      if (e.dead || e.isBoss || e.state === 'dormant') continue;
+      if (e.dead || e.isBoss || e.state === 'dormant' || e.state === 'lurk') continue;
       const d = p ? Math.hypot(e.x - p.x, e.z - p.z) : 99; if (d > 32) continue;
       if (game.inTower && p && Math.abs(e.y - p.y) > 4) continue; // v3.0: not through the floors of the tower
       const show = e.hp < e.maxHp || e.state === 'chase' || e.state === 'windup' || e.elite;

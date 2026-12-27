@@ -21,7 +21,7 @@ export class Companion extends Actor {
   pickTarget() {
     const g = this.game, p = g.player; let best = null, bd = 1e9;
     for (const e of g.enemies) {
-      if (e.dead || e.state === 'dormant' || e.duelist || e.friendly || Math.abs(e.y - p.y) > 3 || Math.abs(e.y - this.y) > 3) continue;
+      if (e.dead || e.state === 'dormant' || e.state === 'lurk' || e.duelist || e.friendly || Math.abs(e.y - p.y) > 3 || Math.abs(e.y - this.y) > 3) continue;
       const dp = Math.hypot(e.x - p.x, e.z - p.z); if (dp > 16) continue;
       const d = this.distTo(e); if (d < bd) { bd = d; best = e; }
     }

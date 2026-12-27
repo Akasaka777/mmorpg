@@ -166,6 +166,7 @@ const sfx = {
   ui_open: () => add(tone(0.12, 660, 'tri', 0.004, 20, 0.2, 1.5), whoosh(0.12, 1500, 4000, 2, 0.15)),
   ui_close: () => add(tone(0.12, 990, 'tri', 0.004, 20, 0.2, 0.66), whoosh(0.12, 4000, 1500, 2, 0.15)),
   deny: () => add(tone(0.09, 160, 'sq', 0.002, 20, 0.15), tone(0.09, 140, 'sq', 0.002, 20, 0.15), 1, Math.floor(0.1 * SR)),
+  rustle: () => { const o = add(whoosh(0.34, 3400, 5600, 0.7, 0.55), whoosh(0.26, 5200, 2600, 0.9, 0.45), 1, Math.floor(0.16 * SR)); for (let i = 0; i < o.length; i++) o[i] *= 0.62 + 0.38 * Math.sin(i / SR * 2 * Math.PI * 17 + Math.sin(i / SR * 40)); return o; }, // tall grass (v0.11)
   step: () => add(noiseBurst(0.08, 'lp', 700, 40, 0.6), thump(0.06, 120, 60, 40, 0.3)),
   blip: () => tone(0.035, 900, 'sq', 0.001, 60, 0.12),
   bell: () => revMono(add(INST.bell(mtof(n2m('G3')), 0.1, 0.6, { ratio: 2.76, index: 4, decay: 0.45, ring: 3.5 }), INST.bell(mtof(n2m('G4')), 0.1, 0.25, { ratio: 2.76, index: 2, decay: 0.7, ring: 3.5 })), 0.45),

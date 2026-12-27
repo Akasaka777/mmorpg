@@ -13,7 +13,7 @@ import { Fog } from '../world/fog.js';
 import { getFloor, LAST_STORY_FLOOR, MAX_FLOOR } from '../data/floors.js';
 import { THEMES } from '../data/themes.js';
 import { ENEMIES, eliteOf } from '../data/enemies.js';
-import { ITEMS, genEquipment, genNamed, rollIV, MAT_BY_TIER, F50_MATS, tierOfFloor, SLOTS, WEAPON_TYPES, genHoly, syncHoly } from '../data/items.js';
+import { ITEMS, genEquipment, genNamed, rollIV, MAT_BY_TIER, tierOfFloor, SLOTS, WEAPON_TYPES, genHoly, syncHoly } from '../data/items.js';
 import { QUESTS, genQuests } from '../data/quests.js';
 import { royalBounties, renownRank, RENOWN_RANKS, COACH_FARE } from '../data/kingdom.js';
 import { SCENES, CREDITS } from './story.js';
@@ -209,7 +209,7 @@ export class Game {
     if (this.duel) this.endDuel(null, true);
     this.storeFog(); this.fog = null; this.zones = [];
     if (this.area) { this.scene.remove(this.area.group); disposeTree(this.area.group); }
-    this.area = null; this.bossFight = null; this.boss = null; this.areaBoss = null; this.fx.clearAll();
+    this.area = null; this.bossFight = null; this.boss = null; this.areaBosses = []; this.fx.clearAll();
     this.inTower = false; this.towerK = -1; this.towerFogs = {}; this.towerMobs = null; this.towerMix = 0; this.bossSkip = false; this.allyReady = false;
     this.ui.bossBar(null);
   }
@@ -224,7 +224,7 @@ export class Game {
     this.area = same ? R0.area : buildField(f, this.settings.quality);
     this.scene.add(this.area.group);
     this.R.applyTheme(theme); this.theme = theme;
-    this.fx.setAmbient(theme.particles);
+    this.fx.setAmbient(this.floorDef.particles || theme.particles);
     this.spawnTown(); this.initZones(); this.spawnChests(); this.spawnBeacons();
     const p = this.player;
     if (!this.world.children.includes(p.root)) this.world.add(p.root);
@@ -295,7 +295,7 @@ export class Game {
     this.inTower = on; this.towerK = -1;
     if (on) { this.towerInfo().found = true; if (!this.bossFight && !this.duel) this.audio.music('dungeon'); this.fx.setAmbient(null); }
     else {
-      this.ui.setMinimap(this.area.minimap); this.fx.setAmbient(this.theme.particles); this.bossSkip = false;
+      this.ui.setMinimap(this.area.minimap); this.fx.setAmbient(this.floorDef.particles || this.theme.particles); this.bossSkip = false;
       if (!this.bossFight && !this.duel) this.audio.music(this.inTown ? 'town' : 'field');
       if (this.boss && (this.boss.dead || !this.bossFight)) { if (!this.boss.dead) { this.boss.dead = true; this.boss.remove = true; } this.boss = null; }
     }
@@ -362,26 +362,29 @@ export class Game {
     (A.patrons || []).forEach((pt, i) => { const n = mk({ id: 'patron' + i, cast: 'folk', seed: this.floorN * 131 + i * 29 + 7, role: 'folk', pos: pt.pos, face: pt.face }); if (pt.y) n.y = pt.y; }); // adventurers inside the guild, the store and the inn (some upstairs)
   }
   initZones() {
-    const f = this.floorDef, G = this.area.lair; this.zones = [];
+    const f = this.floorDef, G = this.area.lairs || []; this.zones = [];
     this.area.zones.forEach((geo, i) => {
       const def = f.zones[Math.min(geo.def, f.zones.length - 1)];
       const lv0 = Math.round(lerp(f.lv[0], f.lv[1], Math.min(1, geo.def / 3.2)));
-      const ab = geo.def === 4 && !G ? def.areaBoss || null : null; // v4.2: an area boss's lair instead of a field elite (v0.5.3: unless it has ground of its own)
-      const zone = { i, def, tier: geo.def, c: geo.c, r: geo.r, lv: [lv0, Math.min(f.lv[1], lv0 + 1)], target: ab ? 2 : geo.def === 4 ? 4 : geo.def === 0 ? 5 : 6, alive: [], t: 0, elite: geo.def === 4 && !ab ? def.elite : null, eliteT: 0, eliteAlive: null, areaBoss: ab, active: false };
+      const ab = geo.def >= 4 && !G.some((q) => q.def === geo.def) ? def.areaBoss || null : null; // v4.2: an area boss's lair instead of a field elite (v0.5.3: unless it has ground of its own)
+      const zone = { i, def, tier: geo.def, c: geo.c, r: geo.r, lv: [lv0, Math.min(f.lv[1], lv0 + 1)], target: ab ? 2 : geo.def >= 4 ? 4 : geo.def === 0 ? 5 : 6, alive: [], t: 0, elite: geo.def >= 4 && !ab ? def.elite || null : null, eliteT: 0, eliteAlive: null, areaBoss: ab, active: false };
       this.zones.push(zone);
     });
-    // v0.5.3: the area boss's own ground (lair.js) is a zone of its own: the boss and no other monster
-    const z4 = f.zones[4];
-    if (G && z4 && z4.areaBoss) this.zones.push({ i: this.zones.length, def: { ...z4, name: G.name, enemies: [] }, tier: 5, c: G.c, r: G.r, lv: [f.lv[1], f.lv[1]], target: 0, alive: [], t: 0, elite: null, eliteT: 0, eliteAlive: null, areaBoss: z4.areaBoss, active: false, lair: G.c, ground: G });
+    // v0.5.3: an area boss's own ground (lair.js) is a zone of its own: the boss and no other monster (v0.11: a floor may have two)
+    for (const q of G) { const d = f.zones[q.def]; this.zones.push({ i: this.zones.length, def: { ...d, name: q.name, enemies: [] }, tier: 5, c: q.c, r: q.r, lv: [f.lv[1], f.lv[1]], target: 0, alive: [], t: 0, elite: null, eliteT: 0, eliteAlive: null, areaBoss: d.areaBoss, active: false, lair: q.c, ground: q }); }
   }
   // zones populate when the player approaches and are cleared again when far away (keeps the big island light)
   activateZone(z, on) {
     if (on === z.active) return; z.active = on;
     if (on) { for (let k = z.alive.length; k < z.target; k++) this.spawnInZone(z); if (z.elite && (!z.eliteAlive || z.eliteAlive.dead)) this.spawnElite(z); if (z.areaBoss) this.maybeSpawnAreaBoss(z, true); }
-    else { for (const e of [...z.alive, z.eliteAlive]) if (e && !e.dead && e.state !== 'chase' && e.state !== 'windup' && e.state !== 'active') { e.dead = true; e.remove = true; } z.alive = z.alive.filter((e) => !e.dead); if (z.eliteAlive && z.eliteAlive.dead) z.eliteAlive = null; const AB = this.areaBoss; if (AB && AB.zone === z && !AB.fight && AB.boss && !AB.boss.dead) { AB.boss.dead = true; AB.boss.remove = true; this.areaBoss = null; } }
+    else { for (const e of [...z.alive, z.eliteAlive]) if (e && !e.dead && e.state !== 'chase' && e.state !== 'windup' && e.state !== 'active') { e.dead = true; e.remove = true; } z.alive = z.alive.filter((e) => !e.dead); if (z.eliteAlive && z.eliteAlive.dead) z.eliteAlive = null; const AB = this.areaBossOf(z); if (AB && !AB.fight && AB.boss && !AB.boss.dead) { AB.boss.dead = true; AB.boss.remove = true; this.dropAreaBoss(AB); } }
   }
   spawnInZone(zone) {
     const id = pick(zone.def.enemies); const kind = ENEMIES[id]; if (!kind) return;
+    if (kind.ambush && this.area.tall) { // v0.11: it lies hidden in the zone's tall grass (never right beside the player)
+      const p = this.player, s = this.area.tall.spot(zone.c, zone.r + 6);
+      if (s && !(p && Math.hypot(s[0] - p.x, s[1] - p.z) < 16)) { const e = this.spawnEnemy(kind, rand(zone.lv[0], zone.lv[1] + 0.99) | 0, s[0], s[1], { id, zone, lurk: true }); zone.alive.push(e); return e; }
+    }
     for (let tries = 0; tries < 8; tries++) {
       const a = rand(0, Math.PI * 2), r = Math.sqrt(Math.random()) * zone.r;
       const x = zone.c[0] + Math.cos(a) * r, z = zone.c[1] + Math.sin(a) * r;
@@ -402,7 +405,7 @@ export class Game {
   }
   spawnEnemy(kind, lv, x, z, o = {}) {
     const hue = this.floorDef && this.floorDef.generated ? this.floorDef.variantHue : 0;
-    const e = new Enemy(this, kind, Math.max(1, Math.min(MAX_LEVEL, lv)), { x, z, zone: o.zone, elite: o.elite, name: o.name, hue: hue && !o.elite ? hue : 0, hueKey: 'f' + this.floorN });
+    const e = new Enemy(this, kind, Math.max(1, Math.min(MAX_LEVEL, lv)), { x, z, zone: o.zone, elite: o.elite, name: o.name, hue: hue && !o.elite ? hue : 0, hueKey: 'f' + this.floorN, lurk: o.lurk }); e.lair = !!o.lurk;
     e.kindId = o.id || kind.cast; e.minion = !!o.minion; if (o.y !== undefined) e.y = o.y; // inside the tower: on its own level
     this.enemies.push(e); return e;
   }
@@ -425,8 +428,12 @@ export class Game {
   // goes back to its lair if the player runs far away (or falls), and comes back respawn seconds of play time after it is cut down
   areaBossReady(fb) { const t = (this.save.flags.areaBoss || {})[fb.id]; return t == null || this.save.playTime - t >= (fb.respawn || 1800); }
   areaBossLeft(fb) { const t = (this.save.flags.areaBoss || {})[fb.id]; return t == null ? 0 : Math.max(0, (fb.respawn || 1800) - (this.save.playTime - t)); }
+  // the live area bosses, one record each { boss, zone, home, fight, wakeT }; `areaBoss` = the one that matters here (fighting, else nearest)
+  get areaBoss() { const l = this.areaBosses || [], p = this.player; if (l.length < 2) return l[0] || null; const d = (q) => (q.fight ? -1 : p ? Math.hypot(p.x - q.home[0], p.z - q.home[1]) : 0); return l.reduce((a, b) => (d(b) < d(a) ? b : a)); }
+  areaBossOf(z) { return (this.areaBosses || []).find((q) => q.zone === z) || null; }
+  dropAreaBoss(AB) { this.areaBosses = this.areaBosses.filter((q) => q !== AB); }
   maybeSpawnAreaBoss(z, quiet) {
-    const AB = this.areaBoss; if (AB && AB.boss && !AB.boss.dead) return;
+    const AB = this.areaBossOf(z); if (AB && AB.boss && !AB.boss.dead) return;
     if (!this.areaBossReady(z.areaBoss)) return;
     const back = !quiet && (this.save.flags.areaBoss || {})[z.areaBoss.id] != null;
     this.spawnAreaBoss(z);
@@ -450,49 +457,51 @@ export class Game {
     const fb = { ...z.areaBoss }; const [rx, rz] = this.lairSpot(z);
     const b = new Boss(this, fb, { x: rx, z: rz });
     b.isAreaBoss = true; b.face = rand(0, Math.PI * 2); b.home = [rx, rz];
-    this.enemies.push(b); this.areaBoss = { boss: b, zone: z, home: [rx, rz], fight: false, wakeT: 0 };
+    this.enemies.push(b); this.areaBosses = [...this.areaBosses.filter((q) => q.zone !== z), { boss: b, zone: z, home: [rx, rz], fight: false, wakeT: 0 }];
     return b;
   }
   updateAreaBoss(dt) {
-    const AB = this.areaBoss; if (!AB || !AB.boss || AB.boss.dead || !this.area || this.area.kind !== 'field') return;
+    if (!this.area || this.area.kind !== 'field') return; for (const AB of [...this.areaBosses]) if (AB.boss && !AB.boss.dead) this.updateAreaBossOf(AB, dt);
+  }
+  updateAreaBossOf(AB, dt) {
     const b = AB.boss, p = this.player, d = Math.hypot(p.x - AB.home[0], p.z - AB.home[1]);
     // on its own ground (v0.5.3) it wakes as soon as someone comes in through the gate, and gives up once they are well out
     const G = AB.zone.ground, wakeD = G ? G.r - 2 : 26, gone = G ? G.r + 14 : 80;
-    if (!AB.fight) { if (!p.dead && !this.cutscene && !this.duel && !this.inTower && d < wakeD && Math.abs(p.y - b.y) < 12) this.startAreaBossFight(); return; }
+    if (!AB.fight) { if (!p.dead && !this.cutscene && !this.duel && !this.inTower && d < wakeD && Math.abs(p.y - b.y) < 12) this.startAreaBossFight(AB); return; }
     if (AB.wakeT > 0) { AB.wakeT -= dt; if (AB.wakeT <= 0 && b.state === 'dormant') b.wake(); }
-    if (p.dead || d > gone || this.inTower) this.resetAreaBoss();
+    if (p.dead || d > gone || this.inTower) this.resetAreaBoss(AB);
   }
-  startAreaBossFight() {
-    const AB = this.areaBoss, b = AB.boss, fb = b.fb; AB.fight = true; AB.wakeT = 1.6;
+  startAreaBossFight(AB = this.areaBoss) {
+    const b = AB.boss, fb = b.fb; AB.fight = true; AB.wakeT = 1.6;
     b.face = b.angleTo(this.player);
     b.anim.play(b.roarAnim(), { windup: 0.35, active: 1.0, recover: 0.3 }); this.audio.play('roar'); this.shake(0.4);
     this.ui.bossIntro(fb.name, fb.title, this.floorDef.fieldName || this.floorDef.title); this.audio.music('boss'); this.ui.bossBar(b);
     this.msg('system', `《${fb.name}》が目を覚ました！`);
   }
   // the player ran away (or fell): the boss goes back to its lair whole again
-  resetAreaBoss() {
-    const AB = this.areaBoss; if (!AB) return; const b = AB.boss, z = AB.zone;
+  resetAreaBoss(AB = this.areaBoss) {
+    if (!AB) return; const b = AB.boss, z = AB.zone;
     AB.fight = false; this.ui.bossBar(null);
     for (const e of this.enemies) if (!e.dead && e.minion) { e.dead = true; e.remove = true; }
     if (b && !b.dead) { if (b.tele) { this.fx.removeTelegraph(b.tele); b.tele = null; } this.fx.deathMotes(new THREE.Vector3(b.x, b.y + 1, b.z), '#bfeaff', 40, 1.5); b.dead = true; b.remove = true; }
-    this.areaBoss = null;
+    this.dropAreaBoss(AB);
     if (!this.player.dead) { this.ui.toast(`《${z.areaBoss.name}》は巣へ戻っていった`); this.audio.music('field'); }
     this.spawnAreaBoss(z);
   }
   onAreaBossDefeated(b) {
-    const s = this.save, fb = b.fb, AB = this.areaBoss;
-    if (AB) { AB.fight = false; AB.boss = null; }
+    const s = this.save, fb = b.fb, AB = this.areaBosses.find((q) => q.boss === b);
+    if (AB) { AB.fight = false; AB.boss = null; this.dropAreaBoss(AB); }
     s.flags.areaBoss = s.flags.areaBoss || {}; s.flags.areaBoss[fb.id] = s.playTime;
     s.flags.areaBossKills = s.flags.areaBossKills || {}; s.flags.areaBossKills[fb.id] = (s.flags.areaBossKills[fb.id] || 0) + 1;
     this.slowmo(1.2, 0.3); this.audio.music(null); this.audio.play('victory'); this.ui.bossBar(null);
     for (const e of this.enemies) if (e !== b && !e.dead && e.minion) e.die();
-    // one named piece (a second one with luck), a gem and the snowfield's materials
+    // one named piece (a second one with luck), a gem and the floor's materials
     const rng = new RNG(Math.floor(Math.random() * 1e9)), gear = [];
     const count = Math.random() < 0.25 * (1 + (this.player.stats.drop || 0)) ? 2 : 1;
-    for (let i = 0; i < count; i++) { const it = genNamed(fb.drops, null, rng); if (it) { gear.push(it); s.gear.push(it); } }
+    for (let i = 0; i < count; i++) { const it = genNamed(fb.drops, null, rng, this.floorN); if (it) { gear.push(it); s.gear.push(it); } }
     if (!this.pending) this.pending = { exp: 0, cr: 0, items: {}, kills: 0, gear: [] };
     const add = (id, n) => { s.inv[id] = (s.inv[id] || 0) + n; this.pending.items[id] = (this.pending.items[id] || 0) + n; };
-    add('gem', 1); for (let i = 0; i < 2; i++) add(pick(F50_MATS), 2);
+    add('gem', 1); for (let i = 0; i < 2; i++) add(pick(MAT_BY_TIER[tierOfFloor(this.floorN)]), 2);
     this.pending.gear = [...(this.pending.gear || []), ...gear]; this.pending.boss = true;
     this.ui.toast(`《${fb.name}》を討伐！（約${Math.round((fb.respawn || 1800) / 60)}分後に再び現れる）`, 'good');
     this.msg('system', `${fb.name}を討伐。${gear.map((g) => g.name).join('、')} を入手。`);
@@ -539,6 +548,15 @@ export class Game {
   popText(actor, text, kind, lift = 0) { this.ui.overlay.pop(actor.x, actor.y + (actor.height || 1.6) * 0.9 + 0.3 + lift, actor.z, text, kind); }
   nearestEnemy(from, maxD) { let best = null, bd = maxD; for (const e of this.enemies) { if (e.dead || e.state === 'dormant' || Math.abs(e.y - from.y) > 3) continue; const d = from.distTo(e) - e.radius; if (d < bd) { bd = d; best = e; } } return best; }
   attackBusy(e) { if (e.isBoss) return false; let n = 0; for (const o of this.enemies) if (o !== e && !o.dead && (o.state === 'windup' || o.state === 'active')) n++; return n >= (this.floorN >= 3 ? 3 : 2); }
+  // v0.11: a wolf leaps out of the tall grass
+  // the tall grass: which patches are drawn, who parts it, and its rustle around the player
+  updateTall(dt) {
+    const T = this.area.tall, p = this.player; T.group.visible = !this.inTower; if (this.inTower) return;
+    const near = []; for (const e of this.enemies) if (!e.dead && Math.hypot(e.x - p.x, e.z - p.z) < 26 && T.at(e.x, e.z) > 0) near.push(e); near.sort((a, b) => a.distTo(p) - b.distTo(p));
+    T.update(p.x, p.z, [p, ...near]);
+    if (p.speed > 1 && T.at(p.x, p.z) > 0.3) { this.grassT = (this.grassT || 0) - dt * Math.min(1.6, p.speed / 4); if (this.grassT <= 0) { this.grassT = 0.42; this.audio.play('rustle', { vol: 0.22, rate: rand(0.95, 1.25) }); if (Math.random() < 0.5) this.fx.leaves(new THREE.Vector3(p.x, p.y + 0.9, p.z), 2, 0.4); } }
+  }
+  onAmbush() { this.ui.toast('草むらから狼が飛びかかってきた！', 'warn'); if (!this.save.flags.ambushed) { this.save.flags.ambushed = true; this.msg('system', '背の高い草むらには狼が潜んでいる。草が不自然に揺れたら、身構えよう。'); } }
   onAggro(e) { if (e.elite || e.isElite) this.ui.toast(`強敵《${e.name}》が現れた！`, 'warn'); }
   onPlayerHit(e) { this.lastPlayerHit = this.time; }
   onEnemyKilled(e) {
@@ -618,7 +636,7 @@ export class Game {
     for (const q of this.activeQuests()) {
       if (q.state !== 'active') continue; const o = q.def.obj;
       if (o.type === 'kill' && o.targets.includes(e.kindId) && (q.def.floor === this.floorN || (this.floorN > 3 && !q.def.main && !q.def.royal))) { this.save.quests[q.id].n = Math.min(o.n, (this.save.quests[q.id].n || 0) + 1); if (this.save.quests[q.id].n >= o.n) this.questReady(q.id); }
-      if (o.type === 'elite' && (e.isElite || e.isAreaBoss) && q.def.floor === this.floorN) { this.save.quests[q.id].n = 1; this.questReady(q.id); if (q.id === 'm2_2') this.runScene('volkDown'); }
+      if (o.type === 'elite' && (e.isElite || e.isAreaBoss) && q.def.floor === this.floorN && (!o.boss || (e.fb && e.fb.id === o.boss))) { this.save.quests[q.id].n = 1; this.questReady(q.id); if (q.id === 'm2_2') this.runScene('volkDown'); }
     }
     this.questCheckCollect(); this.ui.refreshQuest();
   }
@@ -1058,7 +1076,7 @@ export class Game {
     }
     if (D) return leave();
     if (o.type === 'beacon') { const b = this.beacons.filter((b) => !b.lit).sort((a, c) => Math.hypot(a.pos[0] - p.x, a.pos[1] - p.z) - Math.hypot(c.pos[0] - p.x, c.pos[1] - p.z))[0]; return b ? { x: b.pos[0], z: b.pos[1], label: '篝火' } : null; }
-    if (o.type === 'elite') { const z = (this.zones || []).find((z) => z.ground) || (this.zones || []).find((z) => z.tier === 4); return z ? { x: z.c[0], z: z.c[1], label: z.ground ? z.ground.label : '強敵' } : null; }
+    if (o.type === 'elite') { const Z = this.zones || [], z = (o.boss && (Z.find((z) => z.ground && z.areaBoss.id === o.boss) || Z.find((z) => z.areaBoss && z.areaBoss.id === o.boss))) || Z.find((z) => z.ground) || Z.find((z) => z.tier === 4); return z ? { x: z.c[0], z: z.c[1], label: z.ground ? z.ground.label : '強敵' } : null; }
     if (o.type === 'kill') { const zs = (this.zones || []).filter((z) => z.def.enemies.some((e) => o.targets.includes(e))); const z = zs.sort((a, c) => Math.hypot(a.c[0] - p.x, a.c[1] - p.z) - Math.hypot(c.c[0] - p.x, c.c[1] - p.z))[0]; return z ? { x: z.c[0], z: z.c[1], label: '討伐' } : null; }
     if (o.type === 'collect') { const z = (this.zones || []).sort((a, c) => Math.hypot(a.c[0] - p.x, a.c[1] - p.z) - Math.hypot(c.c[0] - p.x, c.c[1] - p.z)).find((z) => z.tier <= 2); return z ? { x: z.c[0], z: z.c[1], label: '採集' } : null; }
     return null;
@@ -1156,6 +1174,7 @@ export class Game {
   animateArea(dt) {
     const t = this.time; windU.value = t;
     if (this.area.cover) { const p = this.player, C = this.area.cover; C.group.visible = !this.inTower; if (!this.inTower) { C.update(p.x, p.z); if (this.area.nearTrees) this.area.nearTrees.update(p.x, p.z); } }
+    if (this.area.tall) this.updateTall(dt);
     for (const a of this.area.group.userData.anims || this.areaAnims()) {
       if (a.type === 'portal') a.mesh.rotation.z = t * (a.slow ? 0.25 : 0.8);
       else if (a.type === 'ring') a.mesh.rotation.z = t * a.speed;

@@ -5,10 +5,16 @@ import { floorLv0, MAX_LEVEL } from './levels.js';
 import { bossHp } from './enemies.js';
 
 const HAND = [
-  { id: 1, title: '風渡る始まりの草原', town: '始まりの街 リュミエール', theme: 'meadow', seed: 1101, mirror: false,
-    zones: [ { name: '風見の丘', enemies: ['slime', 'rabbit'] }, { name: '白詰草の野', enemies: ['rabbit', 'slime', 'wolf'] }, { name: '灰狼の古道', enemies: ['wolf', 'rabbit'] }, { name: '塔前の石畳', enemies: ['wolf', 'boar'] }, { name: '静寂の森', enemies: ['boar', 'wolf'], elite: { type: 'boar', name: '暴れ角のドドン', scale: 1.6 } } ],
-    lv: [1, 6], dungeon: { enemies: ['wolf', 'slime_blue', 'boar'], lv: [6, 7] },
-    boss: { id: 'wolf_king', type: 'wolf_king', name: '牙王ルプス', title: '草原の守護者', lv: 8, ai: 'beast', scale: 2.7, hp: 3600 } },
+  // floor 1 (v0.11): the plains 牙鳴りの草原, warm and clear with a light breeze: gentle hills one can see across, and tall grass
+  // the wolves lie in wait in (world/tallgrass.js). Two area bosses, each on ground of its own; the guardian is ガルヴォルグ.
+  { id: 1, title: '牙鳴りの草原', fieldName: '牙鳴りの草原', town: '始まりの街 リュミエール', theme: 'meadow', seed: 1101, mirror: false, special: true, relief: 'hills', tall: true, trees: 0.5, particles: 'breeze',
+    zones: [ { name: '風見の丘', enemies: ['slalim', 'grass_rabbit'] }, { name: '白詰草の野', enemies: ['horn_rat', 'leaf_wasp', 'slalim'] }, { name: '狼伏せの草むら', enemies: ['bite_wolf', 'bite_wolf', 'horn_rat'] }, { name: '迷宮楼の麓', enemies: ['bite_wolf', 'leaf_wasp'] },
+      { name: '大猪の踏み跡', enemies: ['horn_rat', 'grass_rabbit', 'bite_wolf'],
+        areaBoss: { id: 'green_boar', type: 'green_boar', name: 'ザ・グリーン・ボア', title: '牙鳴りの草原の古猪', lv: 7, ai: 'boar', scale: 2.6, hp: 2700, expMul: 0.5, drops: 'satyros', respawn: 1800, lair: '牙鳴りの草原　苔むす大猪の窪' } },
+      { name: '花野の外れ', enemies: ['bite_wolf', 'leaf_wasp'],
+        areaBoss: { id: 'meadow_wolf', type: 'meadow_wolf', name: 'ウルフ・オブ・メドウ', title: '草波に消える花冠の狼', lv: 7, ai: 'meadow', scale: 2.4, hp: 2400, expMul: 0.5, drops: 'ratatosk', respawn: 1800, lair: '牙鳴りの草原　花狼の草庭', grass: true } } ],
+    lv: [1, 6], dungeon: { enemies: ['bite_wolf', 'slalim', 'horn_rat', 'leaf_wasp'], lv: [6, 7] },
+    boss: { id: 'galvorg', type: 'galvorg', name: 'ガルヴォルグ・ザ・ファング', title: '牙鳴りの草原の覇者', lv: 8, ai: 'fang', scale: 2.7, hp: 3600, drops: 'galvorg' } },
   { id: 2, title: '紅岩の大峡谷', town: '鉱山町 カルドラ', theme: 'canyon', seed: 2203, mirror: true,
     zones: [ { name: '赤土の街道', enemies: ['bat', 'bandit'] }, { name: '風蝕の岩棚', enemies: ['bandit', 'iron_boar'] }, { name: '黒鴉の隠れ谷', enemies: ['bandit', 'bat', 'golem_small'] }, { name: '巨像の足跡', enemies: ['golem_small', 'iron_boar'] }, { name: '落日の採掘場', enemies: ['golem_small', 'bat'], elite: { type: 'bandit_boss', name: '黒鴉団首領ヴォルク', scale: 1.15 } } ],
     lv: [7, 13], dungeon: { enemies: ['golem_small', 'bat', 'bandit'], lv: [13, 14] },

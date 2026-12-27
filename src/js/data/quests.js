@@ -1,12 +1,13 @@
 // Guild quests. Main quests drive the story; side quests (掲示板 / NPC) give extra rewards.
 import { killExp } from './levels.js';
 export const QUESTS = {
-  m1_1: { floor: 1, main: true, title: '剣の徒、最初の一歩', desc: '北門を出た先「風見の丘」でグリーンジェルを3体倒そう。', obj: { type: 'kill', targets: ['slime'], n: 3 }, reward: { exp: 45, cr: 100, items: { potion_s: 3 } }, next: 'm1_2', hint: '左クリックで攻撃。連打でコンボになる。' },
-  m1_2: { floor: 1, main: true, title: '灰狼の古道', desc: '街道を荒らすグレイウルフを4体討伐する。', obj: { type: 'kill', targets: ['wolf'], n: 4 }, reward: { exp: 140, cr: 220, items: { potion_s: 2, tonic_atk: 1 } }, next: 'm1_3', hint: '右クリック長押しでガード。敵の攻撃が当たる瞬間、ガード中に左クリックでパリィ！' },
-  m1_3: { floor: 1, main: true, title: '草原の守護者', desc: '草原のどこかに隠された迷宮楼を探し出し、階段で最上階へ登って守護者《牙王ルプス》を討て。', obj: { type: 'boss', floor: 1 }, reward: { exp: 300, cr: 600 }, next: 'm2_1', hint: '迷宮楼は霧に覆われた島のどこかにある。ミニマップの点線の円（捜索範囲）を目指そう。塔の中は階段で上の階へ。' },
-  s1_1: { floor: 1, title: 'ツノウサギの間引き', giver: 'board', desc: '畑を荒らすツノウサギを5体狩ってほしい。', obj: { type: 'kill', targets: ['rabbit'], n: 5 }, reward: { exp: 70, cr: 160, items: { fang: 2 } } },
-  s1_2: { floor: 1, title: '静寂の森の暴れ者', giver: 'board', desc: '東の「静寂の森」に巨大なイノシシ《暴れ角のドドン》が出る。討伐を頼む。', obj: { type: 'elite', floor: 1 }, reward: { exp: 220, cr: 420, items: { gem: 1, potion_m: 1 } } },
+  m1_1: { floor: 1, main: true, title: '剣の徒、最初の一歩', desc: '北門を出た先「風見の丘」でスラリムを3体倒そう。', obj: { type: 'kill', targets: ['slalim'], n: 3 }, reward: { exp: 45, cr: 100, items: { potion_s: 3 } }, next: 'm1_2', hint: '左クリックで攻撃。連打でコンボになる。' },
+  m1_2: { floor: 1, main: true, title: '草むらに潜む牙', desc: '「狼伏せの草むら」に潜み、旅人を襲うバイト・ウルフを4体討伐する。', obj: { type: 'kill', targets: ['bite_wolf'], n: 4 }, reward: { exp: 140, cr: 220, items: { potion_s: 2, tonic_atk: 1 } }, next: 'm1_3', hint: '背の高い草むらには狼が潜んでいる。草が揺れたら身構えよう。右クリック長押しでガード。敵の攻撃が当たる瞬間、ガード中に左クリックでパリィ！' },
+  m1_3: { floor: 1, main: true, title: '草原の守護者', desc: '草原のどこかに隠された迷宮楼を探し出し、階段で最上階へ登って守護者《ガルヴォルグ・ザ・ファング》を討て。', obj: { type: 'boss', floor: 1 }, reward: { exp: 300, cr: 600 }, next: 'm2_1', hint: '迷宮楼は霧に覆われた島のどこかにある。ミニマップの点線の円（捜索範囲）を目指そう。塔の中は階段で上の階へ。' },
+  s1_1: { floor: 1, title: '畑を荒らす草兎', giver: 'board', desc: '畑を荒らすグラス・ラビットを5体狩ってほしい。', obj: { type: 'kill', targets: ['grass_rabbit'], n: 5 }, reward: { exp: 70, cr: 160, items: { fang: 2 } } },
+  s1_2: { floor: 1, title: '苔むす大猪', giver: 'board', desc: '「苔むす大猪の窪」に棲む巨大な猪《ザ・グリーン・ボア》が、街道の柵を壊して回っている。討伐を頼む。', obj: { type: 'elite', floor: 1, boss: 'green_boar' }, reward: { exp: 220, cr: 420, items: { gem: 1, potion_m: 1 } } },
   s1_3: { floor: 1, title: '鍛冶屋の頼みごと', giver: 'garrd', desc: '獣の毛皮を3枚、鍛冶屋ガルドに届ける。', obj: { type: 'collect', item: 'fur', n: 3 }, reward: { exp: 90, cr: 150, items: { fang: 2, potion_s: 2 } } },
+  s1_4: { floor: 1, title: '草波の白い影', giver: 'board', desc: '「花狼の草庭」で花をまとった狼《ウルフ・オブ・メドウ》を見たという者が続いている。草波に消える狼を討ち取ってほしい。', obj: { type: 'elite', floor: 1, boss: 'meadow_wolf' }, reward: { exp: 220, cr: 420, items: { gem: 1, potion_m: 1 } } },
   m2_1: { floor: 2, main: true, title: '鉱山町の異変', desc: '旅人を襲う「黒鴉団」の盗賊を5人退治する。', obj: { type: 'kill', targets: ['bandit'], n: 5 }, reward: { exp: 420, cr: 600, items: { potion_m: 2 } }, next: 'm2_2' },
   m2_2: { floor: 2, main: true, title: '黒鴉団の首領', desc: '「落日の採掘場」に潜む首領ヴォルクを打ち倒せ。', obj: { type: 'elite', floor: 2 }, reward: { exp: 700, cr: 900, items: { gem: 1 } }, next: 'm2_3', hint: '首領の縄張りはミニマップの◆印の先。Esc → MAP で全体マップも確認できる。' },
   m2_3: { floor: 2, main: true, title: '峡谷の守護者', desc: '峡谷のどこかにそびえる迷宮楼を見つけ、最上階に座す《岩窟の巨像ゴルドロス》を討て。', obj: { type: 'boss', floor: 2 }, reward: { exp: 900, cr: 1400 }, next: 'm3_1' },

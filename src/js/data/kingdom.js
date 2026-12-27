@@ -36,10 +36,11 @@ export function royalBounties(floor, f) {
   const ex = (lv, k) => Math.round(killExp(lv) * k), cr = (lv, k) => Math.round((4 + 2.2 * lv) * k);
   const all = [...new Set(f.zones.flatMap((z) => z.enemies))];
   const mats = MAT_BY_TIER[tierOfFloor(floor)]; const mat = mats[(floor + 2) % mats.length];
-  const ez = f.zones.find((z) => z.elite);
+  const ez = f.zones.find((z) => z.elite), az = !ez && floor < 4 && f.zones.find((z) => z.areaBoss); // (v0.11: floor 1 has area bosses in place of a field elite)
   const out = {};
   out['k' + floor + '_a'] = { floor, giver: 'royal', royal: true, title: `王国手配：${f.zones[2] ? f.zones[2].name : f.title}の掃討`, desc: '国の外で旅人を襲う魔物を15体討伐し、街道の安全を取り戻せ。', obj: { type: 'kill', targets: all, n: 15 }, reward: { exp: ex(zl, 5), cr: cr(zl, 16), renown: 25 } };
   if (ez) out['k' + floor + '_b'] = { floor, giver: 'royal', royal: true, title: `王国手配：《${ez.elite.name}》`, desc: `${ez.name}に巣くう強敵《${ez.elite.name}》を討伐せよ。王国から懸賞金が出ている。`, obj: { type: 'elite', floor }, reward: { exp: ex(el, 6), cr: cr(el, 14), renown: 40 } };
+  else if (az) out['k' + floor + '_b'] = { floor, giver: 'royal', royal: true, title: `王国手配：《${az.areaBoss.name}》`, desc: `${az.name}の奥に棲む《${az.areaBoss.name}》を討伐せよ。王国から懸賞金が出ている。`, obj: { type: 'elite', floor, boss: az.areaBoss.id }, reward: { exp: ex(el, 6), cr: cr(el, 14), renown: 40 } };
   out['k' + floor + '_c'] = { floor, giver: 'royal', royal: true, title: `物資の納品：${ITEMS[mat].name}`, desc: `王国の工房が${ITEMS[mat].name}を求めている。6個を書記官に納めよう。`, obj: { type: 'collect', item: mat, n: 6 }, reward: { exp: ex(zl, 2), cr: cr(zl, 12), renown: 20 } };
   return out;
 }

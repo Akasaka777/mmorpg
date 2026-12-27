@@ -43,6 +43,17 @@ export const ENEMIES = {
     attacks: [{ anim: 'f_spit', range: 11, windup: 0.9, active: 0.15, recover: 0.9, dmg: 0.8, projectile: 'silver', count: 3 }, { anim: 'f_spit', range: 3.5, windup: 1.1, active: 0.2, recover: 0.9, dmg: 1.3, shape: 'circle', reach: 3.2, cd: 5 }] },
   snow_slime: { name: '雪スライム', cast: 'snow_slime', hp: 80, atk: 13, def: 3, speed: 2.9, radius: 0.55, aggro: 9, poise: 1, exp: 1.1, cr: 1.0, drops: [['snow_jelly', 0.5], ['potion_s', 0.08]],
     attacks: [{ anim: 'b_tackle', range: 2.2, windup: 0.65, active: 0.3, recover: 0.7, dmg: 1.0, lunge: 3.4, shape: 'arc', arc: 70, reach: 1.6 }, { anim: 'b_slam', range: 2.8, windup: 1.0, active: 0.25, recover: 0.9, dmg: 1.35, shape: 'circle', reach: 2.7, cd: 4 }] },
+  // floor 1 (v0.11): the plains 牙鳴りの草原. `ambush`: lies hidden in the tall grass and leaps at whoever comes near
+  grass_rabbit: { name: 'グラス・ラビット', cast: 'grass_rabbit', hp: 36, atk: 9, def: 1, speed: 4.4, radius: 0.45, aggro: 8, poise: 1, exp: 1.0, cr: 1.0, drops: [['fur', 0.4], ['potion_s', 0.06]],
+    attacks: [{ anim: 'q_bite', range: 2.4, windup: 0.55, active: 0.25, recover: 0.75, dmg: 1.0, lunge: 3.2, shape: 'arc', arc: 60, reach: 1.5 }] },
+  horn_rat: { name: 'ホーン・ラット', cast: 'horn_rat', hp: 34, atk: 9, def: 1, speed: 4.8, radius: 0.42, aggro: 9, poise: 1, exp: 1.0, cr: 1.0, drops: [['fang', 0.4], ['fur', 0.2]],
+    attacks: [{ anim: 'q_bite', range: 2.2, windup: 0.5, active: 0.2, recover: 0.7, dmg: 0.9, lunge: 1.8, shape: 'arc', arc: 65, reach: 1.5 }, { anim: 'q_charge', range: 7, minRange: 2.8, windup: 0.8, active: 0.5, recover: 0.9, dmg: 1.25, charge: 10, shape: 'line', reach: 1.0, cd: 4 }] },
+  slalim: { name: 'スラリム', cast: 'slalim', hp: 42, atk: 8, def: 1, speed: 2.6, radius: 0.5, aggro: 9, poise: 1, exp: 1.0, cr: 1.0, drops: [['jelly', 0.5], ['potion_s', 0.06]],
+    attacks: [{ anim: 'b_tackle', range: 2.0, windup: 0.75, active: 0.3, recover: 0.8, dmg: 1.0, lunge: 3.0, shape: 'arc', arc: 70, reach: 1.6 }, { anim: 'b_slam', range: 2.6, windup: 1.05, active: 0.25, recover: 0.95, dmg: 1.3, shape: 'circle', reach: 2.4, cd: 6 }] },
+  leaf_wasp: { name: 'リーフ・ワスプ', cast: 'leaf_wasp', fly: true, hp: 32, atk: 9, def: 1, speed: 5.0, radius: 0.45, aggro: 11, poise: 1, exp: 1.05, cr: 1.0, drops: [['stinger', 0.45]],
+    attacks: [{ anim: 'f_swoop', range: 3.4, windup: 0.65, active: 0.35, recover: 0.8, dmg: 1.05, lunge: 3.6, shape: 'arc', arc: 65, reach: 1.6 }, { anim: 'f_spit', range: 9.5, minRange: 4, windup: 0.8, active: 0.15, recover: 0.85, dmg: 0.6, projectile: 'leaf', count: 2, cd: 4.5 }] },
+  bite_wolf: { name: 'バイト・ウルフ', cast: 'bite_wolf', hp: 62, atk: 12, def: 2, speed: 5.4, radius: 0.6, aggro: 12, poise: 2, exp: 1.25, cr: 1.1, pack: true, ambush: 7.5, drops: [['fang', 0.4], ['fur', 0.35]],
+    attacks: [{ anim: 'q_bite', range: 2.3, windup: 0.5, active: 0.2, recover: 0.6, dmg: 1.05, lunge: 1.8, shape: 'arc', arc: 70, reach: 1.9 }, { anim: 'q_pounce', range: 7, minRange: 3.2, windup: 0.75, active: 0.45, recover: 0.8, dmg: 1.3, lunge: 5.5, shape: 'circle', reach: 1.8, cd: 5 }] },
   // elites
   bandit_boss: { name: '黒鴉団首領', cast: 'bandit_boss', hp: 140, atk: 16, def: 7, speed: 4.4, radius: 0.7, aggro: 14, poise: 6, exp: 5, cr: 6, elite: true, drops: [['gem', 0.6], ['iron', 1], ['potion_m', 0.6]],
     attacks: [{ anim: 'e_slash', range: 2.9, windup: 0.8, active: 0.15, recover: 0.7, dmg: 1.3, lunge: 1.4, shape: 'arc', arc: 90, reach: 2.8 }, { anim: 'e_sweep', range: 3.2, windup: 0.95, active: 0.2, recover: 0.9, dmg: 1.4, shape: 'circle', reach: 3.2, cd: 4 }, { anim: 'e_throw', range: 12, minRange: 5, windup: 0.7, active: 0.15, recover: 0.6, dmg: 0.8, projectile: 'knife', count: 3, cd: 4 }] },
@@ -80,4 +91,8 @@ export const BOSSES = {
   // floor 50 (v4.2): the floor guardian (an ancient dragon) and the snowfield's area boss (an ice dragon)
   dragon_boss: { atk: 18, def: 14, speed: 5.0, radius: 2.3, poise: 44 },
   ice_dragon: { atk: 17, def: 13, speed: 5.2, radius: 2.1, poise: 40 },
+  // floor 1 (v0.11): the floor guardian ガルヴォルグ (as strong as the wolf king it follows) and the two area bosses of the plains
+  galvorg: { atk: 15, def: 8, speed: 6.2, radius: 1.6, poise: 30 },
+  green_boar: { atk: 14, def: 9, speed: 4.8, radius: 1.7, poise: 32 },
+  meadow_wolf: { atk: 13, def: 6, speed: 6.4, radius: 1.4, poise: 24 },
 };

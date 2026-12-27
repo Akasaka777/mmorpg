@@ -39,7 +39,7 @@ export function weaponLook(item) {
 }
 const RCOL = ['#9aa3ad', '#8fb59a', '#7fa6d8', '#a98ad8', '#e8c462'], RTRIM = ['#c9a86a', '#d6b25a', '#dfe6f0', '#e8c462', '#fff0c0'];
 const steelOf = (it) => (it.color ? mixHex('#d3dbe6', it.color, 0.5) : mixHex('#c6cfdb', RCOL[gradeOf(it)], [0.1, 0.3, 0.34, 0.34, 0.42][gradeOf(it)])); // plates: steel, tinted by the grade or the named set
-export function shieldLook(sh) { return { type: sh.look || ['round', 'round', 'kite', 'kite', 'tower'][gradeOf(sh)], color: sh.color || ['#6a4a32', '#4a6a4a', '#2f4a8a', '#5a3a7a', '#f0e6d0'][gradeOf(sh)], metal: RCOL[gradeOf(sh)], gem: gradeOf(sh) >= 3 ? RARITY_GLOW[gradeOf(sh)] : undefined, tier: gradeOf(sh) }; }
+export function shieldLook(sh) { return { type: sh.look || ['round', 'round', 'kite', 'kite', 'tower'][gradeOf(sh)], color: sh.color || ['#6a4a32', '#4a6a4a', '#2f4a8a', '#5a3a7a', '#f0e6d0'][gradeOf(sh)], metal: sh.rim || RCOL[gradeOf(sh)], gem: gradeOf(sh) >= 3 ? RARITY_GLOW[gradeOf(sh)] : undefined, tier: gradeOf(sh) }; }
 // v0.10: what is worn makes the avatar. Upper body, lower body, hands and feet each come in cloth, leather and metal
 // (items.js: armorKind), the head has a circlet or a helm; a slot with nothing in it shows the underwear and the skin. A gear object without the key (previews,
 // companions) wears the starting clothes.
@@ -57,11 +57,12 @@ export function playerSpec(app, gear = {}) {
   const coat = app.coat || COAT_COLORS[0].c, S = SCHEMES[coat] || SCHEMES[COAT_COLORS[0].c], fem = !!app.female, border = coatBorder(coat);
   const kindOf = (slot, def) => (slot in gear ? (gear[slot] ? armorKind(gear[slot]) : null) : def), gr = (it) => (it ? gradeOf(it) : 0), G = gear, trim = (it) => (it && it.color ? mixHex(it.color, '#ffe9b0', 0.35) : RTRIM[gr(it)]);
   const uk = kindOf('body', 'cloth'), lk = kindOf('lower', 'cloth'), hk = kindOf('hands', 'body' in gear ? null : 'leather'), fk = kindOf('feet', 'leather'), ug = gr(G.body), tint = (it, base, k = 0.3) => (it && it.color ? mixHex(base, it.color, 0.55) : gr(it) ? mixHex(base, RCOL[gr(it)], k) : base);
-  const upper = uk === 'cloth' ? { k: 'jacket', met: trim(G.body) } : uk === 'leather' ? { k: 'jerkin', c: tint(G.body, mixHex('#7d5238', coat, 0.22), 0.16), sh: '#efe8da', both: ug >= 3, met: trim(G.body), guard: ug >= 2 ? steelOf(G.body) : undefined } : uk ? { k: 'plate', plate: steelOf(G.body), ptrim: trim(G.body), tier: ug, gem: RARITY_GLOW[ug] || undefined } : null;
-  const lower = lk === 'cloth' ? (fem ? { k: 'skirt', skirt: tint(G.lower, S.skirt, 0.18), tights: S.tights, strim: coat } : { k: 'trousers', leg: tint(G.lower, S.pants, 0.18) }) : lk === 'leather' ? { k: 'breeches', leg: S.tights, legl: tint(G.lower, S.leather, 0.2), met: trim(G.lower) } : lk ? { k: 'cuisses', plate: steelOf(G.lower), ptrim: trim(G.lower), leg: S.tights, tier: gr(G.lower) } : null;
+  const own = (it) => (it && it.color ? { c: it.color, c2: coatBorder(it.color) } : {}); // (v0.11: a named garment of cloth has its own colours)
+  const upper = uk === 'cloth' ? { k: 'jacket', met: trim(G.body), ...own(G.body) } : uk === 'leather' ? { k: 'jerkin', c: tint(G.body, mixHex('#7d5238', coat, 0.22), 0.16), sh: '#efe8da', both: ug >= 3, met: trim(G.body), guard: ug >= 2 ? steelOf(G.body) : undefined } : uk ? { k: 'plate', plate: steelOf(G.body), ptrim: trim(G.body), tier: ug, gem: RARITY_GLOW[ug] || undefined } : null;
+  const kilt = G.lower && G.lower.look === 'kilt', lower = lk === 'cloth' ? (fem || kilt ? { k: 'skirt', skirt: kilt ? G.lower.color : tint(G.lower, S.skirt, 0.18), tights: S.tights, strim: kilt ? '#f3e2a2' : G.lower && G.lower.color ? '#efe2bc' : coat } : { k: 'trousers', leg: tint(G.lower, S.pants, 0.18) }) : lk === 'leather' ? { k: 'breeches', leg: S.tights, legl: tint(G.lower, S.leather, 0.2), met: trim(G.lower) } : lk ? { k: 'cuisses', plate: steelOf(G.lower), ptrim: trim(G.lower), leg: S.tights, tier: gr(G.lower) } : null;
   const hands = hk === 'cloth' ? { k: 'cloth', c: tint(G.hands, border, 0.25), met: trim(G.hands) } : hk === 'leather' ? { k: 'gloves', glove: tint(G.hands, shadeOf(S.leather, 0.06), 0.2), met: trim(G.hands) } : hk ? { k: 'gauntlets', plate: steelOf(G.hands), ptrim: trim(G.hands), tier: gr(G.hands) } : null;
-  const feet = fk === 'cloth' ? { k: 'shoes', boot: tint(G.feet, S.leather, 0.2), wrap: '#ded6c6', socks: fem, strim: coat } : fk === 'leather' ? { k: 'boots', boot: tint(G.feet, S.boots, 0.16), met: trim(G.feet) } : fk ? { k: 'greaves', plate: steelOf(G.feet), ptrim: trim(G.feet), tier: gr(G.feet) } : null;
-  const hat = !G.head ? null : G.head.look && G.head.look !== 'helm' ? { k: 'circlet', c: G.head.color ? mixHex(G.head.color, '#e8c462', 0.4) : RTRIM[Math.max(1, gr(G.head))], gem: RARITY_GLOW[gr(G.head)] || '#8fd0ff' } : { k: 'helm', c: steelOf(G.head), trim: trim(G.head), tier: gr(G.head), plume: gr(G.head) >= 3 ? coat : undefined };
+  const feet = G.feet && G.feet.look === 'sandal' ? { k: 'shoes', boot: G.feet.color, wrap: '#e6d9bd', met: trim(G.feet) } : fk === 'cloth' ? { k: 'shoes', boot: tint(G.feet, S.leather, 0.2), wrap: '#ded6c6', socks: fem, strim: coat } : fk === 'leather' ? { k: 'boots', boot: tint(G.feet, S.boots, 0.16), met: trim(G.feet) } : fk ? { k: 'greaves', plate: steelOf(G.feet), ptrim: trim(G.feet), tier: gr(G.feet) } : null;
+  const hl = G.head && G.head.look, hat = !G.head ? null : hl === 'satyr' ? { k: 'helm', c: steelOf(G.head), trim: trim(G.head), tier: gr(G.head), horns: '#e9d8b4' } : hl && hl !== 'helm' ? { deco: hl, k: 'circlet', c: G.head.color ? mixHex(G.head.color, '#e8c462', 0.4) : RTRIM[Math.max(1, gr(G.head))], gem: RARITY_GLOW[gr(G.head)] || '#8fd0ff' } : { k: 'helm', c: steelOf(G.head), trim: trim(G.head), tier: gr(G.head), plume: gr(G.head) >= 3 ? coat : undefined };
   const twoHanded = ['great', 'spear', 'katana'].includes(G.weapon && G.weapon.wtype) || !!G.weapon2, holy = !!(G.weapon && G.weapon.wtype === 'holy'); // (二刀流: no shield; 神聖剣: the set's own shield)
   const onBack = String(G.sheathPos || '').startsWith('back') || twoHanded, sh = holy ? HOLY_SHIELD : twoHanded ? null : G.shield, acc = [];
   if (uk || lk) acc.push({ k: 'belt', pouch: uk !== 'metal' });
@@ -102,6 +103,13 @@ const QUADS = {
   shadow_wolf: () => ({ kind: 'wolf', bodyL: 0.95, bodyH: 0.42, legUp: 0.22, legLo: 0.22, legR: 0.056, tailL: 0.52, tailW: 0.08, main: '#4a3e66', belly: '#7a6aa0', dark: '#2a2240', eyeGlow: '#ff5ad0', claws: true, tailTip: '#9a7ad0', headB: [-0.14, -0.2, 0.36, 0.32] }),
   wolf_king: () => ({ kind: 'wolf', bodyL: 1.0, bodyH: 0.44, legUp: 0.24, legLo: 0.23, legR: 0.06, tailL: 0.55, tailW: 0.09, main: '#b7c3d8', belly: '#eef2f8', dark: '#6a7a98', mane: '#e8eef8', eyeGlow: '#ff4a4a', armor: '#c79a3e', scar: true, claws: true, tailTip: '#ffffff', headB: [-0.14, -0.2, 0.36, 0.32] }),
   iron_boar: () => ({ kind: 'boar', bodyL: 1.05, bodyH: 0.56, legUp: 0.2, legLo: 0.18, legR: 0.06, tailL: 0.1, main: '#5a5e6a', belly: '#7a808a', dark: '#2f323a', plates: '#8f98a8', tusk: '#ffe7a0', eyeGlow: '#ffb347', headB: [-0.14, -0.16, 0.36, 0.28] }),
+  // floor 1 (v0.11): the beasts of 牙鳴りの草原
+  grass_rabbit: () => ({ kind: 'rabbit', bodyL: 0.5, bodyH: 0.34, legUp: 0.13, legLo: 0.12, legR: 0.04, tailL: 0.1, main: '#d3d8a4', belly: '#fbfaea', eye: '#4a7a2c', earColor: '#c3d08c', leafEars: '#8cc957', headLeaf: '#7fbf4c', headFlower: '#ffffff', grass: ['#7fbf4c', '#9ad464', '#68a83e'], grassN: [7, 0.105, 0.0085], grassA: 1.5 }),
+  horn_rat: () => ({ kind: 'rat', bodyL: 0.46, bodyH: 0.27, legUp: 0.09, legLo: 0.085, legR: 0.032, tailL: 0.62, tailW: 0.026, main: '#a08468', belly: '#eadcc2', dark: '#6c5342', horn: '#f1e6c6', skin: '#d99e96', eyeGlow: '#ff6a4a', headS: 1.12 }),
+  bite_wolf: () => ({ kind: 'wolf', bodyL: 0.95, bodyH: 0.42, legUp: 0.22, legLo: 0.22, legR: 0.056, tailL: 0.5, tailW: 0.075, headS: 1.14, main: '#ab9464', belly: '#ebe0bc', dark: '#6f6438', eyeGlow: '#ffc93a', claws: true, sabre: 0.085, grass: ['#86b64a', '#a4c862', '#6d9a3c'], grassN: [5, 0.12, 0.008], grassA: 1.0, grassB: 4 }),
+  green_boar: () => ({ kind: 'boar', bodyL: 1.05, bodyH: 0.58, legUp: 0.2, legLo: 0.18, legR: 0.064, tailL: 0.1, main: '#6f7f45', belly: '#b3b27c', dark: '#3f5428', tusk: '#f4ead0', snout: '#d49a80', eyeGlow: '#ffd84a', moss: '#6fa03c', vine: '#4e7a30', grass: ['#7fbf4c', '#98d060', '#5f9a3a'], grassN: [13, 0.21, 0.013], grassA: 0.7, grassB: 6, blooms: ['#ffffff', '#ffd85a', '#ff9ab0'], bloomAt: [[0.32, 0.75, 0.05, 0], [0.2, -0.7, 0.044, 1], [0.02, 0.62, 0.05, 2], [-0.12, -0.85, 0.05, 0], [-0.3, 0.7, 0.042, 1], [-0.34, -0.55, 0.044, 2]] }),
+  meadow_wolf: () => ({ kind: 'wolf', bodyL: 1.0, bodyH: 0.43, legUp: 0.25, legLo: 0.24, legR: 0.056, tailL: 0.62, tailW: 0.092, main: '#e6e8c6', belly: '#fffdf0', dark: '#9cbc68', mane: '#b4d678', eyeGlow: '#5fd07a', claws: true, tailTip: '#ffe07a', grass: ['#9ad464', '#b8e07c', '#7fbf4c'], grassN: [9, 0.17, 0.011], grassA: 0.8, grassB: 5, garland: ['#ffffff', '#ffd85a', '#ffb0c4'] }),
+  galvorg: () => ({ kind: 'wolf', bodyL: 1.04, bodyH: 0.48, legUp: 0.25, legLo: 0.24, legR: 0.07, tailL: 0.6, tailW: 0.1, headS: 1.16, main: '#5a6072', belly: '#a9afbd', dark: '#2c2f3e', mane: '#3a3e50', eyeGlow: '#ff4a3a', scar: true, claws: true, tailTip: '#d8dce6', sabre: 0.16, fangC: '#fff8e2', bones: '#efe5cc', boneH: 1.1, streak: '#dfe3ec' }),
   // floor 50 (v4.2)
   mist_bear: () => ({ kind: 'bear', bodyL: 1.05, bodyH: 0.62, legUp: 0.24, legLo: 0.2, legR: 0.075, tailL: 0.1, headS: 1.25, main: '#e2e8ee', belly: '#f7f9fb', dark: '#a9b5c2', mist: '#ffffff', paw: '#8e9aa8', eyeGlow: '#8fdcff', claws: true }),
   frost_lizard: () => ({ kind: 'lizard', bodyL: 1.0, bodyH: 0.3, legUp: 0.14, legLo: 0.12, legR: 0.045, tailL: 0.9, tailW: 0.09, main: '#6fa6c8', belly: '#d6ecf6', dark: '#3f6f8f', spikes: '#e6f8ff', eyeGlow: '#ffe46b', paw: '#5a8aa8', claws: true }),
@@ -116,6 +124,7 @@ const BLOBS = {
   slime_blue: () => ({ main: '#6ab8f0', leaf: '#3a8a6a', r: 0.34 }),
   slime_red: () => ({ main: '#f07a6a', leaf: '#9a4a3a', r: 0.36, angry: true }),
   slime_king: () => ({ main: '#ffcf5a', crown: '#f5d36b', r: 0.4, core: '#ff9a3a', angry: true }),
+  slalim: () => ({ main: '#7fdcc0', leaf: '#6fbb48', r: 0.33, flower: '#ffffff', sprigs: true }), // floor 1 (v0.11)
   snow_slime: () => ({ main: '#cfe6f6', crystal: '#9fe0ff', r: 0.36 }),
 };
 const FLYERS = {
@@ -124,6 +133,7 @@ const FLYERS = {
   wisp: () => ({ kind: 'wisp', main: '#9fe0ff', glow: 'rgba(120,210,255,0.55)', r: 0.24, hover: 1.25 }),
   wisp_dark: () => ({ kind: 'wisp', main: '#c49aff', glow: 'rgba(190,120,255,0.55)', r: 0.24, hover: 1.25 }),
   frost_owl: () => ({ kind: 'owl', main: '#dbe6ef', belly: '#f6f9fc', wingColor: '#aebfd2', tuft: '#c4d2e0', beak: '#d8b25a', eyeGlow: '#8fe8ff', r: 0.24, wing: 0.52, hover: 1.5 }),
+  leaf_wasp: () => ({ kind: 'wasp', main: '#f2cf4a', dark: '#46552c', leaf: '#8fd05c', eye: '#8a2a34', eyeGlow: '#ff9a6a', sting: '#33291f', r: 0.17, wing: 0.42, hover: 1.35 }), // floor 1 (v0.11)
   silver_elemental: () => ({ kind: 'crystal', main: '#c9d3e2', core: '#8fd8ff', r: 0.28, hover: 1.45 }),
 };
 

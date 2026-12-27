@@ -802,6 +802,7 @@ export class QuadAnimator3D {
     if (c) { const wg = this.act.weight(c); for (const k in c.def.tracks) { const v = this.act.sample(c, c.def.tracks[k]); if (k === 'spin') { spin = v; continue; } if (ch[k] !== undefined) ch[k] = lerp(ch[k], (k === 'rootX' || k === 'rootY') ? v * s : v, wg); else extra[k] = v * wg; } if (c.name === 'q_bite' || c.name === 'q_howl') { const pu = this.act.pt(c, c.u); ch.jaw = lerp(ch.jaw, pu > 0.8 && pu < 1.4 ? 0.7 : pu < 2.2 ? 0.35 : 0.05, wg); } }
     if (this.hurtT > 0) { const k = Math.pow(this.hurtT, 1.4); ch.body += 0.18 * k; ch.head += 0.3 * k; ch.rootX -= 0.08 * k; this.hurtT = Math.max(0, this.hurtT - dt / 0.3); }
     let dead = 0; if (this.deadT >= 0) { this.deadT = Math.min(1, this.deadT + dt / 0.6); dead = 1 - Math.pow(1 - this.deadT, 3); }
+    const cr = this.cr = damp(this.cr || 0, st.crouch ? 1 : 0, st.crouch ? 4 : 14, dt); if (cr > 0.01) { ch.rootY -= m.hipY * 0.44 * cr; ch.head -= 0.3 * cr; } // (v0.11: lying in wait in the grass)
     b.root.rotation.set(0, 0, 1.4 * dead); b.root.position.y = 0;
     b.body.position.set(0, b.body.userData.rest.y + ch.rootY - dead * m.hipY * 0.3, ch.rootX);
     b.body.rotation.set(-ch.body, Math.sin(ph) * 0.04 * ww, Math.sin(ph * 2) * 0.03 * ww);
@@ -816,6 +817,7 @@ export class QuadAnimator3D {
       const q = (this.phase + off + (fr < 0 ? fast * 0.15 : 0)) * TAU;
       let u = Math.sin(q) * amp * ww, l = (fr > 0 ? -1 : 1) * Math.max(0, Math.sin(q + 1.3)) * 0.7 * ww;
       u += ch.legs * fr * 0.8; const nm = k[0] === 'F' ? (k[1] === 'R' ? 'legFNU' : 'legFFU') : (k[1] === 'R' ? 'legBNU' : 'legBFU');
+      if (cr > 0.01) { u += (fr > 0 ? 0.95 : 0.95) * cr; l -= 1.75 * cr; }
       b['leg' + k].rotation.set(-(u - ch.body * 0.9 + (extra[nm] || 0)), 0, 0); b['low' + k].rotation.set(-(l + (extra[nm.replace('U', 'L')] || 0)), 0, 0);
     }
     if (this.reptile) {
@@ -860,7 +862,7 @@ export class BlobAnimator3D {
 }
 
 export class FlyerAnimator3D {
-  constructor(model) { this.m = model; this.meta = model.type.meta; this.b = model.b; this.t = Math.random() * 10; this.act = new Runner(); this.hurtT = 0; this.deadT = -1; this.fp = Math.random() * 6; const k = this.meta.spec.kind; this.ghost = k === 'wisp'; this.owl = k === 'owl'; this.crystal = k === 'crystal'; this.sT = new Spring(30, 5); this.yaw = 0; this.spinFlip = 1; }
+  constructor(model) { this.m = model; this.meta = model.type.meta; this.b = model.b; this.t = Math.random() * 10; this.act = new Runner(); this.hurtT = 0; this.deadT = -1; this.fp = Math.random() * 6; const k = this.meta.spec.kind; this.ghost = k === 'wisp'; this.owl = k === 'owl'; this.crystal = k === 'crystal'; this.wasp = k === 'wasp'; this.sT = new Spring(30, 5); this.yaw = 0; this.spinFlip = 1; }
   play(name, o = {}) { const d = FLYER_ACTIONS[name]; if (!d) return null; const c = this.act.start(d, o); c.name = name; return c; }
   stop() { this.act.cur = null; } get acting() { return !!this.act.cur; }
   hurt(k = 1) { this.hurtT = Math.min(1, k); } die() { this.deadT = 0; this.act.cur = null; } trailActive() { return false; }
@@ -876,6 +878,11 @@ export class FlyerAnimator3D {
     if (this.crystal) { // the silver elemental's shards circle its core (faster while it attacks)
       this.fp += dt * (1.4 + flap * 1.2); b.orbit.rotation.set(0.15, this.fp, 0); b.orbit2.rotation.set(-0.2, -this.fp * 0.7, 0);
       b.tail1.rotation.set(0, 0, 0); b.tail2.rotation.set(0, 0, 0); return;
+    }
+    if (this.wasp) { // leaves for wings, beating fast; the abdomen curls forward for the sting
+      this.fp += dt * 34 * Math.min(1.6, 0.6 + flap * 0.4) * (1 - dead); const w = Math.sin(this.fp) * 0.5 * (1 - dead) + 0.28 - dead * 0.7, cu = c ? this.act.weight(c) * clamp(this.act.pt(c, c.u) * 0.9, 0, 1) * (this.act.pt(c, c.u) > 2 ? 3 - this.act.pt(c, c.u) : 1) : 0;
+      b.wingR.rotation.set(0, 0, -w); b.wingL.rotation.set(0, 0, w); b.wtipR.rotation.set(0, 0, 0); b.wtipL.rotation.set(0, 0, 0);
+      b.tail1.rotation.set(this.sT.step(Math.sin(this.t * 2.6) * 0.07 - tilt * 0.5 - cu * 1.15, dt), 0, Math.sin(this.t * 1.7) * 0.05); b.tail2.rotation.set(-cu * 0.35, 0, 0); return;
     }
     this.fp += dt * (this.ghost ? 3.2 : this.owl ? 8.5 : 13) * flap; const f = this.fp;
     const a = this.ghost ? 0.35 : this.owl ? 0.62 : 0.75, bb = this.ghost ? 0.3 : this.owl ? 0.35 : 0.5;

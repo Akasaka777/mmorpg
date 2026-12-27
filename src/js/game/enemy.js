@@ -21,9 +21,18 @@ export class Enemy extends Actor {
     this.state = 'idle'; this.t = rand(0, 2); this.atkCd = rand(0.6, 1.4); this.cds = {}; this.poiseAcc = 0; this.staggerT = 0; this.hurtT = 0;
     this.wanderTarget = null; this.cur = null; this.tele = null; this.hitDone = false; this.dissolve = 0; this.alertT = 0; this.lastHitT = 0;
     this.speedMul = 1; this.windMul = 1; this.isBoss = false;
+    if (o.lurk) { this.state = 'lurk'; this.rustleT = rand(0.5, 3); } // v0.11: hidden in the tall grass
   }
   get alive() { return !this.dead; }
   playerRef() { return this.game.player; }
+  get hidden() { return this.state === 'lurk'; }
+  // v0.11: out of the tall grass with a leap (its telegraph shows as always); the others of the pack that lie near follow
+  spring() {
+    const g = this.game, a = (this.kind.attacks || []).find((q) => q.anim === 'q_pounce');
+    g.fx.leaves(new THREE.Vector3(this.x, this.y + 0.7, this.z), 22, 1); g.audio.play('rustle', { vol: 0.9 });
+    this.state = 'idle'; this.aggro(); g.onAmbush(this);
+    if (a) { this.cds[this.kind.attacks.indexOf(a)] = a.cd; const d = this.playerRef() ? this.distTo(this.playerRef()) : 5; this.startAttack({ ...a, windup: 0.62, lunge: clamp(d - 0.8, 2.5, 6.5) }); }
+  }
   update(dt) {
     const g = this.game, p = this.playerRef();
     if (this.dead) { this.updateDeath(dt); return; }
@@ -43,10 +52,17 @@ export class Enemy extends Actor {
         if (d > 0.5 && this.t > 1.2) { this.turnTo(Math.atan2(dx, dz), 4, dt); moveSpeed = 1.3; }
         break;
       }
+      case 'lurk': { // crouched in the tall grass, unseen; only the grass moves now and then
+        if (pAlive && dY < 3 && dP < (this.kind.ambush || 7)) { this.spring(); break; }
+        this.rustleT = (this.rustleT ?? 2) - dt;
+        if (this.rustleT <= 0) { this.rustleT = rand(2.6, 5.5); if (p && dP < 30) { g.fx.leaves(new THREE.Vector3(this.x, this.y + 1.1, this.z), 5, 0.5); if (dP < 22) g.audio.play('rustle', { vol: 0.6 * (1 - dP / 26) + 0.08, rate: rand(0.9, 1.2) }); } }
+        if (p) this.turnTo(this.angleTo(p), dP < 24 ? 2 : 0, dt);
+        break;
+      }
       case 'return': {
         const dx = this.home[0] - this.x, dz = this.home[1] - this.z, d = Math.hypot(dx, dz);
         this.hp = Math.min(this.maxHp, this.hp + this.maxHp * 0.25 * dt);
-        if (d < 1.5) { this.state = 'idle'; break; }
+        if (d < 1.5) { this.state = this.lair ? 'lurk' : 'idle'; break; }
         this.turnTo(Math.atan2(dx, dz), 8, dt); moveSpeed = this.kind.speed;
         break;
       }
@@ -93,7 +109,7 @@ export class Enemy extends Actor {
     this.separate(dt);
     if (g.area.townClamp && !this.duelist) { const c = g.area.townClamp(this.x, this.z); if (c) { this.x = c[0]; this.z = c[1]; } }
     this.speed = Math.abs(moveSpeed);
-    this.syncPuppet(dt, { speed: this.speed, pulse, pulseColor: '#ff3a3a' });
+    this.syncPuppet(dt, { speed: this.speed, pulse, pulseColor: '#ff3a3a', crouch: this.state === 'lurk' });
   }
   separate(dt) {
     let px = 0, pz = 0;
@@ -106,7 +122,7 @@ export class Enemy extends Actor {
     if (this.state === 'chase') return;
     this.state = 'chase'; this.alertT = 1.0; this.atkCd = Math.max(this.atkCd, rand(0.5, 1.0));
     this.game.onAggro(this);
-    if (this.kind.pack) for (const o of this.game.enemies) if (!o.dead && o !== this && o.state === 'idle' && o.distTo(this) < 14) { o.state = 'chase'; o.alertT = 1; o.atkCd = rand(0.8, 1.8); }
+    if (this.kind.pack) for (const o of this.game.enemies) if (!o.dead && o !== this && (o.state === 'idle' || o.state === 'lurk') && o.distTo(this) < 14) { o.state = 'chase'; o.alertT = 1; o.atkCd = rand(0.8, 1.8); }
   }
   chooseAttack(d) {
     const opts = (this.kind.attacks || []).filter((a, i) => (this.cds[i] || 0) <= 0 && d <= a.range + this.radius && d >= (a.minRange || 0));
@@ -164,9 +180,9 @@ export class Enemy extends Actor {
     const n = a.count || 1; const base = this.angleTo(p);
     for (let i = 0; i < n; i++) {
       const ang = base + (i - (n - 1) / 2) * 0.28;
-      g.addProjectile(new Projectile(g, { kind: a.projectile, x: this.x + Math.sin(ang) * this.radius, y: this.y + (this.kind.fly ? this.type.meta.height * this.scale * 0.8 : 1.1 * this.scale), z: this.z + Math.cos(ang) * this.radius, ang, speed: a.projSpeed || (a.projectile === 'knife' ? 14 : a.projectile === 'ice' ? 15 : a.projectile === 'rock' ? 13 : 9), dmg: this.atk * (a.dmg || 1), owner: this, homing: a.projectile === 'orb' || a.projectile === 'silver' ? 1.2 : 0 }));
+      g.addProjectile(new Projectile(g, { kind: a.projectile, x: this.x + Math.sin(ang) * this.radius, y: this.y + (this.kind.fly ? this.type.meta.height * this.scale * 0.8 : 1.1 * this.scale), z: this.z + Math.cos(ang) * this.radius, ang, speed: a.projSpeed || (a.projectile === 'knife' ? 14 : a.projectile === 'ice' ? 15 : a.projectile === 'rock' ? 13 : a.projectile === 'leaf' ? 12 : 9), color: a.color, dmg: this.atk * (a.dmg || 1), owner: this, homing: a.projectile === 'orb' || a.projectile === 'silver' ? 1.2 : 0 }));
     }
-    g.audio.play(a.projectile === 'knife' || a.projectile === 'rock' || a.projectile === 'ice' ? 'throw' : 'magic', { vol: 0.5 });
+    g.audio.play(['knife', 'rock', 'ice', 'leaf'].includes(a.projectile) ? 'throw' : 'magic', { vol: 0.5 });
   }
   takeDamage(dmg, info) {
     const g = this.game;
@@ -174,7 +190,7 @@ export class Enemy extends Actor {
     if (g.devFlag && g.devFlag('oneHit') && !this.duelist) dmg = Math.max(dmg, this.hp);
     this.hp -= dmg; this.lastHitT = 0;
     this.flash(0.1, info.crit ? '#fff4c0' : '#ffffff');
-    if (this.state === 'idle' || this.state === 'return') this.aggro();
+    if (this.state === 'idle' || this.state === 'return' || this.state === 'lurk') this.aggro();
     const kb = (info.knock || 0.5) / Math.max(1, this.scale * (this.isBoss ? 2.5 : this.elite ? 1.6 : 1));
     if (info.dir) this.moveBy(info.dir[0] * kb, info.dir[1] * kb);
     g.popText(this, String(dmg), info.ally ? 'ally' : info.crit ? 'crit' : 'dmg');
@@ -214,19 +230,23 @@ export class Enemy extends Actor {
 // ------------------------------------------------------------------ projectiles
 const projTex = new Map();
 function projMaterial(color) { if (!projTex.has(color)) projTex.set(color, new THREE.SpriteMaterial({ map: softCircle(), color, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })); return projTex.get(color); }
+// a thrown leaf: a folded blade as long as a hand
+let _leaf = null;
+function leafGeo() { if (_leaf) return _leaf; const g = new THREE.BufferGeometry(), P = [[0, 0, 0.34], [0.13, 0.05, 0.02], [0, 0, 0], [-0.13, 0.05, 0.02], [0, 0, -0.3]]; g.setAttribute('position', new THREE.Float32BufferAttribute([0, 1, 2, 0, 2, 3, 4, 2, 1, 4, 3, 2].flatMap((i) => P[i]), 3)); g.computeVertexNormals(); return (_leaf = g); }
 export class Projectile {
   constructor(game, o) {
     this.game = game; Object.assign(this, o);
     this.vx = Math.sin(o.ang) * o.speed; this.vz = Math.cos(o.ang) * o.speed; this.vy = o.vy || 0;
     this.life = o.life || 3.2; this.radius = o.radius || 0.45; this.hostile = true; this.done = false;
-    const colors = { knife: '#e8eef6', orb: '#9fe0ff', fire: '#ff9a4a', rock: '#c8a080', wave: '#c77dff', dark: '#c77dff', ice: '#bfeaff', silver: '#e6edf8', pwave: o.color || '#9fd8ff' };
+    const colors = { knife: '#e8eef6', orb: '#9fe0ff', fire: '#ff9a4a', rock: '#c8a080', wave: o.color || '#c77dff', leaf: '#a8e070', dark: '#c77dff', ice: '#bfeaff', silver: '#e6edf8', pwave: o.color || '#9fd8ff' };
     this.color = colors[o.kind] || '#ffffff';
     this.group = new THREE.Group();
     if (o.kind === 'knife') { const m = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.04, 0.5), new THREE.MeshBasicMaterial({ color: 0xe8eef6 })); this.group.add(m); this.spin = m; }
     else if (o.kind === 'ice') { const m = new THREE.Mesh(new THREE.OctahedronGeometry(0.2, 0), new THREE.MeshBasicMaterial({ color: 0xdff6ff })); m.scale.set(0.7, 0.7, 2.6); this.group.add(m); }
+    else if (o.kind === 'leaf') { const m = new THREE.Mesh(leafGeo(), new THREE.MeshBasicMaterial({ color: 0x9ddc62, side: THREE.DoubleSide })); this.group.add(m); this.whirl = m; }
     else if (o.kind === 'rock') { const m = new THREE.Mesh(new THREE.IcosahedronGeometry(0.45, 0), new THREE.MeshToonMaterial({ color: 0x9a8070 })); this.group.add(m); this.spin = m; this.radius = 0.7; }
     else if (o.kind === 'wave' || o.kind === 'pwave') { const sz = o.size || 1; const s = new THREE.Mesh(new THREE.TorusGeometry(1.4 * sz, 0.16 * sz, 4, 24, Math.PI * 0.9), new THREE.MeshBasicMaterial({ color: this.color, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false })); s.rotation.x = o.kind === 'pwave' ? 0 : -Math.PI / 2; s.rotation.z = o.kind === 'pwave' ? Math.PI * 0.05 : Math.PI * 0.05; if (o.kind === 'pwave') s.rotation.y = 0; this.group.add(s); this.waveMesh = s; this.radius = 1.3 * sz; this.hitSet = new Set(); }
-    const glow = new THREE.Sprite(projMaterial(this.color)); glow.scale.setScalar(o.kind === 'knife' ? 0.6 : o.kind === 'wave' ? 2.2 : 1.1); this.group.add(glow);
+    const glow = new THREE.Sprite(projMaterial(this.color)); glow.scale.setScalar(o.kind === 'knife' || o.kind === 'leaf' ? 0.6 : o.kind === 'wave' ? 2.2 : 1.1); this.group.add(glow);
     if (o.kind === 'orb' || o.kind === 'fire' || o.kind === 'silver') { const core = new THREE.Sprite(projMaterial('#ffffff')); core.scale.setScalar(0.45); this.group.add(core); }
     this.group.position.set(o.x, o.y, o.z); this.group.rotation.y = o.ang;
     game.world.add(this.group);
@@ -245,7 +265,7 @@ export class Projectile {
     if (this.kind === 'wave') this.y = g.area.heightAt(this.x, this.z, this.y - 0.3) + 0.3;
     if (this.kind === 'pwave' && this.waveMesh) { this.waveMesh.material.opacity = Math.min(0.9, this.life * 2); }
     this.group.position.set(this.x, this.y, this.z); this.group.rotation.y = Math.atan2(this.vx, this.vz);
-    if (this.spin) this.spin.rotation.x += dt * 18;
+    if (this.spin) this.spin.rotation.x += dt * 18; if (this.whirl) this.whirl.rotation.z += dt * 15;
     if ((this.kind === 'orb' || this.kind === 'fire' || this.kind === 'silver' || this.kind === 'ice') && Math.random() < 0.6) g.fx.add.spawn({ x: this.x, y: this.y, z: this.z, vx: 0, vy: 0.3, vz: 0, life: 0.35, size: 0.35, size1: 0.05, color: [1, 1, 1].map((v, i) => new THREE.Color(this.color).toArray()[i]), frame: 0 });
     if (this.hostile) {
       const p = g.player;

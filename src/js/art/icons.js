@@ -62,7 +62,10 @@ export function gearIcon(it) {
         g.restore(); break;
       }
       case 'head':
-        if (it.look === 'circlet') { g.beginPath(); g.ellipse(48, 54, 30, 12, 0, 0, 7); g.lineWidth = 12; g.strokeStyle = INK; g.stroke(); g.lineWidth = 6; g.strokeStyle = '#e0b040'; g.stroke(); P([[48, 30], [57, 42], [48, 52], [39, 42]]); fs(g, rc, 4); }
+        if (it.look === 'flower' || it.look === 'acorn') { // wreaths (v0.11)
+          g.beginPath(); g.ellipse(48, 54, 32, 14, 0, 0, 7); g.lineWidth = 11; g.strokeStyle = INK; g.stroke(); g.lineWidth = 6; g.strokeStyle = it.look === 'flower' ? '#6d9a45' : '#c98a3c'; g.stroke();
+          for (const [x, y, r, c] of it.look === 'flower' ? [[18, 50, 9, '#ff9ab4'], [78, 50, 9, '#a9b8ff'], [31, 64, 10, '#ffd85a'], [65, 64, 10, '#ffffff'], [48, 66, 13, '#ffffff']] : [[24, 60, 8, '#86a048'], [72, 60, 8, '#86a048'], [36, 67, 9, '#c98a3c'], [60, 67, 9, '#c98a3c'], [48, 64, 11, '#a8682e']]) { if (it.look === 'flower') { for (let k = 0; k < 5; k++) { const a = k * 1.2566 - 1.57; g.beginPath(); g.arc(x + Math.cos(a) * r * 0.62, y + Math.sin(a) * r * 0.62, r * 0.5, 0, 7); fs(g, c, 3); } g.beginPath(); g.arc(x, y, r * 0.42, 0, 7); fs(g, '#ffd23f', 2); } else { g.beginPath(); g.ellipse(x, y, r * 0.8, r * 1.1, (x - 48) * 0.03, 0, 7); fs(g, c, 3.5); } }
+        } else if (it.look === 'circlet') { g.beginPath(); g.ellipse(48, 54, 30, 12, 0, 0, 7); g.lineWidth = 12; g.strokeStyle = INK; g.stroke(); g.lineWidth = 6; g.strokeStyle = '#e0b040'; g.stroke(); P([[48, 30], [57, 42], [48, 52], [39, 42]]); fs(g, rc, 4); }
         else { g.beginPath(); g.moveTo(20, 66); g.quadraticCurveTo(18, 18, 48, 16); g.quadraticCurveTo(78, 18, 76, 66); g.lineTo(62, 70); g.lineTo(60, 52); g.lineTo(36, 52); g.lineTo(34, 70); g.closePath(); fs(g, metal, 4.5); g.beginPath(); g.roundRect(30, 44, 36, 6, 2); fs(g, '#3a3a48', 3); g.beginPath(); g.moveTo(48, 16); g.lineTo(48, 44); g.strokeStyle = rc; g.lineWidth = 5; g.stroke(); }
         break;
       case 'body': P([[30, 18], [48, 26], [66, 18], [84, 32], [74, 48], [70, 44], [68, 82], [28, 82], [26, 44], [22, 48], [12, 32]]); fs(g, rc); g.strokeStyle = dark; g.lineWidth = 3; g.beginPath(); g.moveTo(48, 28); g.lineTo(48, 80); g.stroke(); g.beginPath(); g.roundRect(28, 60, 40, 7, 2); fs(g, '#6a4a3a', 3); break;
@@ -71,6 +74,7 @@ export function gearIcon(it) {
       case 'feet': g.beginPath(); g.moveTo(32, 12); g.lineTo(54, 12); g.lineTo(54, 58); g.lineTo(80, 68); g.quadraticCurveTo(84, 82, 74, 84); g.lineTo(28, 84); g.closePath(); fs(g, rc, 4.5); g.beginPath(); g.roundRect(30, 30, 26, 7, 2); fs(g, metal, 3); break;
       case 'shield': {
         if (it.look === 'round') { g.beginPath(); g.arc(48, 48, 34, 0, 7); fs(g, rc, 5); g.beginPath(); g.arc(48, 48, 24, 0, 7); g.strokeStyle = dark; g.lineWidth = 3; g.stroke(); g.beginPath(); g.arc(48, 48, 9, 0, 7); fs(g, metal, 4); }
+        else if (it.look === 'sunflower') { for (let k = 0; k < 14; k++) { const a = k * Math.PI / 7; g.save(); g.translate(48, 48); g.rotate(a); g.beginPath(); g.ellipse(0, -30, 7, 14, 0, 0, 7); fs(g, k % 2 ? '#f2b92e' : '#ffd24a', 3.5); g.restore(); } g.beginPath(); g.arc(48, 48, 20, 0, 7); fs(g, '#6a4526', 4); g.fillStyle = '#c08a3c'; for (let i = 1; i < 26; i++) { const a = i * 2.4, r = 16 * Math.sqrt(i / 26); g.beginPath(); g.arc(48 + Math.cos(a) * r, 48 + Math.sin(a) * r, 1.6, 0, 7); g.fill(); } }
         else if (it.look === 'tower') { g.beginPath(); g.roundRect(24, 10, 48, 76, 8); fs(g, rc, 5); g.beginPath(); g.moveTo(48, 16); g.lineTo(48, 80); g.moveTo(30, 40); g.lineTo(66, 40); g.strokeStyle = metal; g.lineWidth = 5; g.stroke(); }
         else { g.beginPath(); g.moveTo(48, 10); g.lineTo(80, 22); g.lineTo(76, 54); g.quadraticCurveTo(68, 78, 48, 88); g.quadraticCurveTo(28, 78, 20, 54); g.lineTo(16, 22); g.closePath(); fs(g, rc, 5); P([[48, 24], [62, 44], [48, 70], [34, 44]]); fs(g, metal, 3.5); }
         shine(g, 36, 30, 7, 4, -0.5); break;

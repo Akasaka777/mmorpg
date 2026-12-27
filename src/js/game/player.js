@@ -221,7 +221,7 @@ export class Player extends Actor {
   autoAim(maxD = 5.5) {
     const g = this.game; const want = Math.hypot(this.moveDir[0], this.moveDir[1]) > 0 ? Math.atan2(this.moveDir[0], this.moveDir[1]) : this.face;
     let best = null, bs = 1e9;
-    for (const e of g.enemies) { if (e.dead || e.state === 'dormant' || e.friendly || Math.abs(e.y - this.y) > 3) continue; const d = this.distTo(e) - e.radius; if (d > maxD) continue; const da = Math.abs(wrapAngle(this.angleTo(e) - want)); if (da > 1.9) continue; const s = d + da * 2.2; if (s < bs) { bs = s; best = e; } }
+    for (const e of g.enemies) { if (e.dead || e.state === 'dormant' || e.state === 'lurk' || e.friendly || Math.abs(e.y - this.y) > 3) continue; const d = this.distTo(e) - e.radius; if (d > maxD) continue; const da = Math.abs(wrapAngle(this.angleTo(e) - want)); if (da > 1.9) continue; const s = d + da * 2.2; if (s < bs) { bs = s; best = e; } }
     this.face = best ? this.angleTo(best) : want; return best;
   }
   // the weapon is put away (or on its way into the scabbard): it has to be drawn before attacking / guarding
