@@ -59,7 +59,7 @@ const out = process.argv[2] || '.';
   ok('ring menu: 5 icons, context list, popup, Esc back; Quests under MAP (v0.6)', ring === 5 && ctx.join(',') === 'Player,Skills,Items,Equipment' && ctxMap.join(',') === 'Map,Quests' && pop && closed, `${ring} ${ctx.join(',')} map=${ctxMap.join(',')} pop=${pop} closed=${closed}`);
   // --- defence logic
   const r = await ev(() => {
-    const g = window.__AG.game, P = g.player; const z = g.zones.find((z) => z.def.enemies.includes('bite_wolf')); P.x = z.c[0]; P.z = z.c[1]; g.activateZone(z, true);
+    const g = window.__AG.game, P = g.player; const z = g.zones.find((z) => z.def.enemies.includes('bite_wolf')); P.x = z.c[0]; P.z = z.c[1]; P.y = g.area.heightAt(P.x, P.z); g.activateZone(z, true);
     let e = g.enemies.find((e) => e.kindId === 'bite_wolf' && !e.dead) || g.spawnEnemy(window.__dbg.f50.ENEMIES.bite_wolf, 1, P.x, P.z + 2, { id: 'bite_wolf' }); if (e.state === 'lurk') e.state = 'idle'; e.x = P.x; e.z = P.z + 2; P.face = P.angleTo(e); e.face = e.angleTo(P); // (the zone's spawns are random; v0.11: its wolves lie hidden in the tall grass at first)
     const res = {};
     P.state = 'guard'; P.parryT = 0.2; const hp0 = P.hp; res.parry = P.takeHit({ dmg: 30, src: e }); res.parryHp = P.hp === hp0; res.stagger = e.staggerT > 0;
@@ -169,7 +169,7 @@ const out = process.argv[2] || '.';
   ok('blacksmith upgrade: +1 and 1-10 points into one random parameter (10 to sharpness here) raise attack', !sm.dis && sm.plus === 1 && sm.sharp === 10 && sm.atk[1] > sm.atk[0], JSON.stringify(sm));
   await p.screenshot({ path: out + '/m_smith.png' });
   // --- smithy can be walked into from the front
-  const smf = await ev(() => { const g = window.__AG.game; window.__AG.ui.menus.close(); const n = g.npcs.find((n) => n.role === 'smith'); const P = g.player; const fx = Math.sin(n.face), fz = Math.cos(n.face); const sx = n.x + fx * 7, sz = n.z + fz * 7; P.x = sx; P.z = sz; const path = []; for (let i = 0; i < 40; i++) { P.moveBy(-fx * 0.15, -fz * 0.15); path.push(Math.hypot(P.x - n.x, P.z - n.z)); } const t = g.findInteract(); return { start: 7, end: +path[path.length - 1].toFixed(2), talk: !!t && t.obj === n, target: t && t.label }; });
+  const smf = await ev(() => { const g = window.__AG.game; window.__AG.ui.menus.close(); const n = g.npcs.find((n) => n.role === 'smith'); const P = g.player; const fx = Math.sin(n.face), fz = Math.cos(n.face); const sx = n.x + fx * 7, sz = n.z + fz * 7; P.x = sx; P.z = sz; P.y = g.area.heightAt(sx, sz); const path = []; for (let i = 0; i < 40; i++) { P.moveBy(-fx * 0.15, -fz * 0.15); path.push(Math.hypot(P.x - n.x, P.z - n.z)); } const t = g.findInteract(); return { start: 7, end: +path[path.length - 1].toFixed(2), talk: !!t && t.obj === n, target: t && t.label }; });
   ok('smithy entered from the front (reach the smith)', smf.end < 3.2 && smf.talk, JSON.stringify(smf));
   // --- shop
   const sh = await ev(() => { const g = window.__AG.game; window.__AG.ui.openShop(); const c0 = g.save.cr, n0 = g.save.inv.potion_m || 0; document.querySelector('[data-buy="potion_m"]').click(); return { cr: [c0, g.save.cr], n: [n0, g.save.inv.potion_m] }; });
