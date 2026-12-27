@@ -1,5 +1,5 @@
 // Player progression: save-data shape, level curve, derived stats from level + allocated points + skills + gear + buffs.
-import { SKILL_BY_ID, reqMet, rankOf, baseSkills, OLD_SKILL_COST, COMMON_COST, uniqueOn, UNIQUES } from '../data/skills.js';
+import { MARTIAL, SKILL_BY_ID, reqMet, rankOf, baseSkills, OLD_SKILL_COST, COMMON_COST, uniqueOn, UNIQUES } from '../data/skills.js';
 import { gearMain, starterGear, WEAPON_TYPES, DUAL_TYPE, HOLY_TYPE, OFF_ATK, SLOTS, gearWeight, upOf, initGearV4, initGearV5, UP_PT, ARM_CAP, ivWeight, ivWeightOld, armorKind, convertSlot, convertHat, starterTrousers } from '../data/items.js';
 import { MAX_LEVEL, expToNext } from '../data/levels.js';
 export { MAX_LEVEL, expToNext };
@@ -15,7 +15,7 @@ export const STAT_DEFS = [
 ];
 export const STAT_IDS = STAT_DEFS.map((d) => d.id);
 // stamina: dodging, jumping, sprinting, blocking hits and (v4) attacking use it; it comes back after a short pause
-export const STA = { base: 100, regen: 30, dodge: 25, jump: 10, sprint: 12, delay: 0.8 };
+export const STA = { base: 100, regen: 30, dodge: 25, kick: 20, jump: 10, sprint: 12, delay: 0.8 };
 // v4 level curve: grows faster the higher the level. v4.1: strength (and every weight) is counted ten times finer:
 // 50 at Lv1, +1.5 per level (197 at Lv99), +2 per STR point (v0.6.1: was +10, so better / heavier gear is harder to carry)
 export function baseAt(lv) {
@@ -150,9 +150,9 @@ export function computeStats(save, buffs = {}, hpRatio = 1) {
   // 二刀流 (v0.6): a second one-handed sword in the left hand, once the unique skill is unlocked
   const w2 = dualOff(save, w);
   const itemType = (w && w.wtype) || 'sword', wtype = w2 ? 'dual' : itemType; const wt = w2 ? DUAL_TYPE : itemType === 'holy' ? HOLY_TYPE : WEAPON_TYPES[itemType] || WEAPON_TYPES.sword; // (神聖剣: the set's own shield)
-  const pas = { atkP: 0, hpP: 0, crit: 0, critDmg: 0, aspd: 0, mspd: 0, parryWin: 0, guard: 0, parryHeal: 0, parryDmg: 0, lastStand: 0, combo4: 0, dodgeCrit: 0, iframe: 0, leech: 0, poiseP: 0, potion: 0, regen: 0, valor: 0, wmul: 0, cdr: 0 };
+  const pas = { atkP: 0, hpP: 0, crit: 0, critDmg: 0, aspd: 0, mspd: 0, parryWin: 0, guard: 0, parryHeal: 0, parryDmg: 0, lastStand: 0, combo4: 0, dodgeCrit: 0, iframe: 0, leech: 0, poiseP: 0, potion: 0, regen: 0, valor: 0, wmul: 0, cdr: 0, mart: 0, martCd: 0, calm: 0, shake: 0 };
   // weapon-tree passives (s.wt) only count while that weapon type is equipped
-  for (const id in save.skills) { const s = SKILL_BY_ID[id]; const r = save.skills[id]; if (!s || !r || !s.per) continue; if (s.wt && s.wt !== wtype) continue; for (const k in s.per) pas[k] = (pas[k] || 0) + s.per[k] * r; }
+  for (const id in save.skills) { const s = SKILL_BY_ID[id]; const r = save.skills[id]; if (!s || !r || !s.per) continue; if (s.wt && s.wt !== wtype && s.wt !== MARTIAL) continue; for (const k in s.per) pas[k] = (pas[k] || 0) + s.per[k] * r; }
   let atk = B.atk + str * PER_POINT.strAtk * LS;
   let hp = B.hp + vit * PER_POINT.vitHp * LS;
   let def = B.def + vit * PER_POINT.vitDef * LS;
@@ -205,6 +205,7 @@ export function computeStats(save, buffs = {}, hpRatio = 1) {
     hasShield: !!shieldItem || !!wt.holy, shield: shieldItem, holy: !!wt.holy, cdr: Math.min(0.5, aff.cdr + pas.cdr),
     parryWin: 0.22 * (1 + pas.parryWin), guard: Math.min(0.94, 0.7 + pas.guard + shieldGuard), parryHeal: pas.parryHeal, parryDmg: pas.parryDmg,
     lastStand: pas.lastStand > 0, combo: 4, finisher: pas.combo4 > 0 ? 0.3 : 0, dodgeCrit: pas.dodgeCrit > 0, iframe: 0.24 + pas.iframe,
+    mart: 1 + pas.mart, martCd: pas.martCd, calm: pas.calm, shake: pas.shake, // 体術 (v0.12): its power and pause, how slowly a boss gets used to the player, how much a kick makes it forget
     potion: 1 + pas.potion, regen: pas.regen, valor: pas.valor > 0,
     maxSta: Math.round(staMax), staRegen, staFull: STA.delay + staMax / staRegen,
     // stamina: attacks cost a little (more with a heavier weapon); overloaded (v5), one swing takes at least half the stamina

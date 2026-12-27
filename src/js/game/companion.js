@@ -1,5 +1,6 @@
 // Party companion: follows the player, engages nearby enemies, and chats now and then.
 // Enemies keep targeting the player, so companions never die; their damage scales with the player's attack.
+import { allyBlow } from './habit.js';
 import * as THREE from 'three';
 import { Actor } from './actor.js';
 import { playerType } from '../data/cast.js';
@@ -23,7 +24,7 @@ export class Companion extends Actor {
     for (const e of g.enemies) {
       if (e.dead || e.state === 'dormant' || e.state === 'lurk' || e.duelist || e.friendly || Math.abs(e.y - p.y) > 3 || Math.abs(e.y - this.y) > 3) continue;
       const dp = Math.hypot(e.x - p.x, e.z - p.z); if (dp > 16) continue;
-      const d = this.distTo(e); if (d < bd) { bd = d; best = e; }
+      const d = this.distTo(e); if (d < bd && (g.clearLine(this, e) || g.clearLine(p, e))) { bd = d; best = e; }
     }
     return best;
   }
@@ -85,8 +86,9 @@ export class Companion extends Actor {
     this.speed = speed; this.syncPuppet(dt, { speed });
   }
   strike(t) {
-    const g = this.game; if (!t || t.dead || t.state === 'dormant' || this.distTo(t) > t.radius + 3) return;
+    const g = this.game; if (!t || t.dead || t.state === 'dormant' || this.distTo(t) > t.radius + 3 || !g.clearLine(this, t)) return;
     const S = g.player.stats; const dmg = Math.max(1, Math.round(mitigate(S.atk * this.def.mul * rand(0.9, 1.1), t.def, S.level)));
+    if (t.isBoss) allyBlow(t, dmg); // 慣れ (v0.12): the boss has to watch the companions too
     t.takeDamage(dmg, { dir: [Math.sin(this.face), Math.cos(this.face)], knock: 0.35, poise: this.def.slow ? 2 : 1, ally: true });
     g.fx.hitSpark(new THREE.Vector3(t.x, t.y + Math.min(1.6, (t.height || 1.4) * 0.6), t.z), '#bfe8ff');
     g.audio.play('hit', { vol: 0.3, rate: rand(1.1, 1.25) });

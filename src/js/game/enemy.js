@@ -25,6 +25,8 @@ export class Enemy extends Actor {
   }
   get alive() { return !this.dead; }
   playerRef() { return this.game.player; }
+  // v0.12: is the player in sight (no wall between)? Asked again every 0.15 s. Guardians and area bosses fight on open ground
+  sees(p) { if (this.isBoss || this.duelist) return true; if (!(this.seeT > this.game.time)) { this.seeT = this.game.time + 0.15; this.seeP = this.game.clearLine(this, p); } return this.seeP; }
   get lurking() { return this.state === 'lurk'; }
   // v0.11: out of the tall grass with a leap (its telegraph shows as always); the others of the pack that lie near follow
   spring() {
@@ -46,7 +48,7 @@ export class Enemy extends Actor {
     let moveSpeed = 0, pulse = 0;
     switch (this.state) {
       case 'idle': {
-        if (pAlive && dY < 3 && dP < this.kind.aggro * (this.elite ? 1.3 : 1)) { this.aggro(); break; }
+        if (pAlive && dY < 3 && dP < this.kind.aggro * (this.elite ? 1.3 : 1) && this.sees(p)) { this.aggro(); break; }
         if (!this.wanderTarget || this.t > 4) { this.t = 0; const a = rand(0, TAU), r = rand(0, 6); this.wanderTarget = [this.home[0] + Math.cos(a) * r, this.home[1] + Math.sin(a) * r]; }
         const dx = this.wanderTarget[0] - this.x, dz = this.wanderTarget[1] - this.z, d = Math.hypot(dx, dz);
         if (d > 0.5 && this.t > 1.2) { this.turnTo(Math.atan2(dx, dz), 4, dt); moveSpeed = 1.3; }
@@ -70,13 +72,13 @@ export class Enemy extends Actor {
         if (!pAlive) { this.state = 'return'; break; }
         if ((Math.hypot(this.x - this.home[0], this.z - this.home[1]) > (this.isBoss ? 1e9 : 48) || dY > 12) && this.lastHitT > 4) { this.state = 'return'; break; }
         // through the labyrinth: head for the next cell on the way to the player rather than straight into a wall
-        let want = this.angleTo(p);
-        if (g.area.mazeRoute) { this.routeT = (this.routeT || 0) - dt; if (this.routeT <= 0) { this.routeT = 0.3; this.wp = g.area.mazeRoute(this.x, this.z, p.x, p.z, this.y, p.y); } if (this.wp && (dP > 2.6 || dY > 1.5)) want = Math.atan2(this.wp[0] - this.x, this.wp[1] - this.z); }
+        const seen = this.sees(p); let want = this.angleTo(p); // (v0.12: with a wall between them it goes on round it)
+        if (g.area.mazeRoute) { this.routeT = (this.routeT || 0) - dt; if (this.routeT <= 0) { this.routeT = 0.3; this.wp = g.area.mazeRoute(this.x, this.z, p.x, p.z, this.y, p.y); } if (this.wp && (dP > 2.6 || dY > 1.5 || !seen)) want = Math.atan2(this.wp[0] - this.x, this.wp[1] - this.z); }
         this.turnTo(want, 7, dt);
-        if (this.atkCd <= 0 && dY < 2.5 && !this.game.attackBusy(this)) { const a = this.chooseAttack(dP); if (a) { this.startAttack(a); break; } }
+        if (this.atkCd <= 0 && dY < 2.5 && !this.game.attackBusy(this) && seen) { const a = this.chooseAttack(dP); if (a) { this.startAttack(a); break; } }
         const keep = this.kind.keep;
         const stopAt = keep ? keep : Math.max(1.3, this.radius + p.radius + 0.9);
-        if (dP > stopAt + 0.4 || dY > 2.5) moveSpeed = this.kind.speed * this.speedMul;
+        if (dP > stopAt + 0.4 || dY > 2.5 || (!seen && g.area.mazeRoute && this.wp)) moveSpeed = this.kind.speed * this.speedMul;
         else if (keep && dP < keep - 1.5) { moveSpeed = -this.kind.speed * 0.6; }
         else { // circle-strafe slightly while waiting
           const sx = Math.cos(this.face), sz = -Math.sin(this.face), dir = Math.sin(this.t * 0.7 + this.x) > 0 ? 1 : -1;
@@ -170,7 +172,7 @@ export class Enemy extends Actor {
     if (a.shape === 'circle') hit = d <= (a.reach || 2) + (continuous ? this.radius * 0.5 : 0);
     else if (a.shape === 'line') hit = this.distTo(p) <= this.radius + p.radius + 0.4;
     else { const reach = (a.reach || 2) + this.radius; if (d <= reach) { const da = Math.abs(wrapAngle(Math.atan2(p.x - cx, p.z - cz) - this.face)); hit = da <= ((a.arc || 90) * Math.PI / 180) / 2 + 0.15 || d < this.radius * 0.6; } }
-    if (!hit) return;
+    if (!hit || (!this.isBoss && !this.duelist && !this.game.clearLine(this, p))) return; // (v0.12: a wall between them stops the blow)
     this.hitDone = true;
     const res = p.takeHit({ dmg: this.atk * (a.dmg || 1), src: this, knock: a.knock || (a.charge ? 2.2 : 0.8), heavy: !!(a.heavy || a.charge || (a.dmg || 1) >= 1.4), unblockable: a.unblockable, parryable: !a.unblockable, ground: a.shape === 'circle' && (a.reach || 0) > 2.5 });
     if (res === 'parried' && (a.lunge || a.charge)) { this.state = 'recover'; this.wt = 0; }
@@ -261,20 +263,22 @@ export class Projectile {
   update(dt) {
     const g = this.game; this.life -= dt;
     if (this.homing && this.hostile && g.player && !g.player.dead) { const want = Math.atan2(g.player.x - this.x, g.player.z - this.z); const cur = Math.atan2(this.vx, this.vz); const na = cur + wrapAngle(want - cur) * Math.min(1, this.homing * dt); const sp = Math.hypot(this.vx, this.vz); this.vx = Math.sin(na) * sp; this.vz = Math.cos(na) * sp; }
-    this.x += this.vx * dt; this.z += this.vz * dt; this.y += this.vy * dt;
+    const x0 = this.x, z0 = this.z; this.x += this.vx * dt; this.z += this.vz * dt; this.y += this.vy * dt;
+    const wy = Math.max(this.y, g.area.heightAt(this.x, this.z, this.y) + 1); // v0.12: nothing flies on through a wall, the sword waves included
+    if (g.area.col && g.area.col.walled && g.area.col.walled(x0, wy, z0, this.x, wy, this.z)) { this.x = x0; this.z = z0; this.done = true; }
     if (this.kind === 'wave') this.y = g.area.heightAt(this.x, this.z, this.y - 0.3) + 0.3;
     if (this.kind === 'pwave' && this.waveMesh) { this.waveMesh.material.opacity = Math.min(0.9, this.life * 2); }
     this.group.position.set(this.x, this.y, this.z); this.group.rotation.y = Math.atan2(this.vx, this.vz);
     if (this.spin) this.spin.rotation.x += dt * 18; if (this.whirl) this.whirl.rotation.z += dt * 15;
     if ((this.kind === 'orb' || this.kind === 'fire' || this.kind === 'silver' || this.kind === 'ice') && Math.random() < 0.6) g.fx.add.spawn({ x: this.x, y: this.y, z: this.z, vx: 0, vy: 0.3, vz: 0, life: 0.35, size: 0.35, size1: 0.05, color: [1, 1, 1].map((v, i) => new THREE.Color(this.color).toArray()[i]), frame: 0 });
-    if (this.hostile) {
+    if (this.done) { /* stopped by a wall */ } else if (this.hostile) {
       const p = g.player;
       if (p && !p.dead && Math.abs(p.y + 1 - this.y) < 2.2 && Math.hypot(p.x - this.x, p.z - this.z) < this.radius + p.radius) {
         const res = p.takeHit({ dmg: this.dmg, src: this.owner, knock: 0.7, projectile: this, unblockable: this.unblockable, parryable: !this.unblockable, ground: this.kind === 'wave' });
         if (res !== 'parried' && res !== 'dodged') this.done = true;
       }
     } else {
-      for (const e of g.enemies) { if (e.dead || e.friendly || e.state === 'dormant' || (this.hitSet && this.hitSet.has(e)) || Math.abs(e.y + 1 - this.y) > 2.6) continue; if (Math.hypot(e.x - this.x, e.z - this.z) < this.radius + e.radius) { const dmg = Math.max(1, Math.round(mitigate(this.dmg, e.def, g.player.stats.level))); e.takeDamage(dmg, { crit: !this.pierce, knock: 1, dir: [this.vx, this.vz].map((v) => v / Math.hypot(this.vx, this.vz)), poise: 4 }); g.onPlayerHit(e, dmg); g.fx.hitSpark(new THREE.Vector3(e.x, e.y + 1, e.z), '#ffe08a', true); g.audio.play('hit_crit'); if (this.pierce) this.hitSet.add(e); else { this.done = true; break; } } }
+      for (const e of g.enemies) { if (e.dead || e.friendly || e.state === 'dormant' || (this.hitSet && this.hitSet.has(e)) || Math.abs(e.y + 1 - this.y) > 2.6) continue; if (Math.hypot(e.x - this.x, e.z - this.z) < this.radius + e.radius) { const raw = Math.max(1, Math.round(mitigate(this.dmg, e.def, g.player.stats.level))), dmg = this.pierce ? g.player.pastHabit(e, raw, null, this.move, this.swing) : raw; if (dmg === null) { this.hitSet.add(e); continue; } e.takeDamage(dmg, { crit: !this.pierce, knock: 1, dir: [this.vx, this.vz].map((v) => v / Math.hypot(this.vx, this.vz)), poise: 4 }); g.onPlayerHit(e, dmg); g.fx.hitSpark(new THREE.Vector3(e.x, e.y + 1, e.z), '#ffe08a', true); g.audio.play('hit_crit'); if (this.pierce) this.hitSet.add(e); else { this.done = true; break; } } }
     }
     const col = g.area.col; if (col && this.kind !== 'wave' && this.kind !== 'pwave') { const [rx, rz] = col.resolve(this.x, this.z, 0.1, this.y - 1); if (Math.abs(rx - this.x) + Math.abs(rz - this.z) > 0.01) this.done = true; }
     if (this.life <= 0) this.done = true;

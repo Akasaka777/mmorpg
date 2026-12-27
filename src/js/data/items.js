@@ -258,6 +258,14 @@ export function syncHoly(it, floor) {
 }
 const NAMED_HEAD = { valgrim: 'circlet', coaris: 'helm' };
 export const NAMED_KEYS = [...WTYPE_IDS, ...WEAR_SLOTS, 'shield']; // 13 pieces
+// v0.12: gear is hard to come by. The first win over a guardian or an area boss is sure to give one piece; after that it is a
+// rare find (again), and rarer still in the chests of the labyrinth tower (chest: weapons only). LUK raises both a little
+export const DROP_RATE = { again: 0.02, chest: 0.01 };
+// a boss's piece: any of the 13 kinds (7 weapons, 6 of armour) with the same chance. set: a named set's piece instead
+export function genBossDrop(floor, set, iv, rng = new RNG(Math.random() * 1e9)) {
+  if (set) return genNamed(set, null, rng, floor);
+  const key = rng.pick(NAMED_KEYS), weapon = WTYPE_IDS.includes(key); return genEquipment(floor, weapon ? 'weapon' : key, iv, rng, weapon ? key : undefined);
+}
 export const namedKeys = (set) => (NAMED[set] ? NAMED_KEYS.filter((k) => NAMED[set].names[k]) : []); // the pieces a set really has
 export function genNamed(set, key, rng = new RNG(Math.random() * 1e9), floor = 50) {
   const N = NAMED[set]; if (!N) return null;

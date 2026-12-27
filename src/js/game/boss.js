@@ -4,6 +4,7 @@ import { Enemy } from './enemy.js';
 import { ENEMIES, BOSSES } from '../data/enemies.js';
 import { killExp } from '../data/levels.js';
 import { clamp, rand, wrapAngle } from '../core/util.js';
+import { afterimage3D } from '../model/fx3d.js';
 
 const M = {
   beast: {
@@ -176,6 +177,7 @@ export class Boss extends Enemy {
     // combos chain quickly
     if (this.state === 'recover' && this.queue.length && this.wt > Math.min(0.2, (a && a.recover) || 0.2)) { this.state = 'chase'; this.atkCd = 0; }
     if (this.state === 'active' && a && a.special === 'breath') this.breathFx(dt, a);
+    if (this.slipT > 0) { const k = Math.min(dt, this.slipT); this.slipT -= dt; this.moveBy(this.slipV[0] * k, this.slipV[1] * k); }
     super.update(dt);
     if (this.phase === 2 && Math.random() < dt * 14) this.game.fx.add.spawn({ x: this.x + rand(-1, 1) * this.radius, y: this.y + rand(0.2, 1) * this.height, z: this.z + rand(-1, 1) * this.radius, vy: rand(1, 2.5), life: 0.8, size: 0.3, size1: 0.05, color: [1, 0.35, 0.3], frame: 0, drag: 1 });
   }
@@ -192,7 +194,19 @@ export class Boss extends Enemy {
     }
   }
   takeDamage(dmg, info) { if (this.invulnT > 0 || this.state === 'dormant') { this.game.popText(this, 'GUARD', 'guard'); return; } super.takeDamage(dmg, info); }
+  // 慣れ (v0.12): a boss that has got used to a weapon slips some of its blows: light ones step aside, heavy ones turn them
+  // away. Never while it strikes, reels or gathers itself: those are the openings
+  canSlip() { return !(this.staggerT > 0) && ['chase', 'recover', 'idle'].includes(this.state) && !(this.hurtT > 0); }
+  slip(from) {
+    const g = this.game, heavy = HEAVY.includes(this.kind.ai), p = new THREE.Vector3(this.x, this.y + Math.min(1.4, this.height * 0.5), this.z);
+    g.popText(this, heavy ? '受け流し' : '見切り', 'dodge');
+    if (heavy) { g.fx.guardSpark(p.set(p.x + (from.x - this.x) * 0.4, p.y, p.z + (from.z - this.z) * 0.4)); g.audio.play('guard', { rate: 0.75, vol: 0.7 }); return; }
+    g.audio.play('dodge', { rate: 0.85 }); if (this.slipT > 0) return;
+    const a = Math.atan2(this.x - from.x, this.z - from.z) + (Math.random() < 0.5 ? 1 : -1) * 1.25; this.slipT = 0.22; this.slipV = [Math.sin(a) * 11, Math.cos(a) * 11];
+    g.addGhost(afterimage3D(g.world, this.model, 0xffffff, 0.22));
+  }
   onParried() { if (this.cur && this.cur.special === 'leap') return; super.onParried(); this.queue = []; }
 }
 const _hv = new THREE.Vector3();
+const HEAVY = ['golem', 'slime', 'dragon', 'icedragon'];
 void wrapAngle;

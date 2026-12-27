@@ -13,7 +13,7 @@ import { Fog } from '../world/fog.js';
 import { getFloor, LAST_STORY_FLOOR, MAX_FLOOR } from '../data/floors.js';
 import { THEMES } from '../data/themes.js';
 import { ENEMIES, eliteOf } from '../data/enemies.js';
-import { ITEMS, genEquipment, genNamed, rollIV, MAT_BY_TIER, tierOfFloor, SLOTS, WEAPON_TYPES, genHoly, syncHoly } from '../data/items.js';
+import { ITEMS, genEquipment, genBossDrop, DROP_RATE, rollIV, MAT_BY_TIER, tierOfFloor, WEAPON_TYPES, genHoly, syncHoly } from '../data/items.js';
 import { QUESTS, genQuests } from '../data/quests.js';
 import { royalBounties, renownRank, RENOWN_RANKS, COACH_FARE } from '../data/kingdom.js';
 import { SCENES, CREDITS } from './story.js';
@@ -27,6 +27,7 @@ import { getType } from '../data/cast.js';
 import { RNG, rand, pick, clamp, lerp, damp, wrapAngle, mixHex } from '../core/util.js';
 import { bus } from '../core/events.js';
 import { Companion } from './companion.js';
+import { allyBlow } from './habit.js';
 import { COMPANION_BY_ID, NPC_GUILD_BY_ID, APPLICANT_NAMES, APPLICANT_LINES, GUILD_MAX_MEMBERS, defaultGuildSettings, guildBonus } from '../data/party.js';
 
 const SAVE_KEY = 'ars-gladii-save-v1';
@@ -495,16 +496,14 @@ export class Game {
     s.flags.areaBossKills = s.flags.areaBossKills || {}; s.flags.areaBossKills[fb.id] = (s.flags.areaBossKills[fb.id] || 0) + 1;
     this.slowmo(1.2, 0.3); this.audio.music(null); this.audio.play('victory'); this.ui.bossBar(null);
     for (const e of this.enemies) if (e !== b && !e.dead && e.minion) e.die();
-    // one named piece (a second one with luck), a gem and the floor's materials
-    const rng = new RNG(Math.floor(Math.random() * 1e9)), gear = [];
-    const count = Math.random() < 0.25 * (1 + (this.player.stats.drop || 0)) ? 2 : 1;
-    for (let i = 0; i < count; i++) { const it = genNamed(fb.drops, null, rng, this.floorN); if (it) { gear.push(it); s.gear.push(it); } }
+    // one named piece the first time (a rare find after that, v0.12), a gem and the floor's materials
+    const gear = this.bossGear(s.flags.areaBossKills[fb.id] === 1, fb.drops, new RNG(Math.floor(Math.random() * 1e9)));
     if (!this.pending) this.pending = { exp: 0, cr: 0, items: {}, kills: 0, gear: [] };
     const add = (id, n) => { s.inv[id] = (s.inv[id] || 0) + n; this.pending.items[id] = (this.pending.items[id] || 0) + n; };
     add('gem', 1); for (let i = 0; i < 2; i++) add(pick(MAT_BY_TIER[tierOfFloor(this.floorN)]), 2);
     this.pending.gear = [...(this.pending.gear || []), ...gear]; this.pending.boss = true;
     this.ui.toast(`《${fb.name}》を討伐！（約${Math.round((fb.respawn || 1800) / 60)}分後に再び現れる）`, 'good');
-    this.msg('system', `${fb.name}を討伐。${gear.map((g) => g.name).join('、')} を入手。`);
+    this.msg('system', `${fb.name}を討伐。${gear.length ? `${gear.map((g) => g.name).join('、')} を入手。` : '装備は落とさなかった。'}`);
     this.saveGame();
     setTimeout(() => { if (this.area && this.area.kind === 'field' && !this.bossFight) this.audio.music(this.inTower ? 'dungeon' : 'field'); }, 2600);
   }
@@ -521,7 +520,7 @@ export class Game {
       for (const m of [base, lid]) { const o = new THREE.Mesh(m.geometry, new THREE.MeshBasicMaterial({ color: m === lid ? 0x8a5a1c : 0x54281e, side: THREE.BackSide })); o.scale.setScalar(1.06); m.add(o); }
       const y = this.area.heightAt(s[0], s[1], s[2]); g.position.set(s[0], y, s[1]); g.rotation.y = rand(0, 6);
       this.world.add(g);
-      this.chests.push({ key, pos: [s[0], s[1]], y, mesh: g, lid, opened: false });
+      this.chests.push({ key, pos: [s[0], s[1]], y, mesh: g, lid, opened: false, lab: s[2] !== undefined }); // (the labyrinth's spots carry their storey's height)
     });
   }
   spawnBeacons() {
@@ -546,7 +545,7 @@ export class Game {
   slowmo(t, s) { this.slowT = t; this.slowScale = s; }
   shake(a) { this.cam.shake(a); }
   popText(actor, text, kind, lift = 0) { this.ui.overlay.pop(actor.x, actor.y + (actor.height || 1.6) * 0.9 + 0.3 + lift, actor.z, text, kind); }
-  nearestEnemy(from, maxD) { let best = null, bd = maxD; for (const e of this.enemies) { if (e.dead || e.state === 'dormant' || e.state === 'lurk' || Math.abs(e.y - from.y) > 3) continue; const d = from.distTo(e) - e.radius; if (d < bd) { bd = d; best = e; } } return best; }
+  nearestEnemy(from, maxD) { let best = null, bd = maxD; for (const e of this.enemies) { if (e.dead || e.state === 'dormant' || e.state === 'lurk' || Math.abs(e.y - from.y) > 3) continue; const d = from.distTo(e) - e.radius; if (d < bd && this.clearLine(from, e)) { bd = d; best = e; } } return best; }
   attackBusy(e) { if (e.isBoss) return false; let n = 0; for (const o of this.enemies) if (o !== e && !o.dead && (o.state === 'windup' || o.state === 'active')) n++; return n >= (this.floorN >= 3 ? 3 : 2); }
   // v0.11: the tall grass: which patches are drawn, who parts it, and its rustle around the player
   updateTall(dt) {
@@ -677,6 +676,11 @@ export class Game {
     });
   }
   onBossPhase(b) { this.ui.toast(`${b.name}が怒り狂っている！`, 'warn'); this.audio.music('boss2'); }
+  bossGear(first, set, rng, luck = 0) {
+    const L = this.player.stats.drop || 0; if (!first && Math.random() >= DROP_RATE.again * (1 + L)) return [];
+    let iv = rollIV(rng, L + luck); if (first) iv = Math.max(iv, rollIV(rng, 0, 50)); // v5: hidden individual value (LUK helps); the first one is never a poor one
+    const it = genBossDrop(this.floorN, set, iv, rng); this.save.gear.push(it); return [it];
+  }
   onBossDefeated(b) {
     const s = this.save, n = this.floorN, first = !s.cleared.includes(n);
     this.bossFight = null; // the fight is over: the light pillar can be used, the objective points to it
@@ -685,14 +689,9 @@ export class Game {
     for (const e of this.enemies) if (e !== b && !e.dead && e.minion) e.die();
     // equipment drops (bosses only)
     const rng = new RNG(Math.floor(Math.random() * 1e9));
-    const gear = [];
-    const count = first ? 3 : (Math.random() < 0.4 * (1 + (this.player.stats.drop || 0)) ? 2 : 1);
-    for (let i = 0; i < count; i++) {
-      let iv = rollIV(rng, (this.player.stats.drop || 0) + (b.fb.echo ? 0 : 0.15)); if (first && i === 0) iv = Math.max(iv, rollIV(rng, 0, 50)); // v5: hidden individual value (LUK helps)
-      const slot = first && i === 0 ? 'weapon' : first && i === 1 ? pick(['body', 'head', 'shield']) : pick(SLOTS);
-      const it = b.fb.drops ? genNamed(b.fb.drops, null, rng, n) : genEquipment(n, slot, iv, rng); gear.push(it); s.gear.push(it); // v4.2: named guardians drop one of their 13 pieces at random; v0.11.0.1: any kind of weapon is as likely, whatever is in hand
-    }
-    this.msg('system', `${b.fb.name}を討伐。装備 ${gear.map((g) => g.name).join('、')} を入手。`);
+    // v0.12: one piece for sure the first time, a rare find after that
+    const gear = this.bossGear(first, b.fb.drops, rng, b.fb.echo ? 0 : 0.15);
+    this.msg('system', `${b.fb.name}を討伐。${gear.length ? `装備 ${gear.map((g) => g.name).join('、')} を入手。` : '装備は落とさなかった。'}`);
     s.inv.gem = (s.inv.gem || 0) + (first ? 2 : 1);
     if (first && n <= LAST_STORY_FLOOR) s.inv.memory = (s.inv.memory || 0) + 1;
     const mats = MAT_BY_TIER[tierOfFloor(n)]; const m = pick(mats); s.inv[m] = (s.inv[m] || 0) + 3;
@@ -753,6 +752,24 @@ export class Game {
     const p = this.player, A = this.area; if (!p || !A || !A.col || !A.roomAt || !A.roomAt(p.x, p.z)) return true;
     const ey = p.y + 1.4, dx = x - p.x, dy = y - p.y, dz = z - p.z, L = Math.hypot(dx, dy, dz);
     return L < 0.6 || A.col.raycast(p.x, ey, p.z, dx / L, dy / L, dz / L, L) >= L - 0.4;
+  }
+  // v0.12: can a blow (or a look) get from one actor to another? No, with a wall between them: the line between their
+  // chests and one on either side of it are all blocked (so standing at the edge of a corner does not hide anyone)
+  clearLine(a, b) {
+    const col = this.area && this.area.col; if (!col || !col.walled) return true;
+    const h = (q) => q.y + Math.min(1.3, (q.height || 1.6) * 0.6), ya = h(a), yb = h(b), dx = b.x - a.x, dz = b.z - a.z, l = Math.hypot(dx, dz); if (l < 0.3) return true;
+    const sx = -dz / l * 0.3, sz = dx / l * 0.3;
+    for (const k of [0, 1, -1]) if (!col.walled(a.x + sx * k, ya, a.z + sz * k, b.x + sx * k, yb, b.z + sz * k)) return true;
+    return false;
+  }
+  // who fights beside the player (慣れ, v0.12): the companions and a story fight's allies. (Other players, once the game is
+  // played online, are to be counted here as well)
+  matesNear(b) { let n = 0; for (const l of [this.party, this.allies]) for (const a of l) if (!a.dead && Math.hypot(a.x - b.x, a.z - b.z) < 45) n++; return n; }
+  // is a monster behind a wall as the camera sees it? (its name and HP are not drawn then) Asked again every 0.12 s
+  hiddenFromCam(e) {
+    if (e._hidT > this.time) return e._hid;
+    const col = this.area && this.area.col, c = this.R.camera.position; e._hidT = this.time + 0.12;
+    return (e._hid = !!(col && col.walled) && [0.85, 0.4].every((k) => col.walled(c.x, c.y, c.z, e.x, e.y + e.height * k, e.z)));
   }
   findInteract() {
     const p = this.player; if (!p || p.dead || this.cutscene) return null;
@@ -948,9 +965,13 @@ export class Game {
     const add = (id, n) => { got[id] = (got[id] || 0) + n; s.inv[id] = (s.inv[id] || 0) + n; };
     add(pick(['potion_s', 'potion_s', 'potion_m']), 1 + (Math.random() < 0.5 ? 1 : 0)); add(pick(MAT_BY_TIER[tier]), 2); if (Math.random() < 0.3) add('gem', 1); if (Math.random() < 0.3) add(pick(['tonic_atk', 'tonic_spd', 'feather']), 1);
     const cr = Math.round((50 + this.floorN * 40) * rand(0.8, 1.3)); s.cr += cr;
+    // v0.12: once in a great while a chest of the labyrinth tower holds a weapon (any kind, the same chance each)
+    let found = null;
+    if (c.lab && Math.random() < DROP_RATE.chest * (1 + (this.player.stats.drop || 0))) { const rng = new RNG(Math.floor(Math.random() * 1e9)); found = genEquipment(this.floorN, 'weapon', rollIV(rng, this.player.stats.drop || 0), rng); s.gear.push(found); }
     this.fx.burst(new THREE.Vector3(c.pos[0], c.mesh.position.y + 1, c.pos[1]), { n: 24, color: '#ffe08a', speed: 5, frame: 5, size: 0.25, gravity: 2 });
     this.audio.play('chest');
     this.ui.toast('宝箱：' + Object.entries(got).map(([id, n]) => `${ITEMS[id].name}×${n}`).join('、') + `、${cr} クラウン`, 'good');
+    if (found) { this.audio.play('fanfare', { vol: 0.7 }); this.ui.flash('#ffe9a0', 0.35); this.ui.toast(`宝箱の底に武器が眠っていた！　${found.name}`, 'quest'); this.msg('system', `迷宮楼の宝箱から武器「${found.name}」を見つけた。`); }
     this.questCheckCollect(); this.saveGame();
   }
   lightBeacon(b) {
@@ -1267,7 +1288,7 @@ class Director {
         if (d > 0.6 && !this.anim.acting) { this.turnTo(Math.atan2(dx, dz), 8, dt); speed = Math.min(6, d * 3); this.moveBy(this.dirX() * speed * dt, this.dirZ() * speed * dt); }
         else this.turnTo(this.angleTo(b), 8, dt);
         this.atkT -= dt;
-        if (this.atkT <= 0 && !danger && this.distTo(b) < b.radius + 3.6) { this.atkT = rand(1.4, 2.2); this.face = this.angleTo(b); this.anim.play('slash3', { speed: 1.1, onEvent: (ev) => { if (ev === 'hit' && !b.dead && b.state !== 'dormant') { const dmg = Math.max(1, Math.round(mitigate(g.player.stats.atk * 0.45, b.def, g.player.stats.level))); b.hp -= dmg; if (b.hp <= 0) { b.hp = 1; } b.flash(0.08); g.popText(b, String(dmg), 'ally'); g.fx.hitSpark(new THREE.Vector3(b.x, b.y + 1.5, b.z), '#ffb0a0'); g.audio.play('hit', { vol: 0.35, rate: 1.2 }); } } }); }
+        if (this.atkT <= 0 && !danger && this.distTo(b) < b.radius + 3.6) { this.atkT = rand(1.4, 2.2); this.face = this.angleTo(b); this.anim.play('slash3', { speed: 1.1, onEvent: (ev) => { if (ev === 'hit' && !b.dead && b.state !== 'dormant') { const dmg = Math.max(1, Math.round(mitigate(g.player.stats.atk * 0.45, b.def, g.player.stats.level))); allyBlow(b, dmg); b.hp -= dmg; if (b.hp <= 0) { b.hp = 1; } b.flash(0.08); g.popText(b, String(dmg), 'ally'); g.fx.hitSpark(new THREE.Vector3(b.x, b.y + 1.5, b.z), '#ffb0a0'); g.audio.play('hit', { vol: 0.35, rate: 1.2 }); } } }); }
         this.lineT -= dt; if (this.lineT <= 0) { this.lineT = rand(7, 12); this.say(pick(['そこだ！', '畳みかけるぞ！', '油断するな！', 'まだまだぁ！', '援護する！']), 2); }
       }
       this.speed = speed; this.syncPuppet(dt, { speed });

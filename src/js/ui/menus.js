@@ -5,7 +5,7 @@
 // Every change applies to the real player stats immediately.
 import { ITEMS, WEAPON_TYPES, WTYPE_IDS, weaponTypeLabel, weaponTypeDef, OFF_ATK, AFFIXES, SLOTS, SLOT_LABEL, gearMain, upgradeCost, MAX_PLUS, genEquipment, MAT_BY_TIER, gearWeight, maxDurOf, UP_DEFS, applyUpgrade, repairCost, gradeOf, upIdsOf, upDesc, addProf, profNext, PROF_MAX, PROF_EFFECT_LV, MAX_EFFECTS, BELT_TYPES, BELT_MAX, armorKind, KIND_LABEL } from '../data/items.js';
 import { ACTIONS, DEFAULT_BINDS, RESERVED_KEYS, keyLabel } from '../core/input.js';
-import { ARTS, BRANCHES, BRANCH_BY_ID, TREE_BY_ID, WT_LABEL, SKILL_BY_ID, UNIQUES, UNIQUE_BY_ID, uniqueOn, skillsOfTree, treeLayout, rootOf, rankOf, baseSkills, reqMet, artUsable, artBlockReason } from '../data/skills.js';
+import { MARTIAL, ARTS, BRANCHES, BRANCH_BY_ID, TREE_BY_ID, WT_LABEL, SKILL_BY_ID, UNIQUES, UNIQUE_BY_ID, uniqueOn, skillsOfTree, treeLayout, rootOf, rankOf, baseSkills, reqMet, artUsable, artBlockReason } from '../data/skills.js';
 import { STAT_DEFS, STAT_CAP, computeStats, expToNext, MAX_LEVEL, equippedItem, canLearn, SHEATH_POS, sheathKey, sheathPosOf } from '../game/stats.js';
 import { QUESTS } from '../data/quests.js';
 import { getFloor, MAX_FLOOR } from '../data/floors.js';
@@ -39,6 +39,7 @@ export function profHtml(it) {
     <div class="psub">効果 ${ef.length}/${MAX_EFFECTS}${next ? `　次の効果：熟練度 Lv${next}` : ''}（戦闘で敵に当てる・倒すと上がる）</div></div>`;
 }
 const slotName = SLOT_LABEL;
+const pctOf = (v) => Math.round((v || 0) * 100) + '%';
 const TWO_HANDED = (wt) => wt !== 'holy' && (!WEAPON_TYPES[wt] || !WEAPON_TYPES[wt].shield); // (神聖剣: its own shield)
 
 // ------------------------------------------------------------------ ring menu definition
@@ -223,7 +224,7 @@ export class Menus {
   // v0.6: only the tree of the weapon type in hand is shown (it follows the equipment), and apart from it the trees of
   // the unique skills unlocked so far (二刀流...), whatever the weapon. The common tree is gone.
   // The tree sits in a viewport that can be zoomed (mouse wheel) and panned (right drag / left drag on empty space).
-  skillTabs() { const S = this.p.stats, s = this.s; return [...new Set([S.itemType || 'sword', ...UNIQUES.filter((u) => uniqueOn(s, u.id)).map((u) => u.tree)])]; } // (神聖剣 in hand: its tree comes first, once)
+  skillTabs() { const S = this.p.stats, s = this.s; return [...new Set([S.itemType || 'sword', MARTIAL, ...UNIQUES.filter((u) => uniqueOn(s, u.id)).map((u) => u.tree)])]; } // (神聖剣 in hand: its tree comes first, once)
   skillTreeOf() {
     const tabs = this.skillTabs(), S = this.p.stats;
     if (this._skillWt !== S.wtype) { this._skillWt = S.wtype; this.skillTree = null; } // the equipment changed: open on what is in hand now
@@ -254,7 +255,7 @@ export class Menus {
     const nodes = list.map((k) => {
       const [x, y] = this.skillPos(k); const r = rankOf(s, k.id); const can = canLearn(s, k); const reqOk = reqMet(s, k);
       const br = BRANCH_BY_ID[k.branch]; const big = k.type === 'root' ? 76 : k.type === 'art' ? 62 : 54;
-      const icon = k.type === 'root' && k.wt ? gearIcon({ slot: 'weapon', wtype: k.wt, grade: 3 }) : skillIcon(k.id);
+      const icon = k.type === 'root' && k.wt && k.wt !== MARTIAL ? gearIcon({ slot: 'weapon', wtype: k.wt, grade: 3 }) : skillIcon(k.id);
       return `<div class="sn ${k.type} ${r > 0 ? 'has' : ''} ${can ? 'can' : ''} ${!reqOk && r === 0 ? 'lock' : ''} ${sel.id === k.id ? 'sel' : ''}" data-skill="${k.id}" title="${esc(k.name)}" style="left:${U(x - big / 2)};top:${U(y - big / 2)};width:${U(big)};height:${U(big)};--c:${br ? br.color : '#ffe7a6'}"><img src="${icon}">${k.max > 1 && r > 0 ? `<i>${r}</i>` : ''}${k.type !== 'root' ? `<u>${esc(k.name.replace(/《.*》/, '').replace(/^奥義・/, '奥義・'))}</u>` : ''}</div>`;
     }).join('');
     const v = this.treeView(tree);
@@ -267,21 +268,21 @@ export class Menus {
     const setBtns = sel.type === 'art' && r > 0 ? `<div class="setbtns">セット先：${[0, 1, 2, 3].map((i) => `<button class="btn small ${s.skillSet[i] === sel.id ? '' : 'sub'}" data-setart="${i}">${i + 1}</button>`).join('')}</div>` : '';
     const where = br ? `【${TREE_BY_ID[tree].label}・${br.name}】` : `【${TREE_BY_ID[tree].label}・中心】`;
     const kindTxt = sel.type === 'art' ? 'ソードスキル' : sel.type === 'root' ? '起点' : 'パッシブ';
-    const detail = `<div class="card sdet"><div class="sh"><img src="${sel.type === 'root' && sel.wt ? gearIcon({ slot: 'weapon', wtype: sel.wt, grade: 3 }) : skillIcon(sel.id)}"><div><b>${esc(sel.name)}</b><small style="color:${br ? br.color : 'var(--gold)'}">${where}${kindTxt}　Lv ${r}/${sel.max}</small></div></div>
-      <p>${esc(sel.desc)}</p>${sel.type === 'art' ? `<div class="kv"><span>対応武器</span><b>${WT_LABEL[sel.wt]}${sel.needShield ? '（盾が必要）' : ''}</b></div><div class="kv"><span>再使用</span><b>${sel.cd}秒</b></div>${sel.mul ? `<div class="kv"><span>威力</span><b>×${sel.mul}</b></div>` : ''}${block ? `<div class="warn">${esc(block)}。セットはできますが、発動できません。</div>` : ''}` : ''}
-      ${sel.type === 'passive' && sel.wt && sel.wt !== S.wtype ? `<div class="warn">${WT_LABEL[sel.wt]}を装備している時だけ効果があります</div>` : ''}
+    const detail = `<div class="card sdet"><div class="sh"><img src="${sel.type === 'root' && sel.wt && sel.wt !== MARTIAL ? gearIcon({ slot: 'weapon', wtype: sel.wt, grade: 3 }) : skillIcon(sel.id)}"><div><b>${esc(sel.name)}</b><small style="color:${br ? br.color : 'var(--gold)'}">${where}${kindTxt}　Lv ${r}/${sel.max}</small></div></div>
+      <p>${esc(sel.desc)}</p>${sel.type === 'art' ? `<div class="kv"><span>対応武器</span><b>${sel.wt === MARTIAL ? 'どの武器でも' : WT_LABEL[sel.wt]}${sel.needShield ? '（盾が必要）' : ''}</b></div><div class="kv"><span>再使用</span><b>${sel.cd}秒</b></div>${sel.mul ? `<div class="kv"><span>威力</span><b>×${sel.mul}</b></div>` : ''}${block ? `<div class="warn">${esc(block)}。セットはできますが、発動できません。</div>` : ''}` : ''}
+      ${sel.type === 'passive' && sel.wt && sel.wt !== S.wtype && sel.wt !== MARTIAL ? `<div class="warn">${WT_LABEL[sel.wt]}を装備している時だけ効果があります</div>` : ''}
       ${reqTxt && sel.type !== 'root' ? `<div class="kv"><span>前提</span><b>${esc(reqTxt)}</b></div>` : ''}${sel.lv ? `<div class="kv"><span>必要レベル</span><b class="${lvNg ? 'dn' : ''}">Lv${sel.lv}</b></div>` : ''}${sel.type !== 'root' ? `<div class="acts">${learnBtn}</div>` : ''}${setBtns}</div>`;
     const set = [0, 1, 2, 3].map((i) => { const id = s.skillSet[i]; const k = id && SKILL_BY_ID[id]; const ok = k && artUsable(k, S.wtype, S.hasShield); return `<div class="aslot ${k ? '' : 'empty'} ${k && !ok ? 'ng' : ''}" data-slotart="${i}"><em>${i + 1}</em>${k ? `<img src="${skillIcon(id)}"><b>${esc(k.name.replace(/《.*》/, ''))}<small>${WT_LABEL[k.wt] || ''}</small></b><span data-clear="${i}">×</span>` : '<b>空き</b>'}</div>`; }).join('');
     const arts = ARTS.filter((k) => rankOf(s, k.id) > 0);
     return {
       title: 'Skills', cls: 'skillpop',
-      tabs: this.skillTabs().map((id, i) => { const t = TREE_BY_ID[id]; return [id, `${id === S.wtype ? '⚔' : t.unique ? '✦' : ''}${t.label}`, t.unique ? 'uq' + (i === 1 ? ' uq1' : '') : '']; }), cur: tree,
+      tabs: this.skillTabs().map((id, i) => { const t = TREE_BY_ID[id]; return [id, `${id === S.wtype ? '⚔' : t.unique ? '✦' : ''}${t.label}`, t.unique ? 'uq' + (i > 0 && !TREE_BY_ID[this.skillTabs()[i - 1]].unique ? ' uq1' : '') : '']; }), cur: tree,
       onTab: (t) => { this.skillTree = t; this.skillSel = rootOf(t); },
       body: `<div class="skillwrap"><div class="sview" data-tree="${tree}"><div class="stree" style="width:${U(L.size)};height:${U(L.size)};transform:translate(${U(v.x)},${U(v.y)}) scale(${v.z})"><svg viewBox="0 0 ${L.size} ${L.size}">${rings}${links.join('')}</svg>${brLabels}${nodes}</div>
           <div class="svctl"><button class="btn small sub" data-zin title="拡大">＋</button><button class="btn small sub" data-zout title="縮小">－</button><button class="btn small sub" data-zfit title="全体表示">⟲</button></div>
-          <div class="svhint">右ドラッグ：移動　ホイール：拡大・縮小</div>${tree !== S.wtype ? `<div class="svwarn">${tree === 'dual' ? '二刀流のソードスキルは、片手直剣を2本（右手・左手）装備している時だけ発動します' : S.wtype === 'dual' ? '二刀流の間は、片手直剣のソードスキルは発動しません' : `装備中の武器は${WT_LABEL[S.wtype]}です。このツリーのソードスキルは${WT_LABEL[tree]}装備時のみ発動します`}</div>` : ''}</div>
+          <div class="svhint">右ドラッグ：移動　ホイール：拡大・縮小</div>${tree !== S.wtype && tree !== MARTIAL ? `<div class="svwarn">${tree === 'dual' ? '二刀流のソードスキルは、片手直剣を2本（右手・左手）装備している時だけ発動します' : S.wtype === 'dual' ? '二刀流の間は、片手直剣のソードスキルは発動しません' : `装備中の武器は${WT_LABEL[S.wtype]}です。このツリーのソードスキルは${WT_LABEL[tree]}装備時のみ発動します`}</div>` : ''}</div>
         <div class="sside"><div class="pts">スキルポイント <b>${s.skillPoints}</b></div>${detail}
-        <div class="card"><h3>ソードスキル・セット（1〜4キー）</h3><div class="aset">${set}</div><small class="note">どの武器のスキルもセットできますが、発動できるのは装備中の武器（${WT_LABEL[S.wtype]}）のスキルだけです。発動できないスキルは赤く表示されます。${uniqueOn(s, 'dual') ? '二刀流の間は片手直剣のスキルは使えず、片手直剣1本の時は二刀流のスキルは使えません。' : ''}</small>
+        <div class="card"><h3>ソードスキル・セット（1〜4キー）</h3><div class="aset">${set}</div><small class="note">どの武器のスキルもセットできますが、発動できるのは装備中の武器（${WT_LABEL[S.wtype]}）のスキルと体術だけです。発動できないスキルは赤く表示されます。${uniqueOn(s, 'dual') ? '二刀流の間は片手直剣のスキルは使えず、片手直剣1本の時は二刀流のスキルは使えません。' : ''}</small>
         ${arts.length ? `<div class="artlist">${arts.map((k) => `<img src="${skillIcon(k.id)}" title="${esc(k.name)}（${WT_LABEL[k.wt]}）" data-quick="${k.id}" class="${s.skillSet.includes(k.id) ? 'in' : ''} ${artUsable(k, S.wtype, S.hasShield) ? '' : 'ng'}">`).join('')}</div>` : ''}</div>
         <div style="text-align:right"><button class="btn small sub" data-sreset>すべて振り直す（${fmt(this.skillResetCost())} クラウン）</button></div></div></div>`,
       after: (host) => this.bindTreeView(host, tree),
@@ -652,12 +653,12 @@ export class Menus {
     let body;
     if (t === 'settings') body = this.tab_settings();
     else if (t === 'keys') body = this.tab_keys();
-    else if (t === 'controls') { const L = (a) => esc(this.game.input.label(a)); body = `<div class="card"><h3>操作 <small style="color:var(--sub);font-weight:500">（キーは「キー配置」タブで変更できます）</small></h3><div class="ctl">${[['移動', `${L('up')} ${L('left')} ${L('down')} ${L('right')} / 方向キー（斜めでも速度一定）`], ['視点', 'マウス（画面クリックで視点ロック）　ホイール：ズーム　上下で見上げる・見下ろす'], ['攻撃', '左クリック短押し（斬撃の4段コンボ。4段目の後は1段目に戻って続く。武器種ごとにモーションが変化）'], ['突き', '左クリック長押し（単発の突き。ダメージ1.6倍・リーチが長い。細剣・槍はさらに強い）'], ['ガード', '右クリック長押し'], ['パリィ', 'ガード中、敵の攻撃が当たる瞬間に左クリック'], ['ジャンプ', `${L('jump')}（地面を走る衝撃波はジャンプでかわせる。スタミナ10）`], ['回避', `${L('dodge')}（無敵時間あり。スタミナ25）`], ['ダッシュ', `${L('dash')} 長押し（移動中に押し続ける。スタミナを使い続ける）`], ['スタミナ', 'HPの下の黄緑のゲージ。尽きると30%回復するまで移動・攻撃が大きく鈍り、回避・ジャンプ・ダッシュ・ソードスキルが使えない。重量超過中は回復しない'], ['ソードスキル', `${L('skill1')} ${L('skill2')} ${L('skill3')} ${L('skill4')}（Skillsでセットしたもの）`], ['アイテム', `${L('itemUse')}：手に持つアイテムを使う　${L('itemPrev')}／${L('itemNext')}：前／次に切り替え（Itemsでベルトにセット）`], ['マップ', L('map')], ['話す・調べる', L('interact')], ['メニュー', 'Esc（もう一度押すと一段階戻る）']].map(([a, b]) => `<div class="kv"><span>${a}</span><b>${b}</b></div>`).join('')}</div></div><div class="card"><h3>ヒント</h3><p style="color:var(--sub);line-height:1.8">敵の攻撃範囲は地面に赤く表示され、満ちる瞬間がパリィのタイミング。ピンク色はガード不能。<br>迷宮楼は島のどこかに隠れている。霧の晴れていない場所を探そう。</p></div>`; }
+    else if (t === 'controls') { const L = (a) => esc(this.game.input.label(a)); body = `<div class="card"><h3>操作 <small style="color:var(--sub);font-weight:500">（キーは「キー配置」タブで変更できます）</small></h3><div class="ctl">${[['移動', `${L('up')} ${L('left')} ${L('down')} ${L('right')} / 方向キー（斜めでも速度一定）`], ['視点', 'マウス（画面クリックで視点ロック）　ホイール：ズーム　上下で見上げる・見下ろす'], ['攻撃', '左クリック短押し（斬撃の4段コンボ。4段目の後は1段目に戻って続く。武器種ごとにモーションが変化）'], ['突き', '左クリック長押し（単発の突き。ダメージ1.6倍・リーチが長い。細剣・槍はさらに強い）'], ['ガード', '右クリック長押し'], ['パリィ', 'ガード中、敵の攻撃が当たる瞬間に左クリック'], ['ジャンプ', `${L('jump')}（地面を走る衝撃波はジャンプでかわせる。スタミナ10）`], ['回避', `${L('dodge')}（無敵時間あり。スタミナ25）`], ['ダッシュ', `${L('dash')} 長押し（移動中に押し続ける。スタミナを使い続ける）`], ['スタミナ', 'HPの下の黄緑のゲージ。尽きると30%回復するまで移動・攻撃が大きく鈍り、回避・ジャンプ・ダッシュ・ソードスキルが使えない。重量超過中は回復しない'], ['ソードスキル', `${L('skill1')} ${L('skill2')} ${L('skill3')} ${L('skill4')}（Skillsでセットしたもの）`], ['アイテム', `${L('itemUse')}：手に持つアイテムを使う　${L('itemPrev')}／${L('itemNext')}：前／次に切り替え（Itemsでベルトにセット）`], ['マップ', L('map')], ['話す・調べる', L('interact')], ['メニュー', 'Esc（もう一度押すと一段階戻る）']].map(([a, b]) => `<div class="kv"><span>${a}</span><b>${b}</b></div>`).join('')}</div></div><div class="card"><h3>ヒント</h3><p style="color:var(--sub);line-height:1.8">敵の攻撃範囲は地面に赤く表示され、満ちる瞬間がパリィのタイミング。ピンク色はガード不能。<br>迷宮楼は島のどこかに隠れている。霧の晴れていない場所を探そう。<br>守護者とエリアボスは、同じ武器で攻撃し続けると慣れてしまい、ダメージが通りにくくなり、攻撃を避けるようになる。別の武器種に持ち替えるか、どの武器でも使える「体術」のスキルを交ぜよう。仲間がいると慣れにくい。</p></div>`; }
     else if (t === 'dev') body = this.tab_dev();
     else body = `<div class="card"><h3>セーブ</h3><p style="color:var(--sub)">街に入る・クエスト報告・ボス撃破・宿屋・安息の結晶・階の移動で自動セーブされます。</p><button class="btn" data-save>今すぐセーブ</button></div>
       <div class="card"><h3>書き出し・読み込み</h3><p style="color:var(--sub)">新しいバージョンを別のフォルダに展開したときなど、進行状況を引き継ぐためにセーブデータをファイルに書き出せます。</p><div class="acts"><button class="btn sub" data-export>ファイルに書き出す</button> <button class="btn sub" data-import>ファイルから読み込む</button></div><input type="file" id="svFile" accept=".json,application/json" style="display:none"></div>
       <div class="card"><h3>セーブデータの削除</h3><p style="color:var(--sub)">セーブデータを削除してタイトルに戻ります。元に戻せません。</p><button class="btn red" data-delsave>セーブデータを削除する</button></div>
-      <div class="card"><h3>保存場所</h3><p style="color:var(--sub)">${window.agNative ? 'デスクトップ版では、ゲームを展開したフォルダ内の <b>userdata</b> フォルダに保存されます。フォルダごと削除するとセーブデータも消えます。' : 'ブラウザ版では、このブラウザのサイトデータ（localStorage）に保存されます。'}</p><p>Ars Gladii v${window.AG_VERSION || '0.11.0.1'}</p></div>`;
+      <div class="card"><h3>保存場所</h3><p style="color:var(--sub)">${window.agNative ? 'デスクトップ版では、ゲームを展開したフォルダ内の <b>userdata</b> フォルダに保存されます。フォルダごと削除するとセーブデータも消えます。' : 'ブラウザ版では、このブラウザのサイトデータ（localStorage）に保存されます。'}</p><p>Ars Gladii v${window.AG_VERSION || '0.12.0.0'}</p></div>`;
     void st;
     return { title: 'System　システム', tabs: [['settings', '設定'], ['keys', 'キー配置'], ['controls', '操作'], ['dev', '開発者モード'], ['data', 'データ']], cur: t, onTab: (k) => { this.cancelKeyWait(); this.sysTab = k; }, body };
   }
@@ -822,14 +823,28 @@ export class Menus {
   }
   tab_settings() {
     const st = this.game.settings;
+    // v0.12: volumes in steps of 1 %, by the slider or the buttons beside it, with the value shown
+    const vol = (k, label) => `<div class="set vol"><label>${label}</label><button class="btn small sub" data-vol="${k}" data-by="-1" title="1%下げる">－</button><input type="range" min="0" max="1" step="0.01" value="${st[k]}" data-range="${k}"><button class="btn small sub" data-vol="${k}" data-by="1" title="1%上げる">＋</button><b class="vv" data-vv="${k}">${pctOf(st[k])}</b></div>`;
     const seg = (k, opts) => `<div class="seg">${opts.map(([v, l]) => `<span class="${st[k] === v ? 'on' : ''}" data-set="${k}" data-v="${v}">${l}</span>`).join('')}</div>`;
-    return `<div class="card"><h3>サウンド</h3><div class="set"><label>BGM 音量</label><input type="range" min="0" max="1" step="0.05" value="${st.bgm}" data-range="bgm"></div><div class="set"><label>効果音 音量</label><input type="range" min="0" max="1" step="0.05" value="${st.sfx}" data-range="sfx"></div></div>
+    return `<div class="card"><h3>サウンド</h3>${vol('bgm', 'BGM 音量')}${vol('sfx', '効果音 音量')}<small class="note">－／＋ で1%ずつ変えられます（押し続けると続けて変わります）。</small></div>
       <div class="card"><h3>操作・カメラ</h3><div class="set"><label>マウス感度</label><input type="range" min="0.3" max="2.5" step="0.05" value="${st.sens}" data-range="sens"></div><div class="set"><label>上下反転</label>${seg('invertY', [[false, 'オフ'], [true, 'オン']])}</div><div class="set"><label>画面の揺れ</label>${seg('shake', [['off', 'なし'], ['low', '弱'], ['normal', '標準']])}</div></div>
       <div class="card"><h3>グラフィック</h3><div class="set"><label>描画品質</label>${seg('quality', [['low', '低'], ['mid', '中'], ['high', '高']])}</div>${window.agNative ? `<div class="set"><label>フルスクリーン</label>${seg('fullscreen', [[false, 'オフ'], [true, 'オン']])}</div>` : ''}<div style="color:var(--sub);font-size:calc(var(--u)*12)">品質「低」で影と草の密度を抑えます。変更は次のエリア読み込みから一部反映されます。</div></div>`;
   }
   bind_settings() {
     const st = this.game.settings;
-    this.el.querySelectorAll('[data-range]').forEach((r) => r.oninput = () => { st[r.dataset.range] = Number(r.value); this.applySettings(); });
+    this.el.querySelectorAll('[data-range]').forEach((r) => {
+      const k = r.dataset.range, show = () => { const v = this.el.querySelector(`[data-vv="${k}"]`); if (v) v.textContent = pctOf(st[k]); };
+      const put = () => { if (k === 'bgm' || k === 'sfx') { this.game.audio.setVolumes(st.bgm, st.sfx); this.storeSettings(); } else this.applySettings(); show(); };
+      r.oninput = () => { st[k] = Number(r.value); put(); };
+      if (k === 'sfx') r.onchange = () => this.ui.audio.play('ui_ok'); // (heard at the new volume)
+      this.el.querySelectorAll(`[data-vol="${k}"]`).forEach((b) => {
+        const step = () => { st[k] = Math.round(clamp(st[k] + Number(b.dataset.by) / 100, 0, 1) * 100) / 100; r.value = st[k]; put(); };
+        let t = 0; const stop = () => { clearTimeout(t); t = 0; if (k === 'sfx') this.ui.audio.play('ui_ok'); };
+        b.onpointerdown = (e) => { if (e.button) return; step(); const rep = () => { if (!b.isConnected) return; step(); t = setTimeout(rep, 45); }; t = setTimeout(rep, 380); };
+        b.onpointerup = b.onpointerleave = b.onpointercancel = () => { if (t) stop(); };
+        b.onclick = (e) => { if (!e.detail) step(); }; // (from the keyboard)
+      });
+    });
     this.bind('[data-set]', (d) => { let v = d.v; if (v === 'true') v = true; if (v === 'false') v = false; st[d.set] = v; this.applySettings(); this.render(); });
   }
   // ---- key config: click an action, then press the key for it (Esc cancels); a key already in use swaps the two
@@ -869,7 +884,8 @@ export class Menus {
     this.el.querySelector('[data-close]').onclick = () => this.closeTitleSettings();
   }
   closeTitleSettings() { const f = this._titleClose; this._titleClose = null; this.close(); this.mode = null; if (f) f(); }
-  applySettings() { const st = this.game.settings; this.game.audio.setVolumes(st.bgm, st.sfx); this.game.applySettings(st); this.game.R.setQuality(st.quality); if (window.agNative) window.agNative.setFullscreen(!!st.fullscreen); try { localStorage.setItem('ars-gladii-settings', JSON.stringify(st)); } catch (e) {} }
+  applySettings() { const st = this.game.settings; this.game.audio.setVolumes(st.bgm, st.sfx); this.game.applySettings(st); this.game.R.setQuality(st.quality); if (window.agNative) window.agNative.setFullscreen(!!st.fullscreen); this.storeSettings(); }
+  storeSettings() { try { localStorage.setItem('ars-gladii-settings', JSON.stringify(this.game.settings)); } catch (e) {} }
   // ================================================================ guild
   availableQuests() {
     const g = this.game; if (!g || !g.save) return [];

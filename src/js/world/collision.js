@@ -15,7 +15,7 @@ export class CollisionWorld {
   addCircle(x, z, r, tag, camH = 0, ly) { const o = { type: 'c', x, z, r, tag, h: camH }; if (ly) { o.ly0 = ly[0]; o.ly1 = ly[1]; } this.circles.push(o); this._insert(o, x - r, z - r, x + r, z + r); if (camH > 0) this.camCircles.push(o); return o; }
   // box centred at (x,z) with half extents hx,hz rotated by angle (radians, around Y)
   addBox(x, z, hx, hz, angle = 0, opts = {}) {
-    const o = { type: 'b', x, z, hx, hz, c: Math.cos(angle), s: Math.sin(angle), tag: opts.tag, h: opts.h ?? 10, y0: opts.y0 ?? -5 };
+    const o = { type: 'b', x, z, hx, hz, c: Math.cos(angle), s: Math.sin(angle), tag: opts.tag, h: opts.h ?? 10, y0: opts.y0 ?? -5, cam: opts.camera !== false };
     if (opts.ly) { o.ly0 = opts.ly[0]; o.ly1 = opts.ly[1]; }
     if (opts.ramp) o.ramp = opts.ramp;
     const r = Math.hypot(hx, hz);
@@ -74,6 +74,25 @@ export class CollisionWorld {
       if (!moved) break;
     }
     return [x, z];
+  }
+  // v0.12: does a wall stand between two points? (walls only: boxes the camera sees too, no stairs, no pillars; an open door does
+  // not count). Looks only at the cells along the way, so it can be asked for every monster several times a second
+  walled(ax, ay, az, bx, by, bz) {
+    const dx = bx - ax, dz = bz - az, dy = by - ay, n = Math.max(1, Math.ceil(Math.hypot(dx, dz) / (CELL * 0.5))), seen = new Set(); let last = null;
+    for (let i = 0; i <= n; i++) {
+      const cell = this.grid.get(this._key(Math.floor((ax + dx * i / n) / CELL), Math.floor((az + dz * i / n) / CELL))); if (!cell || cell === last) continue; last = cell;
+      for (const o of cell) {
+        if (o.type !== 'b' || !o.cam || o.off || o.ramp || seen.has(o)) continue; seen.add(o);
+        const px = ax - o.x, pz = az - o.z, lx = px * o.c + pz * o.s, lz = -px * o.s + pz * o.c, ex = dx * o.c + dz * o.s, ez = -dx * o.s + dz * o.c;
+        let t0 = 0, t1 = 1;
+        for (const [p, d, lo, hi] of [[lx, ex, -o.hx, o.hx], [lz, ez, -o.hz, o.hz], [ay, dy, o.y0, o.y0 + o.h]]) {
+          if (Math.abs(d) < 1e-9) { if (p < lo || p > hi) { t0 = 2; break; } continue; }
+          const a = (lo - p) / d, b = (hi - p) / d; t0 = Math.max(t0, Math.min(a, b)); t1 = Math.min(t1, Math.max(a, b)); if (t0 > t1) break;
+        }
+        if (t0 <= t1) return true;
+      }
+    }
+    return false;
   }
   // ray from (ox,oy,oz) along unit dir (dx,dy,dz) up to maxD against camera boxes (treated as finite-height OBBs)
   raycast(ox, oy, oz, dx, dy, dz, maxD) {

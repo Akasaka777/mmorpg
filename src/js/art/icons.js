@@ -101,6 +101,13 @@ export function skillIcon(skillId) {
       case 'parry_heal': heart(g, '#8fffb0'); sword(62, 50, 0.6, 0.7); break;
       case 'last_stand': g.fillStyle = '#ff5a5a'; g.font = '900 56px sans-serif'; g.textAlign = 'center'; g.fillText('不', 48, 66); break;
       case 'spd_up': boot(g); break;
+      // 体術 (v0.12): the boot that kicks and the way it goes
+      case 'martial_root': swoosh(g, 48, 48, 36, -2.7, 0.2, '#9ff0d8'); swoosh(g, 48, 48, 36, 0.5, 3.3, '#5fc8b0'); kickBoot(g, 48, 48, -0.9, 0.85); break;
+      case 'm_kick': swoosh(g, 48, 52, 34, -2.6, 0.5, '#9ff0d8'); kickBoot(g, 60, 58, -1.1); break;
+      case 'm_break': g.strokeStyle = '#ffd36b'; g.lineWidth = 6; for (const a of [-0.7, -0.25, 0.25, 0.7]) { g.beginPath(); g.moveTo(66 + Math.cos(a) * 6, 48 + Math.sin(a) * 20); g.lineTo(70 + Math.cos(a) * 18, 48 + Math.sin(a) * 42); g.stroke(); } kickBoot(g, 40, 48, -Math.PI / 2); break;
+      case 'm_rise': swoosh(g, 48, 40, 26, -2.9, 0.1, '#9ff0d8'); swoosh(g, 48, 58, 32, 0.4, 3.0, '#5fc8b0'); kickBoot(g, 54, 46, -1.9); break;
+      case 'm_sweep': g.strokeStyle = '#9ff0d8'; g.lineWidth = 7; g.beginPath(); g.ellipse(48, 70, 36, 13, 0, -0.4, Math.PI * 1.5); g.stroke(); kickBoot(g, 58, 56, -0.35); break;
+      case 'm_ult': for (let k = 0; k < 5; k++) swoosh(g, 48, 48, 14 + k * 6.5, k * 1.25, k * 1.25 + 2.3, k % 2 ? '#5fc8b0' : '#c8fff0'); kickBoot(g, 48, 50, -1.2, 0.85); break;
       case 'aspd_up': bolt(g); break;
       case 'combo4': sword(30, 54, -0.4, 0.75); sword(48, 50, 0, 0.75); sword(66, 54, 0.4, 0.75); break;
       case 'dodge_up': g.globalAlpha = 0.35; boot(g, -14); g.globalAlpha = 0.65; boot(g, -7); g.globalAlpha = 1; boot(g, 0); break;
@@ -136,6 +143,8 @@ export function skillIcon(skillId) {
 }
 function heart(g, col) { g.beginPath(); g.moveTo(48, 80); g.bezierCurveTo(10, 56, 16, 18, 48, 34); g.bezierCurveTo(80, 18, 86, 56, 48, 80); g.fillStyle = col; g.strokeStyle = INK; g.lineWidth = 5; g.stroke(); g.fill(); shine(g, 34, 40, 6, 4, -0.5); }
 function boot(g, dx = 0) { g.beginPath(); g.moveTo(34 + dx, 16); g.lineTo(56 + dx, 16); g.lineTo(56 + dx, 56); g.lineTo(80 + dx, 66); g.lineTo(80 + dx, 80); g.lineTo(30 + dx, 80); g.closePath(); g.fillStyle = '#b07a4a'; g.strokeStyle = INK; g.lineWidth = 5; g.stroke(); g.fill(); }
+function swoosh(g, x, y, r, a0, a1, col) { g.lineCap = 'round'; g.strokeStyle = INK; g.lineWidth = 10; g.beginPath(); g.arc(x, y, r, a0, a1); g.stroke(); g.strokeStyle = col; g.lineWidth = 5; g.beginPath(); g.arc(x, y, r, a0, a1); g.stroke(); g.lineCap = 'butt'; }
+function kickBoot(g, x, y, rot, s = 0.8) { g.save(); g.translate(x, y); g.rotate(rot); g.scale(s, s); g.translate(-48, -48); boot(g); g.restore(); }
 // stamina: a ring gauge, mostly full, with a gust of wind through it
 function stamina(g) {
   g.lineCap = 'round'; g.strokeStyle = INK; g.lineWidth = 17; g.beginPath(); g.arc(48, 50, 30, -Math.PI * 0.5, Math.PI * 1.15); g.stroke();

@@ -25,7 +25,7 @@ export class Overlay {
       const d = p ? Math.hypot(e.x - p.x, e.z - p.z) : 99; if (d > 32) continue;
       if (game.inTower && p && Math.abs(e.y - p.y) > 4) continue; // v3.0: not through the floors of the tower
       const show = e.hp < e.maxHp || e.state === 'chase' || e.state === 'windup' || e.elite;
-      if (!show) continue;
+      if (!show || game.hiddenFromCam(e)) continue; // v0.12: not through a wall
       const s = this.project(cam, e.x, e.y + e.height + 0.35, e.z); if (!s) continue;
       const w = (e.elite ? 86 : 54) * k, h = (e.elite ? 8 : 6) * k;
       const x = s[0] - w / 2, y = s[1];

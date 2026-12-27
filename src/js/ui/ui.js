@@ -1,7 +1,8 @@
 // DOM user interface: HUD, dialog/narration, toasts, result popup, banners, credits, death screen + menu host.
 import { Overlay } from './overlay.js';
 import { ITEMS, SLOTS, SLOT_LABEL, maxDurOf, gradeOf } from '../data/items.js';
-import { SKILLS, SKILL_BY_ID, artUsable } from '../data/skills.js';
+import { SKILLS, SKILL_BY_ID, artUsable, MARTIAL } from '../data/skills.js';
+import { styleOfBlow, styleLabel, levelOf } from '../game/habit.js';
 import { expToNext, MAX_LEVEL, equippedItem } from '../game/stats.js';
 import { itemIcon, gearIcon, skillIcon } from '../art/icons.js';
 import { renderPortrait } from '../art/portrait.js';
@@ -54,7 +55,7 @@ export class UI {
         <div class="skills" id="hSkills"></div>
         <div class="keys" id="hKeys"></div>
         <pre class="devinfo" id="hDev"></pre>
-        <div class="bossbar" id="hBoss"><div class="bn" id="hBossN"></div><div class="bar"><i class="trail" id="hBossT"></i><i class="fill" id="hBossF"></i></div></div>
+        <div class="bossbar" id="hBoss"><div class="bn" id="hBossN"></div><div class="bar"><i class="trail" id="hBossT"></i><i class="fill" id="hBossF"></i></div><div class="habit" id="hHabit"></div></div>
         <div class="prompt panel" id="hPrompt"></div>
         <div class="toasts" id="hToasts"></div>
         <div class="banner" id="hBanner"></div>
@@ -137,6 +138,13 @@ export class UI {
   levelUp(lv, pts, n) { const el = $('#hLvUp'); el.innerHTML = `<div class="a">LEVEL UP!</div><div class="b">Lv ${lv}　ステータスポイント +${pts}　スキルポイント +${n}</div><div class="b" style="font-size:calc(var(--u)*13);color:var(--sub)">Escメニューの《ステータス》《スキル》で強化しよう</div>`; el.classList.remove('on'); void el.offsetWidth; el.classList.add('on'); }
   questComplete(q, r) { this.toast(`クエスト完了：${q.title}　EXP+${fmt(r.exp || 0)}　${fmt(r.cr || 0)}クラウン${r.renown ? `　名声+${r.renown}` : ''}`, 'quest'); }
   bossBar(b) { this.boss = b; const el = $('#hBoss'); el.classList.toggle('on', !!b); if (b) { $('#hBossN').innerHTML = `<small>Lv${b.lv}</small>${esc(b.name)}`; this.bossShown = 1; } }
+  // 慣れ (v0.12): how used the boss is to the weapon in hand, and to the martial arts once they have been used on it
+  habitGauge(b, p) {
+    const el = $('#hHabit'), g = (st) => Math.round(levelOf(b, st) * 100), st = styleOfBlow(p.stats), w = g(st), m = g(styleOfBlow(p.stats, MARTIAL));
+    const key = `${st.t}|${w}|${m}`; if (this._hab === key) return; this._hab = key;
+    const one = (label, v) => `<span class="${v >= 75 ? 'hi' : v >= 30 ? 'mid' : ''}">${esc(label)}<i><b style="width:${v}%"></b></i>${v}%</span>`;
+    el.classList.toggle('on', w > 0 || m > 0); el.innerHTML = `<em>慣れ</em>${one(styleLabel(st), w)}${m > 0 ? one('体術', m) : ''}`;
+  }
   npcMarker(n) {
     const g = this.game; if (!g || !g.save) return null;
     const qs = g.activeQuests();
@@ -306,11 +314,11 @@ export class UI {
     for (const e of this.skillEls) {
       if (!e.s) continue;
       const ok = s.skills[e.s.id] > 0 && artUsable(e.s, p.stats.wtype, p.stats.hasShield); e.d.classList.toggle('lock', !ok);
-      const cd = p.cd[e.s.id] || 0; const cdMax = e.s.cd * (1 - (p.stats.cdr || 0)); e.cd.style.setProperty('--p', (ok ? Math.min(1, cd / cdMax) * 100 : 0) + '%'); e.t.textContent = ok && cd > 0 ? Math.ceil(cd) : '';
+      const cd = p.cd[e.s.id] || 0; const cdMax = p.cdOf(e.s); e.cd.style.setProperty('--p', (ok ? Math.min(1, cd / cdMax) * 100 : 0) + '%'); e.t.textContent = ok && cd > 0 ? Math.ceil(cd) : '';
     }
     this.updateBelt(game); this.updateKeys(game.input);
     $('#hFloor').textContent = `${game.floorDef.name}　${game.inTower ? `迷宮楼 ${game.towerK + 1}F` : game.floorDef.title}`;
-    if (this.boss) { const b = this.boss; const br = clamp(b.hp / b.maxHp, 0, 1); $('#hBossF').style.width = br * 100 + '%'; this.bossShown = Math.max(br, this.bossShown - 0.003); $('#hBossT').style.width = this.bossShown * 100 + '%'; $('#hBoss').classList.toggle('rage', b.phase === 2); if (b.dead) this.bossBar(null); }
+    if (this.boss) { const b = this.boss; const br = clamp(b.hp / b.maxHp, 0, 1); $('#hBossF').style.width = br * 100 + '%'; this.bossShown = Math.max(br, this.bossShown - 0.003); $('#hBossT').style.width = this.bossShown * 100 + '%'; $('#hBoss').classList.toggle('rage', b.phase === 2); this.habitGauge(b, p); if (b.dead) this.bossBar(null); }
     if (!this._qtT || game.time - this._qtT > 0.5) { this._qtT = game.time; this.refreshQuest(); }
     this.drawMinimap(game);
   }
