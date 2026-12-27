@@ -95,7 +95,8 @@ export function faceTexture(o = {}) {
 const KX = [[-1, 0.7], [-0.97, 0.66], [-0.9, 0.715], [-0.8, 0.785], [-0.65, 0.86], [-0.45, 0.91], [-0.2, 0.925], [0, 0.93], [0.3, 0.95], [0.6, 0.975], [1, 0.98]];
 const FR = [[-1, 0.6], [-0.97, 0.745], [-0.9, 0.83], [-0.8, 0.868], [-0.65, 0.895], [-0.45, 0.92], [-0.2, 0.94], [0, 0.955]], BK = [[-1, 0.6], [-0.97, 0.38], [-0.9, 0.2], [-0.8, -0.04], [-0.65, -0.42], [-0.45, -0.78], [-0.2, -0.97], [0, -1.02]], MD = [[-1, 0.6], [-0.97, 0.56], [-0.9, 0.48], [-0.8, 0.34], [-0.65, 0.15], [-0.45, 0.04], [-0.2, 0], [0, 0]];
 // the light on a face falls on a much simpler shape than the face itself, so the shade stays one clean form (used for the head and the drawn face)
-export const faceLight = (hr) => (x, y, z) => { const v = y / hr, low = smoothstep(-0.84, -1.06, v); return [x * 1.05, y * 0.22 - low * hr * 1.6, z + (z > 0 ? 0.32 * hr : 0)]; };
+// (no jumps in it: the line between front and back runs across the grid of the head and would show as a jagged edge behind the jaw)
+export const faceLight = (hr) => (x, y, z) => { const v = y / hr, low = smoothstep(-0.84, -1.06, v); return [x * 1.05, y * 0.22 - low * hr * 1.6, z + 0.32 * hr * smoothstep(-0.45, 0.12, z / hr)]; };
 export function headWarp(hr, o = {}) {
   const jaw = o.jaw || 1;
   return (x0, y0, z0) => {
@@ -105,7 +106,7 @@ export function headWarp(hr, o = {}) {
     if (c > 0) { // profile: the bridge of the nose, its small tip, the lips, the chin; eye sockets and cheeks
       const e = Math.exp, ax = Math.abs(x), G = (y, h, w) => e(-Math.pow((v - y) / h, 2) - Math.pow(ax / w, 2)), z0 = z; z += -0.034 * e(-Math.pow((v + 0.17) / 0.16, 2) - Math.pow((ax - 0.35) / 0.19, 2)) + 0.03 * e(-Math.pow((v + 0.46) / 0.18, 2) - Math.pow((ax - 0.4) / 0.24, 2));
       z += -0.022 * G(-0.14, 0.12, 0.13) + 0.07 * G(-0.405, 0.075, 0.062) + 0.022 * G(-0.3, 0.12, 0.06) + 0.018 * G(-0.6, 0.05, 0.12) - 0.012 * G(-0.7, 0.05, 0.14) + 0.03 * G(-0.92, 0.09, 0.17);
-      z = z0 + (z - z0) * smoothstep(0, 0.4, c); // (fades out towards the side of the head, so front and back meet without a step)
+      z = z0 + (z - z0) * smoothstep(0, 0.4, c) * smoothstep(0, 0.2, w); // (fades out towards the side of the head and under the chin, so front and back meet without a step)
     }
     return [x * k * hr, (v < -0.3 ? -0.3 + (v + 0.3) * 0.9 : v) * k * hr, z * k * hr]; // (a short chin: big eyes need little face below them)
   };

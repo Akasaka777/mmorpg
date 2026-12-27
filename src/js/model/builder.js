@@ -205,13 +205,13 @@ function makeBodyMaterial() {
         gl_FragColor.rgb = mix(gl_FragColor.rgb, vColor.rgb * 1.15, vGlow);
         // stepped rim light: a thin bright band along the silhouette, the way cel-shaded art separates a figure from the scene
         float agRim = 1.0 - clamp(dot(agVn, agV), 0.0, 1.0);
-        float agRk = 0.45 + 0.55 * smoothstep(-0.35, 0.55, agVn.y + 0.35 * abs(agVn.x)); // (it comes from the sky: strongest on shoulders and hair, faint low down)
-        gl_FragColor.rgb += smoothstep(0.66, 0.78, agRim) * agRk * (diffuseColor.rgb * 0.46 + vec3(0.05, 0.05, 0.06)) * (1.0 - vGlow);
+        float agRk = 0.45 + 0.55 * smoothstep(-0.35, 0.55, agVn.y + 0.35 * abs(agVn.x)); // (it comes from the sky: strongest on shoulders and hair, faint low down; on skin it fades in softly)
+        gl_FragColor.rgb += (agM == 1 ? 0.9 * smoothstep(0.58, 1.0, agRim) : smoothstep(0.66, 0.78, agRim)) * agRk * (diffuseColor.rgb * 0.46 + vec3(0.05, 0.05, 0.06)) * (1.0 - vGlow);
         gl_FragColor.rgb *= uTint;
         gl_FragColor.rgb = mix(gl_FragColor.rgb, uFlashColor, uFlash);
         if (uDissolve > 0.0 && dn < uDissolve + 0.06) gl_FragColor.rgb = uEdgeColor;`);
   };
-  m.customProgramCacheKey = () => 'ag-body6';
+  m.customProgramCacheKey = () => 'ag-body7';
   m.userData.u = u;
   return m;
 }
