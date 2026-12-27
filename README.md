@@ -18,7 +18,7 @@
 | ![着せ替えの部位（v0.10）](docs/screenshots/v100_wear.jpg) | ![街の人と騎士（v0.10）](docs/screenshots/v100_folk.jpg) |
 | 着せ替えられるのは帽子・上半身・下半身・手・足の5部位。布・革・金属で形も絵も変わる | 受付のミラ、よろず屋のエルナ、リオ、鍛冶屋のガルド、衛兵、亡霊騎士王ヴァルガ |
 | ![草原での戦闘（v0.10）](docs/screenshots/v100_fight.jpg) | ![上位の装備（v0.10）](docs/screenshots/v100_gear.jpg) |
-| 草原での戦闘 | 上位の装備。兜・胸当て・腿当て・籠手・すね当てと盾 |
+| 草原での戦闘 | 上位の装備。前つばの帽子・板金の鎧・籠手・革脚衣・ブーツと盾 |
 | ![町の広場（v0.8）](docs/screenshots/v080_town.jpg) | ![草原と城壁（v0.8）](docs/screenshots/v080_field.jpg) |
 | v0.8：全体をアニメ調の手描き風に描き直した。澄んだ青空と入道雲、明るい屋根と石畳 | 草原と城壁。根元の深い緑から葉先の明るい黄緑へ移る草、淡くかすむ城の天井 |
 | ![草原での戦闘（v0.8）](docs/screenshots/v080_fight.jpg) | ![上位の装備（v0.8）](docs/screenshots/v080_gear.jpg) |
