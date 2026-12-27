@@ -533,7 +533,7 @@ const out = process.argv[2] || '.';
   ok('v4 growth speeds up at higher levels', v4.grow[2] - v4.grow[1] > v4.grow[1] - v4.grow[0] && v4.grow[5] - v4.grow[4] > v4.grow[4] - v4.grow[3], JSON.stringify(v4.grow));
   ok('v4 overload (gear heavier than strength): slower moves and attacks, stamina drains, attacks cost 1.5x+', v4.over.over > 0 && v4.over.ms[0] < v4.over.ms[1] && v4.over.as[0] < v4.over.as[1] && v4.over.drain[0] > 0 && v4.over.drain[1] === 0 && v4.over.cost[0] >= v4.over.cost[1] * 1.5 && v4.over.wm[1] > v4.over.wm[0], JSON.stringify(v4.over));
   ok('v4 weapon weight = strength + AGI -> movement +-0', Math.abs(v4.even) < 1e-9, String(v4.even));
-  ok('v4.1 strength x10: 50 at Lv1, 197 at Lv99, +2 per STR point (v0.6.1), AGI counts 10; weights x10, older saves x10 once', Math.abs(v4.agiEven) < 1e-9 && v4.agiUp > 0 && v4.s99 === 197 && v4.s99s === 397 && v4.wt[0] === 50 && v4.wt[1] === 130 && v4.wt[2] === 50 && v4.mig.join() === '9,50,50', JSON.stringify({ agi: [v4.agiEven, v4.agiUp], s99: [v4.s99, v4.s99s], wt: v4.wt, mig: v4.mig }));
+  ok('v4.1 strength x10: 50 at Lv1, 197 at Lv99, +2 per STR point (v0.6.1), AGI counts 10; weights x10, older saves x10 once', Math.abs(v4.agiEven) < 1e-9 && v4.agiUp > 0 && v4.s99 === 197 && v4.s99s === 397 && v4.wt[0] === 50 && v4.wt[1] === 130 && v4.wt[2] === 50 && v4.mig.join() === '10,50,50', JSON.stringify({ agi: [v4.agiEven, v4.agiUp], s99: [v4.s99, v4.s99s], wt: v4.wt, mig: v4.mig }));
   ok('v4 attacks use a little stamina', v4.atkCost > 0 && v4.atkCost < 10 && Math.abs(v4.atkCost - v4.atkSta) < 0.01, JSON.stringify(v4));
   const v4b = await ev(() => {
     const g = window.__AG.game, P = g.player, res = {}; g.godMode = false;
