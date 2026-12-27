@@ -390,7 +390,7 @@ body:has(#modal.on) #hud:not(.hide) { opacity: 0.12; transition: opacity 0.2s; }
 .aslot.ng { border-color: #e8505a; background: rgba(232, 80, 90, 0.12); }
 .aslot em { font-style: normal; font-weight: 900; color: var(--gold); width: calc(var(--u) * 14); text-align: center; }
 .aslot img { width: calc(var(--u) * 30); height: calc(var(--u) * 30); border-radius: calc(var(--u) * 7); }
-.aslot b { font-size: calc(var(--u) * 12); line-height: 1.2; flex: 1; }
+.aslot b { font-size: calc(var(--u) * 11.4); letter-spacing: -0.02em; line-height: 1.2; flex: 1; white-space: nowrap; }
 .aslot span { position: absolute; right: calc(var(--u) * 4); top: calc(var(--u) * 1); color: var(--sub); font-weight: 900; padding: 0 calc(var(--u) * 3); }
 .aslot span:hover { color: #ff8a8a; }
 .artlist { display: flex; flex-wrap: wrap; gap: calc(var(--u) * 5); margin-top: calc(var(--u) * 8); }

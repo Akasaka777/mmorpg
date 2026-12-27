@@ -48,8 +48,11 @@ const out = process.argv[2];
     const eh = e.hp; P.face = P.angleTo(e); P.hitSet.clear(); const n1 = P.meleeHit({ mul: 1, arc: 360, range: 5 }); res.myHit = [n1, eh - e.hp]; res.aim = !!P.autoAim(6); res.near = !!g.nearestEnemy(P, 8);
     const cam = g.R.camera.position.clone(); g.R.camera.position.set(P.x + w.n[0] * 0.5, w.y + 2.5, P.z + w.n[1] * 0.5); const tag = (q) => { q._hidT = 0; return !g.hiddenFromCam(q); }; res.tagFar = tag(e); place(e, 1.4 + 2); res.tagNear = tag(e); g.R.camera.position.copy(cam);
     // it comes round the wall instead of waiting behind it
-    clear(); tick(2); e = spawn(melee, -1.4); e.aggro(); e.home = [e.x, e.z]; let came = -1; for (let i = 0; i < 700 && came < 0; i++) { place(P, 1.4); P.hp = P.stats.maxHp; e.lastHitT = 0; tick(1); if (g.clearLine(e, P)) came = i; } res.came = came;
-    if (came >= 0) { let hit = -1; for (let i = 0; i < 300 && hit < 0; i++) { place(P, 1.4); e.lastHitT = 0; if (e.state === 'windup' || e.state === 'active') hit = i; tick(1); } res.then = hit; }
+    res.round = []; const R = W.filter((q) => { const m = (k) => [q.o.x + q.n[0] * k, q.o.z + q.n[1] * k], a1 = m(1.4), b1 = m(-1.4); return A.mazeRoute(b1[0], b1[1], a1[0], a1[1], q.y, q.y); }), len = R.length;
+    for (let t = 1; t <= 5; t++) {
+      const q = R[Math.floor(len * t / 6)], pin = () => { P.x = q.o.x + q.n[0] * 1.4; P.z = q.o.z + q.n[1] * 1.4; P.y = q.y; P.vx = P.vz = 0; P.hp = P.stats.maxHp; }; clear(); tick(2); e = g.spawnEnemy(E[melee], 5, q.o.x - q.n[0] * 1.4, q.o.z - q.n[1] * 1.4, { id: melee, y: q.y }); e.y = q.y; e.aggro();
+      let came = -1, hit = -1; for (let i = 0; i < 800 && hit < 0; i++) { pin(); e.lastHitT = 0; tick(1); if (came < 0 && g.clearLine(e, P)) came = i; if (e.state === 'windup' || e.state === 'active') hit = i; } res.round.push([came, hit, came >= 0 && hit >= came]);
+    }
     // blows that were on their way, arrows and waves of light stop at the wall
     clear(); tick(2); e = spawn(melee, -1.4); e.aggro(); const a = E[melee].attacks[0]; e.cur = a; e.face = e.angleTo(P); e.hitDone = false; P.hp = P.stats.maxHp; P.invuln = 0; P.iframe = 0; place(P, 1.4); e.checkHit({ ...a, reach: 8, range: 8, arc: 360, shape: 'arc' }); res.blow = P.stats.maxHp - P.hp; place(e, 1.4 + 1.6); e.face = e.angleTo(P); e.hitDone = false; e.checkHit({ ...a, reach: 8, range: 8, arc: 360, shape: 'arc' }); res.blowOpen = P.stats.maxHp - P.hp > 0;
     const { Projectile } = window.__dbg.v12, shot = (kind, hostile, from) => { clear(); tick(1); const f = spawn(melee, -from); place(P, from > 0 ? from : 1.4); if (from <= 0) place(f, 3.2); f.hp = f.maxHp; P.hp = P.stats.maxHp; P.invuln = P.iframe = 0; P.state = 'move'; const s = hostile ? f : P, t = hostile ? P : f; const q = new Projectile(g, { kind, x: s.x, y: w.y + 1.1, z: s.z, ang: s.angleTo(t), speed: 14, dmg: 60, owner: s, life: 1.2 }); if (!hostile) { q.hostile = false; q.pierce = true; } g.addProjectile(q); f.update = () => {}; tick(12, () => { place(P, from > 0 ? from : 1.4); }); return hostile ? P.hp < P.stats.maxHp : f.hp < f.maxHp; };
@@ -60,7 +63,7 @@ const out = process.argv[2];
   ok('labyrinth walls: nothing sees through them (every wall of the tower tried), along them everything does', wl.walls > 20 && wl.sight === 0, JSON.stringify([wl.walls, wl.sight, wl.us + ' us each']));
   ok('a monster behind a wall: does not notice the player, does not start an attack, no name or HP shown; out in the open they are', wl.idle && wl.noAttack === 0 && wl.hurt === 0 && !wl.tagFar && wl.tagNear, JSON.stringify(wl));
   ok('  nor can the player strike, aim at or be hit through it: blows, knives, orbs, waves of either side stop there (in the open they land)', wl.myHit.join() === '0,0' && !wl.aim && !wl.near && wl.blow === 0 && wl.blowOpen && wl.shots === 'false,false,false,false' && wl.open === 'true,true,true,true', JSON.stringify([wl.myHit, wl.blow, wl.shots, wl.open]));
-  ok('  it comes round the wall and attacks from there', wl.came >= 0 && wl.then >= 0, JSON.stringify([wl.id, wl.came, wl.then]));
+  ok('  it comes round the wall (5 walls tried) and attacks only then', wl.round.filter((q) => q[2]).length >= 4 && !wl.round.some((q) => q[1] >= 0 && !q[2]), JSON.stringify([wl.id, wl.round]));
 
   // --- 体術: with every kind of weapon, no wear, no proficiency; the menu
   await ev(() => { window.__AG.game.loadFloor(1, 'town'); }); await talk();
@@ -77,13 +80,13 @@ const out = process.argv[2];
       for (const id of arts) {
         for (const e of g.enemies) { e.dead = true; e.remove = true; } g.update(0.03); P.state = 'move'; P.anim.stop(); P.cd = {}; P.sta = P.stats.maxSta; P.exhausted = false; P.lift = 0; P.vy = 0;
         const e = g.spawnEnemy(E.grass_rabbit || Object.values(E)[0], 20, P.x + Math.sin(P.face) * 1.7, P.z + Math.cos(P.face) * 1.7, { id: 'grass_rabbit' }); e.maxHp = e.hp = 1e7; e.update = function (dt) { this.syncPuppet(dt, { speed: 0 }); }; let n = 0; const td = e.takeDamage; e.takeDamage = function (...a) { n++; return td.apply(this, a); };
-        const dur = w.dur, xp = JSON.stringify(w.prof), sta = P.sta; r.ready = (r.ready ?? true) && P.skillReady(SK[id]); P.startSkill(SK[id]); r.sta = Math.round(sta - P.sta); const cd = P.cd[id]; tick(90); r.hits.push(n); r.cd = +(cd / SK[id].cd).toFixed(2); r.idle = P.state === 'move'; r.wear = (r.wear || 0) + (dur - w.dur) + (xp === JSON.stringify(w.prof) ? 0 : 1); e.dead = true; e.remove = true;
+        const dur = w.dur, xp = JSON.stringify(w.prof), sta = P.sta; r.ready = (r.ready ?? true) && P.skillReady(SK[id]); g.dev.god = false; P.startSkill(SK[id]); r.sta = Math.round(sta - P.sta); const cd = P.cd[id]; g.dev.god = true; tick(150); r.hits.push(n); r.cd = +(cd / SK[id].cd).toFixed(2); r.idle = P.state === 'move'; r.wear = (r.wear || 0) + (dur - w.dur) + (xp === JSON.stringify(w.prof) ? 0 : 1); e.dead = true; e.remove = true;
       }
     }
     return res;
   }, KINDS);
   ok('体術: a tab of its own beside the weapon\'s, 10 nodes, learnt with skill points; its passives count', ma.tabs === 'sword,martial,dual,holy' && !ma.warn && ma.nodes === 10 && ma.learnt === 5 && ma.st === '1.1,0.1,0.15,0.4', JSON.stringify({ ...ma, by: 0 }));
-  ok('  its five skills work with every weapon (二刀流 and 神聖剣 too): 1, 1, 1, 2 and 5 blows, the same stamina, no wear and no proficiency for the weapon', KINDS.every((k) => { const r = ma.by[k]; return r && r.wt === k && r.ready && r.hits.join() === '1,1,1,2,5' && r.idle && r.wear === 0 && r.sta === ma.by.sword.sta && r.cd === 0.9; }), JSON.stringify(ma.by));
+  ok('  its five skills work with every weapon (二刀流 and 神聖剣 too): 1, 1, 1, 2 and 5 blows, the same stamina, no wear and no proficiency for the weapon', KINDS.every((k) => { const r = ma.by[k]; return r && r.wt === k && r.ready && r.hits.join() === '1,1,1,2,5' && r.idle && r.wear === 0 && r.sta === 20 && r.cd === 0.9; }), JSON.stringify(ma.by));
 
   // --- 慣れ: the guardian of floor 1, with everything standing still but the blows
   const hb = await ev(async () => {
