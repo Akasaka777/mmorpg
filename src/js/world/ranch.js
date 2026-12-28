@@ -87,8 +87,13 @@ export function planRanch({ seed, zones, free, area }) {
     const c = [rng.range(area.x0, area.x1), rng.range(area.z0, area.z1)], cols = rng.int(1, 3), rows = rng.int(1, 2), w = rng.range(26, 46), d = rng.range(24, 40), r = Math.hypot(cols * w, rows * d) / 2;
     if (!free(c[0], c[1]) || spots.some((q) => Math.hypot(q.c[0] - c[0], q.c[1] - c[1]) < q.r + r * 0.8)) continue; got++; spots.push({ c, r });
     const ang = rng.range(0, 1.57); yard(c, ang, cols, rows, w, d, 1);
-    if (got % 4 === 0) { const x = c[0] + rng.range(-5, 5), z = c[1] + rng.range(-5, 5); if ([[0, 0], [7, 0], [-7, 0], [0, 7], [0, -7]].every(([a, b]) => free(x + a, z + b)) && !bales.some((b) => Math.hypot(b.x - x, b.z - z) < 8.5)) barns.push({ x, z, a: ang + (rng.chance(0.5) ? 1.571 : 0) }); }
+    if (got % 4 === 0) for (let t = 0; t < 8; t++) { // a barn, square to its paddock, where the whole of its floor is free
+      const x = c[0] + rng.range(-5 - t, 5 + t), z = c[1] + rng.range(-5 - t, 5 + t), a = -ang + (rng.chance(0.5) ? Math.PI / 2 : 0), cs = Math.cos(a), sn = Math.sin(a); if (bales.some((b) => Math.hypot(b.x - x, b.z - z) < 8.5)) continue;
+      let ok = [[0, 0], [7, 0], [-7, 0], [0, 7], [0, -7]].every(([p, q]) => free(x + p, z + q)); for (let u = -5.4; ok && u < 5.5; u += 1.35) for (let v = -4.2; ok && v < 4.3; v += 1.4) ok = free(x + u * cs + v * sn, z - u * sn + v * cs); if (ok) { barns.push({ x, z, a }); break; }
+    }
   }
+  // no fence and no wall runs across the floor of a barn
+  for (const b of barns) { const c = Math.cos(b.a), s = Math.sin(b.a), on = (x, z) => { const dx = x - b.x, dz = z - b.z; return Math.abs(dx * c - dz * s) < 5.5 && Math.abs(dx * s + dz * c) < 4.2; }; for (const r of runs) for (let i = 0; i < r.n; i++) if ([0, 0.5, 1].some((t) => on(r.x0 + r.ux * (i + t), r.z0 + r.uz * (i + t)))) r.skip.add(i); }
   return new Ranch(runs, bales, barns);
 }
 
