@@ -217,7 +217,7 @@ export function genEquipment(floor, slot, iv, rng = new RNG(Math.random() * 1e9)
   return item;
 }
 // named gear (v4.2): the two dragons of floor 50 drop one of their 13 pieces (7 weapons + 6 armour) at random; v0.11: so do the
-// three great beasts of floor 1 (the green boar's set has no spear). tier: whose materials upgrade it; kinds / looks / cols: what
+// three great beasts of floor 1. tier: whose materials upgrade it; kinds / looks / cols: what
 // the pieces are made of, how they look on the body and their colours (left out: metal, and the set's colour)
 export const NAMED = {
   // ガルヴォルグ・ザ・ファング: the flowering meadow
@@ -225,10 +225,10 @@ export const NAMED = {
     kinds: { body: 'cloth', lower: 'cloth', hands: 'leather', feet: 'leather' }, looks: { head: 'flower', shield: 'sunflower', lower: 'kilt' }, cols: { body: '#5f9a4e', lower: '#7fb262', hands: '#8a6a3e', feet: '#7a5f3c', head: '#e8c24a', shield: '#f2b92e' },
     names: { sword: 'プラテンシス', dagger: 'グラミナ', rapier: 'ウィンドステッチ', great: 'メドウスプリッター', mace: 'ヴィーゼンシュラーク', spear: 'グリーンホーン', katana: '青嵐薙',
       head: 'コロラフローラ', body: 'プレインズコート', lower: 'メドウキルト', hands: 'シードグリップ', feet: 'プレリアール', shield: 'サンフラワード' } },
-  // ザ・グリーン・ボア: bronze, wine and reed pipes (no spear)
+  // ザ・グリーン・ボア: bronze, wine and reed pipes
   satyros: { grade: 1, iv: 40, mul: 1.05, effects: 1, tier: 1, color: '#b07a3e', tint: { metal: '#f0dcb4', glow: '#ffc27a', hilt: '#94602e', gem: '#b8385e' },
     kinds: { feet: 'leather' }, looks: { head: 'satyr', shield: 'kite', feet: 'sandal' }, cols: { feet: '#8a5a34', shield: '#7a3048' }, rim: '#c99a58',
-    names: { sword: 'マルシュアス', dagger: 'シレノス', rapier: 'シュリンクス', great: 'アウロス', mace: 'テュルソス', katana: '水神切兼光',
+    names: { sword: 'マルシュアス', dagger: 'シレノス', rapier: 'シュリンクス', great: 'アウロス', mace: 'テュルソス', spear: 'ナルテックス', katana: '水神切兼光',
       head: 'サテュロスヘルム', body: 'サテュロスキュイラス', lower: 'サテュロスクウィス', hands: 'サテュロスフィスト', feet: 'サテュロスサンダル', shield: 'サテュロスガード' } },
   // ウルフ・オブ・メドウ: the world tree, its harts and the squirrel that runs on it
   ratatosk: { grade: 1, iv: 40, mul: 1.05, effects: 1, tier: 1, color: '#b0643a', tint: { metal: '#dfeae6', glow: '#96e6c8', hilt: '#7d5232', gem: '#6fd8a4' },
