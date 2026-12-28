@@ -441,7 +441,7 @@ const out = process.argv[2] || '.';
   ok('v2.8 the other meadow floors: no relief, the country stays level', rm.theme === 'meadow' && rm.relief === false && !rm.ter && rm.city[0] === 0 && rm.city[1] === 0 && rm.spread < 12, JSON.stringify(rm));
   const r3 = await reliefOf(3); await settle();
   ok('v2.8 the tower stands on its hill (seal and door follow it)', r3.relief === true && r3.spread > 10 && r3.seal !== null && Math.abs(r3.seal - (r3.towerY + 5.05)) < 0.02, JSON.stringify(r3));
-  const r2 = await reliefOf(2); await settle();
+  const r2 = await reliefOf(await ev(() => { for (let n = 4; n <= 100; n++) if (window.__dbg.lvl.getFloor(n).theme === 'canyon') return n; return 2; })); await settle(); // (v0.15: floor 2 has become a ranch)
   ok('v2.8 canyon floor: random hills and valleys, a terraced country, level at the north gate', r2.relief === true && r2.spread > 15 && r2.ter && r2.ter.walls > 20 && r2.ter.stairs + r2.ter.notches > 4 && r2.city[1] - r2.city[0] >= 3.4 && Math.abs(r2.gate[0] - r2.gate[1]) < 0.4, JSON.stringify(r2));
   // the camera stops in front of a house standing on a raised block (its collider is measured from the block, not from 0)
   const hs8 = await ev(() => { const A = window.__AG.game.area, col = A.col;
