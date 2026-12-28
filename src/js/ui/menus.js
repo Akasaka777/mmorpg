@@ -62,15 +62,17 @@ const EMBLEM = {
   map: S('<circle cx="32" cy="32" r="21"/><path d="M32 13l5 19-5 19-5-19z" fill="currentColor" stroke-width="2.5"/><path d="M13 32h6M45 32h6"/>'),
   config: S('<circle cx="32" cy="32" r="8"/><path d="M32 8v8M32 48v8M8 32h8M48 32h8M15 15l6 6M43 43l6 6M15 49l6-6M43 21l6-6"/><circle cx="32" cy="32" r="17"/>'),
 };
-// v0.14: every popup has the same size (UI units). The ring column, the list and the popup are placed as one block for that
-// size: choosing an icon slides the column to its place on the left once, and from then on nothing moves, whatever is opened
-const POP_W = 880, RING_LEFT = Math.round((1280 - 322 - POP_W) / 2);
+// Every popup has the same size (UI units, v0.14). The ring column slides with the depth of what is open (v0.14.0.1), and every
+// step back brings it one step to the right again: the icons alone stand in the middle; with a list beside them the two are
+// centred as one block; with a popup (the last layer) everything stands at the far left, in the same place for every tab
+const POP_W = 880, RING_X = { icons: 592, list: 488, pop: 14 }; // left edge of the column (96 wide; the list ends 304 from it, the popup 1202)
 const CTX_ICON = { player: '◆', skills: '✦', items: '◇', equip: '⚔', quests: '❖', party: '◎', guild: '⚑', guild_info: '▹', guild_join: '▹', guild_found: '▹', duel: '✕', message: '✉', map: '◈', system: '⚙', logout: '⏻' };
 
 export class Menus {
   constructor(ui) { this.ui = ui; this.el = ui.modal; this.mode = null; this.pop = null; this.group = null; this.sel = null; this.msgFilter = 'all'; this.sysTab = 'settings'; }
   get s() { return this.game.save; }
   get p() { return this.game.player; }
+  layout() { const rm = $('.ringmenu', this.el); if (!rm || rm.classList.contains('solo')) return; rm.style.setProperty('--rl', RING_X[this.pop ? 'pop' : this.group ? 'list' : 'icons']); rm.classList.toggle('deep', !!this.pop); }
   close() {
     if (this._tvOff) this._tvOff();
     this.cancelKeyWait(); this._frameT = null;
@@ -102,7 +104,7 @@ export class Menus {
   openRing() {
     this.mode = 'ring'; this.pop = null; this.group = null; this.sel = null;
     const unread = this.ui.unread || 0;
-    this.el.innerHTML = `<div class="ringmenu" style="--rl:${RING_LEFT};--pw:${POP_W}"><div class="rcol">${GROUPS.map((g, i) => `<div class="ric" data-g="${g.id}" aria-label="${g.label}" style="--i:${i};top:${U(RING_TOP + i * RING_GAP)}"><div class="disc">${EMBLEM[g.id]}${g.id === 'message' && unread ? `<em class="badge">${Math.min(99, unread)}</em>` : ''}</div></div>`).join('')}</div>
+    this.el.innerHTML = `<div class="ringmenu" style="--rl:${RING_X.icons};--pw:${POP_W}"><div class="rcol">${GROUPS.map((g, i) => `<div class="ric" data-g="${g.id}" aria-label="${g.label}" style="--i:${i};top:${U(RING_TOP + i * RING_GAP)}"><div class="disc">${EMBLEM[g.id]}${g.id === 'message' && unread ? `<em class="badge">${Math.min(99, unread)}</em>` : ''}</div></div>`).join('')}</div>
       <div class="rctx" id="rCtx"></div><div class="rpop" id="rPop"></div>
       <div class="rfoot"><b>${esc(this.s.name)}</b>　Lv${this.s.level}　${esc(this.game.floorDef.name)}　<span>クリック：選択　Esc：戻る</span></div></div>`;
     this.el.classList.add('on', 'ring');
@@ -117,7 +119,7 @@ export class Menus {
     this.el.querySelectorAll('.ric').forEach((b) => b.classList.toggle('on', b.dataset.g === gid));
     const ctx = $('#rCtx', this.el); ctx.style.top = U(RING_TOP + idx * RING_GAP - (g.items.length > 3 ? 40 : 0));
     this.renderCtx();
-    ctx.classList.toggle('late', moved); ctx.classList.remove('show'); void ctx.offsetWidth; ctx.classList.add('show');
+    ctx.classList.toggle('late', moved); ctx.classList.remove('show'); this.layout(); void ctx.offsetWidth; ctx.classList.add('show');
     this.ui.audio.play('ui_ok', { vol: 0.3 });
   }
   // context list entries; Guild expands into its own sub-menus (info / applications / founding or settings)
@@ -159,7 +161,7 @@ export class Menus {
       this.openPopup(id);
     });
   }
-  hideCtx() { this.group = null; this.ctxSub = null; const ctx = $('#rCtx', this.el); if (ctx) { ctx.classList.remove('show'); ctx.innerHTML = ''; } this.el.querySelectorAll('.ric').forEach((b) => b.classList.remove('on')); const rm = $('.ringmenu', this.el); if (rm) rm.classList.remove('side'); this.pop = null; const host = $('#rPop', this.el); if (host) host.innerHTML = ''; }
+  hideCtx() { this.group = null; this.ctxSub = null; const ctx = $('#rCtx', this.el); if (ctx) { ctx.classList.remove('show'); ctx.innerHTML = ''; } this.el.querySelectorAll('.ric').forEach((b) => b.classList.remove('on')); const rm = $('.ringmenu', this.el); if (rm) rm.classList.remove('side'); this.pop = null; const host = $('#rPop', this.el); if (host) host.innerHTML = ''; this.layout(); }
   // popup: standalone=true opens it without the ring (e.g. from an NPC)
   openPopup(id, standalone = false) {
     if (standalone || this.mode !== 'ring') {
@@ -173,7 +175,7 @@ export class Menus {
     if (this.group === 'social') { this.ctxSub = id.startsWith('guild') ? 'guild' : null; this.renderCtx(true); }
     else this.el.querySelectorAll('.ci').forEach((c) => c.classList.toggle('on', c.dataset.p === id));
     if (id === 'message') { this.ui.unread = 0; this.el.querySelectorAll('.badge, .rctx .ci em').forEach((b) => b.remove()); }
-    this.renderPopup(true, swap);
+    this.layout(); this.renderPopup(true, swap);
   }
   render() { if (this.mode === 'title_set') return this.openTitleSettings(this._titleClose); this.renderPopup(false); }
   renderPopup(anim, swap = false) {
@@ -192,7 +194,7 @@ export class Menus {
   closePopup() {
     if (this._tvOff) this._tvOff(); this.cancelKeyWait();
     if (this.mode !== 'ring') return this.close();
-    this.pop = null; const host = $('#rPop', this.el); if (host) host.innerHTML = '';
+    this.pop = null; const host = $('#rPop', this.el); if (host) host.innerHTML = ''; this.layout();
     if (this.ctxSub) { this.ctxSub = null; this.renderCtx(true); }
     this.el.querySelectorAll('.ci').forEach((c) => c.classList.remove('on')); this.ui.audio.play('ui_close', { vol: 0.3 });
   }
@@ -651,7 +653,7 @@ export class Menus {
     else body = `<div class="card"><h3>セーブ</h3><p style="color:var(--sub)">街に入る・クエスト報告・ボス撃破・宿屋・安息の結晶・階の移動で自動セーブされます。</p><button class="btn" data-save>今すぐセーブ</button></div>
       <div class="card"><h3>書き出し・読み込み</h3><p style="color:var(--sub)">新しいバージョンを別のフォルダに展開したときなど、進行状況を引き継ぐためにセーブデータをファイルに書き出せます。</p><div class="acts"><button class="btn sub" data-export>ファイルに書き出す</button> <button class="btn sub" data-import>ファイルから読み込む</button></div><input type="file" id="svFile" accept=".json,application/json" style="display:none"></div>
       <div class="card"><h3>セーブデータの削除</h3><p style="color:var(--sub)">セーブデータを削除してタイトルに戻ります。元に戻せません。</p><button class="btn red" data-delsave>セーブデータを削除する</button></div>
-      <div class="card"><h3>保存場所</h3><p style="color:var(--sub)">${window.agNative ? 'デスクトップ版では、ゲームを展開したフォルダ内の <b>userdata</b> フォルダに保存されます。フォルダごと削除するとセーブデータも消えます。' : 'ブラウザ版では、このブラウザのサイトデータ（localStorage）に保存されます。'}</p><p>Ars Gladii v${window.AG_VERSION || '0.14.0.0'}</p></div>`;
+      <div class="card"><h3>保存場所</h3><p style="color:var(--sub)">${window.agNative ? 'デスクトップ版では、ゲームを展開したフォルダ内の <b>userdata</b> フォルダに保存されます。フォルダごと削除するとセーブデータも消えます。' : 'ブラウザ版では、このブラウザのサイトデータ（localStorage）に保存されます。'}</p><p>Ars Gladii v${window.AG_VERSION || '0.14.0.1'}</p></div>`;
     void st;
     return { title: 'System　システム', tabs: [['settings', '設定'], ['keys', 'キー配置'], ['controls', '操作'], ['dev', '開発者モード'], ['data', 'データ']], cur: t, onTab: (k) => { this.cancelKeyWait(); this.sysTab = k; }, body };
   }
