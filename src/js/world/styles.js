@@ -17,7 +17,7 @@ export const STYLES = {
     key: 'ranch', label: '赤い板張りの牧舎',
     walls: ['#b8573f', '#f2e6cc', '#c56a48'], beam: '#f4ead4', roofs: ['#7c5a4c', '#66748c', '#8a6a50'], roofK: 1.1, trim: '#f4ead4', winGlow: 0x2a1a00,
     wallTex: (c) => T.boardTex(c), roofTex: (c) => T.shingleTex(c), hallRoof: same, extras: ['flowers'], shut: ['#f2e6cc', '#5f8a5c', '#6a86ac'], shutKind: 'plank',
-    in: { wallTex: (s) => T.boardTex(lightOf(mixHex(s.walls[1], '#e2c497', 0.45), 0.02)), wain: '#a4563e', floor: () => T.woodPlanks('#c89c68'), ceil: '#c09462', beams: '#8a5c3c', light: 0xffc888, flame: [0xffe7a8, 0xffbe58], lamp: 'tin', rugs: [0xa8483a, 0xe8d8b4, 0x5f8a5c, 0x6a86ac], wood: same, decor: 'plant' },
+    in: { wallTex: (s) => T.boardTex(lightOf(mixHex(s.walls[1], '#e2c497', 0.45), 0.02)), wain: '#a4563e', floor: () => T.woodPlanks('#c89c68'), ceil: '#c09462', beams: '#8a5c3c', light: 0xffc888, flame: [0xffe7a8, 0xffbe58], lamp: 'tin', rugs: [0xa8483a, 0xe8d8b4, 0x5f8a5c, 0x6a86ac], wood: same, decor: 'hay' },
     chronicle: (town) => `${town}の家は、牛小屋と同じ造りをしている。赤く塗った板を縦に張り、窓と角だけを白く縁取る。赤い塗料は、錆びた鉄と牛の乳を混ぜて作ったものだ。乾くと石のように固くなり、にわか雨を何度浴びても色が落ちない。`,
   },
   canyon: {

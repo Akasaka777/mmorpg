@@ -9,6 +9,7 @@
 import * as THREE from 'three';
 import { Builder, box, cyl, lathe, gableRoof, styleTrim, windowAt, roofTrim, chimneyAt } from './buildings.js';
 import { STYLES } from './styles.js';
+import { baleGeo, hayMat } from './ranch.js';
 import { toonMat } from '../render/toon.js';
 import * as T from '../render/textures.js';
 import { shadeOf, lightOf } from '../core/util.js';
@@ -518,7 +519,7 @@ export class Halls {
     this.col(hb, lx, lz, 0.46, 0.42, rr, 1.1);
   }
   // a standing ornament for a corner; each style has its own: a potted shrub (timber), a painted clay jar (adobe), a floor
-  // candelabrum (boards), a stack of firewood (log), a vase of blossom branches (lacquer), a standing fire basket (basalt)
+  // candelabrum (boards), a stack of firewood (log), a vase of blossom branches (lacquer), a standing fire basket (basalt), bales of hay and a milk can (ranch)
   plant(hb, lx, lz) {
     const g = this.sub(hb, lx, this.y0, lz), kind = this.st.in.decor;
     if (kind === 'pot') {
@@ -533,6 +534,13 @@ export class Halls {
       this.Q(g, cyl(0.2, 0.24, 0.06, 8, 1), iron, 0, 0.03, 0); this.Q(g, cyl(0.03, 0.04, 1.4, 6, 1), iron, 0, 0.72, 0, 0, { outline: false }); this.Q(g, box(0.62, 0.04, 0.04, 1), iron, 0, 1.4, 0, 0, { outline: false });
       for (const u of [-0.3, 0, 0.3]) { const h = u ? 0.2 : 0.28; this.Q(g, cyl(0.035, 0.035, h, 6, 1), wax, u, 1.43 + h / 2, 0, 0, { outline: false }); this.Q(g, new THREE.SphereGeometry(0.045, 6, 4), lm, u, 1.47 + h, 0, 0, { outline: false }); }
       this.colC(hb, lx, lz, 0.28); return;
+    }
+    if (kind === 'hay') {
+      const hay = hayMat(), tin = toonMat({ color: 0xc4ced6 }), dark = toonMat({ color: 0x8d99a6 }), red = toonMat({ color: 0xb8493c }), cx = 0.27, cz = 0.16;
+      this.Q(g, baleGeo(), hay, -0.08, 0.24, -0.05, 0, { rx: Math.PI / 2, ot: 0.03 }).scale.setScalar(0.37); this.Q(g, baleGeo(), hay, -0.1, 0.66, -0.06, 0.5, { ot: 0.03 }).scale.setScalar(0.26);
+      this.Q(g, lathe([[0, 0], [0.125, 0], [0.135, 0.03], [0.135, 0.33], [0.115, 0.4], [0.07, 0.45], [0.07, 0.51], [0.1, 0.53], [0.1, 0.56], [0.045, 0.585], [0, 0.59]], 16), tin, cx, 0, cz, 0, { ot: 0.012 });
+      for (const y of [0.05, 0.31]) this.Q(g, new THREE.TorusGeometry(0.136, 0.009, 4, 18), y > 0.1 ? red : dark, cx, y, cz, 0, { rx: Math.PI / 2, outline: false }); for (const s of [-1, 1]) this.Q(g, new THREE.TorusGeometry(0.045, 0.01, 4, 10), dark, cx + s * 0.118, 0.42, cz, 0, { outline: false });
+      this.colC(hb, lx, lz, 0.4); return;
     }
     if (kind === 'firewood') {
       const bark = toonMat({ map: T.barkTex('#7a5a40') }), end = toonMat({ color: 0xd8b888 });
