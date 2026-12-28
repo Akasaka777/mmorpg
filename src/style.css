@@ -296,10 +296,11 @@ html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
 #modal.ring { display: block; background: radial-gradient(ellipse at 20% 40%, rgba(10, 14, 34, 0.5), rgba(5, 8, 20, 0.8)); animation: ringbg 0.25s; }
 body:has(#modal.on) #hud:not(.hide) { opacity: 0.12; transition: opacity 0.2s; }
 @keyframes ringbg { from { background-color: rgba(5, 8, 20, 0); opacity: 0.4; } }
-.ringmenu { position: absolute; inset: 0; --rl: 39; --pw: 880; }
+.ringmenu { position: absolute; inset: 0; --rl: 592; --pw: 880; --mid: 50%; }
+.ringmenu.deep { --mid: calc(var(--u) * 640); } /* a popup is open: at the left edge of the screen, however wide it is */
 .rcol { position: absolute; left: calc(50% - var(--u) * 48); top: 0; width: calc(var(--u) * 96); transition: left 0.42s cubic-bezier(0.3, 0.85, 0.35, 1.05); }
-/* v0.14: choosing an icon slides the column to --rl (left edge, UI units) once; the list and the popup (--pw wide) always stand beside it, whatever is open */
-.ringmenu.side .rcol { left: calc(50% + var(--u) * (var(--rl) - 640)); }
+/* the column, the list and the popup slide as one block: --rl (the column's left edge, UI units) goes with how deep the menu is open (menus.js: RING_X) */
+.ringmenu.side .rcol { left: calc(var(--mid) + var(--u) * (var(--rl) - 640)); }
 .ric { position: absolute; left: 0; width: calc(var(--u) * 96); text-align: center; cursor: pointer; animation: rdrop 0.62s cubic-bezier(0.2, 0.9, 0.3, 1.25) both; animation-delay: calc(var(--i) * 70ms); }
 @keyframes rdrop { 0% { transform: translateY(calc(var(--u) * -620)); opacity: 0; } 45% { opacity: 1; } 100% { transform: translateY(0); } }
 .ric .disc { position: relative; width: calc(var(--u) * 78); height: calc(var(--u) * 78); margin: 0 auto; border-radius: 50%; color: #ffe7a6; display: flex; align-items: center; justify-content: center;
@@ -309,13 +310,14 @@ body:has(#modal.on) #hud:not(.hide) { opacity: 0.12; transition: opacity 0.2s; }
 .ric:hover .disc { box-shadow: 0 0 0 calc(var(--u) * 2) #120c1a, 0 0 calc(var(--u) * 18) rgba(255, 220, 140, 0.55); }
 .ric.on .disc { color: #2a1d10; background: radial-gradient(circle at 35% 30%, #fff2c4, #e0ac40 75%); border-color: #fff2c4; box-shadow: 0 0 0 calc(var(--u) * 2) #120c1a, 0 0 calc(var(--u) * 26) rgba(255, 210, 120, 0.8); }
 .ric .badge { position: absolute; right: calc(var(--u) * -4); top: calc(var(--u) * -4); min-width: calc(var(--u) * 22); height: calc(var(--u) * 22); border-radius: calc(var(--u) * 11); background: #e8505a; color: #fff; font-style: normal; font-weight: 900; font-size: calc(var(--u) * 12); line-height: calc(var(--u) * 22); border: calc(var(--u) * 2) solid #120c1a; }
-.rctx { position: absolute; left: calc(50% + var(--u) * (var(--rl) - 532)); width: calc(var(--u) * 196); display: none; }
+.rctx { position: absolute; left: calc(var(--mid) + var(--u) * (var(--rl) - 532)); width: calc(var(--u) * 196); display: none; transition: left 0.42s cubic-bezier(0.3, 0.85, 0.35, 1.05); }
 .rctx.show { display: block; }
 .rctx .ch { font-family: 'AGTitle'; font-weight: 900; color: var(--gold); font-size: calc(var(--u) * 11); letter-spacing: calc(var(--u) * 3); margin: 0 0 calc(var(--u) * 4) calc(var(--u) * 6); animation: cin 0.2s both; }
 .rctx.late .ch, .rctx.late .ci { animation-delay: calc(0.3s + var(--k, 0) * 45ms); }
 .rctx .ci { position: relative; display: flex; align-items: center; gap: calc(var(--u) * 8); padding: calc(var(--u) * 8) calc(var(--u) * 12); margin-bottom: calc(var(--u) * 5); cursor: pointer; border-radius: calc(var(--u) * 10);
   background: linear-gradient(90deg, rgba(30, 38, 72, 0.95), rgba(18, 22, 44, 0.88)); border: calc(var(--u) * 2) solid rgba(232, 196, 106, 0.35); box-shadow: 0 calc(var(--u) * 3) 0 rgba(0, 0, 0, 0.35); animation: cin 0.22s both; animation-delay: calc(var(--k) * 45ms); }
-@keyframes cin { from { opacity: 0; } }
+@keyframes cin { from { opacity: 0; transform: translateX(calc(var(--u) * -18)); } }
+@keyframes fadein { from { opacity: 0; } }
 .rctx .ci::before { content: ''; position: absolute; left: calc(var(--u) * -12); top: 50%; width: calc(var(--u) * 10); height: calc(var(--u) * 2); background: var(--line); }
 .rctx .ci i { font-style: normal; width: calc(var(--u) * 22); text-align: center; color: var(--gold); font-size: calc(var(--u) * 15); }
 .rctx .ci b { font-size: calc(var(--u) * 15); font-weight: 900; }
@@ -330,11 +332,11 @@ body:has(#modal.on) #hud:not(.hide) { opacity: 0.12; transition: opacity 0.2s; }
 .rctx .ci.sub::before { left: calc(var(--u) * -14); width: calc(var(--u) * 12); }
 .rctx .ci.sub b { font-size: calc(var(--u) * 13); }
 .rctx .ci.sub i { font-size: calc(var(--u) * 12); }
-.rpop { position: absolute; left: calc(50% + var(--u) * (var(--rl) - 318)); top: calc(var(--u) * 46); }
+.rpop { position: absolute; left: calc(var(--mid) + var(--u) * (var(--rl) - 318)); top: calc(var(--u) * 46); transition: left 0.42s cubic-bezier(0.3, 0.85, 0.35, 1.05); }
 .ringmenu.solo .rpop { left: 50%; top: 50%; transform: translate(-50%, -50%); }
 .win.pop { width: calc(var(--u) * var(--pw)); height: calc(var(--u) * 626); }
 .win.pop.anim { animation: popin 0.22s cubic-bezier(0.2, 0.9, 0.3, 1.15); }
-.win.pop.swap > .body { animation: cin 0.16s both; }
+.win.pop.swap > .body { animation: fadein 0.16s both; }
 @keyframes popin { from { opacity: 0; transform: translateX(calc(var(--u) * -24)) scale(0.96); } }
 .win.pop .head h2 { font-size: calc(var(--u) * 18); }
 .win.pop .body { padding: calc(var(--u) * 12) calc(var(--u) * 16); }
