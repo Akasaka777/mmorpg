@@ -25,9 +25,10 @@ const ST_GLYPH = {
   guard: '<path d="M12 3l8 3v6c0 5-4 8-8 9-4-1-8-4-8-9V6z"/>',
   over: '<path d="M8.5 8a3.5 3.5 0 1 1 7 0M5 8.5h14l2 11.5H3z"/><path d="M9 15.5h6" />',
   tired: '<path d="M13.5 3L6 13.5h5L10 21l8-11h-5z"/><path d="M4 4l16 16"/>',
+  slow: '<path d="M9 3v9l-4.5 3.5a2.6 2.6 0 0 0 1.6 4.7H18a2.5 2.5 0 0 0 0-5l-4-1.7V3z"/><path d="M8 7.5l2.4 1.8L8 11M15 7.5l-2.4 1.8L15 11"/>',
   worn: '<path d="M12 3l8 3v6c0 5-4 8-8 9-4-1-8-4-8-9V6z"/><path d="M12.5 6.5l-2.5 5 3 2-2 5"/>',
 };
-const ST_COLOR = { atk: '#ff8a5a', aspd: '#6ad0ff', meal: '#ffd9a0', hp: '#ff7a8a', sta: '#d6ff7a', counter: '#ffe08a', guard: '#8fd0ff', over: '#ffb06a', tired: '#ff8a6a', worn: '#ffb06a' };
+const ST_COLOR = { atk: '#ff8a5a', aspd: '#6ad0ff', meal: '#ffd9a0', hp: '#ff7a8a', sta: '#d6ff7a', counter: '#ffe08a', guard: '#8fd0ff', over: '#ffb06a', tired: '#ff8a6a', slow: '#ff9a8a', worn: '#ffb06a' };
 const stTime = (t) => t > 99 ? Math.ceil(t / 60) + 'm' : String(Math.ceil(t));
 // one icon: k = glyph, bad = a debuff, tip = its name (tooltip), lab = the small corner label (time left, %)
 const stIcon = (k, bad, tip, lab, col) => `<span class="st${bad ? ' bad' : ''}" data-st="${k}" title="${esc(tip)}" style="color:${col || ST_COLOR[k] || '#fff'}"><svg viewBox="0 0 24 24">${ST_GLYPH[k] || ST_GLYPH.counter}</svg>${lab ? `<i>${esc(lab)}</i>` : ''}</span>`;
@@ -313,6 +314,7 @@ export class UI {
     if (p.fortressT > 0) bf += stIcon('guard', false, '不動の構え', '');
     if (p.stats.over > 0) bf += stIcon('over', true, `重量超過（${Math.round(p.stats.over * 100)}%）：移動・回避が重く、スタミナが回復しない`, Math.round(p.stats.over * 100) + '%');
     if (p.exhausted) bf += stIcon('tired', true, 'スタミナ切れ：移動・攻撃が大幅に遅く、回避・ダッシュ・ソードスキル不可', '');
+    if (p.slowT > 0) bf += stIcon('slow', true, `足に噛みつかれた：移動が遅い（${Math.round((1 - p.slowK) * 100)}%低下）`, stTime(p.slowT));
     for (const k of SLOTS) { const it = equippedItem(s, k); if (!it || it.dur == null) continue; const r = it.dur / maxDurOf(it); if (r <= 0.25) bf += stIcon('worn', true, `${SLOT_LABEL[k]}の耐久低下（${Math.max(1, Math.round(r * 100))}%）`, Math.max(1, Math.round(r * 100)) + '%', r <= 0.1 ? '#ff6a5a' : '#ffb06a'); }
     if (bf !== this._bf) { this._bf = bf; $('#hIcons').innerHTML = bf; }
     for (const e of this.skillEls) {

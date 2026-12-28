@@ -46,5 +46,5 @@ export function royalBounties(floor, f) {
 }
 
 // royal monster records: kills of each kind are written down; milestones pay renown and crowns
-export const CODEX_KINDS = Object.keys(ENEMIES).filter((k) => !ENEMIES[k].elite);
+export const CODEX_KINDS = Object.keys(ENEMIES).filter((k) => !ENEMIES[k].elite && !ENEMIES[k].called);
 export const CODEX_STEPS = [{ n: 10, renown: 5, cr: 120 }, { n: 50, renown: 10, cr: 400 }];

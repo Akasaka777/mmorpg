@@ -1,6 +1,11 @@
 // Enemy archetypes. Stats are base values at level 1 and scale with level (see enemyStats).
 import { MAX_LEVEL, killExp, ENEMY_GROWTH } from './levels.js';
 // attacks: anim = animator action, windup/active/recover = telegraph timings, shape = hit shape.
+const PROWL = '相手を見つけると近づき、周りを回って隙をうかがう', TURN = '攻撃を外した直後に向きを直す間'; // (floor 1, v0.14)
+// the plain blows the beasts of floor 1 share: a short shove, a blow while turning about, a short hop
+const ram = (dmg, range = 2.0) => ({ label: '短い体当たり', anim: 'q_ram', range, windup: 0.5, active: 0.2, recover: 0.5, dmg, lunge: range, fit: true, shape: 'arc', arc: 76, reach: 0.75 });
+const turn = (dmg, reach = 1.35) => ({ label: '向きを変えての一撃', anim: 'q_turn', range: reach - 0.1, windup: 0.62, active: 0.24, recover: 0.55, dmg, lunge: 0.7, shape: 'arc', arc: 120, reach });
+const hop = (dmg, range = 3.5) => ({ label: '小さく跳んで襲う', anim: 'q_hop', range, minRange: 1.6, windup: 0.55, active: 0.36, recover: 0.55, dmg, lunge: range, fit: true, shape: 'arc', arc: 70, reach: 0.85 });
 export const ENEMIES = {
   slime: { name: 'グリーンジェル', cast: 'slime', hp: 42, atk: 8, def: 1, speed: 2.6, radius: 0.5, aggro: 9, poise: 1, exp: 1.0, cr: 1.0, drops: [['jelly', 0.5], ['potion_s', 0.06]],
     attacks: [{ anim: 'b_tackle', range: 2.0, windup: 0.75, active: 0.3, recover: 0.8, dmg: 1.0, lunge: 3.0, shape: 'arc', arc: 70, reach: 1.6 }] },
@@ -44,16 +49,43 @@ export const ENEMIES = {
   snow_slime: { name: '雪スライム', cast: 'snow_slime', hp: 80, atk: 13, def: 3, speed: 2.9, radius: 0.55, aggro: 9, poise: 1, exp: 1.1, cr: 1.0, drops: [['snow_jelly', 0.5], ['potion_s', 0.08]],
     attacks: [{ anim: 'b_tackle', range: 2.2, windup: 0.65, active: 0.3, recover: 0.7, dmg: 1.0, lunge: 3.4, shape: 'arc', arc: 70, reach: 1.6 }, { anim: 'b_slam', range: 2.8, windup: 1.0, active: 0.25, recover: 0.9, dmg: 1.35, shape: 'circle', reach: 2.7, cd: 4 }] },
   // floor 1 (v0.11): the plains 牙鳴りの草原. `ambush`: lies hidden in the tall grass and leaps at whoever comes near
-  grass_rabbit: { name: 'グラス・ラビット', cast: 'grass_rabbit', hp: 36, atk: 9, def: 1, speed: 4.4, radius: 0.45, aggro: 8, poise: 1, exp: 1.0, cr: 1.0, drops: [['fur', 0.4], ['potion_s', 0.06]],
-    attacks: [{ anim: 'q_bite', range: 2.4, windup: 0.55, active: 0.25, recover: 0.75, dmg: 1.0, lunge: 3.2, shape: 'arc', arc: 60, reach: 1.5 }] },
-  horn_rat: { name: 'ホーン・ラット', cast: 'horn_rat', hp: 34, atk: 9, def: 1, speed: 4.8, radius: 0.42, aggro: 9, poise: 1, exp: 1.0, cr: 1.0, drops: [['fang', 0.4], ['fur', 0.2]],
-    attacks: [{ anim: 'q_bite', range: 2.2, windup: 0.5, active: 0.2, recover: 0.7, dmg: 0.9, lunge: 1.8, shape: 'arc', arc: 65, reach: 1.5 }, { anim: 'q_charge', range: 7, minRange: 2.8, windup: 0.8, active: 0.5, recover: 0.9, dmg: 1.25, charge: 10, shape: 'line', reach: 1.0, cd: 4 }] },
-  slalim: { name: 'スラリム', cast: 'slalim', hp: 42, atk: 8, def: 1, speed: 2.6, radius: 0.5, aggro: 9, poise: 1, exp: 1.0, cr: 1.0, drops: [['jelly', 0.5], ['potion_s', 0.06]],
-    attacks: [{ anim: 'b_tackle', range: 2.0, windup: 0.75, active: 0.3, recover: 0.8, dmg: 1.0, lunge: 3.0, shape: 'arc', arc: 70, reach: 1.6 }, { anim: 'b_slam', range: 2.6, windup: 1.05, active: 0.25, recover: 0.95, dmg: 1.3, shape: 'circle', reach: 2.4, cd: 6 }] },
-  leaf_wasp: { name: 'リーフ・ワスプ', cast: 'leaf_wasp', fly: true, hp: 32, atk: 9, def: 1, speed: 5.0, radius: 0.45, aggro: 11, poise: 1, exp: 1.05, cr: 1.0, drops: [['stinger', 0.45]],
-    attacks: [{ anim: 'f_swoop', range: 3.4, windup: 0.65, active: 0.35, recover: 0.8, dmg: 1.05, lunge: 3.6, shape: 'arc', arc: 65, reach: 1.6 }, { anim: 'f_spit', range: 9.5, minRange: 4, windup: 0.8, active: 0.15, recover: 0.85, dmg: 0.6, projectile: 'leaf', count: 2, cd: 4.5 }] },
-  bite_wolf: { name: 'バイト・ウルフ', cast: 'bite_wolf', hp: 62, atk: 12, def: 2, speed: 5.4, radius: 0.6, aggro: 12, poise: 2, exp: 1.25, cr: 1.1, pack: true, ambush: 7.5, drops: [['fang', 0.4], ['fur', 0.35]],
-    attacks: [{ anim: 'q_bite', range: 2.3, windup: 0.5, active: 0.2, recover: 0.6, dmg: 1.05, lunge: 1.8, shape: 'arc', arc: 70, reach: 1.9 }, { anim: 'q_pounce', range: 7, minRange: 3.2, windup: 0.75, active: 0.45, recover: 0.8, dmg: 1.3, lunge: 5.5, shape: 'circle', reach: 1.8, cd: 5 }] },
+  // v0.14: prowl = the distance at which it goes round its prey, miss = how long it takes to turn about after a blow at nothing
+  // (the opening), `how` / `when` / fit / pass / flat / latch / call: see game/beasts.js. `info`: what the 図鑑 tells about it.
+  grass_rabbit: { name: 'グラス・ラビット', cast: 'grass_rabbit', hp: 36, atk: 9, def: 1, speed: 4.6, radius: 0.45, aggro: 8, poise: 1, exp: 1.0, cr: 1.0, prowl: 4.0, miss: 1.15, ambush: 6, ambushP: 0.6, drops: [['fur', 0.4], ['potion_s', 0.06]],
+    info: ['前歯と後ろ足', '草隠れ跳び', '草むらに身を隠し、跳び出して蹴る', PROWL, TURN],
+    attacks: [ram(1.0), turn(1.05), { name: '草隠れ跳び', how: 'grass', out: true, anim: 'q_kick', range: 5.4, windup: 0.62, active: 0.45, recover: 0.7, dmg: 1.35, lunge: 5.4, fit: true, shape: 'line', cd: 8 }] },
+  horn_rat: { name: 'ホーン・ラット', cast: 'horn_rat', hp: 34, atk: 9, def: 1, speed: 4.8, radius: 0.42, aggro: 9, poise: 1, exp: 1.0, cr: 1.0, prowl: 4.2, miss: 1.15, drops: [['fang', 0.4], ['fur', 0.2]],
+    info: ['額の小さな角', '角突き走り', '短い距離をまっすぐ突く', PROWL, TURN],
+    attacks: [turn(1.0), hop(1.1), { name: '角突き走り', anim: 'q_rush', range: 4.2, minRange: 1.8, windup: 0.72, active: 0.46, recover: 0.7, dmg: 1.3, charge: 10.5, shape: 'line', cd: 6 }] },
+  slalim: { name: 'スラリム', cast: 'slalim', hp: 42, atk: 8, def: 1, speed: 2.4, radius: 0.5, aggro: 9, poise: 1, exp: 1.0, cr: 1.0, hop: 1.25, drops: [['jelly', 0.5], ['potion_s', 0.06]],
+    info: ['粘る体', 'ぷるぷる弾み', '高く跳ねてのしかかる', 'ゆっくり跳ねて、集まりながら近づく', '着地して体がつぶれた時'],
+    attacks: [{ label: '体当たり', anim: 'b_tackle', range: 1.9, windup: 0.75, active: 0.3, recover: 0.8, dmg: 1.0, lunge: 2.6, shape: 'arc', arc: 70, reach: 1.3 }, { label: '体を伸ばす打撃', anim: 'b_stretch', range: 2.2, windup: 0.7, active: 0.24, recover: 0.7, dmg: 1.05, shape: 'arc', arc: 42, reach: 2.4 },
+      { name: 'ぷるぷる弾み', anim: 'b_bounce', special: 'leap', range: 6.5, windup: 1.0, active: 0.72, recover: 1.5, dmg: 1.45, reach: 1.5, lift: 3.2, far: 7, flat: 1.5, cd: 8 }] },
+  leaf_wasp: { name: 'リーフ・ワスプ', cast: 'leaf_wasp', fly: true, hp: 32, atk: 9, def: 1, speed: 5.0, radius: 0.45, aggro: 11, poise: 1, exp: 1.05, cr: 1.0, soar: { h: 2.6, r: 4.2, every: 3.4 }, miss: 1.5, disguise: 0.4, drops: [['stinger', 0.45]],
+    info: ['葉の形の羽と針', '葉隠れ針', '葉に化けて止まり、近づくと刺す', '頭上を飛び回り、一定の間隔で降りてくる', '降りてきた直後'],
+    attacks: [{ label: '急降下の一撃', anim: 'f_dive', special: 'leap', dive: true, range: 9, windup: 0.7, active: 0.36, recover: 0.25, dmg: 1.1, reach: 0.9, far: 8 }, { label: 'すれ違いざまの体当たり', anim: 'f_ram', range: 9, windup: 0.7, active: 0.5, recover: 0.2, dmg: 1.0, lunge: 8.5, fit: true, pass: 2.4, shape: 'line' },
+      { name: '葉隠れ針', how: 'leaf', anim: 'f_sting', range: 9, windup: 0.32, active: 0.22, recover: 0.4, dmg: 1.4, lunge: 1.7, shape: 'arc', arc: 70, reach: 1.1, cd: 22 }] },
+  bite_wolf: { name: 'バイト・ウルフ', cast: 'bite_wolf', hp: 62, atk: 12, def: 2, speed: 5.4, radius: 0.6, aggro: 12, poise: 2, exp: 1.25, cr: 1.1, pack: true, prowl: 4.6, miss: 1.2, ambush: 7.5, drops: [['fang', 0.4], ['fur', 0.35]],
+    info: ['牙', '食らいつき', '足に噛みついて動きを遅くする', PROWL, TURN],
+    attacks: [{ ...hop(1.2, 4.2), out: true }, ram(1.0, 2.3), { name: '食らいつき', anim: 'q_snatch', range: 2.5, windup: 0.6, active: 0.22, recover: 0.6, dmg: 0.75, lunge: 2.1, fit: true, shape: 'arc', arc: 64, reach: 0.8, slow: [0.5, 2.0], latch: 1.4, cd: 8 }] },
+  // the labyrinth of floor 1 (v0.14)
+  dart_mole: { name: 'ダート・モール', cast: 'dart_mole', hp: 60, atk: 11, def: 3, speed: 3.6, radius: 0.55, aggro: 9, poise: 2, exp: 1.2, cr: 1.1, prowl: 3.6, miss: 1.3, drops: [['fur', 0.4], ['fang', 0.15], ['potion_s', 0.08]],
+    info: ['泥の付いた爪', '天井掘り', '天井から土を落とす', PROWL, TURN],
+    attacks: [ram(1.05), turn(1.1), { name: '天井掘り', how: 'earth', when: 'roof', range: 14, clods: 3, dmg: 0.95, cd: 12 }] },
+  ritter_pup: { name: 'リッター・パップ', cast: 'ritter_pup', hp: 27, atk: 8.5, def: 1, speed: 5.0, radius: 0.36, aggro: 10, poise: 1, exp: 0.6, cr: 0.6, pack: true, brood: 3, prowl: 3.8, miss: 1.0, drops: [['fang', 0.2], ['fur', 0.2]],
+    info: ['小さな牙', '兄弟噛み', '3匹で同時に足へ噛みつく', PROWL, TURN],
+    attacks: [turn(1.0), hop(1.05), { name: '兄弟噛み', how: 'brothers', when: 'brothers', anim: 'q_snatch', range: 12, windup: 0.55, active: 0.24, recover: 0.6, dmg: 0.6, lunge: 2.6, fit: true, shape: 'arc', arc: 64, reach: 0.8, slow: [0.55, 1.6], latch: 1.0, cd: 10 }] },
+  den_wolf: { name: 'デン・ウルフ', cast: 'den_wolf', hp: 68, atk: 12.5, def: 2.5, speed: 5.3, radius: 0.6, aggro: 10, poise: 2, exp: 1.3, cr: 1.15, prowl: 4.2, miss: 1.2, den: { r: 8, quick: 0.62, name: '寝床守り' }, drops: [['fang', 0.4], ['fur', 0.4]],
+    info: ['泥まみれの牙', '寝床守り', '巣の近くでは攻撃が速くなる', PROWL, TURN],
+    attacks: [hop(1.2, 4.2), ram(1.0, 2.3)] },
+  barrow_rat: { name: 'バロウ・ラット', cast: 'barrow_rat', hp: 42, atk: 10.5, def: 1.5, speed: 5.2, radius: 0.42, aggro: 10, poise: 1, exp: 1.05, cr: 1.0, prowl: 4.0, miss: 1.15, burrow: true, drops: [['fur', 0.35], ['fang', 0.3]],
+    info: ['前歯', '横穴抜け', '壁の穴から穴へ移って噛む', PROWL, TURN],
+    attacks: [ram(1.0), turn(1.05), { name: '横穴抜け', how: 'hole', when: 'hole', anim: 'q_snatch', range: 14, windup: 0.45, active: 0.26, recover: 0.65, dmg: 1.25, lunge: 6, fit: true, shape: 'line', cd: 9 }] },
+  fang_guard: { name: 'ファング・ガード', cast: 'fang_guard', hp: 200, atk: 15, def: 4, speed: 5.5, radius: 0.8, aggro: 12, poise: 5, exp: 3.4, cr: 3.2, prowl: 5.0, miss: 1.3, guard: true, drops: [['fang', 1], ['fur', 0.8], ['potion_s', 0.5]],
+    info: ['二本の長い牙', '王の露払い', '吠えて狼を2体呼び、先頭で飛びかかる', 'ボス部屋の手前を守る。' + PROWL, TURN],
+    attacks: [turn(1.1, 2.0), hop(1.25, 4.6), ram(1.05, 2.6), { name: '王の露払い', when: 'wolves', anim: 'q_howl', range: 30, windup: 0.45, active: 0.9, recover: 0.25, mute: true, call: ['bite_wolf', 2], cd: 14, lead: { label: '先頭の跳びかかり', anim: 'q_hop', range: 9, windup: 0.75, active: 0.45, recover: 0.7, dmg: 1.5, lunge: 8, fit: true, shape: 'line' } }] },
+  // called by ウルフ・オブ・メドウ (not a kind of its own: no entry in the 図鑑)
+  meadow_cub: { name: '子狼', cast: 'meadow_cub', hp: 26, atk: 8, def: 1, speed: 6.0, radius: 0.36, aggro: 30, poise: 1, exp: 0.3, cr: 0.3, prowl: 3.6, miss: 1.0, called: true, drops: [], attacks: [hop(1.0), ram(0.9)] },
   // elites
   bandit_boss: { name: '黒鴉団首領', cast: 'bandit_boss', hp: 140, atk: 16, def: 7, speed: 4.4, radius: 0.7, aggro: 14, poise: 6, exp: 5, cr: 6, elite: true, drops: [['gem', 0.6], ['iron', 1], ['potion_m', 0.6]],
     attacks: [{ anim: 'e_slash', range: 2.9, windup: 0.8, active: 0.15, recover: 0.7, dmg: 1.3, lunge: 1.4, shape: 'arc', arc: 90, reach: 2.8 }, { anim: 'e_sweep', range: 3.2, windup: 0.95, active: 0.2, recover: 0.9, dmg: 1.4, shape: 'circle', reach: 3.2, cd: 4 }, { anim: 'e_throw', range: 12, minRange: 5, windup: 0.7, active: 0.15, recover: 0.6, dmg: 0.8, projectile: 'knife', count: 3, cd: 4 }] },

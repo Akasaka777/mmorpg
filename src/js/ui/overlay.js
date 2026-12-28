@@ -6,11 +6,12 @@ const POP_STYLE = {
   dmg: { col: '#ffffff', size: 22, stroke: '#2b1d29' }, crit: { col: '#ffd84a', size: 32, stroke: '#5a1a10' }, hurt: { col: '#ff6a5a', size: 24, stroke: '#2b0a10' },
   heal: { col: '#7fff9a', size: 24, stroke: '#0a2b14' }, guard: { col: '#9fd8ff', size: 20, stroke: '#0a1a2b' }, parry: { col: '#ffe9a0', size: 34, stroke: '#4a2a00' },
   dodge: { col: '#bfe8ff', size: 22, stroke: '#0a1a2b' }, break: { col: '#ffb347', size: 30, stroke: '#4a1a00' }, ally: { col: '#ffc0b0', size: 18, stroke: '#2b1d29' },
+  art: { col: '#ffe2a8', size: 19, stroke: '#5a2410' }, bigart: { col: '#ffb27a', size: 34, stroke: '#4a0f10' }, // (v0.14: the name of what a beast is about to do)
 };
 export class Overlay {
   constructor(canvas) { this.c = canvas; this.g = canvas.getContext('2d'); this.pops = []; this.dpr = 1; this.resize(); window.addEventListener('resize', () => this.resize()); }
   resize() { this.dpr = Math.min(2, window.devicePixelRatio || 1); this.c.width = Math.round(innerWidth * this.dpr); this.c.height = Math.round(innerHeight * this.dpr); this.w = innerWidth; this.h = innerHeight; this.k = Math.min(this.w / 1280, this.h / 720); }
-  pop(x, y, z, text, kind = 'dmg') { this.pops.push({ x: x + (Math.random() - 0.5) * 0.5, y, z: z + (Math.random() - 0.5) * 0.5, text, kind, t: 0, life: kind === 'parry' || kind === 'break' ? 1.1 : 0.85 }); if (this.pops.length > 60) this.pops.shift(); }
+  pop(x, y, z, text, kind = 'dmg') { this.pops.push({ x: x + (Math.random() - 0.5) * 0.5, y, z: z + (Math.random() - 0.5) * 0.5, text, kind, t: 0, life: kind === 'bigart' ? 1.9 : kind === 'art' ? 1.35 : kind === 'parry' || kind === 'break' ? 1.1 : 0.85 }); if (this.pops.length > 60) this.pops.shift(); }
   project(cam, x, y, z) { v.set(x, y, z).project(cam); if (v.z > 1) return null; return [(v.x * 0.5 + 0.5) * this.w, (-v.y * 0.5 + 0.5) * this.h, v.z]; }
   clear() { this.g.setTransform(1, 0, 0, 1, 0, 0); this.g.clearRect(0, 0, this.c.width, this.c.height); }
   draw(game, dt) {
@@ -21,12 +22,12 @@ export class Overlay {
     const p = game.player;
     // enemy bars
     if (!game.cutscene) for (const e of game.enemies) {
-      if (e.dead || e.isBoss || e.state === 'dormant' || e.state === 'lurk') continue;
+      if (e.dead || e.isBoss || e.state === 'dormant' || e.state === 'lurk' || e.gone) continue;
       const d = p ? Math.hypot(e.x - p.x, e.z - p.z) : 99; if (d > 32) continue;
       if (game.inTower && p && Math.abs(e.y - p.y) > 4) continue; // v3.0: not through the floors of the tower
-      const show = e.hp < e.maxHp || e.state === 'chase' || e.state === 'windup' || e.elite;
+      const show = e.hp < e.maxHp || !['idle', 'return'].includes(e.state) || e.elite;
       if (!show || game.hiddenFromCam(e)) continue; // v0.12: not through a wall
-      const s = this.project(cam, e.x, e.y + e.height + 0.35, e.z); if (!s) continue;
+      const s = this.project(cam, e.x, e.y + e.height + 0.35 + Math.max(0, e.lift || 0), e.z); if (!s) continue;
       const w = (e.elite ? 86 : 54) * k, h = (e.elite ? 8 : 6) * k;
       const x = s[0] - w / 2, y = s[1];
       g.fillStyle = 'rgba(20,14,26,0.8)'; g.beginPath(); g.roundRect(x - 2 * k, y - 2 * k, w + 4 * k, h + 4 * k, 4 * k); g.fill();

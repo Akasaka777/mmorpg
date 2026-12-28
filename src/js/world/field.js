@@ -339,7 +339,7 @@ export function buildField(floor, quality = 'high') {
   const ceilY = floor.id < MAX_FLOOR ? CEIL_H : null;
   const eAng = Math.atan2(GATE[1] - tower[1], GATE[0] - tower[0]);
   const towerY = H(tower[0], tower[1]);
-  const lab = buildLabyrinth({ floor, theme, col, x: tower[0], z: tower[1], y0: towerY, gateAng: eAng, ceilY });
+  const lab = buildLabyrinth({ floor, theme, col, x: tower[0], z: tower[1], y0: towerY, gateAng: eAng, ceilY, quality });
   const entrance = lab.gatePos;
   const exit = exitAt ? buildExit({ theme, col, x: exitAt[0], z: exitAt[1], y: H(exitAt[0], exitAt[1]), ang: Math.atan2(GATE[0] - exitAt[0], GATE[1] - exitAt[1]), seed: floor.seed + 31 }) : null;
   if (exit) group.add(exit.group);

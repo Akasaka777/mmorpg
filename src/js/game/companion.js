@@ -18,11 +18,17 @@ export class Companion extends Actor {
     this.atkT = rand(0.5, 1.2); this.combo = 0; this.target = null; this.barkT = rand(12, 25);
     this.bubble = null; this.bubbleT = 0;
   }
+  // v0.14: a pack may be set on a companion: it flinches (and says so), but nobody of the party can fall
+  takeHit(info) {
+    const g = this.game; if (Math.random() < 0.3) { g.popText(this, '回避', 'dodge'); return 'dodged'; }
+    this.anim.hurt(1); this.flash(0.14, '#ff5a5a'); g.popText(this, String(Math.max(1, Math.round(info.dmg * 0.6))), 'ally'); g.audio.play('hurt', { vol: 0.35, rate: 1.15 }); this.atkT = Math.max(this.atkT, 0.4);
+    if (info.src) { const a = Math.atan2(this.x - info.src.x, this.z - info.src.z), k = (info.knock || 0.6) * 0.5; this.moveBy(Math.sin(a) * k, Math.cos(a) * k); } if (this.bubbleT <= 0 && Math.random() < 0.35) this.say(pick(['くっ…！', 'こっちに来た！', 'まだ平気！']), 1.6); return 'hit';
+  }
   say(text, t = 3) { this.bubble = text; this.bubbleT = t; }
   pickTarget() {
     const g = this.game, p = g.player; let best = null, bd = 1e9;
     for (const e of g.enemies) {
-      if (e.dead || e.state === 'dormant' || e.state === 'lurk' || e.duelist || e.friendly || Math.abs(e.y - p.y) > 3 || Math.abs(e.y - this.y) > 3) continue;
+      if (e.dead || e.gone || e.lift > 1.5 && !e.isBoss || e.state === 'dormant' || e.state === 'lurk' || e.duelist || e.friendly || Math.abs(e.y - p.y) > 3 || Math.abs(e.y - this.y) > 3) continue;
       const dp = Math.hypot(e.x - p.x, e.z - p.z); if (dp > 16) continue;
       const d = this.distTo(e); if (d < bd && (g.clearLine(this, e) || g.clearLine(p, e))) { bd = d; best = e; }
     }
@@ -86,7 +92,7 @@ export class Companion extends Actor {
     this.speed = speed; this.syncPuppet(dt, { speed });
   }
   strike(t) {
-    const g = this.game; if (!t || t.dead || t.state === 'dormant' || this.distTo(t) > t.radius + 3 || !g.clearLine(this, t)) return;
+    const g = this.game; if (!t || t.dead || t.gone || (t.lift > 1.5 && !t.isBoss) || t.state === 'dormant' || this.distTo(t) > t.radius + 3 || !g.clearLine(this, t)) return;
     const S = g.player.stats; const dmg = Math.max(1, Math.round(mitigate(S.atk * this.def.mul * rand(0.9, 1.1), t.def, S.level)));
     if (t.isBoss) allyBlow(t, dmg); // 慣れ (v0.12): the boss has to watch the companions too
     t.takeDamage(dmg, { dir: [Math.sin(this.face), Math.cos(this.face)], knock: 0.35, poise: this.def.slow ? 2 : 1, ally: true });

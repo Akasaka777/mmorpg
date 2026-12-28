@@ -5,6 +5,7 @@ import { FX } from '../render/fx.js';
 import { Player } from './player.js';
 import { Enemy } from './enemy.js';
 import { Boss } from './boss.js';
+import { layLow, denAt, holesAt } from './beasts.js';
 import { NPC } from './npc.js';
 import { Actor } from './actor.js';
 import { buildField } from '../world/field.js';
@@ -67,6 +68,8 @@ export function importSaveText(text) {
   const m = migrateSave(s); localStorage.setItem(SAVE_KEY, JSON.stringify(m)); return m;
 }
 
+// states of a beast in the middle of a fight: it is not taken off the field then (v0.14)
+const AT_IT = new Set(['chase', 'windup', 'active', 'recover', 'reface', 'slip', 'gather', 'latch', 'dig', 'drop', 'heel', 'stagger']);
 export class Game {
   constructor(R, input, ui, audio, settings) {
     this.R = R; this.input = input; this.ui = ui; this.audio = audio; this.settings = settings;
@@ -267,8 +270,13 @@ export class Game {
     this.audio.play('slam', { vol: 0.55, rate: 0.45 }); setTimeout(() => this.audio.play('step', { vol: 0.5, rate: 0.5 }), 500); this.shake(0.12);
     this.ui.toast('迷宮楼の大扉が開いた');
   }
+  // the beast that keeps the way to the guardian (v0.14, floor 1): while it stands before the doors they stay shut
+  doorGuard() { const lab = this.area.lab, b = lab && lab.bdPos; return b ? this.enemies.find((e) => !e.dead && e.kind.guard && Math.hypot(e.x - b[0], e.z - b[1]) < 18 && Math.abs(e.y - lab.arena.y) < 4) || null : null; }
+  // is there still one to beat before the doors (it may not have come out yet)?
+  guardStands() { const id = this.floorDef.dungeon.guard, s = id && (this.towerMobs || []).find((q) => q.id === id); return !!id && (!s || (s.e ? !s.e.dead : this.time - s.deadAt > s.wait)); }
   openBossDoor() {
     const lab = this.area.lab; if (!lab || lab.bossDoor.want || this.bossFight) return;
+    const G = this.doorGuard(); if (G) { this.ui.toast(`《${G.name}》が扉を守っている。倒さなければ通れない`, 'warn'); this.audio.play('deny', { vol: 0.5 }); return; }
     lab.setDoor(lab.bossDoor, true); this.audio.play('slam', { vol: 0.5, rate: 0.5 }); this.shake(0.1);
   }
   // transfer crystals: jump between the levels already reached, or out to the gate
@@ -316,16 +324,26 @@ export class Game {
     const lab = this.area.lab; if (!lab) return;
     this.towerMobT = (this.towerMobT || 0) - dt; if (this.towerMobT > 0) return; this.towerMobT = 0.5;
     const f = this.floorDef, dl = f.dungeon.lv, k = this.inTower ? this.towerK : -9;
-    const T = this.towerMobs || (this.towerMobs = lab.spawns.map((sp) => ({ sp, e: null, deadAt: -1e9 })));
+    const T = this.towerMobs || (this.towerMobs = this.towerPosts(lab, f));
     for (const s of T) {
-      if (s.e && s.e.dead) { s.e = null; s.deadAt = this.time; }
+      if (s.e && s.e.dead) s.e = (s.kin || []).find((o) => !o.dead) || null; if (s.up && !s.e) { s.up = false; s.deadAt = this.time; }
       const near = this.inTower && Math.abs(s.sp.k - k) <= 1;
-      if (near && !s.e && this.time - s.deadAt > 150) {
-        const lo = Math.min(dl[1], dl[0] - 1 + s.sp.k), hi = Math.min(dl[1] + 1, lo + 1), id = pick(f.dungeon.enemies);
-        s.e = this.spawnEnemy(ENEMIES[id], rand(lo, hi + 0.99) | 0, s.sp.x, s.sp.z, { id, y: s.sp.y });
-      } else if (!near && s.e && s.e.state !== 'chase' && s.e.state !== 'windup' && s.e.state !== 'active' && s.e.state !== 'recover') { s.e.dead = true; s.e.remove = true; s.e = null; }
+      if (near && !s.e && this.time - s.deadAt > (s.wait || 150)) {
+        const lo = Math.min(dl[1], dl[0] - 1 + s.sp.k), hi = Math.min(dl[1] + 1, lo + 1), id = s.id || pick(f.dungeon.enemies), K = ENEMIES[id], n = K.brood || 1; s.kin = []; s.up = true;
+        for (let i = 0; i < n; i++) { // (a litter keeps together)
+          const a = i / n * Math.PI * 2 + s.sp.x, [x, z] = n > 1 ? this.area.col.resolve(s.sp.x + Math.sin(a) * 1.1, s.sp.z + Math.cos(a) * 1.1, K.radius, s.sp.y) : [s.sp.x, s.sp.z];
+          const e = this.spawnEnemy(K, K.guard ? hi : rand(lo, hi + 0.99) | 0, x, z, { id, y: s.sp.y }); s.kin.push(e); e.brood = s.kin; if (s.face !== undefined) e.face = e.post = s.face;
+        }
+        s.e = s.kin[0]; if (K.den) denAt(this, s.sp.x, s.sp.z, s.sp.y); if (K.burrow) holesAt(this, s.sp.x, s.sp.z, s.sp.y);
+      } else if (!near && s.e && !s.kin.some((e) => !e.dead && AT_IT.has(e.state))) { for (const e of s.kin) if (!e.dead) { e.dead = true; e.remove = true; } s.e = null; s.up = false; }
     }
     if (this.inTower && k >= lab.top - 1 && !this.bossSkip && !this.boss) this.spawnBoss();
+  }
+  // where the monsters of the labyrinth live. Floor 1 (v0.14): each place has its own kind, and one beast stands before the guardian's doors
+  towerPosts(lab, f) {
+    const D = f.dungeon, T = lab.spawns.map((sp, i) => ({ sp, e: null, deadAt: -1e9, id: D.guard ? D.enemies[i % D.enemies.length] : null }));
+    if (D.guard) { const a = lab.arena, b = lab.bdPos, d = Math.hypot(b[0] - a.x, b[1] - a.z), k = (d + 1.0) / d; T.push({ sp: { x: a.x + (b[0] - a.x) * k, z: a.z + (b[1] - a.z) * k, y: a.y, k: lab.top }, e: null, deadAt: -1e9, id: D.guard, wait: 900, face: Math.atan2(b[0] - a.x, b[1] - a.z) }); }
+    return T;
   }
   spawnBoss() {
     const lab = this.area.lab, f = this.floorDef, cleared = this.save.cleared.includes(this.floorN);
@@ -384,11 +402,11 @@ export class Game {
   activateZone(z, on) {
     if (on === z.active) return; z.active = on;
     if (on) { for (let k = z.alive.length; k < z.target; k++) this.spawnInZone(z); if (z.elite && (!z.eliteAlive || z.eliteAlive.dead)) this.spawnElite(z); if (z.areaBoss) this.maybeSpawnAreaBoss(z, true); }
-    else { for (const e of [...z.alive, z.eliteAlive]) if (e && !e.dead && e.state !== 'chase' && e.state !== 'windup' && e.state !== 'active') { e.dead = true; e.remove = true; } z.alive = z.alive.filter((e) => !e.dead); if (z.eliteAlive && z.eliteAlive.dead) z.eliteAlive = null; const AB = this.areaBossOf(z); if (AB && !AB.fight && AB.boss && !AB.boss.dead) { AB.boss.dead = true; AB.boss.remove = true; this.dropAreaBoss(AB); } }
+    else { for (const e of [...z.alive, z.eliteAlive]) if (e && !e.dead && !AT_IT.has(e.state)) { e.dead = true; e.remove = true; } z.alive = z.alive.filter((e) => !e.dead); if (z.eliteAlive && z.eliteAlive.dead) z.eliteAlive = null; const AB = this.areaBossOf(z); if (AB && !AB.fight && AB.boss && !AB.boss.dead) { AB.boss.dead = true; AB.boss.remove = true; this.dropAreaBoss(AB); } }
   }
   spawnInZone(zone) {
     const id = pick(zone.def.enemies); const kind = ENEMIES[id]; if (!kind) return;
-    if (kind.ambush && this.area.tall) { // v0.11: it lies hidden in the zone's tall grass (never right beside the player)
+    if (kind.ambush && this.area.tall && Math.random() < (kind.ambushP || 1)) { // v0.11: it lies hidden in the zone's tall grass (never right beside the player)
       const p = this.player, s = this.area.tall.spot(zone.c, zone.r + 6);
       if (s && !(p && Math.hypot(s[0] - p.x, s[1] - p.z) < 16)) { const e = this.spawnEnemy(kind, rand(zone.lv[0], zone.lv[1] + 0.99) | 0, s[0], s[1], { id, zone, lurk: true }); zone.alive.push(e); return e; }
     }
@@ -397,7 +415,7 @@ export class Game {
       const x = zone.c[0] + Math.cos(a) * r, z = zone.c[1] + Math.sin(a) * r;
       if (this.player && Math.hypot(x - this.player.x, z - this.player.z) < 16 && this.zones.length && zone.alive.length) continue;
       const [rx, rz] = this.area.col.resolve(x, z, 0.8);
-      const e = this.spawnEnemy(kind, rand(zone.lv[0], zone.lv[1] + 0.99) | 0, rx, rz, { id, zone });
+      const e = this.spawnEnemy(kind, rand(zone.lv[0], zone.lv[1] + 0.99) | 0, rx, rz, { id, zone, leaf: Math.random() < (kind.disguise || 0) });
       zone.alive.push(e); return e;
     }
   }
@@ -414,7 +432,7 @@ export class Game {
     const hue = this.floorDef && this.floorDef.generated ? this.floorDef.variantHue : 0;
     const e = new Enemy(this, kind, Math.max(1, Math.min(MAX_LEVEL, lv)), { x, z, zone: o.zone, elite: o.elite, name: o.name, hue: hue && !o.elite ? hue : 0, hueKey: 'f' + this.floorN, lurk: o.lurk }); e.lair = !!o.lurk;
     e.kindId = o.id || kind.cast; e.minion = !!o.minion; if (o.y !== undefined) e.y = o.y; // inside the tower: on its own level
-    this.enemies.push(e); return e;
+    this.enemies.push(e); if (o.leaf) { e.lair = true; layLow(e); } return e; // (a wasp may wait as a leaf)
   }
   updateSpawner(dt) {
     if (!this.zones || this.area.kind !== 'field') return;
@@ -462,7 +480,7 @@ export class Game {
   }
   spawnAreaBoss(z) {
     const fb = { ...z.areaBoss }; const [rx, rz] = this.lairSpot(z);
-    const b = new Boss(this, fb, { x: rx, z: rz });
+    const b = new Boss(this, fb, { x: rx, z: rz }); if (z.ground) b.bounds = { x: z.ground.c[0], z: z.ground.c[1], r: z.ground.r }; // (it pulls up at the gate of its ground)
     b.isAreaBoss = true; b.face = rand(0, Math.PI * 2); b.home = [rx, rz];
     this.enemies.push(b); this.areaBosses = [...this.areaBosses.filter((q) => q.zone !== z), { boss: b, zone: z, home: [rx, rz], fight: false, wakeT: 0 }];
     return b;
@@ -555,13 +573,14 @@ export class Game {
   attackBusy(e) { if (e.isBoss) return false; let n = 0; for (const o of this.enemies) if (o !== e && !o.dead && (o.state === 'windup' || o.state === 'active')) n++; return n >= (this.floorN >= 3 ? 3 : 2); }
   // v0.11: the tall grass: which patches are drawn, who parts it, and its rustle around the player
   updateTall(dt) {
-    const T = this.area.tall, p = this.player; T.group.visible = !this.inTower; if (this.inTower) return;
-    const near = []; for (const e of this.enemies) if (!e.dead && Math.hypot(e.x - p.x, e.z - p.z) < 26 && T.at(e.x, e.z) > 0) near.push(e); near.sort((a, b) => a.distTo(p) - b.distTo(p));
+    const p = this.player, hall = this.inTower && this.area.lab && this.area.lab.tall; if (this.area.tall) this.area.tall.group.visible = !this.inTower; // (v0.14: some grows in the guardian's hall as well)
+    const T = this.inTower ? hall : this.area.tall; if (!T || (hall && Math.abs(p.y - this.area.lab.arena.y) > 6)) return;
+    const near = []; for (const e of this.enemies) if (!e.dead && !e.gone && Math.hypot(e.x - p.x, e.z - p.z) < 26 && T.at(e.x, e.z) > 0) near.push(e); near.sort((a, b) => a.distTo(p) - b.distTo(p));
     T.update(p.x, p.z, [p, ...near]);
     if (p.speed > 1 && T.at(p.x, p.z) > 0.3) { this.grassT = (this.grassT || 0) - dt * Math.min(1.6, p.speed / 4); if (this.grassT <= 0) { this.grassT = 0.42; this.audio.play('rustle', { vol: 0.22, rate: rand(0.95, 1.25) }); if (Math.random() < 0.5) this.fx.leaves(new THREE.Vector3(p.x, p.y + 0.9, p.z), 2, 0.4); } }
   }
   // a wolf leaps out of it
-  onAmbush() { this.ui.toast('草むらから狼が飛びかかってきた！', 'warn'); if (!this.save.flags.ambushed) { this.save.flags.ambushed = true; this.msg('system', '背の高い草むらには狼が潜んでいる。草が不自然に揺れたら、身構えよう。'); } }
+  onAmbush(e) { const hop = e && e.kindId === 'grass_rabbit'; this.ui.toast(hop ? '草むらからグラス・ラビットが跳び出してきた！' : '草むらから狼が飛びかかってきた！', 'warn'); if (hop) return; if (!this.save.flags.ambushed) { this.save.flags.ambushed = true; this.msg('system', '背の高い草むらには狼が潜んでいる。草が不自然に揺れたら、身構えよう。'); } }
   onAggro(e) { if (e.elite || e.isElite) this.ui.toast(`強敵《${e.name}》が現れた！`, 'warn'); }
   onPlayerHit(e) { this.lastPlayerHit = this.time; }
   onEnemyKilled(e) {
@@ -700,7 +719,7 @@ export class Game {
       for (const a of d.game.allies) a.fighting = true;
     });
   }
-  onBossPhase(b) { this.ui.toast(`${b.name}が怒り狂っている！`, 'warn'); this.audio.music('boss2'); }
+  onBossPhase(b, text) { this.ui.toast(text || `${b.name}が怒り狂っている！`, 'warn'); this.audio.music('boss2'); }
   bossGear(first, set, rng, luck = 0) {
     const L = this.player.stats.drop || 0; if (!first && Math.random() >= DROP_RATE.again * (1 + L)) return [];
     let iv = rollIV(rng, L + luck); if (first) iv = Math.max(iv, rollIV(rng, 0, 50)); // v5: hidden individual value (LUK helps); the first one is never a poor one
@@ -1082,7 +1101,7 @@ export class Game {
     this.fx.update(dt); this.fx.ambientTick(dt, p.pos);
     this.fx.beginShadows();
     this.fx.shadow(p.x, p.y + p.pave, p.z, 0.55);
-    for (const e of this.enemies) if (!e.dead || e.deathT < 0.8) this.fx.shadow(e.x, e.y + e.pave, e.z, e.shadowR() * (e.kind.fly ? 0.7 : 1));
+    for (const e of this.enemies) if ((!e.dead || e.deathT < 0.8) && !e.hidden) this.fx.shadow(e.x, e.y + e.pave, e.z, e.shadowR() * (e.kind.fly ? 0.7 : 1));
     for (const n of this.npcs) this.fx.shadow(n.x, n.y + n.pave, n.z, 0.5);
     for (const a of this.allies) this.fx.shadow(a.x, a.y + a.pave, a.z, 0.5);
     for (const c of this.party) this.fx.shadow(c.x, c.y + c.pave, c.z, 0.5);
@@ -1175,7 +1194,7 @@ export class Game {
       if (!A.rooms) { this.cam.maxD = damp(this.cam.maxD, this.inArena ? 12 : 6.5, 3, dt); this.cam.minD = 1.2; }
       // pre-boss story at the sanctuary
       const sceneName = { 1: 'bossDoor1', 2: 'bossDoor2', 3: 'bossDoor3' }[this.floorN], key = 'door' + this.floorN;
-      if (sceneName && !this.allyReady && !this.save.cleared.includes(this.floorN) && lab.sanctAt(p.x, p.z, p.y)) {
+      if (sceneName && !this.allyReady && !this.save.cleared.includes(this.floorN) && lab.sanctAt(p.x, p.z, p.y) && !this.guardStands()) { // (v0.14: once the beast before the doors is beaten)
         this.allyReady = true;
         if (!this.save.flags[key]) { this.save.flags[key] = true; this.runScene(sceneName); }
         else { const d = new Director(this); d.spawnActor('rio', 'rio', d.playerFront(3, -2)); d.ally('rio'); this.allies[this.allies.length - 1].say('今度こそ勝つぞ！', 3); }
@@ -1208,11 +1227,15 @@ export class Game {
         if (Math.random() < 0.6) this.fx.dust(new THREE.Vector3(h.x + Math.cos(h.t * 40) * r, 0, h.z + Math.sin(h.t * 40) * r), 2);
         if (u >= 1) { this.scene.remove(h.mesh); h.mesh.geometry.dispose(); this.hazards.splice(i, 1); }
       } else if (h.type === 'burst') {
-        if (h.state === 'wait') { if (h.t >= h.delay) { h.state = 'tele'; h.t = 0; h.x = p.x + p.vx * 0.3; h.z = p.z + p.vz * 0.3; h.y = this.area.heightAt(h.x, h.z, p.y); h.tele = this.fx.telegraph({ kind: 'circle', r: h.r, x: h.x, y: h.y, z: h.z, dur: h.windup, color: 0xff2a6a }); } }
-        else if (h.state === 'tele' && h.t >= h.windup) {
+        if (h.state === 'wait') { if (h.t >= h.delay) { h.state = 'tele'; h.t = 0; h.x = p.x + p.vx * 0.3; h.z = p.z + p.vz * 0.3; h.y = this.area.heightAt(h.x, h.z, p.y); h.tele = this.fx.telegraph({ kind: 'circle', r: h.r, x: h.x, y: h.y, z: h.z, dur: h.windup, color: h.soft ? 0xff3b3b : 0xff2a6a }); } }
+        else if (h.state === 'tele' && h.t < h.windup) { // v0.14: a clod of earth comes down on the mark
+          if (h.fall && !h.mesh) { h.mesh = new THREE.Group(); const m = new THREE.MeshToonMaterial({ color: h.color }); for (let q = 0; q < 6; q++) { const c = new THREE.Mesh(new THREE.DodecahedronGeometry(q ? 0.22 + 0.06 * (q % 3) : 0.52, 0), m); if (q) c.position.set(Math.sin(q * 1.3) * 0.5, Math.cos(q * 2.1) * 0.35, Math.cos(q * 1.3) * 0.5); c.castShadow = true; h.mesh.add(c); } this.world.add(h.mesh); }
+          if (h.mesh) { const u = clamp((h.t / h.windup - 0.45) / 0.55, 0, 1); h.mesh.position.set(h.x, h.y + h.fall * (1 - u * u) + 0.3, h.z); h.mesh.rotation.set(h.t * 4, h.t * 3, 0); if (Math.random() < dt * 30) this.fx.alpha.spawn({ x: h.x + rand(-0.8, 0.8), y: h.y + h.fall - 0.4, z: h.z + rand(-0.8, 0.8), vy: -2, life: 0.9, size: 0.14, size1: 0.1, color: [0.54, 0.42, 0.28], frame: 6, gravity: 12, drag: 0 }); }
+        } else if (h.state === 'tele') {
+          if (h.mesh) this.world.remove(h.mesh);
           this.fx.removeTelegraph(h.tele); const c = new THREE.Vector3(h.x, h.y, h.z);
           this.fx.burst(c, { n: 16, color: h.color, speed: 7, size: 0.35, frame: 7, gravity: 12, vy: 6, life: 0.8 }); this.fx.ring(c, { color: h.color, r0: 0.3, r1: h.r, life: 0.3 }); this.fx.dust(c, 8); this.audio.play('slam', { vol: 0.5, rate: 1.2 });
-          if (p && !p.dead && Math.abs(p.y - h.y) < 2.5 && Math.hypot(p.x - h.x, p.z - h.z) < h.r + p.radius) p.takeHit({ dmg: h.dmg, src: h.src, unblockable: true, knock: 1.5, heavy: true, dir: [p.x - h.x, p.z - h.z] });
+          if (p && !p.dead && Math.abs(p.y - h.y) < 2.5 && Math.hypot(p.x - h.x, p.z - h.z) < h.r + p.radius) p.takeHit({ dmg: h.dmg, src: h.src, unblockable: !h.soft, parryable: false, knock: h.soft ? 0.6 : 1.5, heavy: !h.soft, dir: [p.x - h.x, p.z - h.z] });
           this.hazards.splice(i, 1);
         }
       }
@@ -1221,7 +1244,7 @@ export class Game {
   animateArea(dt) {
     const t = this.time; windU.value = t;
     if (this.area.cover) { const p = this.player, C = this.area.cover; C.group.visible = !this.inTower; if (!this.inTower) { C.update(p.x, p.z); if (this.area.nearTrees) this.area.nearTrees.update(p.x, p.z); } }
-    if (this.area.tall) this.updateTall(dt);
+    if (this.area.tall || (this.area.lab && this.area.lab.tall)) this.updateTall(dt);
     for (const a of this.area.group.userData.anims || this.areaAnims()) {
       if (a.type === 'portal') a.mesh.rotation.z = t * (a.slow ? 0.25 : 0.8);
       else if (a.type === 'ring') a.mesh.rotation.z = t * a.speed;
@@ -1303,7 +1326,7 @@ class Director {
   startQuest(id) { this.game.startQuest(id); this.game.save.flags.introDone = true; }
   ally(key) {
     const g = this.game; const a = g.storyActors[key]; if (!a) return; delete g.storyActors[key];
-    a.fighting = false; a.atkT = 1.5; a.lineT = 4;
+    a.fighting = false; a.atkT = 1.5; a.lineT = 4; a.bubbleT = a.bubbleT || 0; a.takeHit = Companion.prototype.takeHit; // (v0.14: 牙嵐 goes for them too)
     a.update = function (dt) {
       const b = g.boss; let speed = 0;
       if (this.fighting && b && !b.dead && b.state !== 'dormant') {

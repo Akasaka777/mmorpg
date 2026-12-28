@@ -12,6 +12,7 @@ import { STEP_UP } from './collision.js';
 import { toonMat, addOutline } from '../render/toon.js';
 import * as T from '../render/textures.js';
 import { stoneKit, dressWall, sconce, pillar, pedestal, crystalCluster, rubble, wallPiece, WALL_KINDS, lancetAt } from './labdeco.js';
+import { TallGrass } from './tallgrass.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 export const LAB_R = 46; // outer radius of the tower wall
@@ -226,6 +227,11 @@ export function buildLabyrinth(o) {
   const rampY = (f, u) => Math.max(base(f.k), Math.min(base(f.k + 1), base(f.k) + (u / TREAD) * (RISE / STEPS) + 0.25));
   const sanctRoom = rooms[top].find((rm) => rm.kind === 'sanct');
   const [ai, aj] = DIRS[sa], ali = -aj, alj = ai; // sanctuary axis and its lateral
+  let tall = null; // v0.14: beds of tall grass in the hall of the guardian (floor.boss.grass), none in front of its doors
+  if (floor.boss.grass) {
+    const gr = new RNG(floor.seed * 11 + 5), beds = [], door = Math.atan2(ai, aj); for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2; if (Math.cos(a - door) > 0.88) continue; const r = gr.range(3.3, 4.0), [x, z] = toWorld(Math.sin(a) * ARENA_R * 0.72, Math.cos(a) * ARENA_R * 0.72); beds.push({ c: [x, z], r, zone: -3 }); }
+    tall = new TallGrass(beds, floor.seed + 7);
+  }
   const sanctEdge = new Set(); for (let q = -1; q <= 1; q++) sanctEdge.add(EK(idxOf(MID + ai * SANCT_M + ali * q, MID + aj * SANCT_M + alj * q), idxOf(MID + ai * (SANCT_M - 1) + ali * q, MID + aj * (SANCT_M - 1) + alj * q)));
   const hallEdge = new Set(); for (let q = -1; q <= 1; q++) hallEdge.add(EK(idxOf(MID + q, MID + 6), idxOf(MID + q, MID + 7)));
   const stairTop = new Set(stairs.map((S) => EK(S.s[3], S.s[4])));
@@ -395,6 +401,12 @@ export function buildLabyrinth(o) {
   const arenaG = BA.batch(); lv[top].add(arenaG);
   { const sig = new THREE.Mesh(new THREE.RingGeometry(ARENA_R * 0.52, ARENA_R * 0.52 + 0.6, 72), new THREE.MeshBasicMaterial({ color: D.crystal, transparent: true, opacity: 0.45, depthWrite: false })); sig.rotation.x = -Math.PI / 2; sig.position.set(arenaC[0], yT + 0.05, arenaC[1]); lv[top].add(sig); }
   for (let i = 0; i < 60; i++) { const a = (i + 0.5) / 60 * Math.PI * 2; const d2 = Math.atan2(Math.sin(a - aAng), Math.cos(a - aAng)); if (Math.abs(d2) < gapA + 0.06) continue; const rr = ARENA_R + 0.5; const [x, z] = toWorld(Math.sin(a) * rr, Math.cos(a) * rr); col.addBox(x, z, (2 * Math.PI * rr / 60) / 2 + 0.1, 0.5, -(th + a), { h: ringH, y0: yT, ly: [yT - 0.5, yT + LH - 1] }); }
+  // the tall grass of the hall, on beds of earth between the pillars
+  if (tall) {
+    const beds = tall.patches, soil = toonMat({ color: '#6d6a3c' }), turf = toonMat({ color: '#7fa64a' }), up = yT + 0.02;
+    for (const b of beds) [[1.06, soil, 0], [0.92, turf, 0.02]].forEach(([k, m, y]) => { const sh = new THREE.Shape(); for (let q = 0; q <= 40; q++) { const a = q / 40 * Math.PI * 2, r = b.r * k * (1 + 0.05 * Math.sin(a * 5 + b.c[0]) + 0.035 * Math.sin(a * 9 + b.c[1])); sh[q ? 'lineTo' : 'moveTo'](Math.cos(a) * r, Math.sin(a) * r); } const d = new THREE.Mesh(new THREE.ShapeGeometry(sh), m); d.rotation.x = -Math.PI / 2; d.position.set(b.c[0], up + y, b.c[1]); d.receiveShadow = true; lv[top].add(d); });
+    const g0 = new THREE.Color('#6f9c3a'), g1 = new THREE.Color('#a9c95a'); lv[top].add(tall.build({ H: () => yT + 0.04, quality: o.quality, free: () => true, colour: (x, z, c) => c.copy(g0).lerp(g1, 0.5 + 0.5 * Math.sin(x * 0.7) * Math.cos(z * 0.6)) }));
+  }
   // boss doors in the arena wall
   const bossRoot = new THREE.Group(); bossRoot.position.set(tx, 0, tz); bossRoot.rotation.y = th + aAng; group.add(bossRoot);
   const bossLeaves = doorPair(ARENA_R + 0.5, 3.7, 8.0, yT, { leaf: toonMat({ color: 0x3a3440 }), band: goldM, ring: goldM });
@@ -503,7 +515,7 @@ export function buildLabyrinth(o) {
     for (let c = 0; c < N * N; c++) { const [lx, lz] = cc(c); if (S[c] === 1 || S[c] === 3) rect(lx - CS / 2, lz - CS / 2, lx + CS / 2, lz + CS / 2, S[c] === 3 ? '#e6dcc4' : light2); else if (S[c] === 2) rect(lx - CS / 2, lz - CS / 2, lx + CS / 2, lz + CS / 2, '#0d0b12'); }
     for (const rm of rooms[k]) for (const c of rm.cells) { const [lx, lz] = cc(c); rect(lx - CS / 2, lz - CS / 2, lx + CS / 2, lz + CS / 2, rm.kind === 'hall' ? '#d8e6f0' : rm.kind === 'sanct' ? '#cdeedb' : rm.kind === 'treasure' ? '#efe0b0' : '#d6cbb6'); }
     if (k === 0) rect(-5, 39, 5, 46, light2);
-    if (k === top) { rect(ali * -4 + ai * (ARENA_R + 0.5), alj * -4 + aj * (ARENA_R + 0.5), ali * 4 + ai * SANCT_IN, alj * 4 + aj * SANCT_IN, light2); g.fillStyle = '#e8c0b0'; g.beginPath(); g.arc(px(arenaC[0]), pz(arenaC[1]), ARENA_R * s, 0, 7); g.fill(); g.strokeStyle = '#3a2a30'; g.lineWidth = 1 * s; g.stroke(); }
+    if (k === top) { rect(ali * -4 + ai * (ARENA_R + 0.5), alj * -4 + aj * (ARENA_R + 0.5), ali * 4 + ai * SANCT_IN, alj * 4 + aj * SANCT_IN, light2); g.fillStyle = '#e8c0b0'; g.beginPath(); g.arc(px(arenaC[0]), pz(arenaC[1]), ARENA_R * s, 0, 7); g.fill(); g.strokeStyle = '#3a2a30'; g.lineWidth = 1 * s; g.stroke(); if (tall) tall.draw(g, px, pz, (r) => r * s); }
     void fl;
     // walls (rails dashed)
     g.strokeStyle = '#2a2230'; g.lineCap = 'square'; g.lineWidth = Math.max(2, WT * s);
@@ -520,7 +532,7 @@ export function buildLabyrinth(o) {
   return {
     group, shell, lv, levels: L, top, x: tx, z: tz, y0, base, LH, R: LAB_R, rin: RIN, topY, th, toWorld, toLocal, levelOf, inside, heightAt, route, nodeOf,
     gate, bossDoor, setDoor, animDoor, gatePos, sealPos: toWorld(0, 46.9), sealY: base(0) + 4.6, sealRot: th, bdPos,
-    arena: { x: arenaC[0], z: arenaC[1], y: yT, r: ARENA_R }, arenaAt, sanctAt, sanct: (() => { const [x, z] = toWorld(ai * SANCT_C, aj * SANCT_C); return { x, z, y: yT }; })(),
+    arena: { x: arenaC[0], z: arenaC[1], y: yT, r: ARENA_R }, arenaAt, tall, sanctAt, sanct: (() => { const [x, z] = toWorld(ai * SANCT_C, aj * SANCT_C); return { x, z, y: yT }; })(),
     spawns, chests, interact, arrivals, maps, light, flames, anims, areaName, upAt, downAt, update,
     fogKey: (k) => 'v53t' + floor.id + '_' + k, // v0.5.3: new mazes (the wider arena), so the explored maps start afresh
   };

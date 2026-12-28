@@ -129,7 +129,7 @@ export class Player extends Actor {
     const dodgePressed = I && I.act('dodge'), jumpPressed = I && I.act('jump'), dashHeld = I && I.held('dash');
     let targetSpeed = 0, allowTurn = true;
     if (this.state === 'tired') this.state = 'move';
-    const tired = this.exhausted && !g.godMode, slow = tired ? TIRED_MOVE : 1;
+    const tired = this.exhausted && !g.godMode, slow = (tired ? TIRED_MOVE : 1) * (this.slowT > 0 ? this.slowK : 1); if (this.slowT > 0) this.slowT -= dt;
     if (I) this.beltKeys(I);
     switch (this.state) {
       case 'move': case 'draw': {
@@ -228,10 +228,14 @@ export class Player extends Actor {
     }
     return null;
   }
+  // on the player's own storey, and neither under the ground nor flying overhead (v0.14: the wasps; a guardian's leap is another matter)
+  inReach(e) { return Math.abs(e.y - this.y) <= 3 && !e.gone && (e.isBoss || (e.lift || 0) - this.lift < 1.5); }
+  // teeth in a leg (v0.14): the feet are slow for a while (k: what is left of the pace)
+  applySlow(k, t) { this.slowK = this.slowT > 0 ? Math.min(this.slowK, k) : k; this.slowT = Math.max(this.slowT || 0, t); }
   autoAim(maxD = 5.5) {
     const g = this.game; const want = Math.hypot(this.moveDir[0], this.moveDir[1]) > 0 ? Math.atan2(this.moveDir[0], this.moveDir[1]) : this.face;
     let best = null, bs = 1e9;
-    for (const e of g.enemies) { if (e.dead || e.state === 'dormant' || e.state === 'lurk' || e.friendly || Math.abs(e.y - this.y) > 3) continue; const d = this.distTo(e) - e.radius; if (d > maxD) continue; const da = Math.abs(wrapAngle(this.angleTo(e) - want)); if (da > 1.9) continue; const s = d + da * 2.2; if (s < bs && g.clearLine(this, e)) { bs = s; best = e; } }
+    for (const e of g.enemies) { if (e.dead || e.state === 'dormant' || e.state === 'lurk' || e.friendly || !this.inReach(e)) continue; const d = this.distTo(e) - e.radius; if (d > maxD) continue; const da = Math.abs(wrapAngle(this.angleTo(e) - want)); if (da > 1.9) continue; const s = d + da * 2.2; if (s < bs && g.clearLine(this, e)) { bs = s; best = e; } }
     this.face = best ? this.angleTo(best) : want; return best;
   }
   // the weapon is put away (or on its way into the scabbard): it has to be drawn before attacking / guarding
@@ -396,10 +400,10 @@ export class Player extends Actor {
     const s = this.skill;
     if (s.kind === 'thrust') {
       if (this.dashT > 0) { this.dashT -= dt; const sp = 36; this.moveBy(this.dirX() * sp * dt, this.dirZ() * sp * dt); this.ghostT -= dt; if (this.ghostT <= 0) { this.ghostT = 0.035; this.game.addGhost(afterimage3D(this.game.world, this.model, 0x9fd0ff, 0.25)); }
-        for (const e of this.game.enemies) { if (e.dead || this.hitSet.has(e) || e.friendly || Math.abs(e.y - this.y) > 3) continue; if (this.distTo(e) < e.radius + 1.6 && this.game.clearLine(this, e)) { this.hitSet.add(e); this.dealDamage(e, { mul: s.mul, knock: 1.6, poise: 4, stop: 0.07 }); } } }
+        for (const e of this.game.enemies) { if (e.dead || this.hitSet.has(e) || e.friendly || !this.inReach(e)) continue; if (this.distTo(e) < e.radius + 1.6 && this.game.clearLine(this, e)) { this.hitSet.add(e); this.dealDamage(e, { mul: s.mul, knock: 1.6, poise: 4, stop: 0.07 }); } } }
     } else if (s.kind === 'sram') {
       if (this.dashT > 0) { this.dashT -= dt; const sp = 22; this.moveBy(this.dirX() * sp * dt, this.dirZ() * sp * dt); this.ghostT -= dt; if (this.ghostT <= 0) { this.ghostT = 0.05; this.game.addGhost(afterimage3D(this.game.world, this.model, 0xffe9a0, 0.22)); }
-        for (const e of this.game.enemies) { if (e.dead || this.hitSet.has(e) || e.friendly || Math.abs(e.y - this.y) > 3) continue; if (this.distTo(e) < e.radius + 1.2 && this.game.clearLine(this, e)) { this.hitSet.add(e); this.dealDamage(e, { mul: s.mul * 0.5, knock: 0.6, poise: 6, stop: 0.05, stun: 0.8 }); if ((e.x - this.x) * this.dirX() + (e.z - this.z) * this.dirZ() > 0.3 * this.distTo(e)) this.dashT = 0; } } } // (the shield meets one in front: the charge stops there and the bash lands on it)
+        for (const e of this.game.enemies) { if (e.dead || this.hitSet.has(e) || e.friendly || !this.inReach(e)) continue; if (this.distTo(e) < e.radius + 1.2 && this.game.clearLine(this, e)) { this.hitSet.add(e); this.dealDamage(e, { mul: s.mul * 0.5, knock: 0.6, poise: 6, stop: 0.05, stun: 0.8 }); if ((e.x - this.x) * this.dirX() + (e.z - this.z) * this.dirZ() > 0.3 * this.distTo(e)) this.dashT = 0; } } } // (the shield meets one in front: the charge stops there and the bash lands on it)
     } else if (s.kind === 'mhead') { if (this.dashT > 0) { this.dashT -= dt; if (!this.game.nearestEnemy(this, 1.0)) this.moveBy(this.dirX() * 9 * dt, this.dirZ() * 9 * dt); }
     } else if (s.kind === 'mfist' || s.kind === 'mfoot') { if (u < 0.42 && !this.game.nearestEnemy(this, 1.0)) { const sp = (s.kind === 'mfist' ? 0.7 : 0.55) / (this.anim.act.cur.dur * 0.42); this.moveBy(this.dirX() * sp * dt, this.dirZ() * sp * dt); }
     } else if (s.kind === 'mbreak') { if (this.dashT > 0) { this.dashT -= dt; const t = this.game.nearestEnemy(this, 1.2); if (!t) this.moveBy(this.dirX() * 11 * dt, this.dirZ() * 11 * dt); }
@@ -414,7 +418,7 @@ export class Player extends Actor {
     const cx = o.center ? o.center.x : this.x, cz = o.center ? o.center.z : this.z;
     let n = 0;
     for (const e of g.enemies) {
-      if (e.dead || this.hitSet.has(e) || e.friendly || e.state === 'dormant' || Math.abs(e.y - this.y) > 3) continue; // not through a floor of the tower
+      if (e.dead || this.hitSet.has(e) || e.friendly || e.state === 'dormant' || !this.inReach(e)) continue; // not through a floor of the tower
       const d = Math.hypot(e.x - cx, e.z - cz) - e.radius; if (d > range + (o.aoe || 0)) continue;
       if (arc < Math.PI && d > 0.4) { const da = Math.abs(wrapAngle(Math.atan2(e.x - cx, e.z - cz) - this.face)); if (da > arc) continue; }
       if (!g.clearLine(this, e)) continue; // v0.12: nor through a wall
@@ -440,7 +444,7 @@ export class Player extends Actor {
     const base = S.atk * (o.mul || 1);
     let dmg = base * rand(0.93, 1.07); if (crit) dmg = dmg * S.critMul + (S.critPow - 1) * base;
     const behind = Math.abs(wrapAngle(Math.atan2(this.x - e.x, this.z - e.z) - e.face)) > 2.1;
-    const weak = e.staggerT > 0 || behind; if (weak) dmg *= S.weak;
+    const weak = e.staggerT > 0 || e.openT > 0 || behind; if (weak) dmg *= S.weak;
     // heavy weapons: a chance to knock the foe's attack aside, and to crack its defence for a while
     const shut = e.dead || e.invulnT > 0 || e.state === 'dormant';
     if (!shut && this.canInterrupt(e) && Math.random() < Math.max(S.interrupt, o.brk || 0) * (e.isBoss ? 0.5 : 1)) this.interruptFoe(e);

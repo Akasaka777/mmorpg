@@ -801,17 +801,20 @@ export class QuadAnimator3D {
     this.phase = (this.phase + speed * dt / stride) % 1; const ph = this.phase * TAU, ww = this.walkW;
     const br = Math.sin(this.t * TAU * 0.4);
     const ch = { body: Math.sin(ph * 2) * 0.03 * ww - 0.04 * fast, head: Math.sin(this.t * 0.8) * 0.06 * (1 - ww) + Math.sin(ph * 2 + 1) * 0.06 * ww, rootX: 0, rootY: br * 0.006 * (1 - ww) + Math.abs(Math.sin(ph)) * 0.05 * ww * s - 0.02 * ww * s, legs: 0, jaw: 0.05 + Math.max(0, Math.sin(this.t * 1.7)) * 0.05 };
+    // v0.14: hanging on to a leg by the teeth (gnaw), thrown on its side (down), an eye kept on someone (look: an angle from straight ahead)
+    const gn = this.gn = damp(this.gn || 0, st.gnaw ? 1 : 0, 12, dt), dn = this.dn = damp(this.dn || 0, st.down ? 1 : 0, st.down ? 11 : 5, dt), lk = this.lk = damp(this.lk || 0, clamp(st.look || 0, -1.3, 1.3), 7, dt);
+    if (gn > 0.01) { ch.head = lerp(ch.head, -0.5 + Math.sin(this.t * 19) * 0.1, gn); ch.body = lerp(ch.body, -0.12, gn); ch.rootY -= 0.05 * s * gn; ch.jaw = lerp(ch.jaw, 0.16, gn); }
     const c = this.act.update(dt); const extra = {}; let spin = null;
     if (c) { const wg = this.act.weight(c); for (const k in c.def.tracks) { const v = this.act.sample(c, c.def.tracks[k]); if (k === 'spin') { spin = v; continue; } if (ch[k] !== undefined) ch[k] = lerp(ch[k], (k === 'rootX' || k === 'rootY') ? v * s : v, wg); else extra[k] = v * wg; } if (c.name === 'q_bite' || c.name === 'q_howl') { const pu = this.act.pt(c, c.u); ch.jaw = lerp(ch.jaw, pu > 0.8 && pu < 1.4 ? 0.7 : pu < 2.2 ? 0.35 : 0.05, wg); } }
     if (this.hurtT > 0) { const k = Math.pow(this.hurtT, 1.4); ch.body += 0.18 * k; ch.head += 0.3 * k; ch.rootX -= 0.08 * k; this.hurtT = Math.max(0, this.hurtT - dt / 0.3); }
     let dead = 0; if (this.deadT >= 0) { this.deadT = Math.min(1, this.deadT + dt / 0.6); dead = 1 - Math.pow(1 - this.deadT, 3); }
     const cr = this.cr = damp(this.cr || 0, st.crouch ? 1 : 0, st.crouch ? 4 : 14, dt); if (cr > 0.01) { ch.rootY -= m.hipY * 0.44 * cr; ch.head -= 0.3 * cr; } // (v0.11: lying in wait in the grass)
-    b.root.rotation.set(0, 0, 1.4 * dead); b.root.position.y = 0;
-    b.body.position.set(0, b.body.userData.rest.y + ch.rootY - dead * m.hipY * 0.3, ch.rootX);
-    b.body.rotation.set(-ch.body, Math.sin(ph) * 0.04 * ww, Math.sin(ph * 2) * 0.03 * ww);
-    this.yaw = spin === null ? 0 : ((spin + Math.PI) % TAU + TAU) % TAU - Math.PI; // a whole-body spin (tail sweep) turns the model, not the actor
+    b.root.rotation.set(0, 0, 1.4 * dead + 1.32 * dn * (1 - dead)); b.root.position.y = 0;
+    b.body.position.set(0, b.body.userData.rest.y + ch.rootY - Math.max(dead, dn) * m.hipY * 0.3, ch.rootX);
+    b.body.rotation.set(-ch.body, Math.sin(ph) * 0.04 * ww + Math.sin(this.t * 17) * 0.1 * gn, Math.sin(ph * 2) * 0.03 * ww + (extra.roll || 0));
+    this.yaw = spin === null ? damp(this.yaw, 0, 16, dt) : ((spin + Math.PI) % TAU + TAU) % TAU - Math.PI; // a whole-body spin (tail sweep) turns the model, not the actor
     if (b.neck2) { const sw = (1 - ww) * (1 - dead); b.neck.rotation.set(-ch.head * 0.32, Math.sin(this.t * 0.45) * 0.08 * sw, 0); b.neck2.rotation.set(-ch.head * 0.36, Math.sin(this.t * 0.45 - 0.8) * 0.1 * sw, 0); b.head.rotation.set(-ch.head * 0.42, Math.sin(this.t * 0.6 - 1.4) * 0.1 * sw, 0); }
-    else { b.neck.rotation.set(-ch.head * 0.5, 0, 0); b.head.rotation.set(-ch.head * 0.6, Math.sin(this.t * 0.6) * 0.12 * (1 - ww), 0); }
+    else { b.neck.rotation.set(-ch.head * 0.5, lk * 0.5, 0); b.head.rotation.set(-ch.head * 0.6, Math.sin(this.t * 0.6) * 0.12 * (1 - ww) + lk * 0.4 + Math.sin(this.t * 19 + 0.6) * 0.3 * gn, 0); }
     b.jaw.rotation.set(ch.jaw, 0, 0);
     b.earR.rotation.set(0, 0, -0.1 - Math.max(0, Math.sin(this.t * 3.1)) * 0.15); b.earL.rotation.set(0, 0, 0.1 + Math.max(0, Math.sin(this.t * 2.7 + 1)) * 0.15);
     const amp = 0.55 + 0.25 * fast;
@@ -821,6 +824,7 @@ export class QuadAnimator3D {
       let u = Math.sin(q) * amp * ww, l = (fr > 0 ? -1 : 1) * Math.max(0, Math.sin(q + 1.3)) * 0.7 * ww;
       u += ch.legs * fr * 0.8; const nm = k[0] === 'F' ? (k[1] === 'R' ? 'legFNU' : 'legFFU') : (k[1] === 'R' ? 'legBNU' : 'legBFU');
       if (cr > 0.01) { u += (fr > 0 ? 0.95 : 0.95) * cr; l -= 1.75 * cr; }
+      if (dn > 0.01) { u += Math.sin(this.t * 13 + off * 7 + fr) * 0.55 * dn; l += (0.3 + 0.3 * Math.sin(this.t * 13 + off * 7)) * -dn; } // the legs thrash
       b['leg' + k].rotation.set(-(u - ch.body * 0.9 + (extra[nm] || 0)), 0, 0); b['low' + k].rotation.set(-(l + (extra[nm.replace('U', 'L')] || 0)), 0, 0);
     }
     if (this.reptile) {
@@ -852,14 +856,15 @@ export class BlobAnimator3D {
   hurt(k = 1) { this.hurtT = Math.min(1, k); } die() { this.deadT = 0; this.act.cur = null; } trailActive() { return false; }
   update(dt, st = {}) {
     const b = this.b, R = this.meta.R; this.t += dt;
-    const moving = (st.speed || 0) > 0.3; this.moveW = damp(this.moveW, moving ? 1 : 0, 8, dt); if (moving || this.hop > 0.01) this.hop = (this.hop + dt * 2.3) % 1;
-    let sx = 1 + Math.sin(this.t * 3.1) * 0.035, sy = 1 - Math.sin(this.t * 3.1) * 0.035, ry = 0, rz = 0;
-    if (this.moveW > 0.01) { const h = this.hop; let hsx = 1, hsy = 1, hy = 0; if (h < 0.18) { const k = h / 0.18; hsy = 1 - 0.25 * Math.sin(k * Math.PI * 0.5); hsx = 1 + 0.2 * Math.sin(k * Math.PI * 0.5); } else if (h < 0.75) { const k = (h - 0.18) / 0.57; hy = Math.sin(k * Math.PI) * 0.3 * R / 0.36; hsy = 1.12 - 0.12 * k; hsx = 0.9 + 0.1 * k; } else { const k = (h - 0.75) / 0.25; hsy = 1 - 0.22 * Math.sin(k * Math.PI); hsx = 1 + 0.18 * Math.sin(k * Math.PI); } sx = lerp(sx, hsx, this.moveW); sy = lerp(sy, hsy, this.moveW); ry = hy * this.moveW; }
+    const moving = (st.speed || 0) > 0.3; this.moveW = damp(this.moveW, moving ? 1 : 0, 8, dt); if (moving || this.hop > 0.01) this.hop = (this.hop + dt * (st.hop || 2.3)) % 1;
+    let sx = 1 + Math.sin(this.t * 3.1) * 0.035, sy = 1 - Math.sin(this.t * 3.1) * 0.035, ry = 0, rz = 0, sz = 1;
+    if (this.moveW > 0.01) { const h = this.hop; let hsx = 1, hsy = 1, hy = 0; if (h < 0.18) { const k = h / 0.18; hsy = 1 - 0.25 * Math.sin(k * Math.PI * 0.5); hsx = 1 + 0.2 * Math.sin(k * Math.PI * 0.5); } else if (h < 0.75) { const k = (h - 0.18) / 0.57; hy = Math.sin(k * Math.PI) * (st.hop ? 0.62 : 0.3) * R / 0.36; hsy = 1.12 - 0.12 * k; hsx = 0.9 + 0.1 * k; } else { const k = (h - 0.75) / 0.25; hsy = 1 - 0.22 * Math.sin(k * Math.PI); hsx = 1 + 0.18 * Math.sin(k * Math.PI); } sx = lerp(sx, hsx, this.moveW); sy = lerp(sy, hsy, this.moveW); ry = hy * this.moveW; }
     const c = this.act.update(dt);
-    if (c) { const T = c.def.tracks, w = this.act.weight(c); sx = lerp(sx, this.act.sample(c, T.sx), w); sy = lerp(sy, this.act.sample(c, T.sy), w); ry = lerp(ry, this.act.sample(c, T.rootY) * R / 0.36, w); if (T.rootX) rz = lerp(rz, this.act.sample(c, T.rootX), w); }
+    if (c) { const T = c.def.tracks, w = this.act.weight(c); sx = lerp(sx, this.act.sample(c, T.sx), w); sy = lerp(sy, this.act.sample(c, T.sy), w); ry = lerp(ry, this.act.sample(c, T.rootY) * R / 0.36, w); if (T.rootX) rz = lerp(rz, this.act.sample(c, T.rootX), w); if (T.sz) sz = lerp(1, this.act.sample(c, T.sz) / Math.max(0.2, sx), w); }
+    const fl = this.fl = damp(this.fl || 0, st.flat ? 1 : 0, st.flat ? 26 : 6, dt); if (fl > 0.01) { const j = Math.sin(this.t * 16) * 0.05; sx = lerp(sx, 1.55 + j, fl); sy = lerp(sy, 0.4 - j, fl); ry *= 1 - fl; } // (v0.14: squashed flat after a landing)
     if (this.hurtT > 0) { const k = this.hurtT; sx += 0.25 * k; sy -= 0.25 * k; this.hurtT = Math.max(0, this.hurtT - dt / 0.3); }
     if (this.deadT >= 0) { this.deadT = Math.min(1, this.deadT + dt / 0.5); sx += 0.5 * this.deadT; sy -= 0.55 * this.deadT; }
-    b.body.scale.set(sx, sy, sx); b.body.position.set(0, ry, rz);
+    b.body.scale.set(sx, sy, sx * sz); b.body.position.set(0, ry, rz);
     b.sprout.rotation.set(this.sSp.step((1 - sy) * 2.2 + Math.sin(this.t * 2.2) * 0.1, dt), 0, Math.sin(this.t * 1.7) * 0.15);
   }
 }
