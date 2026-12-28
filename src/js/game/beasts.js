@@ -105,7 +105,7 @@ export function leapStep(e, a, dt) {
   e.x = x0 + (x1 - x0) * u; e.z = z0 + (z1 - z0) * u; e.lift = a.dive ? e.liftFrom * (1 - u * u) : Math.sin(u * Math.PI) * (a.lift || 3.5); if (u < 1) return;
   e.lift = 0; e.leapTo = null; const c = P3(e.x, e.y, e.z), big = e.isBoss; g.fx.ring(c, { color: '#ffb08a', r0: 0.5, r1: a.reach + 0.5, life: 0.4 }); g.fx.dust(c, big ? 18 : 7); if (big) g.shake(0.35); g.audio.play('slam', { vol: big ? 0.8 : 0.4, rate: big ? 1 : 1.35 });
   if (e.tele) { g.fx.removeTelegraph(e.tele); e.tele = null; }
-  for (const p of e.victims()) if (Math.abs(p.y - e.y) < 2.6 && Math.hypot(p.x - e.x, p.z - e.z) < a.reach + p.radius && (big || g.clearLine(e, p))) e.noteHit(p.takeHit({ dmg: e.atk * a.dmg, src: e, knock: a.knock || (big ? 2.5 : 1.2), heavy: big || a.dmg >= 1.4, ground: !!a.ground }), a, p);
+  for (const p of e.victims()) if (Math.abs(p.y - e.y) < 2.6 && Math.hypot(p.x - e.x, p.z - e.z) < a.reach + p.radius && (big || g.clearLine(e, p))) e.noteHit(p.takeHit({ dmg: e.atk * a.dmg, src: e, knock: a.knock || (big ? 2.5 : 1.2), heavy: big || a.dmg >= 1.4, ground: !!a.ground, ail: a.ail }), a, p);
   if (e.state !== 'active') return; // (parried)
   e.state = 'recover'; e.wt = 0; if (a.ring) g.addHazard({ type: 'ring', x: e.x, y: e.y, z: e.z, r0: e.radius + 1, r1: a.ring, dur: 1.0, width: 1.1, dmg: e.atk * (a.ringDmg || 1), src: e, color: '#ff7a5a' });
   if (a.flat) { e.flatT = e.openT = a.flat; } else if (a.open) e.openT = a.open;

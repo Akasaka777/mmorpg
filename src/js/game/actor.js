@@ -16,7 +16,7 @@ export class Actor {
     this.vx = 0; this.vz = 0; this.speed = 0;
     this.face = o.face ?? 0; this.radius = o.radius || 0.45; this.scale = o.scale || 1;
     this.flashT = 0; this.flashColor = '#ffffff'; this.dead = false; this.remove = false;
-    this.root = this.model.root; game.world.add(this.root);
+    this.root = this.model.root; this.root.rotation.order = 'YXZ'; game.world.add(this.root); this.vault = null;
     if (type.meta.hasWeapon && o.trail !== false) { this.trail = new Trail3D(game.world, o.trailColor || 0xbfe8ff); this.weaponLen = type.meta.weaponLen || 0.75; }
     if (type.meta.hasWeapon2 && o.trail !== false) this.trail2 = new Trail3D(game.world, o.trailColor || 0xbfe8ff); // 二刀流: the left blade's trail
     this.height = type.meta.height * this.scale;
@@ -35,16 +35,31 @@ export class Actor {
     // sub-step fast moves (dodges, knock-backs, low frame rates) so no step reaches past the middle of a thin wall
     const n = Math.min(12, Math.ceil(Math.hypot(dx, dz) / Math.max(0.08, Math.min(0.25, this.radius * 0.5))) || 1);
     for (let i = 0; i < n; i++) {
-      [this.x, this.z] = col.resolve(this.x + dx / n, this.z + dz / n, this.radius, this.y);
+      [this.x, this.z] = col.resolve(this.x + dx / n, this.z + dz / n, this.radius, this.y, this.lift);
       if (n > 1 && this.game.area.heightAt) this.y = this.groundY(); // keep the storey band right on stairs
     }
   }
+  // v0.15: walking up to a low fence or wall it leaps over it (beasts, companions; the player jumps by hand)
+  walkBy(dx, dz) {
+    if (this.vault) return; const col = this.game.area && this.game.area.col, x0 = this.x, z0 = this.z; if (col) col.hitLow = null;
+    this.moveBy(dx, dz); const o = col && col.hitLow, want = Math.hypot(dx, dz); if (!o || this.lift > 0.3 || want < 1e-4 || ((this.x - x0) * dx + (this.z - z0) * dz) / want > want * 0.55) return;
+    const lx = (this.x - o.x) * o.c + (this.z - o.z) * o.s, lz = -(this.x - o.x) * o.s + (this.z - o.z) * o.c, sg = Math.sign(lz) || 1; if (Math.abs(lx) > o.hx + 0.1) return; // at the end of it one simply goes round
+    const over = Math.abs(lz) + o.hz + this.radius + 0.3, tx = this.x + o.s * sg * over, tz = this.z - o.c * sg * over; if (col.covers(tx, tz, 0.1)) return;
+    this.vault = { t: 0, T: 0.4 + this.radius * 0.12, x0: this.x, z0: this.z, x1: tx, z1: tz, h: o.low + 0.42 };
+  }
+  vaultStep(dt) {
+    const v = this.vault; if (!v) return 0; v.t += dt; const k = Math.min(1, v.t / v.T); this.x = v.x0 + (v.x1 - v.x0) * k; this.z = v.z0 + (v.z1 - v.z0) * k; this.vaultK = k;
+    if (k >= 1) { this.vault = null; [this.x, this.z] = this.game.area.col.resolve(this.x, this.z, this.radius, this.y); } return Math.sin(k * Math.PI) * v.h;
+  }
+  // knocked off its feet (v0.15): down on the back, a moment on the ground, up again
+  fall(sec) { this.fallen = { t: 0, T: sec }; }
   syncPuppet(dt, st = {}) {
-    this.y = this.groundY();
+    const hop = this.vault ? this.vaultStep(dt) : 0; this.y = this.groundY();
     const A = this.game.area, pv = A && A.paveAt ? A.paveAt(this.x, this.z, this.y) : 0; // stand on the paving, not in it
     this.pave = this.pave === null ? pv : damp(this.pave, pv, 18, dt);
-    this.root.position.set(this.x, this.y + this.pave + this.lift, this.z);
-    this.root.rotation.set(0, this.face + (this.anim.yaw || 0), 0);
+    this.root.position.set(this.x, this.y + this.pave + this.lift + hop, this.z);
+    let lay = 0; if (this.fallen) { const f = this.fallen; f.t += dt; const u = clamp(f.t / 0.22, 0, 1), v = clamp((f.T - f.t) / 0.34, 0, 1); lay = Math.min(1 - (1 - u) * (1 - u), v * v * (3 - 2 * v)); if (f.t >= f.T) this.fallen = null; this.root.position.y += lay * 0.13 * this.scale; }
+    this.root.rotation.set(lay > 0 ? -1.5 * lay : hop > 0 ? -Math.cos(this.vaultK * Math.PI) * 0.3 : 0, this.face + (this.anim.yaw || 0), 0);
     this.anim.update(dt, st);
     const u = this.model.u;
     if (this.flashT > 0) { this.flashT -= dt; this.model.flash(clamp(this.flashT / (this.flashTotal || 0.12), 0, 1) * 0.8, this.flashColor); }

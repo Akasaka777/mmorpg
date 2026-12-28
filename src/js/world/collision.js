@@ -1,10 +1,11 @@
 // Static collision world: circles + oriented boxes in the XZ plane, bucketed in a uniform grid.
 // Storeys (v2.10.1): a collider may belong to a height band (`ly: [y0, y1]`) and only stops actors standing in it, and a
 // stair collider (`ramp(lx, lz)` = tread height under a box-local point) only stops actors too low to step onto it.
+// Low ones (v0.15, `low`: a fence, a dry-stone wall): an actor that is higher off the ground than that passes over them.
 const CELL = 8;
 export const STEP_UP = 0.62; // the highest step an actor walks up without jumping
 export class CollisionWorld {
-  constructor() { this.grid = new Map(); this.boxes = []; this.circles = []; this.bounds = null; this.camBoxes = []; this.camCircles = []; }
+  constructor() { this.grid = new Map(); this.boxes = []; this.circles = []; this.bounds = null; this.camBoxes = []; this.camCircles = []; this.hitLow = null; }
   _key(ix, iz) { return ix * 73856093 ^ iz * 19349663; }
   _insert(obj, minX, minZ, maxX, maxZ) {
     for (let ix = Math.floor(minX / CELL); ix <= Math.floor(maxX / CELL); ix++)
@@ -17,7 +18,7 @@ export class CollisionWorld {
   addBox(x, z, hx, hz, angle = 0, opts = {}) {
     const o = { type: 'b', x, z, hx, hz, c: Math.cos(angle), s: Math.sin(angle), tag: opts.tag, h: opts.h ?? 10, y0: opts.y0 ?? -5, cam: opts.camera !== false };
     if (opts.ly) { o.ly0 = opts.ly[0]; o.ly1 = opts.ly[1]; }
-    if (opts.ramp) o.ramp = opts.ramp;
+    if (opts.ramp) o.ramp = opts.ramp; if (opts.low) o.low = opts.low;
     const r = Math.hypot(hx, hz);
     if (opts.move !== false) { this.boxes.push(o); this._insert(o, x - r, z - r, x + r, z + r); } // move:false = camera only (lintels, ceilings)
     if (opts.camera !== false) this.camBoxes.push(o);
@@ -35,13 +36,15 @@ export class CollisionWorld {
     for (const o of a) { const dx = x - o.x, dz = z - o.z; if (o.type === 'c') { if (dx * dx + dz * dz < (o.r + pad) ** 2) return true; } else if (Math.abs(dx * o.c + dz * o.s) < o.hx + pad && Math.abs(-dx * o.s + dz * o.c) < o.hz + pad) return true; }
     return false;
   }
-  // push a circle (x,z,r) out of all static colliders; returns [x,z]. `y` = the height the actor stands at (default: ground)
-  resolve(x, z, r, y) {
+  // push a circle (x,z,r) out of all static colliders; returns [x,z]. `y` = the height the actor stands at (default: ground),
+  // `up` = how far it is off the ground (a jump, wings)
+  resolve(x, z, r, y, up = 0) {
     const yy = y ?? 0;
     for (let iter = 0; iter < 3; iter++) {
       let moved = false;
       for (const o of this.query(x, z, r + 1)) {
         if (o.off || (o.ly0 !== undefined && (yy < o.ly0 || yy > o.ly1))) continue; // switched off (an open door) / another storey
+        if (o.low && up > o.low) continue;
         if (o.type === 'c') {
           const dx = x - o.x, dz = z - o.z, d = Math.hypot(dx, dz), m = o.r + r;
           if (d < m && d > 1e-5) { x = o.x + dx / d * m; z = o.z + dz / d * m; moved = true; }
@@ -58,7 +61,7 @@ export class CollisionWorld {
               const ox = o.hx - Math.abs(lx), oz = o.hz - Math.abs(lz);
               if (o.ramp) { nlx = lx; nlz = o.hz + r; } else if (ox < oz) { nlx = Math.sign(lx || 1) * (o.hx + r); nlz = lz; } else { nlx = lx; nlz = Math.sign(lz || 1) * (o.hz + r); }
             } else { nlx = cx + px / d * r; nlz = cz + pz / d * r; }
-            x = o.x + nlx * o.c - nlz * o.s; z = o.z + nlx * o.s + nlz * o.c; moved = true;
+            x = o.x + nlx * o.c - nlz * o.s; z = o.z + nlx * o.s + nlz * o.c; moved = true; if (o.low) this.hitLow = o;
           }
         }
       }

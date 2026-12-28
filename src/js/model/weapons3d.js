@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { slab, cyl, sphere, cone, torus, at, ellipsoid, chamf, tube, helix, loftBlade, lathe, limb, rbox } from './shapes.js';
 import { lightOf, mixHex } from '../core/util.js';
 
-export function weaponLength(w) { return w.len || { dagger: 0.36, great: 1.05, spear: 1.1, katana: 0.85, rapier: 0.85, mace: 0.55 }[w.type] || 0.74; }
+export function weaponLength(w) { return w.len || { dagger: 0.36, great: 1.05, spear: 1.1, katana: 0.85, rapier: 0.85, mace: 0.55, greataxe: 1.15, maul: 1.0 }[w.type] || 0.74; }
 
 const M = { m: 'metal', ot: 0.75 }, MF = { m: 'metal', fine: true }, H = Math.PI / 2;
 const dim = (c, k) => mixHex(c, '#2a2230', k * 1.15); // darker without the warm hue shift of shadeOf (metal stays metal)
@@ -224,6 +224,20 @@ export function buildWeapon(B, bone, w) {
       B.add(bone, slab([[-0.028, hy + 0.026], [-0.09, hy + 0.012], [-0.125, hy - 0.03], [-0.085, hy - 0.022], [-0.028, hy - 0.026]], 0.02, 0.004), dim(metal, 0.06), M); // back spike
       for (const s of [-1, 1]) { for (const y of [-0.036, 0.036]) B.add(bone, at(sphere(0.0065, 6, 4), 0, hy + y, s * 0.026), hilt, MF); B.add(bone, at(torus(0.026, 0.0035, 4, 18, Math.PI * 1.5), 0.092, hy + 0.0, s * 0.012), dim(metal, 0.3), MF); }
       B.add(bone, at(cone(0.017, 0.05, 6), 0, L + 0.0, 0), dark, M); break;
+    }
+    case 'greataxe': { // v0.15: タウルガン's axe: two crescents on a long haft, horns of a bull over them
+      const sc = w.shaft || '#4e3426', hy = L - 0.12, k = w.k || 1, hn = w.horn || '#e9dcc0';
+      B.add(bone, tube([[0, -0.42, 0], [0, L * 0.3, 0], [0, L * 0.7, 0], [0, L + 0.02, 0]], () => 0.0235, 11, { n: 8 }), sc, { m: 'wood' }); grip(B, bone, 0.42, 0.14, 0.0265, gripC, { ferrule: dark, pitch: 0.024 }); B.add(bone, at(cone(0.036, 0.09, 8), 0, -0.46, 0, Math.PI), dark, M);
+      for (const y of [L * 0.42, L * 0.58, L * 0.74]) B.add(bone, at(cyl(0.029, 0.029, 0.022, 14), 0, y, 0), hilt, { ...M, ot: 0.5 });
+      for (const s of [-1, 1]) { const f = [[0.03, 0.06], [0.1, 0.075], [0.18, 0.15], [0.25, 0.24], [0.315, 0.17], [0.345, 0.03], [0.33, -0.11], [0.285, -0.22], [0.2, -0.3], [0.17, -0.17], [0.1, -0.08], [0.03, -0.06]].map(([x, y]) => [s * x * k, y * k]), e = [[0.252, 0.232], [0.315, 0.17], [0.345, 0.03], [0.33, -0.11], [0.285, -0.22], [0.206, -0.292], [0.262, -0.17], [0.29, -0.04], [0.285, 0.1]].map(([x, y]) => [s * x * k, y * k]); B.add(bone, at(slab(f, 0.026, 0.006), 0, hy, 0), metal, M); B.add(bone, at(slab(e, 0.016, 0.011), 0, hy, 0), lightOf(metal, 0.24), { ...M, ot: 0.5 }); for (const z of [-1, 1]) { B.add(bone, at(torus(0.075 * k, 0.0055, 5, 22, Math.PI * 1.3), s * 0.155 * k, hy - 0.01, z * 0.018, 0, 0, s > 0 ? -1.0 : 1.0 + Math.PI * 0.7), hilt, MF); if (glow) B.add(bone, at(new THREE.OctahedronGeometry(0.021 * k, 0), s * 0.155 * k, hy - 0.01, z * 0.018, 0, 0, 0, 1, 1.4, 0.4), glow, { glow: 0.9, outline: false }); }
+        B.add(bone, tube([[s * 0.02, hy + 0.1, 0], [s * 0.12, hy + 0.17, 0], [s * 0.14, hy + 0.32, 0.01]], (t) => 0.024 * Math.pow(1 - t, 0.65) + 0.001, 10, { n: 14 }), hn, { m: 'bone' }); }
+      B.add(bone, at(chamf(0.09, 0.2, 0.075, 0.012), 0, hy, 0), dim(metal, 0.18), M); for (const s of [-1, 1]) for (const y of [-0.06, 0.06]) B.add(bone, at(sphere(0.0105, 8, 6), 0, hy + y, s * 0.04), hilt, MF); B.add(bone, at(cone(0.03, 0.15, 6), 0, L + 0.13, 0), dark, M); break;
+    }
+    case 'maul': { // v0.15: ホーン・キーパー's hammer: a drum of oak and iron with horns, a bell hung under its head
+      const sc = w.shaft || '#6a4632', hy = L - 0.06, wood = w.wood || '#8a5a34', hn = w.horn || '#e9dcc0', R = w.r || 0.105;
+      B.add(bone, tube([[0, -0.36, 0], [0, L * 0.5, 0], [0, L, 0]], () => 0.022, 10, { n: 6 }), sc, { m: 'wood' }); grip(B, bone, 0.36, 0.12, 0.025, gripC, { ferrule: dark, pitch: 0.024 }); B.add(bone, at(sphere(0.036, 12, 9), 0, -0.39, 0), dark, M);
+      B.add(bone, at(cyl(R, R, 0.34, 22), 0, hy, 0, 0, 0, H), wood, { m: 'wood' }); for (const s of [-1, 1]) { B.add(bone, at(cyl(R * 1.14, R * 1.14, 0.07, 22), s * 0.15, hy, 0, 0, 0, H), metal, M); B.add(bone, at(cyl(R * 0.9, R * 1.06, 0.025, 22), s * 0.195, hy, 0, 0, 0, s * -H), lightOf(metal, 0.14), M); for (let i = 0; i < 7; i++) { const a = i / 7 * Math.PI * 2; B.add(bone, at(cone(0.014, 0.035, 6), s * 0.218, hy + Math.cos(a) * R * 0.66, Math.sin(a) * R * 0.66, 0, 0, s * -H), lightOf(metal, 0.2), { ...M, ot: 0.4 }); } B.add(bone, tube([[s * 0.05, hy + R * 0.9, 0], [s * 0.17, hy + R * 1.7, 0], [s * 0.24, hy + R * 3.1, 0.015]], (t) => 0.029 * Math.pow(1 - t, 0.65) + 0.001, 10, { n: 14 }), hn, { m: 'bone' }); B.add(bone, at(torus(0.031, 0.009, 6, 16), s * 0.055, hy + R * 0.95, 0, H, s * 0.5), hilt, { ...M, ot: 0.45 }); }
+      B.add(bone, at(cyl(R * 1.05, R * 1.05, 0.05, 22), 0, hy, 0, 0, 0, H), hilt, M); const by = hy - R - 0.085; B.add(bone, at(torus(0.02, 0.006, 5, 14), 0.05, hy - R - 0.012, 0.0, 0, 0, 0), dark, MF); B.add(bone, at(lathe([[0.004, 0.06], [0.034, 0.05], [0.042, 0.0], [0.064, -0.045], [0.056, -0.05], [0.0, -0.03]], 18), 0.05, by, 0), w.bell || '#e0b040', M); B.add(bone, at(sphere(0.016, 8, 6), 0.05, by - 0.055, 0), dark, { ...M, ot: 0.4 }); break;
     }
     case 'club': {
       const sc = w.shaft || '#7a5232';

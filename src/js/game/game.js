@@ -29,6 +29,8 @@ import { RNG, rand, pick, clamp, lerp, damp, wrapAngle, mixHex } from '../core/u
 import { bus } from '../core/events.js';
 import { Companion } from './companion.js';
 import { allyBlow } from './habit.js';
+import { Showers, RAIN_SKY } from './weather.js';
+import { Herd, Stampede } from './herd.js';
 import { COMPANION_BY_ID, NPC_GUILD_BY_ID, APPLICANT_NAMES, APPLICANT_LINES, GUILD_MAX_MEMBERS, defaultGuildSettings, guildBonus } from '../data/party.js';
 
 const SAVE_KEY = 'ars-gladii-save-v1';
@@ -76,6 +78,7 @@ export class Game {
     this.scene = R.scene; this.world = new THREE.Group(); this.world.name = 'actors'; this.scene.add(this.world);
     this.cam = new CameraRig(R.camera); this.fx = new FX(this.scene);
     this.enemies = []; this.npcs = []; this.projectiles = []; this.hazards = []; this.ghosts = []; this.chests = []; this.beacons = []; this.storyActors = {}; this.allies = []; this.party = []; this.dev = {};
+    this.stampedes = []; this.showers = null; this.herd = null; this.wetK = 0; // v0.15
     this.hitstopT = 0; this.slowT = 0; this.slowScale = 1; this.time = 0;
     this.pending = null; this.lastPlayerHit = 0; this.stats = {};
     this.area = null; this.running = false; this.cutscene = false; this.sceneGen = null; this.waiter = null;
@@ -214,6 +217,7 @@ export class Game {
     for (const b of this.beacons) this.world.remove(b.mesh);
     this.enemies = []; this.npcs = []; this.projectiles = []; this.hazards = []; this.chests = []; this.beacons = []; this.storyActors = {}; this.allies = [];
     for (const g of this.ghosts) g.update(99); this.ghosts = [];
+    for (const S of this.stampedes || []) S.end(); this.stampedes = []; if (this.showers) this.showers.dispose(); this.showers = null; this.herd = null;
     if (this.stairs) { this.world.remove(this.stairs.mesh); this.stairs = null; }
     if (this.duel) this.endDuel(null, true);
     this.storeFog(); this.fog = null; this.zones = [];
@@ -232,7 +236,7 @@ export class Game {
     if (R0 && !same) { this.scene.remove(R0.area.group); disposeTree(R0.area.group); }
     this.area = same ? R0.area : buildField(f, this.settings.quality);
     this.scene.add(this.area.group);
-    this.R.applyTheme(theme); this.theme = theme;
+    this.R.applyTheme(theme); this.theme = theme; this.wetK = 0; this.showers = f.showers ? new Showers(this) : null; this.herd = f.herd ? new Herd(this) : null; // v0.15: floor 2
     this.fx.setAmbient(this.floorDef.particles || theme.particles);
     this.spawnTown(); this.initZones(); this.spawnChests(); this.spawnBeacons();
     const p = this.player;
@@ -564,6 +568,7 @@ export class Game {
     });
   }
   addProjectile(p) { this.projectiles.push(p); }
+  addStampede(o) { const S = new Stampede(this, o); this.stampedes.push(S); return S; } // (v0.15: a run of bulls, herd.js)
   addHazard(h) { h.t = 0; h.hit = false; if (h.type === 'burst') h.state = 'wait'; this.hazards.push(h); }
   addGhost(g) { this.ghosts.push(g); }
   // ======================================================================= combat hooks
@@ -1085,7 +1090,7 @@ export class Game {
       for (const c of this.party) c.update(adt);
       for (const k in this.storyActors) this.storyActors[k].update(adt);
       this.projectiles = this.projectiles.filter((p) => p.update(adt));
-      this.updateHazards(adt);
+      this.updateHazards(adt); this.stampedes = this.stampedes.filter((S) => S.update(adt)); if (this.herd) this.herd.update(adt); if (this.showers) this.showers.update(dt);
       this.updateSpawner(dt);
       this.updateAreaBoss(adt);
       this.updateTriggers(dt);
@@ -1186,7 +1191,7 @@ export class Game {
     const inT = lab.update(p.x, p.z, p.y);
     if (inT !== this.inTower) this.onTowerEnter(inT);
     const want = inT ? 1 : 0, prev = this.towerMix; this.towerMix = Math.abs(prev - want) < 0.01 ? want : damp(prev, want, 2.5, dt);
-    if (this.towerMix !== prev) { const D = this.theme.dungeon, air = mixHex(D.fog, D.ambient, 0.42); this.R.applyTheme(this.towerMix > 0 ? blendTheme(this.theme, { skyTop: air, skyHorizon: air, skyBottom: air, fog: air, fogNear: 18, fogFar: 105, hemiSky: mixHex(D.ambient, '#dfe6ff', 0.5), hemiGround: mixHex(D.ambient, '#4a4470', 0.5), hemiInt: 1.75, sunLight: mixHex(D.light, '#ffffff', 0.3), sunInt: 1.2 }, this.towerMix) : this.theme); }
+    const wet = this.showers ? this.showers.k : 0; if (this.towerMix !== prev || wet !== this.wetK) { this.wetK = wet; const D = this.theme.dungeon, air = mixHex(D.fog, D.ambient, 0.42), day = wet > 0 ? blendTheme(this.theme, RAIN_SKY, wet) : this.theme; this.R.applyTheme(this.towerMix > 0 ? blendTheme(day, { skyTop: air, skyHorizon: air, skyBottom: air, fog: air, fogNear: 18, fogFar: 105, hemiSky: mixHex(D.ambient, '#dfe6ff', 0.5), hemiGround: mixHex(D.ambient, '#4a4470', 0.5), hemiInt: 1.75, sunLight: mixHex(D.light, '#ffffff', 0.3), sunInt: 1.2 }, this.towerMix) : day); }
     lab.light.intensity = damp(lab.light.intensity, inT ? 7 : 0, 3, dt);
     this.inArena = false;
     if (inT) {
@@ -1225,7 +1230,7 @@ export class Game {
         const u = h.t / h.dur; const r = h.r0 + (h.r1 - h.r0) * u;
         if (!h.mesh) { h.mesh = new THREE.Mesh(new THREE.RingGeometry(0.92, 1, 64), new THREE.MeshBasicMaterial({ color: h.color, transparent: true, opacity: 0.85, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide })); h.mesh.rotation.x = -Math.PI / 2; this.scene.add(h.mesh); }
         h.mesh.position.set(h.x, this.area.heightAt(h.x, h.z, h.y !== undefined ? h.y : p.y) + 0.3, h.z); h.mesh.scale.setScalar(r); h.mesh.material.opacity = 0.85 * (1 - u * 0.6);
-        if (!h.hit && p && !p.dead && (h.y === undefined || Math.abs(p.y - h.y) < 2.5)) { const d = Math.hypot(p.x - h.x, p.z - h.z); if (Math.abs(d - r) < h.width) { h.hit = true; p.takeHit({ dmg: h.dmg, src: h.src, unblockable: true, knock: 1.8, heavy: true, ground: true, dir: [p.x - h.x, p.z - h.z] }); } }
+        if (!h.hit && p && !p.dead && (h.y === undefined || Math.abs(p.y - h.y) < 2.5)) { const d = Math.hypot(p.x - h.x, p.z - h.z); if (Math.abs(d - r) < h.width) { h.hit = true; p.takeHit({ dmg: h.dmg, src: h.src, unblockable: true, knock: 1.8, heavy: true, ground: true, dir: [p.x - h.x, p.z - h.z], ail: h.ail }); } }
         if (Math.random() < 0.6) this.fx.dust(new THREE.Vector3(h.x + Math.cos(h.t * 40) * r, 0, h.z + Math.sin(h.t * 40) * r), 2);
         if (u >= 1) { this.scene.remove(h.mesh); h.mesh.geometry.dispose(); this.hazards.splice(i, 1); }
       } else if (h.type === 'burst') {

@@ -6,16 +6,16 @@ import { limb, limbP, ellipsoid, sphere, rbox, cyl, cone, torus, lathe, at, warp
 import { faceTexture, makeFaceMesh } from './face.js';
 import { shadeOf, lightOf, mixHex } from '../core/util.js';
 const V = (x, y, z) => new THREE.Vector3(x, y, z), PI = Math.PI, TOOTH = '#fffdf2';
-function spike(from, to, r, seg = 6, flat = 1) { const d = to.clone().sub(from); const len = d.length(); const g = new THREE.ConeGeometry(r, len, seg); g.translate(0, len / 2, 0); g.scale(1, 1, flat); g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(V(0, 1, 0), d.normalize())); g.translate(from.x, from.y, from.z); return g; }
+export function spike(from, to, r, seg = 6, flat = 1) { const d = to.clone().sub(from); const len = d.length(); const g = new THREE.ConeGeometry(r, len, seg); g.translate(0, len / 2, 0); g.scale(1, 1, flat); g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(V(0, 1, 0), d.normalize())); g.translate(from.x, from.y, from.z); return g; }
 // a tapered capsule from point a to point b (radius r0 at a, r1 at b)
 function seg(a, b, r0, r1 = r0, n = 10) { const d = b.clone().sub(a); const g = limb(r0, d.length(), r1, n); g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(V(0, -1, 0), d.normalize())); g.translate(a.x, a.y, a.z); return g; }
 // a six-sided crystal: a prism with a long point above and a short one below, centred, along y
-function shard(r, len, n = 6) { const g = new THREE.LatheGeometry([[0.0001, -0.5], [0.72, -0.24], [1, 0.02], [0.62, 0.26], [0.0001, 0.5]].map(([x, y]) => new THREE.Vector2(x * r, y * len)), n).toNonIndexed(); g.computeVertexNormals(); return g; }
-const rnd = (i, k = 0) => { const n = Math.sin(i * 127.1 + k * 311.7) * 43758.5453; return n - Math.floor(n); };
+export function shard(r, len, n = 6) { const g = new THREE.LatheGeometry([[0.0001, -0.5], [0.72, -0.24], [1, 0.02], [0.62, 0.26], [0.0001, 0.5]].map(([x, y]) => new THREE.Vector2(x * r, y * len)), n).toNonIndexed(); g.computeVertexNormals(); return g; }
+export const rnd = (i, k = 0) => { const n = Math.sin(i * 127.1 + k * 311.7) * 43758.5453; return n - Math.floor(n); };
 
 // a body lofted along z. keys = [[z, y, half width, height above y, depth below y], ...] with z rising; the ends are rounded over
 // c0 / c1. at(z, a, off): a point on it, a = angle from the top (+ = towards +x); panel: a patch lying on it; tuft: a lock of fur
-function hide(keys, o = {}) {
+export function hide(keys, o = {}) {
   const ch = (i) => keys.map((k) => [k[0], k[i]]), [Y, X, T, D] = [1, 2, 3, 4].map(ch), z0 = keys[0][0], z1 = keys[keys.length - 1][0], c0 = o.c0 ?? 0.06, c1 = o.c1 ?? 0.05, m = o.seg || 20;
   const cap = (z) => (z < z0 + c0 ? Math.sqrt(Math.max(0, 1 - Math.pow((z0 + c0 - z) / c0, 2))) : z > z1 - c1 ? Math.sqrt(Math.max(0, 1 - Math.pow((z - z1 + c1) / c1, 2))) : 1);
   const P = (z, a, off = 0, min = 0) => { const k = Math.max(min, cap(z)), c = Math.cos(a); return V(Math.sin(a) * (curve(X, z) * k + off), curve(Y, z) + c * ((c > 0 ? curve(T, z) : curve(D, z)) * k + off), z); };
@@ -30,14 +30,14 @@ function hide(keys, o = {}) {
   };
 }
 // rows of tufts over a patch of a body: q = { z0, z1, a0, a1, nz, na, len, w, lift, cols, da }
-function coat(B, bone, S, q, op = {}) {
+export function coat(B, bone, S, q, op = {}) {
   let i = q.seed || 0; for (let r = 0; r < q.nz; r++) for (let k = 0; k < q.na; k++) {
     i++; const u = (r + 0.5 + (rnd(i, 1) - 0.5) * 0.5) / q.nz, v = (k + 0.5 + (r % 2 ? 0.25 : -0.25) + (rnd(i, 2) - 0.5) * 0.3) / q.na, z = q.z0 + (q.z1 - q.z0) * u, a = q.a0 + (q.a1 - q.a0) * v;
     B.add(bone, S.tuft(z, a, q.len * (0.9 + 0.55 * rnd(i, 3)), q.w * (0.85 + 0.35 * rnd(i, 4)), q.lift, (q.da || 0) * Math.sign(Math.sin(a) || 1)), q.cols[i % q.cols.length], i % 3 ? { outline: false, ...op } : { ot: 0.4, ...op });
   }
 }
 // eyes with a socket, iris, slit pupil, a glint and a brow. o: { glow, iris, lid, fierce, yaw, round }
-function eyes(B, bone, x, y, z, r, o = {}) {
+export function eyes(B, bone, x, y, z, r, o = {}) {
   for (const s of [-1, 1]) {
     const put = (g, c, op) => B.add(bone, g.rotateX(-(o.pitch || 0)).rotateY(s * (o.yaw ?? 0.6)).translate(s * x, y, z), c, op);
     put(ellipsoid(r * 1.32, r * 1.1, r * 0.55, 12, 8), '#1a1019', { outline: false, m: 'plain' });
@@ -57,9 +57,9 @@ function paw(B, bone, y, r, c, o = {}) {
 
 // ---- plants and bones that grow on the monsters of the first floor (v0.11)
 // a shape made along +z from the origin, turned to point along d and moved to p
-const aim = (g, p, d, roll = 0) => { if (roll) g.rotateZ(roll); g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(V(0, 0, 1), d.clone().normalize())); g.translate(p.x, p.y, p.z); return g; };
+export const aim = (g, p, d, roll = 0) => { if (roll) g.rotateZ(roll); g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(V(0, 0, 1), d.clone().normalize())); g.translate(p.x, p.y, p.z); return g; };
 // a leaf (or, narrow, a blade of grass) along +z, its upper side towards +y
-const leafG = (len, w, bend = 0.25, th = 0.006) => sheet((u, v) => { const x = (v - 0.5) * 2, ww = w * Math.pow(Math.sin(PI * Math.min(0.985, 0.06 + u * 0.93)), 0.8); return V(x * ww, Math.sin(u * 1.8) * len * bend + Math.abs(x) * ww * 0.3, u * len); }, 7, 4, th);
+export const leafG = (len, w, bend = 0.25, th = 0.006) => sheet((u, v) => { const x = (v - 0.5) * 2, ww = w * Math.pow(Math.sin(PI * Math.min(0.985, 0.06 + u * 0.93)), 0.8); return V(x * ww, Math.sin(u * 1.8) * len * bend + Math.abs(x) * ww * 0.3, u * len); }, 7, 4, th);
 function curveAt(pts, t) { const c = new THREE.CatmullRomCurve3(pts.map((p) => V(...p))); return [c.getPoint(t), c.getTangent(t)]; }
 // a small flower at p looking along d
 function bloom(B, bone, p, d, r, col, heart = '#ffd24a', n = 5) {
@@ -255,10 +255,10 @@ export function buildQuad(name, sp) {
       for (let i = 0; i < 4; i++) { const a = (i - 1.5) * 0.34; B.add(LW, tube([[Math.sin(a) * lr * 0.7, -lo + lr * 0.4, lr * (back ? 1.9 : 1.1)], [Math.sin(a) * lr * 1.3, -lo + lr * 0.42, lr * (back ? 2.7 : 1.8)], [Math.sin(a) * lr * 1.6, -lo + lr * 0.08, lr * (back ? 3.2 : 2.3)]], (t) => lr * (0.24 - t * 0.17), 6, { n: 6 }), i % 2 ? ft : lightOf(ft, 0.05), { m: 'skin', ot: 0.45 }); } continue;
     }
     if (mole) { // short thick arms that end in shovels: broad bare palms turned outwards, five long claws caked with mud
-      const ft = sp.skin || '#e0a29a', mud = sp.mud || '#8a6a48', cl = '#efe3c4', f = !back, r = lr * (f ? 1.5 : 1.0);
+      const ft = sp.skin || '#e0a29a', mud = sp.mud || '#8a6a48', cl = sp.clawC || '#efe3c4', ck = sp.clawK || 1, f = !back, r = lr * (f ? 1.5 : 1.0);
       B.add(LG, at(ellipsoid(lr * (f ? 1.9 : 1.5), up * 0.95, lr * (f ? 1.8 : 1.9), 14, 10), 0, -up * 0.35, 0), col); B.add(LG, limbP(up, [[0, lr * 1.6], [1, lr * 1.1]], 12), col); B.add(LW, limbP(lo - r * 0.4, [[0, lr * 1.05], [1, lr * 0.85]], 11), ft, { m: 'skin' });
       if (f) { B.add(LW, at(warp(ellipsoid(r * 1.35, r * 0.5, r * 1.45, 14, 9), (x, y, z) => [x + z * 0.18 * sd, y, z]), sd * r * 0.35, -lo + r * 0.42, r * 0.75, 0.08, sd * 0.35), ft, { m: 'skin' }); B.add(LW, at(ellipsoid(r * 1.05, r * 0.3, r * 0.9, 10, 6), sd * r * 0.35, -lo + r * 0.74, r * 0.55, 0.08, sd * 0.35), col, { ot: 0.5 });
-        for (let i = 0; i < 5; i++) { const a = (i - 2) * 0.36 + sd * 0.35, d = V(Math.sin(a), 0, Math.cos(a)), p = V(sd * r * 0.35, -lo + r * 0.5, r * 0.6).add(d.clone().multiplyScalar(r * 1.25)), q = p.clone().add(d.clone().multiplyScalar(r * 0.85)).add(V(0, r * 0.12, 0)), e = p.clone().add(d.clone().multiplyScalar(r * 1.75)); e.y = -lo + r * 0.04; B.add(LW, tube([p, q, e], (t) => r * 0.24 * (1 - t * 0.82), 7, { n: 7 }), cl, { m: 'bone', ot: 0.6 }); B.add(LW, tube([p.clone().add(d.clone().multiplyScalar(-r * 0.15)), p.clone().lerp(q, 0.5)], () => r * 0.27, 7, { n: 4 }), i % 2 ? mud : shadeOf(mud, 0.08), { m: 'rock', ot: 0.4 }); } }
+        for (let i = 0; i < 5; i++) { const a = (i - 2) * 0.36 + sd * 0.35, d = V(Math.sin(a), 0, Math.cos(a)), p = V(sd * r * 0.35, -lo + r * 0.5, r * 0.6).add(d.clone().multiplyScalar(r * 1.25)), q = p.clone().add(d.clone().multiplyScalar(r * 0.85 * ck)).add(V(0, r * (0.12 + (ck - 1) * 0.5), 0)), e = p.clone().add(d.clone().multiplyScalar(r * 1.75 * ck)); e.y = -lo + r * 0.04; B.add(LW, tube([p, q, e], (t) => r * (0.24 + (ck - 1) * 0.1) * (1 - t * 0.82), 7, { n: 7 }), cl, { m: sp.clawC ? 'metal' : 'bone', ot: 0.6 }); B.add(LW, tube([p.clone().add(d.clone().multiplyScalar(-r * 0.15)), p.clone().lerp(q, 0.5)], () => r * 0.27, 7, { n: 4 }), i % 2 ? mud : shadeOf(mud, 0.08), { m: 'rock', ot: 0.4 }); } }
       else { B.add(LW, at(ellipsoid(r * 0.95, r * 0.4, r * 1.7, 11, 7), 0, -lo + r * 0.4, r * 0.7), ft, { m: 'skin' }); for (let i = 0; i < 4; i++) { const a = (i - 1.5) * 0.3; B.add(LW, tube([[Math.sin(a) * r * 0.9, -lo + r * 0.42, r * 1.9], [Math.sin(a) * r * 1.4, -lo + r * 0.4, r * 2.6], [Math.sin(a) * r * 1.6, -lo + r * 0.05, r * 3.0]], (t) => r * 0.24 * (1 - t * 0.8), 6, { n: 5 }), cl, { m: 'bone', ot: 0.45 }); } }
       continue;
     }
@@ -274,7 +274,7 @@ export function buildQuad(name, sp) {
 }
 
 // a thin closed sheet over f(u, v) (wing membranes, fins): two faces, th apart
-function sheet(f, nu, nv, th = 0.006) {
+export function sheet(f, nu, nv, th = 0.006) {
   const pos = [], idx = [], w = nv + 1, n = (nu + 1) * w, P = []; for (let i = 0; i <= nu; i++) for (let j = 0; j <= nv; j++) P.push(f(i / nu, j / nv));
   const N = P.map((_, k) => { const i = Math.floor(k / w), j = k % w, a = P[Math.min(nu, i + 1) * w + j].clone().sub(P[Math.max(0, i - 1) * w + j]), b = P[i * w + Math.min(nv, j + 1)].clone().sub(P[i * w + Math.max(0, j - 1)]); const m = a.cross(b); return m.lengthSq() > 1e-12 ? m.normalize() : V(0, 1, 0); });
   for (const s of [1, -1]) P.forEach((p, k) => pos.push(p.x + N[k].x * th * 0.5 * s, p.y + N[k].y * th * 0.5 * s, p.z + N[k].z * th * 0.5 * s));
@@ -402,6 +402,8 @@ export function buildFlyer(name, sp) {
       const E = (f, k) => sheet((u, v) => { const x = (v - 0.5) * 2, w = R * 0.33 * k * Math.pow(Math.sin(PI * Math.min(0.99, 0.2 + u * 0.79)), 0.8); return V(s * R * 0.34 + s * u * R * 0.34 + x * w, R * 0.3 + u * R * 1.0 * (0.4 + 0.6 * k), -R * 0.02 - u * u * R * 0.2 + x * x * w * 0.55 + f); }, 9, 6, R * 0.05); B.add('head', E(0, 1), c); B.add('head', E(R * 0.035, 0.68), mixHex(mem, '#ffb0b8', 0.35), { m: 'skin', outline: false }); for (let i = 0; i < 3; i++) B.add('head', lock([[s * R * (0.2 + i * 0.1), R * 0.36, R * 0.16], [s * R * (0.26 + i * 0.12), R * 0.6, R * 0.2], [s * R * (0.34 + i * 0.1), R * 0.82, R * 0.1]], R * 0.07, () => V(0, 0, 0), { n: 3 }), bl, { ot: 0.35, fine: i > 1 });
     }
     eyes(B, 'head', R * 0.25, R * 0.1, R * 0.53, R * 0.125, { glow: sp.eyeGlow || '#ffe46b', lid: shadeOf(c, 0.12), yaw: 0.4 });
+    if (sp.bell) { B.add('body', at(torus(R * 0.55, R * 0.06, 6, 20), 0, R * 0.42, R * 0.22, PI / 2 - 0.4), '#7a3a2a', { m: 'leather', ot: 0.5 }); B.add('body', at(lathe([[0.004, 0.26], [0.15, 0.21], [0.19, 0.0], [0.28, -0.2], [0.24, -0.22], [0, -0.12]].map(([x, y]) => [x * R, y * R]), 16), 0, R * 0.02, R * 0.92, 0.15), sp.bell, { m: 'metal' }); B.add('body', at(sphere(R * 0.07, 8, 6), 0, -R * 0.22, R * 0.95), shadeOf(sp.bell, 0.25), { m: 'metal', ot: 0.4 }); } // a stolen cowbell (v0.15)
+    if (sp.hooks) for (const [s2, sd] of [['R', -1], ['L', 1]]) for (const [bn, x, y, k] of [['wtip', 0.0, 0.02, 1.25], ['wing', 0.3, 0.02, 0.8]]) B.add(bn + s2, tube([[sd * x * W, y, W * 0.04], [sd * (x * W + W * 0.05 * k), y + W * 0.1 * k, W * 0.13 * k], [sd * (x * W + W * 0.03 * k), y + W * 0.03, W * 0.26 * k]], (t) => W * 0.036 * k * (1 - t * 0.92), 8, { n: 12 }), sp.hooks, { m: 'bone', ot: 0.7 });
     for (const [s2, sd] of [['R', -1], ['L', 1]]) {
       const wn = 'wing' + s2, tn = 'wtip' + s2, el = V(sd * W * 0.5, 0, 0), ray = (a, b, bow = 0.03) => (v) => { const p = mixV(a, b, v); p.y += Math.sin(PI * v) * bow; return p; };
       // the arm wing: skin between the arm and the flank; the hand wing: three fingers from the wrist

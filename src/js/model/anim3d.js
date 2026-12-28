@@ -48,8 +48,8 @@ function evalK(tr, u, v0, vN) {
 const SCALED = (k) => k === 'rootX' || k === 'rootY' || k.startsWith('foot') || k.startsWith('lift') || k.startsWith('side');
 const SPECIAL = { aim: 1, ik: 1, ikL: 1, two: 1, shR: 1, shF: 1, shU: 1, aimL: 1, ik2: 1 };
 // sheathe / draw motion set per weapon type, the off hand's place on a two-handed grip (weapon-local y)
-const MOTION_SET = { sword: 'sword', katana: 'katana', rapier: 'rapier', dagger: 'dagger', mace: 'mace', hammer: 'mace', axe: 'mace', club: 'mace', great: 'great', cursed: 'great', spear: 'spear', staff: 'spear' };
-const TWO_HAND = { great: -0.135, cursed: -0.135, katana: -0.125, spear: 0.36 };
+const MOTION_SET = { sword: 'sword', katana: 'katana', rapier: 'rapier', dagger: 'dagger', mace: 'mace', hammer: 'mace', axe: 'mace', club: 'mace', great: 'great', cursed: 'great', greataxe: 'great', maul: 'great', spear: 'spear', staff: 'spear' };
+const TWO_HAND = { great: -0.135, cursed: -0.135, greataxe: -0.3, maul: -0.24, katana: -0.125, spear: 0.36 };
 // relaxed armed stance per weapon (right arm, wrist yaw, blade pitch); two-handed weapons are held in front of the body
 // dir / edge: the blade's direction and its edge in model space (+Z forward) for two-handed guards
 const STANCE = {
@@ -123,7 +123,7 @@ const GUARD = {
 // right hand would hold it (the animator mirrors it): a little lower and nearer the chest, so the blades cross clear
 GUARD.dual = { h: [0.11, 0.34, 0.36], d: [-0.6, 0.28, 0.75], e: [0.12, 1, 0.22], p: [0.85, -0.1, -0.5], body: { ...GUARD.sword.body, twist: 0.04, hipTurn: 0.02 } };
 GUARD.dualL = { h: [0.11, 0.27, 0.33], d: [-0.62, 0.2, 0.76], e: [0.12, 1, 0.22], p: [0.85, -0.1, -0.5] };
-const GUARD_SET = { sword: 'sword', mace: 'sword', hammer: 'sword', axe: 'sword', club: 'sword', rapier: 'rapier', dagger: 'dagger', great: 'great', cursed: 'great', katana: 'katana', spear: 'spear', staff: 'spear' };
+const GUARD_SET = { sword: 'sword', mace: 'sword', hammer: 'sword', axe: 'sword', club: 'sword', rapier: 'rapier', dagger: 'dagger', great: 'great', cursed: 'great', greataxe: 'great', maul: 'great', katana: 'katana', spear: 'spear', staff: 'spear' };
 function guardFrame(G) {
   if (G._k) return G._k;
   const d = toM(G.d).normalize(), e = toM(G.e); e.addScaledVector(d, -e.dot(d)).normalize();

@@ -13,6 +13,7 @@ import { styleOf } from './styles.js';
 import { Terrain, islandUnderside, Scatter, distToPath } from './nature.js';
 import { GroundCover } from './flora.js';
 import { TallGrass } from './tallgrass.js';
+import { planRanch } from './ranch.js';
 import { Builder } from './buildings.js';
 import { Halls } from './interiors.js';
 import { batchPieces } from './batch.js';
@@ -439,7 +440,10 @@ export function buildField(floor, quality = 'high') {
     for (const q of lairsAt) if (floor.zones[q.def].areaBoss.grass) for (let k = 0; k < 9; k++) { const a = q.ga + (k + 1) * 0.6283 + tr.range(-0.12, 0.12), d = tr.range(27, 31); patches.push({ c: [q.c[0] + Math.sin(a) * d, q.c[1] + Math.cos(a) * d], r: tr.range(4.5, 6.5), zone: -2 }); } // round the edge of the grass lord's own ground
     tall = new TallGrass(patches, floor.seed);
   }
-  const inTall = (x, z) => !!tall && tall.at(x, z) > 0.05, treeK = floor.trees || 1; // trees: how wooded the floor is (the plains are open)
+  // v0.15: the old paddocks of the pastures, their fences and stone walls, hay and barns; nothing grows into them
+  const ranch = floor.ranch ? planRanch({ seed: floor.seed, zones, area: BOX, free: (x, z) => okSpot(x, z, 0.5) && terrain.pathAt(x, z) > 5 && terrain.slopeAt(x, z) < 0.7 && !col.covers(x, z, 0.9) }) : null;
+  if (ranch) { const bs = [], r = ranch.build({ H, col, quality, seed: floor.seed, barnB: (b) => { const q = new Builder(theme, rng); bs.push([q, b]); return q; } }); group.add(r.group); lod.push(...r.lod); for (const [q, b] of bs) addBatch(q, { x0: b.x - 7, x1: b.x + 7, z0: b.z - 7, z1: b.z + 7, k: 1.2 }); }
+  const inTall = (x, z) => (!!tall && tall.at(x, z) > 0.05) || (!!ranch && ranch.near(x, z, 1.6)), treeK = floor.trees || 1; // trees: how wooded the floor is (the plains are open)
   const maxTrees = quality === 'low' ? 3100 : quality === 'mid' ? 4300 : 5800;
   let trees = 0;
   for (let i = 0; i < 170000 && trees < maxTrees * treeK; i++) {
@@ -544,7 +548,7 @@ export function buildField(floor, quality = 'high') {
   for (const c of lab.chests) chestSpots.push(c);
   const landmarks = [{ name: '旅人の野営地', pos: L.camp }, { name: '古代の遺跡', pos: L.ruins }, { name: '鏡の湖', pos: L.lake }, { name: '巨岩群', pos: L.rocks }, { name: '千年樹', pos: L.bigtree }, { name: '環状列石', pos: L.stones }, { name: '翠の泉', pos: L.spring, r: springR + 36 }, { name: '見張り台の跡', pos: L.watch }, { name: '狩人の宿営地', pos: L.hunters }, { name: '北の石門', pos: L.stonegate }];
   const city = { streets, blocks, castle: castleRect, lake: L.lake, lakeR, MK, mkR, TC, townR, foot: halls.foot };
-  const minimap = drawMap(theme, terrain, allPaths, B, S, L, lakeR, city, springR, { H: relief ? H : null, walls: wallLines, lvAt: terr3 ? (x, z) => Math.round(terr3.levelAt(x, z) / terr3.STEP) : null, villages, pillars, exit, colo, lairs, tall });
+  const minimap = drawMap(theme, terrain, allPaths, B, S, L, lakeR, city, springR, { H: relief ? H : null, walls: wallLines, lvAt: terr3 ? (x, z) => Math.round(terr3.levelAt(x, z) / terr3.STEP) : null, villages, pillars, exit, colo, lairs, tall, ranch });
   const mapLabels = [
     { x: 0, z: 196, t: country, col: '#ffe7a6', size: 30 },
     { x: CASTLE[0], z: CASTLE[1] + 4, t: '王城', col: '#fff6dc', size: 22 },
@@ -647,7 +651,7 @@ export function buildField(floor, quality = 'high') {
   group.updateMatrixWorld(true); const bx = new THREE.Box3();
   group.traverse((o) => { for (const c of o.userData.lod || []) { bx.min.set(c.x0, 0, c.z0); bx.max.set(c.x1, 0, c.z1); bx.applyMatrix4(o.matrixWorld); lod.push({ ...c, x0: bx.min.x, x1: bx.max.x, z0: bx.min.z, z1: bx.max.z }); } });
   return {
-    kind: 'field', floor, theme, group, terrain, col, cover, nearTrees: S.near, heightAt, paveAt, lair, lairs, tall, spawn: T2(0, -9), spawnFace: Math.PI, townCenter: TC, townR, entrance, tower, path: roads[1], zones, npcSpots, interact, wander, wanderSets, chestSpots, landmarks,
+    kind: 'field', floor, theme, group, terrain, col, cover, nearTrees: S.near, heightAt, paveAt, lair, lairs, tall, ranch, spawn: T2(0, -9), spawnFace: Math.PI, townCenter: TC, townR, entrance, tower, path: roads[1], zones, npcSpots, interact, wander, wanderSets, chestSpots, landmarks,
     minimap, anims: [...B.anims, ...BC.anims, ...halls.inner.anims, ...lab.anims], flames: [...halls.flames, ...lab.flames], rooms: halls.rooms, patrons: halls.patrons, inLight, roomAt, route: routeVia, mazeRoute: lab.route, clampIn, sea, fogKey: 'v3r' + floor.id, fogWorld: MAP.w, fogOrigin: [MAP.ox, MAP.oz], fogN: 320, beaconSpots: [L.camp, L.ruins, L.stones],
     countryName: country, wallZ: WALL_Z, gate: GATE, stations, lod, towerGroup, towerY, mapLabels, lab, exit, exitAt, pillars, ceilY, chestNS: 'v3', relief: !!relief, terraces: terr3 ? { STEP: terr3.STEP, Lc: terr3.Lc, Lk: terr3.Lk, notches: terr3.notches.length, stairs: terr3.stairs.length, walls: wallLines.length, plan: terr3 } : null,
     villages, villageAt, colo, isTown, onIsland: (x, z) => islandEdge(x, z) < 0, drawOutline: islandPath, islandCenter: MID, islandR: ISLAND_R, countryEdge,
@@ -742,6 +746,7 @@ function drawMap(theme, terrain, paths, B, S, L, lakeR, city, springR, ex = {}) 
   }
   for (const p of ex.pillars || []) { g.fillStyle = '#5a5262'; g.beginPath(); g.arc(t(p.x), tz(p.z), u(p.r * 1.45), 0, 7); g.fill(); g.strokeStyle = '#2a2230'; g.lineWidth = 3; g.stroke(); }
   if (ex.tall) ex.tall.draw(g, t, tz, u);
+  if (ex.ranch) ex.ranch.draw(g, t, tz, u);
   for (const q of ex.lairs || []) q.draw(g, t, tz, u, theme);
   if (ex.exit) { g.fillStyle = '#e8ecf4'; g.beginPath(); g.arc(t(ex.exit.x), tz(ex.exit.z), u(15), 0, 7); g.fill(); g.strokeStyle = '#7fb6ff'; g.lineWidth = 3; g.stroke(); }
   // castle

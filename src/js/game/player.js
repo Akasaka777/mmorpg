@@ -42,7 +42,7 @@ export class Player extends Actor {
     this.state = 'move'; this.combo = 0; this.comboWindow = 0; this.queued = false;
     this.parryT = 0; this.parryCd = 0; this.dodgeT = 0; this.dodgeCd = 0; this.iframe = 0; this.dodgeDir = [0, 1];
     this.cd = {}; this.counterT = 0; this.openFoes = new Map(); this.lastStandCd = 0; this.hurtT = 0; this.dashT = 0; this.hitSet = new Set();
-    this.moveDir = [0, 0]; this.ghostT = 0; this.invuln = 0; this.fortressT = 0; this.combatT = 99;
+    this.moveDir = [0, 0]; this.ghostT = 0; this.invuln = 0; this.fortressT = 0; this.combatT = 99; this.milkT = 0; this.featherT = 0;
     this.calmT = 0; this.pendAct = null; // seconds without attacking (5 s: the weapon is put away), action waiting for the draw
     this.sta = this.stats.maxSta; this.staDelay = 0; this.staFlash = 0; this.exhausted = false; this.sprinting = false; // stamina (v2.9)
     this.refreshTrail();
@@ -104,7 +104,7 @@ export class Player extends Actor {
     for (const k in this.buffs) { const b = this.buffs[k]; if (b.t > 0) { b.t -= dt; if (b.t <= 0) { delete this.buffs[k]; this.recompute(); } } }
     this.parryT = Math.max(0, this.parryT - dt); this.parryCd = Math.max(0, this.parryCd - dt); this.dodgeCd = Math.max(0, this.dodgeCd - dt);
     this.iframe = Math.max(0, this.iframe - dt); this.counterT = Math.max(0, this.counterT - dt); for (const [e, t] of this.openFoes) { if (t <= dt || e.dead) this.openFoes.delete(e); else this.openFoes.set(e, t - dt); } this.lastStandCd = Math.max(0, this.lastStandCd - dt);
-    this.comboWindow = Math.max(0, this.comboWindow - dt); this.invuln = Math.max(0, this.invuln - dt); this.fortressT = Math.max(0, this.fortressT - dt); this.combatT += dt; this.calmT += dt;
+    this.comboWindow = Math.max(0, this.comboWindow - dt); this.invuln = Math.max(0, this.invuln - dt); this.fortressT = Math.max(0, this.fortressT - dt); this.combatT += dt; this.calmT += dt; this.milkT = Math.max(0, this.milkT - dt); this.featherT = Math.max(0, this.featherT - dt);
     if (S.valor && ((this.hp / S.maxHp < 0.4) !== this._valorOn)) { this._valorOn = this.hp / S.maxHp < 0.4; this.recompute(); }
     if (S.regen && this.combatT > 4 && !this.dead && this.hp < S.maxHp) this.heal(S.maxHp * S.regen * dt);
     this.updateStamina(dt);
@@ -232,10 +232,19 @@ export class Player extends Actor {
   inReach(e) { return Math.abs(e.y - this.y) <= 3 && !e.gone && (e.isBoss || (e.lift || 0) - this.lift < 1.5); }
   // teeth in a leg (v0.14): the feet are slow for a while (k: what is left of the pace)
   applySlow(k, t) { this.slowK = this.slowT > 0 ? Math.min(this.slowK, k) : k; this.slowT = Math.max(this.slowT || 0, t); }
+  // what else a blow does (v0.15): trip (thrown off the feet), stagger (reeling), milk (in the eyes), feather (no steady aim); seconds each
+  ailing(A) {
+    const g = this.game;
+    if (A.trip || A.stagger) { const t = A.trip || A.stagger; this.anim.stop(); this.anim.play('guard_break'); this.state = 'hurt'; this.hurtT = t; this.pendAct = null; if (A.trip) { this.fall(t + 0.1); g.fx.dust(new THREE.Vector3(this.x, this.y + 0.1, this.z), 10); this.invuln = Math.max(this.invuln, t + 0.35); } g.popText(this, A.trip ? '転倒！' : 'よろめき', 'break', 0.4); }
+    if (A.milk) { this.milkT = Math.max(this.milkT, A.milk); g.ui.splash(this.milkT); g.popText(this, '視界が悪い！', 'break', 0.4); }
+    if (A.feather) this.dazzle(A.feather);
+  }
+  dazzle(t) { if (this.featherT <= 0) this.game.popText(this, '狙いが定まらない！', 'break', 0.4); this.featherT = Math.max(this.featherT, t); }
   autoAim(maxD = 5.5) {
     const g = this.game; const want = Math.hypot(this.moveDir[0], this.moveDir[1]) > 0 ? Math.atan2(this.moveDir[0], this.moveDir[1]) : this.face;
     let best = null, bs = 1e9;
     for (const e of g.enemies) { if (e.dead || e.state === 'dormant' || e.state === 'lurk' || e.friendly || !this.inReach(e)) continue; const d = this.distTo(e) - e.radius; if (d > maxD) continue; const da = Math.abs(wrapAngle(this.angleTo(e) - want)); if (da > 1.9) continue; const s = d + da * 2.2; if (s < bs && g.clearLine(this, e)) { bs = s; best = e; } }
+    if (this.featherT > 0) { this.face = want + rand(-0.75, 0.75); return Math.random() < 0.35 ? best : null; } // (feathers all about: the strike goes astray)
     this.face = best ? this.angleTo(best) : want; return best;
   }
   // the weapon is put away (or on its way into the scabbard): it has to be drawn before attacking / guarding
@@ -594,6 +603,7 @@ export class Player extends Actor {
       else if (g.duel) { this.hp = 1; g.endDuel(false); }
       else { this.hp = 0; this.die(); }
     }
+    if (!guarded && info.ail && !this.dead) this.ailing(info.ail);
     return guarded ? 'guarded' : broke ? 'guardbreak' : 'hit';
   }
   // a failed parry leaves an opening: the guard does not block until the parry's motion is over

@@ -49,6 +49,7 @@ export class Enemy extends Actor {
     const open = this.openT > 0 ? { pulse: 0.16 + Math.sin(this.t * 14) * 0.08, pulseColor: '#ffe08a', flat: this.flatT > 0 } : null; // (v0.14: an opening shows)
     if (this.staggerT > 0) { this.staggerT -= dt; if (this.lift && !this.kind.soar) this.lift = damp(this.lift, 0, 12, dt); this.syncPuppet(dt, { speed: 0, pulse: 0.25 + Math.sin(this.t * 20) * 0.1, pulseColor: '#ffe08a', down: this.felled && this.staggerT > 0.45 }); if (this.staggerT <= 0) { this.state = 'chase'; this.felled = false; } return; }
     if (this.hurtT > 0) { this.hurtT -= dt; this.syncPuppet(dt, { speed: 0, ...open }); return; }
+    if (this.vault) { this.syncPuppet(dt, { speed: this.kind.speed, ...open }); return; } // (in the middle of a leap over a fence, v0.15)
     const dP = p ? this.distTo(p) : 1e9, dY = p ? Math.abs(p.y - this.y) : 0; // dY: another level of the tower (v3.0)
     // monsters never fight inside town; a duel opponent is the exception (the arena is in town)
     const pAlive = p && !p.dead && (this.duelist || !(g.area.isTown && g.area.isTown(p.x, p.z))) && !g.cutscene;
@@ -121,7 +122,7 @@ export class Enemy extends Actor {
       }
       default: moveSpeed = wild(this, dt, p, dP, pAlive); // (beasts.js: turning about, slipping off, digging, hanging on to a leg...)
     }
-    if (moveSpeed !== 0) this.moveBy(this.dirX() * moveSpeed * dt, this.dirZ() * moveSpeed * dt);
+    if (moveSpeed !== 0) this[this.state === 'idle' || moveSpeed < 0 ? 'moveBy' : 'walkBy'](this.dirX() * moveSpeed * dt, this.dirZ() * moveSpeed * dt); // (on its way somewhere it leaps over low walls)
     if (!this.gone && !(this.state === 'active' && this.leapTo) && this.state !== 'latch' && this.state !== 'dig') this.separate(dt);
     if (g.area.townClamp && !this.duelist) { const c = g.area.townClamp(this.x, this.z); if (c) { this.x = c[0]; this.z = c[1]; } }
     this.speed = Math.abs(moveSpeed); k = pulse ? null : open;
@@ -210,7 +211,7 @@ export class Enemy extends Actor {
     else { const reach = (a.reach || 2) + this.radius; if (d <= reach) { const da = Math.abs(wrapAngle(Math.atan2(p.x - cx, p.z - cz) - this.face)); hit = da <= ((a.arc || 90) * Math.PI / 180) / 2 + 0.15 || d < this.radius * 0.6; } }
     if (!hit || (!this.isBoss && !this.duelist && !this.game.clearLine(this, p))) return; // (v0.12: a wall between them stops the blow)
     if (this.struck) this.struck.add(p); if (p === this.playerRef()) this.hitDone = true;
-    const res = p.takeHit({ dmg: this.atk * (a.dmg || 1), src: this, knock: a.knock || (a.charge ? 2.2 : 0.8), heavy: !!(a.heavy || a.charge || (a.dmg || 1) >= 1.4), unblockable: a.unblockable, parryable: !a.unblockable, ground: a.shape === 'circle' && (a.reach || 0) > 2.5 }); this.noteHit(res, a, p);
+    const res = p.takeHit({ dmg: this.atk * (a.dmg || 1), src: this, knock: a.knock || (a.charge ? 2.2 : 0.8), heavy: !!(a.heavy || a.charge || (a.dmg || 1) >= 1.4), unblockable: a.unblockable, parryable: !a.unblockable, ground: a.shape === 'circle' && (a.reach || 0) > 2.5, ail: a.ail }); this.noteHit(res, a, p);
     if (res === 'parried' && (a.lunge || a.charge) && this.cur) { this.state = 'recover'; this.wt = 0; }
   }
   fireProjectiles(a) {
@@ -243,6 +244,8 @@ export class Enemy extends Actor {
     } else this.anim.hurt(0.4);
     if (this.hp <= 0) { if (this.duelist) { this.hp = 1; g.endDuel(true); return; } this.hp = 0; this.die(); }
   }
+  // run down by the herd (v0.15): hurt and thrown aside, but it takes the player to finish it off
+  trample(d) { if (this.dead || this.gone) return; this.hp -= d; this.game.popText(this, String(d), 'ally'); this.flash(0.12, '#ffd0a0'); this.anim.hurt(1); if (this.tele) { this.game.fx.removeTelegraph(this.tele); this.tele = null; } this.anim.stop(); this.cur = null; this.leapTo = null; this.plan = null; if (this.hide) unhide(this); this.staggerT = 1.4; this.felled = true; this.state = 'stagger'; }
   onParried() {
     if (this.dead) return;
     if (this.tele) { this.game.fx.removeTelegraph(this.tele); this.tele = null; }
@@ -311,13 +314,13 @@ export class Projectile {
     if (this.done) { /* stopped by a wall */ } else if (this.hostile) {
       const p = g.player;
       if (p && !p.dead && Math.abs(p.y + 1 - this.y) < 2.2 && Math.hypot(p.x - this.x, p.z - this.z) < this.radius + p.radius) {
-        const res = p.takeHit({ dmg: this.dmg, src: this.owner, knock: 0.7, projectile: this, unblockable: this.unblockable, parryable: !this.unblockable, ground: this.kind === 'wave' });
+        const res = p.takeHit({ dmg: this.dmg, src: this.owner, knock: 0.7, projectile: this, unblockable: this.unblockable, parryable: !this.unblockable, ground: this.kind === 'wave', ail: this.ail });
         if (res !== 'parried' && res !== 'dodged') this.done = true;
       }
     } else {
       for (const e of g.enemies) { if (e.dead || e.friendly || e.state === 'dormant' || (this.hitSet && this.hitSet.has(e)) || Math.abs(e.y + 1 - this.y) > 2.6) continue; if (Math.hypot(e.x - this.x, e.z - this.z) < this.radius + e.radius) { const raw = Math.max(1, Math.round(mitigate(this.dmg, e.def, g.player.stats.level))), dmg = this.pierce ? g.player.pastHabit(e, raw, null, this.move, this.swing) : raw; if (dmg === null) { this.hitSet.add(e); continue; } e.takeDamage(dmg, { crit: !this.pierce, knock: 1, dir: [this.vx, this.vz].map((v) => v / Math.hypot(this.vx, this.vz)), poise: 4 }); g.onPlayerHit(e, dmg); g.fx.hitSpark(new THREE.Vector3(e.x, e.y + 1, e.z), '#ffe08a', true); g.audio.play('hit_crit'); if (this.pierce) this.hitSet.add(e); else { this.done = true; break; } } }
     }
-    const col = g.area.col; if (col && this.kind !== 'wave' && this.kind !== 'pwave') { const [rx, rz] = col.resolve(this.x, this.z, 0.1, this.y - 1); if (Math.abs(rx - this.x) + Math.abs(rz - this.z) > 0.01) this.done = true; }
+    const col = g.area.col; if (col && this.kind !== 'wave' && this.kind !== 'pwave') { const [rx, rz] = col.resolve(this.x, this.z, 0.1, this.y - 1, this.y - g.area.heightAt(this.x, this.z, this.y - 1)); if (Math.abs(rx - this.x) + Math.abs(rz - this.z) > 0.01) this.done = true; }
     if (this.life <= 0) this.done = true;
     if (this.done) { g.fx.burst(new THREE.Vector3(this.x, this.y, this.z), { n: 8, color: this.color, speed: 4, size: 0.15, life: 0.3 }); g.world.remove(this.group); }
     return !this.done;

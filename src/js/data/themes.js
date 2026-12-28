@@ -7,6 +7,13 @@ export const THEMES = {
     roofs: ['#e06a4a', '#4a86cc', '#eda244', '#6fa956'], wall: '#f8eedb', beam: '#8a5c3e', stone: '#d3c9b7', particles: 'pollen', cloud: '#ffffff', sea: '#ffffff',
     dungeon: { floor: '#98a2a0', wall: '#bdc0b2', fog: '#26332f', light: '#ffdfa8', crystal: '#86f0a0', ambient: '#7c9088' },
   },
+  ranch: { // floor 2 (v0.15); not in the cycle of the generated floors
+    label: '牧草地', ground: ['#a9cc68', '#bdd97c', '#95bd5e'], path: '#e6d0a4', cliff: '#b8a084', cliffDark: '#92806f', grass: '#a6d060', tree: 'round',
+    leaves: ['#84c04c', '#9ccc5a', '#6cae4e'], trunk: '#8e6646', rock: '#bdb4a8', flowers: ['#ffffff', '#d7a4f0', '#ffe066'],
+    skyTop: '#2c84e4', skyHorizon: '#cbe9fa', skyBottom: '#f6faee', fog: '#d0eaf4', fogNear: 85, fogFar: 470, hemiSky: '#e4f0ff', hemiGround: '#b2ac84', hemiInt: 1.2, sunLight: '#fff1d2', sunInt: 1.9,
+    roofs: ['#8a5a44', '#6d7c94', '#a8523e'], wall: '#f6ead2', beam: '#7e5638', stone: '#cdc2b0', particles: 'pollen', cloud: '#ffffff', sea: '#ffffff',
+    dungeon: { floor: '#a2937c', wall: '#c4b192', fog: '#2f2a22', light: '#ffd890', crystal: '#ffd05e', ambient: '#94866e' },
+  },
   canyon: {
     label: '峡谷', ground: ['#e8cfac', '#dfc3a0', '#f0dcba'], path: '#f5e4bc', cliff: '#d08a60', cliffDark: '#a86455', grass: '#d0bd68', tree: 'dry',
     leaves: ['#b6c058', '#cacd68', '#9cb052'], trunk: '#8e6244', rock: '#dda686', flowers: ['#ffb347', '#ffffff', '#ff7a5a'],

@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { ModelBuilder } from './builder.js';
 import { limb, limbP, ellipsoid, sphere, rbox, cyl, cone, torus, lathe, at, warp, cut, slab, tube, shell } from './shapes.js';
 import { buildWeapon } from './weapons3d.js';
+import { KEEPERS } from './keepers.js';
 import { buildShield } from './shield.js';
 import { shadeOf, lightOf, mixHex } from '../core/util.js';
 
@@ -36,11 +37,11 @@ export function buildHumanoid(name, sp) {
   const hs = b.head || 1, T = b.torso;
   const HJ = 0.03; // hip joints sit a little below the pelvis centre; the rest pose puts the ankle at FH so standing legs are straight
   const L1 = b.thigh, FH = 0.06, L2 = b.shin - FH - HJ; const hipY = L1 + L2 + FH + HJ;
-  const W = 1, bones = o.type === 'bones', rock = o.type === 'rock';
+  const W = 1, bones = o.type === 'bones', rock = o.type === 'rock', keeper = KEEPERS[o.type]; // (v0.15: straw, or the horned lord: keepers.js)
   // ---------------- skeleton
   B.bone('root', null, [0, 0, 0]);
   B.bone('hips', 'root', [0, hipY, 0]);
-  const hx = (b.legR || 0.065) * 1.28 * (rock ? 1.6 : 1);
+  const hx = (b.legR || 0.065) * 1.28 * (rock ? 1.6 : keeper ? 1.35 : 1);
   for (const [s, side] of [['R', -1], ['L', 1]]) {
     B.bone('thigh' + s, 'hips', [side * hx, -HJ, 0]); B.bone('shin' + s, 'thigh' + s, [0, -L1, 0]); B.bone('foot' + s, 'shin' + s, [0, -L2, 0]);
     B.bone('toe' + s, 'foot' + s, [0, -FH + 0.016, 0.085 * (hipY / 0.765)]); // ball of the foot
@@ -63,6 +64,7 @@ export function buildHumanoid(name, sp) {
   B.bone('skirt', 'hips', [0, 0.05, 0]);
   const hc = 0.135 * hs, hr = 0.145 * hs; // head centre & radius (head bone frame)
   B.bone('hair1', 'head', [0, hc + hr * 0.35, -hr * 0.9]); B.bone('hair2', 'hair1', [0, -hr * 1.6, -hr * 0.12]);
+  if (keeper) keeper(B, sp, { b, L1, L2, T, sh, hc, hr, hs, seed: 1 });
   // ---------------- legs
   const lr = b.legR || 0.065;
   for (const s of ['R', 'L']) {
@@ -110,7 +112,7 @@ export function buildHumanoid(name, sp) {
     for (const [a, l] of [[0.6, 0.15], [1.35, 0.1], [2.5, 0.16], [3.6, 0.12], [5.6, 0.15]]) for (let k = 0; k < 2; k++) { const r = 0.11 + k * l * 0.5; B.add('chest', at(new THREE.BoxGeometry(0.009 - k * 0.003, l * 0.55, 0.01), Math.cos(a) * r, T * 0.35 + Math.sin(a) * r, sh * (0.78 - k * 0.07) + 0.012, 0, 0, a - H + (k ? 0.45 : -0.25)), gl, { glow: 1, outline: false }); }
   }
   // ---------------- neck & head
-  if (!rock) { if (bones) { for (let i = 0; i < 3; i++) B.add('neck', at(cyl(0.019, 0.015, neckLen * 0.4, 8), 0, neckLen * (0.1 + i * 0.36), -0.01), i % 2 ? shadeOf(sp.boneColor || '#e9e2cc', 0.1) : sp.boneColor || '#e9e2cc', { m: 'bone', ot: 0.6 }); } }
+  if (!rock && !keeper) { if (bones) { for (let i = 0; i < 3; i++) B.add('neck', at(cyl(0.019, 0.015, neckLen * 0.4, 8), 0, neckLen * (0.1 + i * 0.36), -0.01), i % 2 ? shadeOf(sp.boneColor || '#e9e2cc', 0.1) : sp.boneColor || '#e9e2cc', { m: 'bone', ot: 0.6 }); } }
   buildHead(B, sp, hc, hr, hs);
   // ---------------- arms
   const ar = b.armR;

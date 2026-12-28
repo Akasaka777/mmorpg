@@ -57,7 +57,7 @@ export class Companion extends Actor {
     if (t && !g.cutscene) {
       const want = t.radius + 1.6, d = this.distTo(t);
       let ta = this.angleTo(t); if (g.area.mazeRoute) { const w = g.area.mazeRoute(this.x, this.z, t.x, t.z, this.y, t.y); if (w) ta = Math.atan2(w[0] - this.x, w[1] - this.z); }
-      if (d > want && !this.anim.acting) { this.turnTo(ta, 9, dt); speed = Math.min(this.def.slow ? 5.5 : 6.5, (d - want) * 4 + 1); this.moveBy(this.dirX() * speed * dt, this.dirZ() * speed * dt); }
+      if (d > want && !this.anim.acting) { this.turnTo(ta, 9, dt); speed = Math.min(this.def.slow ? 5.5 : 6.5, (d - want) * 4 + 1); this.walkBy(this.dirX() * speed * dt, this.dirZ() * speed * dt); }
       else if (!this.anim.acting) this.turnTo(this.angleTo(t), 9, dt);
       this.atkT -= dt;
       if (this.atkT <= 0 && d < want + 0.8 && !this.anim.acting && (A.armed || !A.canSheathe)) {
@@ -71,7 +71,7 @@ export class Companion extends Actor {
       if (pr) [fx, fz] = g.area.clampIn(pr, fx, fz, 0.7, p.y, [p.x, p.z]);
       let via = false; if (g.area.route) { const w = g.area.route(this.x, this.z, fx, fz, this.y, p.y); via = w[0] !== fx || w[1] !== fz; [fx, fz] = w; } // in and out through the doorway, up and down the stairs
       const dx = fx - this.x, dz = fz - this.z, d = Math.hypot(dx, dz);
-      if (d > (via ? 0.3 : 1.2) && !this.anim.acting) { this.turnTo(Math.atan2(dx, dz), 8, dt); speed = Math.min(p.stats.moveSpeed * (p.sprinting ? 1.6 : 1.15), via ? Math.max(3, d * 2.4) : d * 2.4); this.moveBy(this.dirX() * speed * dt, this.dirZ() * speed * dt); }
+      if (d > (via ? 0.3 : 1.2) && !this.anim.acting) { this.turnTo(Math.atan2(dx, dz), 8, dt); speed = Math.min(p.stats.moveSpeed * (p.sprinting ? 1.6 : 1.15), via ? Math.max(3, d * 2.4) : d * 2.4); this.walkBy(this.dirX() * speed * dt, this.dirZ() * speed * dt); }
       else this.turnTo(p.face, 3, dt);
     }
     this.barkT -= dt;
@@ -85,7 +85,7 @@ export class Companion extends Actor {
     this.target = null;
     const dx = tx - this.x, dz = tz - this.z, d = Math.hypot(dx, dz);
     if (d > 30) { [this.x, this.z] = g.area.col.resolve(tx, tz, this.radius, this.y); }
-    else if (d > 0.8 && !this.anim.acting) { this.turnTo(Math.atan2(dx, dz), 8, dt); speed = Math.min(5.5, d * 2.4); this.moveBy(this.dirX() * speed * dt, this.dirZ() * speed * dt); }
+    else if (d > 0.8 && !this.anim.acting) { this.turnTo(Math.atan2(dx, dz), 8, dt); speed = Math.min(5.5, d * 2.4); this.walkBy(this.dirX() * speed * dt, this.dirZ() * speed * dt); }
     else this.turnTo(Math.atan2(D.c[0] - this.x, D.c[1] - this.z), 5, dt);
     this.barkT -= dt;
     if (this.barkT <= 0 && !g.cutscene) { this.barkT = rand(7, 12); this.say(pick(CHEERS), 2.2); }

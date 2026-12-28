@@ -34,6 +34,15 @@ export class Audio {
     const src = this.ctx.createBufferSource(); src.buffer = b; src.playbackRate.value = (o.rate || 1) * (1 + (Math.random() - 0.5) * 0.04);
     const g = this.ctx.createGain(); g.gain.value = o.vol ?? 0.8; src.connect(g); g.connect(this.sfxGain); src.start();
   }
+  // the sound of rain (v0.15): soft noise made here, as loud as the shower is strong (0: none)
+  rain(k) {
+    if (!this.ctx) return; if (!this.wet) {
+      if (k <= 0) return; const sr = this.ctx.sampleRate, b = this.ctx.createBuffer(2, sr * 3, sr); // (crossfaded at its ends, so the loop does not click)
+      for (let c = 0; c < 2; c++) { const d = b.getChannelData(c), n = d.length, f = sr * 0.4; let lp = 0; for (let i = 0; i < n; i++) { const w = Math.random() * 2 - 1; lp += (w - lp) * 0.22; d[i] = lp * 0.55 + w * 0.12 + (Math.random() < 0.0016 ? (Math.random() - 0.5) * 0.9 : 0); } for (let i = 0; i < f; i++) { const u = i / f; d[i] = d[i] * Math.sqrt(u) + d[n - f + i | 0] * Math.sqrt(1 - u); } }
+      const s = this.ctx.createBufferSource(), g = this.ctx.createGain(), q = this.ctx.createBiquadFilter(); s.buffer = b; s.loop = true; s.loopEnd = 2.6; q.type = 'lowpass'; q.frequency.value = 5200; g.gain.value = 0; s.connect(q); q.connect(g); g.connect(this.sfxGain); s.start(); this.wet = g; this.wetK = 0;
+    }
+    if (Math.abs(k - this.wetK) < 0.02 && !(k === 0 && this.wetK)) return; this.wetK = k; this.wet.gain.setTargetAtTime(k * 0.34, this.ctx.currentTime, 0.25);
+  }
   async music(name) {
     if (name === this.curName) return;
     if (!this.ctx || !this.ready) { this.pendingMusic = name; return; }

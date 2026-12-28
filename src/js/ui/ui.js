@@ -26,9 +26,11 @@ const ST_GLYPH = {
   over: '<path d="M8.5 8a3.5 3.5 0 1 1 7 0M5 8.5h14l2 11.5H3z"/><path d="M9 15.5h6" />',
   tired: '<path d="M13.5 3L6 13.5h5L10 21l8-11h-5z"/><path d="M4 4l16 16"/>',
   slow: '<path d="M9 3v9l-4.5 3.5a2.6 2.6 0 0 0 1.6 4.7H18a2.5 2.5 0 0 0 0-5l-4-1.7V3z"/><path d="M8 7.5l2.4 1.8L8 11M15 7.5l-2.4 1.8L15 11"/>',
+  milk: '<path d="M12 3c3.5 4.6 6 7.6 6 11a6 6 0 0 1-12 0c0-3.400 2.500-6.400 6-11z" fill="currentColor"/><path d="M4 4l16 16"/>',
+  feather: '<path d="M19 4C11 4 6 9 6 16l-2 4M6 16c7 1 12-4 13-12M8 13h6M10 9.500h6"/>',
   worn: '<path d="M12 3l8 3v6c0 5-4 8-8 9-4-1-8-4-8-9V6z"/><path d="M12.5 6.5l-2.5 5 3 2-2 5"/>',
 };
-const ST_COLOR = { atk: '#ff8a5a', aspd: '#6ad0ff', meal: '#ffd9a0', hp: '#ff7a8a', sta: '#d6ff7a', counter: '#ffe08a', guard: '#8fd0ff', over: '#ffb06a', tired: '#ff8a6a', slow: '#ff9a8a', worn: '#ffb06a' };
+const ST_COLOR = { atk: '#ff8a5a', aspd: '#6ad0ff', meal: '#ffd9a0', hp: '#ff7a8a', sta: '#d6ff7a', counter: '#ffe08a', guard: '#8fd0ff', over: '#ffb06a', tired: '#ff8a6a', slow: '#ff9a8a', milk: '#fff6e6', feather: '#ffe7b0', worn: '#ffb06a' };
 const stTime = (t) => t > 99 ? Math.ceil(t / 60) + 'm' : String(Math.ceil(t));
 // one icon: k = glyph, bad = a debuff, tip = its name (tooltip), lab = the small corner label (time left, %)
 const stIcon = (k, bad, tip, lab, col) => `<span class="st${bad ? ' bad' : ''}" data-st="${k}" title="${esc(tip)}" style="color:${col || ST_COLOR[k] || '#fff'}"><svg viewBox="0 0 24 24">${ST_GLYPH[k] || ST_GLYPH.counter}</svg>${lab ? `<i>${esc(lab)}</i>` : ''}</span>`;
@@ -121,6 +123,11 @@ export class UI {
   uniqueBanner(name, over = 'UNIQUE SKILL', under = '― ユニークスキル解放 ―') { const el = $('#hBanner'); el.innerHTML = `<div class="t1">${over}</div><div class="ln"></div><div class="t2 uq">${esc(name)}</div><div class="t1" style="font-family:AGRound;letter-spacing:4px">${under}</div>`; el.classList.remove('on'); void el.offsetWidth; el.classList.add('on'); }
   areaName(n) { const el = $('#hAreaN'); el.textContent = n; el.classList.remove('on'); void el.offsetWidth; el.classList.add('on'); const ar = $('#hArea'); ar.textContent = n; ar.classList.toggle('long', (n || '').length > 17); }
   saveIcon() { const el = $('#hSave'); el.classList.remove('on'); void el.offsetWidth; el.classList.add('on'); }
+  // milk in the eyes (v0.15): white blots over the view that run down and fade
+  splash(sec) {
+    let m = document.getElementById('milk'); if (!m) { m = document.createElement('div'); m.id = 'milk'; document.body.appendChild(m); } clearTimeout(this._mk); const R = (a, b) => a + Math.random() * (b - a);
+    m.innerHTML = [...Array(17)].map((_, i) => { const big = i < 7, s = big ? R(20, 34) : R(5, 14), a = i / 17 * 6.283 + R(-0.3, 0.3), r = big ? R(12, 34) : R(20, 46); return `<i style="left:${50 + Math.cos(a) * r * 1.05}%;top:${46 + Math.sin(a) * r}%;width:${s}vmin;height:${s * R(0.8, 1.1)}vmin;border-radius:${R(38, 62)}% ${R(38, 62)}% ${R(38, 62)}% ${R(38, 62)}% / ${R(38, 62)}% ${R(38, 62)}% ${R(38, 62)}% ${R(38, 62)}%;--d:${R(3, 12)}vmin;animation-duration:${sec}s"></i>`; }).join(''); m.style.display = 'block'; this._mk = setTimeout(() => { m.style.display = 'none'; m.innerHTML = ''; }, sec * 1000);
+  }
   hurtFlash() { const v = document.getElementById('vignette'); v.classList.add('hurt'); clearTimeout(this._hv); this._hv = setTimeout(() => v.classList.remove('hurt'), 120); }
   flash(color, t = 0.4) { const f = document.getElementById('flash'); f.style.transition = 'none'; f.style.background = color; f.style.opacity = 0.8; requestAnimationFrame(() => { f.style.transition = `opacity ${t}s`; f.style.opacity = 0; }); }
   fade(v, cb) { const f = document.getElementById('fade'); f.style.opacity = v; if (cb) setTimeout(cb, 380); }
@@ -315,6 +322,8 @@ export class UI {
     if (p.stats.over > 0) bf += stIcon('over', true, `重量超過（${Math.round(p.stats.over * 100)}%）：移動・回避が重く、スタミナが回復しない`, Math.round(p.stats.over * 100) + '%');
     if (p.exhausted) bf += stIcon('tired', true, 'スタミナ切れ：移動・攻撃が大幅に遅く、回避・ダッシュ・ソードスキル不可', '');
     if (p.slowT > 0) bf += stIcon('slow', true, `足に噛みつかれた：移動が遅い（${Math.round((1 - p.slowK) * 100)}%低下）`, stTime(p.slowT));
+    if (p.milkT > 0) bf += stIcon('milk', true, '乳しぶき：視界が悪い', stTime(p.milkT));
+    if (p.featherT > 0) bf += stIcon('feather', true, '羽毛：狙いが定まらず、攻撃が敵の方を向かない', stTime(p.featherT));
     for (const k of SLOTS) { const it = equippedItem(s, k); if (!it || it.dur == null) continue; const r = it.dur / maxDurOf(it); if (r <= 0.25) bf += stIcon('worn', true, `${SLOT_LABEL[k]}の耐久低下（${Math.max(1, Math.round(r * 100))}%）`, Math.max(1, Math.round(r * 100)) + '%', r <= 0.1 ? '#ff6a5a' : '#ffb06a'); }
     if (bf !== this._bf) { this._bf = bf; $('#hIcons').innerHTML = bf; }
     for (const e of this.skillEls) {

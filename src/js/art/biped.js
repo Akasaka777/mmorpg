@@ -11,6 +11,8 @@ export const BODY = {
   burly:    { thigh: 0.385, shin: 0.405, torso: 0.445, sh: 0.166, waist: 0.128, armU: 0.275, armF: 0.25, armR: 0.069, legR: 0.077, head: 0.8, neck: 0.058, neckL: 0.07 },
   thin:     { thigh: 0.42, shin: 0.44, torso: 0.39, sh: 0.11, waist: 0.07, armU: 0.26, armF: 0.25, armR: 0.031, legR: 0.037, head: 0.81, neck: 0.05 },
   golem:    { thigh: 0.25, shin: 0.27, torso: 0.56, sh: 0.25, waist: 0.19, armU: 0.36, armF: 0.36, armR: 0.11, legR: 0.12, head: 0.72, neck: 0.03 },
+  hay:      { thigh: 0.24, shin: 0.27, torso: 0.6, sh: 0.23, waist: 0.2, armU: 0.34, armF: 0.4, armR: 0.1, legR: 0.115, head: 0.8, neck: 0.06, neckL: 0.03 },
+  taur:     { thigh: 0.41, shin: 0.46, torso: 0.52, sh: 0.215, waist: 0.135, armU: 0.31, armF: 0.3, armR: 0.078, legR: 0.088, head: 1.12, neck: 0.09, neckL: 0.08 },
   knight:   { thigh: 0.445, shin: 0.47, torso: 0.45, sh: 0.15, waist: 0.105, armU: 0.285, armF: 0.27, armR: 0.061, legR: 0.071, head: 0.77, neck: 0.045, neckL: 0.07 },
   robe:     { thigh: 0.425, shin: 0.44, torso: 0.425, sh: 0.122, waist: 0.092, armU: 0.265, armF: 0.25, armR: 0.05, legR: 0.057, head: 0.8, neck: 0.038, neckL: 0.074 },
 };

@@ -3,10 +3,11 @@ import { BODY } from '../art/biped.js';
 import { buildHumanoid } from '../model/humanoid.js';
 import { buildAvatar } from '../model/avatar/index.js';
 import { buildQuad, buildBlob, buildFlyer, buildDragon } from '../model/creatures3d.js';
+import { buildBull, buildGoat, buildBeetle, buildDuck } from '../model/cattle.js';
 const bipedDef = (name, sp) => (sp.parts ? buildAvatar(name, sp) : buildHumanoid(name, sp)); // (people: avatars of nine parts; bone men and golems: the old builder)
-const quadDef = (name, sp) => buildQuad(name, sp);
+const quadDef = (name, sp) => ({ bull: buildBull, goat: buildGoat, beetle: buildBeetle }[sp.kind] || buildQuad)(name, sp);
 const blobDef = (name, sp) => buildBlob(name, sp);
-const flyerDef = (name, sp) => buildFlyer(name, sp);
+const flyerDef = (name, sp) => (sp.kind === 'duck' ? buildDuck : buildFlyer)(name, sp);
 const dragonDef = (name, sp) => buildDragon(name, sp);
 const PuppetType = function (t) { return t; };
 import { hueShift, shadeOf, lightOf, mixHex } from '../core/util.js';
@@ -90,11 +91,16 @@ const PEOPLE = {
   bandit_boss: () => WHO('burly', { c: '#3a2a36', c2: '#c79a3e', sh: '#4a3a44', leg: '#2a2228', lea: '#2a1c20', met: '#c79a3e', boot: '#2a1f26', glove: '#2a1c20', guard: '#6a5a62' }, { hair: null, hat: { k: 'hood', c: '#2a2030', trim: '#c79a3e', scarf: '#5a1f2a', glow: '#ff4a3a' }, upper: { k: 'jerkin', long: true, both: true }, lower: { k: 'breeches', legl: '#3a2c32' }, hands: { k: 'gloves' }, feet: { k: 'boots' }, acc: [{ k: 'belt' }, { k: 'sling' }, { k: 'cape', c: '#5a1f2a', trim: '#c79a3e', len: 0.7, w: 0.16, tattered: true }] }, { weapon: { type: 'axe', len: 0.7, metal: '#c8ccd2' } }),
   knight_boss: () => WHO('knight', { c: '#2a2632', c2: '#8a6ac0', in: '#1f1a28', leg: '#2a2632', boot: '#2a2632', lea: '#2a2232', met: '#8a6ac0', plate: '#57506a', ptrim: '#8a6ac0', glove: '#2a2232', gem: '#c77dff' }, { hair: null, hat: { k: 'great', c: '#57506a', glow: '#c77dff', horns: '#2a2232' }, upper: { k: 'plate', tier: 3, big: true, spikes: '#2a2232' }, lower: { k: 'cuisses', tier: 3 }, hands: { k: 'gauntlets', tier: 3 }, feet: { k: 'greaves', tier: 3 }, acc: [{ k: 'belt', pouch: false }, { k: 'cape', c: '#3a1f4a', trim: '#8a6ac0', len: 0.95, w: 0.2, tattered: true }] }, { texture: 'main', weapon: { type: 'cursed', len: 1.05, metal: '#4a4060', hilt: '#2a2232', glow: '#c77dff', grip: '#2a2232' } }),
   ordo_boss: () => WHO('knight', { c: '#2a2f50', c2: '#d9b24c', in: '#1f2440', leg: '#2a2f50', boot: '#d8dce6', lea: '#3a3a56', met: '#d9b24c', plate: '#e6e9f1', ptrim: '#d9b24c', glove: '#3a3a56', gem: '#ffd36b' }, { hair: null, hat: { k: 'great', c: '#eef0f6', glow: '#ffd36b', plume: '#d9b24c' }, upper: { k: 'plate', tier: 3, big: true, tabard: '#1f2440' }, lower: { k: 'cuisses', tier: 3 }, hands: { k: 'gauntlets', tier: 3 }, feet: { k: 'greaves', tier: 3 }, acc: [{ k: 'belt', pouch: false }, { k: 'cape', c: '#1f2440', trim: '#d9b24c', len: 1.0, w: 0.2 }] }, { texture: 'main', weapon: { type: 'great', len: 1.1, metal: '#f5efe0', hilt: '#d9b24c', glow: '#ffd36b' } }),
+  // the warden before the doors of floor 2 (v0.15): a giant of a herdsman under a horned helm
+  horn_keeper: () => WHO('burly', { c: '#5a3a2c', c2: '#c79a3e', in: '#3a2a24', sh: '#6a4a38', leg: '#4a3a34', lea: '#3f2a22', met: '#c79a3e', boot: '#3a2822', glove: '#3f2a22', plate: '#6f7682', ptrim: '#c79a3e', gem: '#ff9a3a' }, { hair: null, hat: { k: 'great', c: '#6f7682', glow: '#ff9a3a', horns: '#e9dcc0' }, upper: { k: 'plate', tier: 2, big: true, spikes: '#e9dcc0', tabard: '#7a3a2a' }, lower: { k: 'cuisses', tier: 2 }, hands: { k: 'gauntlets', tier: 2 }, feet: { k: 'greaves', tier: 2 }, acc: [{ k: 'belt', pouch: true }, { k: 'cape', c: '#4a2f28', trim: '#c79a3e', len: 0.8 }] }, { texture: 'main', weapon: { type: 'maul', len: 0.95, metal: '#7d8490', hilt: '#c79a3e', grip: '#5a3a2a' } }),
 };
 const SPECS = {
   ...PEOPLE,
   skeleton: () => ({ body: BODY.thin, headType: 'skull', boneColor: '#e9e2cc', eyeGlow: '#7fe3ff', outfit: { type: 'bones', armor: '#7a6a5a' }, legs: { pants: '#000', boots: '#000' }, weapon: { type: 'sword', len: 0.66, metal: '#9a8f86', hilt: '#5a4a3a' }, shield: { color: '#6a4a32', metal: '#7a7a80' } }),
   golem_small: () => ({ body: BODY.golem, headType: 'golem', rock: '#9a8f84', eyeGlow: '#ffb347', outfit: { type: 'rock' }, legs: { pants: '#000', boots: '#000' } }),
+  // floor 2 (v0.15)
+  hay_golem: () => ({ body: BODY.hay, headType: 'none', outfit: { type: 'hay' }, straw: '#d8b255', rope: '#8a5530', eyeGlow: '#ff9a3a' }),
+  taurgan: () => ({ body: BODY.taur, headType: 'none', outfit: { type: 'taur' }, main: '#4a3230', belly: '#7a5648', dark: '#1f1518', hide: '#8a5a46', eyeGlow: '#ff4a2a', snout: '#5a3a3c', horn: '#efe0bc', hornTip: '#8a2a20', horns: [0.34, 0.27, 0.2, 0.045], noseRing: '#c79a3e', iron: '#5f6672', gold: '#c79a3e', cloth: '#7a2a28', weapon: { type: 'greataxe', len: 1.1, metal: '#9aa2ae', hilt: '#c79a3e', shaft: '#4e3426', glow: '#ff6a3a', grip: '#5a2a22' } }),
   golem_boss: () => ({ body: BODY.golem, headType: 'golem', rock: '#a08a72', moss: '#6d9a4a', eyeGlow: '#ff9a3a', outfit: { type: 'rock' }, legs: { pants: '#000', boots: '#000' } }),
 };
 
@@ -119,6 +125,18 @@ const QUADS = {
   barrow_rat: () => ({ kind: 'rat', bodyL: 0.5, bodyH: 0.29, legUp: 0.09, legLo: 0.085, legR: 0.034, tailL: 0.7, tailW: 0.028, main: '#6e6a72', belly: '#b9b0ac', dark: '#44414c', skin: '#c98f92', eyeGlow: '#ff5a5a', headS: 1.18 }),
   fang_guard: () => ({ kind: 'wolf', bodyL: 1.02, bodyH: 0.46, legUp: 0.24, legLo: 0.23, legR: 0.066, tailL: 0.56, tailW: 0.09, headS: 1.18, main: '#767c8c', belly: '#c3c6cf', dark: '#3c4050', mane: '#565c70', eyeGlow: '#ff6a3a', claws: true, scar: true, sabre: 0.2, fangC: '#fff4d6', bones: '#efe5cc', boneH: 0.7, tailTip: '#d8dce6' }),
   meadow_cub: () => ({ kind: 'wolf', bodyL: 0.52, bodyH: 0.27, legUp: 0.12, legLo: 0.12, legR: 0.036, tailL: 0.32, tailW: 0.055, headS: 0.86, main: '#dfe3b8', belly: '#fffdf0', dark: '#a2be70', eyeGlow: '#6fd87a', claws: true, tailTip: '#ffe07a', grass: ['#9ad464', '#b8e07c', '#7fbf4c'], grassN: [4, 0.09, 0.008], grassA: 0.8, grassB: 4 }),
+  // floor 2 (v0.15): the cattle of 荒角の牧草地, the round beetles and the moles of its earth
+  stomp_bull: () => ({ kind: 'bull', bodyL: 1.18, bodyH: 0.6, legUp: 0.24, legLo: 0.24, legR: 0.066, tailL: 0.62, headS: 1.08, main: '#7a4632', belly: '#a87a58', dark: '#3a2422', eyeGlow: '#ff8a3a', snout: '#c98f88', horns: [0.24, 0.15, 0.2, 0.033], shag: 0.8, noseRing: '#d8b25a', blaze: '#e9dcc6' }),
+  milk_goat: () => ({ kind: 'goat', bodyL: 0.78, bodyH: 0.4, legUp: 0.19, legLo: 0.19, legR: 0.041, headS: 1.16, main: '#f4efe4', belly: '#fffdf6', dark: '#cdbfa8', snout: '#eab0a8', horn: '#c9b48c', cans: '#b9c2cc', eyeGlow: '#ffb84a', socks: '#d9ccb6' }),
+  beetlass: () => ({ kind: 'beetle', bodyL: 0.78, bodyH: 0.36, width: 0.56, legUp: 0.17, legLo: 0.14, legR: 0.029, tailL: 0.1, main: '#3f7a5a', dark: '#2a2f3a', spot: '#e0b850', rim: '#c79a3e', horn: '#d8b878', sheen: '#c8ffd8', eyeGlow: '#ffd24a', belly: '#5a5048' }),
+  claw_mole: () => ({ kind: 'mole', bodyL: 0.8, bodyH: 0.5, width: 0.5, legUp: 0.125, legLo: 0.115, legR: 0.062, headS: 1.3, main: '#8a5f48', belly: '#c49a78', dark: '#5a3a30', skin: '#e6a898', mud: '#9a7446', eyeGlow: '#ffc04a', clawK: 1.75, clawC: '#c9d2de' }),
+  pen_bull: () => ({ kind: 'bull', bodyL: 1.2, bodyH: 0.62, legUp: 0.23, legLo: 0.23, legR: 0.07, tailL: 0.6, headS: 1.12, main: '#4a4a55', belly: '#6f6c74', dark: '#25242e', eyeGlow: '#ff5a3a', snout: '#8a6a70', horns: [0.27, 0.17, 0.2, 0.036], shag: 0.7, hornChain: true, chains: true, shackle: true, yoke: '#8a5f3c', iron: '#8a8f9a', noseRing: '#8a8f9a' }),
+  chain_goat: () => ({ kind: 'goat', bodyL: 0.84, bodyH: 0.43, legUp: 0.2, legLo: 0.2, legR: 0.045, headS: 1.2, main: '#6a6472', belly: '#8f8894', dark: '#3c3844', snout: '#9a7a80', horn: '#a08a6a', hornT: 1.25, hornR: 0.105, curl: 1.3, irons: true, iron: '#8a8f9a', eyeGlow: '#ff6a4a', face: '#2f2c38', saddle: '#4a4552' }),
+  // its area bosses, the bulls of タウルガン's herd and what he turns into
+  raging_bull: () => ({ kind: 'bull', bodyL: 1.24, bodyH: 0.68, legUp: 0.24, legLo: 0.24, legR: 0.076, tailL: 0.66, headS: 1.16, main: '#8a2f26', belly: '#b5583e', dark: '#33161a', eyeGlow: '#ffd03a', snout: '#7a3a38', horn: '#f1e2c0', hornTip: '#5a2420', horns: [0.36, 0.26, 0.24, 0.044], shag: 1.35, scar: true, crack: '#ff7a2a', noseRing: '#e0b040' }),
+  horn_crusher: () => ({ kind: 'bull', bodyL: 1.26, bodyH: 0.7, legUp: 0.23, legLo: 0.23, legR: 0.08, tailL: 0.6, headS: 1.2, main: '#5a5c66', belly: '#84858c', dark: '#2a2c36', eyeGlow: '#ff4a3a', snout: '#6a5a60', horn: '#d8cbb0', horns: [0.4, 0.06, 0.32, 0.05], hornRings: [0.22, 0.44], iron: '#474d58', brow: '#6a717e', collar: '#8a919e', shag: 0.9, scar: true, stones: '#8f8a80', shod: true, hoofK: 1.1 }),
+  herd_bull: () => ({ kind: 'bull', bodyL: 1.2, bodyH: 0.62, legUp: 0.24, legLo: 0.24, legR: 0.068, tailL: 0.6, headS: 1.1, main: '#5a3a30', belly: '#8a6650', dark: '#2a1c1e', eyeGlow: '#ff6a3a', horns: [0.28, 0.17, 0.2, 0.035], shag: 0.9 }),
+  taurgan_beast: () => ({ kind: 'bull', bodyL: 1.28, bodyH: 0.72, legUp: 0.26, legLo: 0.26, legR: 0.082, tailL: 0.7, headS: 1.2, main: '#4a3230', belly: '#7a5648', dark: '#1f1518', eyeGlow: '#ff3a2a', snout: '#5a3a3c', horn: '#efe0bc', hornTip: '#8a2a20', horns: [0.4, 0.3, 0.3, 0.05], shag: 1.5, scar: true, crack: '#ff4a2a', chains: true, iron: '#5f6672', shod: true, noseRing: '#c79a3e', collar: '#7d8490' }),
   // floor 50 (v4.2)
   mist_bear: () => ({ kind: 'bear', bodyL: 1.05, bodyH: 0.62, legUp: 0.24, legLo: 0.2, legR: 0.075, tailL: 0.1, headS: 1.25, main: '#e2e8ee', belly: '#f7f9fb', dark: '#a9b5c2', mist: '#ffffff', paw: '#8e9aa8', eyeGlow: '#8fdcff', claws: true }),
   frost_lizard: () => ({ kind: 'lizard', bodyL: 1.0, bodyH: 0.3, legUp: 0.14, legLo: 0.12, legR: 0.045, tailL: 0.9, tailW: 0.09, main: '#6fa6c8', belly: '#d6ecf6', dark: '#3f6f8f', spikes: '#e6f8ff', eyeGlow: '#ffe46b', paw: '#5a8aa8', claws: true }),
@@ -142,6 +160,8 @@ const FLYERS = {
   wisp: () => ({ kind: 'wisp', main: '#9fe0ff', glow: 'rgba(120,210,255,0.55)', r: 0.24, hover: 1.25 }),
   wisp_dark: () => ({ kind: 'wisp', main: '#c49aff', glow: 'rgba(190,120,255,0.55)', r: 0.24, hover: 1.25 }),
   frost_owl: () => ({ kind: 'owl', main: '#dbe6ef', belly: '#f6f9fc', wingColor: '#aebfd2', tuft: '#c4d2e0', beak: '#d8b25a', eyeGlow: '#8fe8ff', r: 0.24, wing: 0.52, hover: 1.5 }),
+  feather_duck: () => ({ kind: 'duck', main: '#b89a78', belly: '#fff6e6', wingColor: '#7a5f4e', headC: '#2f8a62', chest: '#8a4f38', beak: '#f2a431', spec: '#4a86e0', eyeGlow: '#ffd24a', r: 0.23, wing: 0.6, hover: 1.4 }), // floor 2 (v0.15)
+  stall_bat: () => ({ kind: 'bat', main: '#5a4238', belly: '#a8866a', wingColor: '#35262a', membrane: '#8a5a48', r: 0.24, wing: 0.54, hover: 1.5, eyeGlow: '#ff5a3a', hooks: '#d8cfc0', bell: '#d8a83a' }),
   leaf_wasp: () => ({ kind: 'wasp', main: '#f2cf4a', dark: '#46552c', leaf: '#8fd05c', eye: '#8a2a34', eyeGlow: '#ff9a6a', sting: '#33291f', r: 0.17, wing: 0.42, hover: 1.35 }), // floor 1 (v0.11)
   silver_elemental: () => ({ kind: 'crystal', main: '#c9d3e2', core: '#8fd8ff', r: 0.28, hover: 1.45 }),
 };
