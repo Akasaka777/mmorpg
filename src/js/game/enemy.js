@@ -79,7 +79,7 @@ export class Enemy extends Actor {
       }
       case 'chase': {
         if (!pAlive) { this.state = 'return'; break; }
-        if ((Math.hypot(this.x - this.home[0], this.z - this.home[1]) > (this.isBoss ? 1e9 : 48) || dY > 12) && this.lastHitT > 4) { this.state = 'return'; break; }
+        if ((Math.hypot(this.x - this.home[0], this.z - this.home[1]) > (this.isBoss ? 1e9 : this.kind.guard ? 22 : 48) || dY > 12) && this.lastHitT > 4) { this.state = 'return'; break; }
         // through the labyrinth: head for the next cell on the way to the player rather than straight into a wall
         const seen = this.sees(p); let want = this.angleTo(p); // (v0.12: with a wall between them it goes on round it)
         if (g.area.mazeRoute) { this.routeT = (this.routeT || 0) - dt; if (this.routeT <= 0) { this.routeT = 0.3; this.wp = g.area.mazeRoute(this.x, this.z, p.x, p.z, this.y, p.y); } if (this.wp && (dP > 2.6 || dY > 1.5 || !seen)) want = Math.atan2(this.wp[0] - this.x, this.wp[1] - this.z); }

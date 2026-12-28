@@ -270,14 +270,15 @@ export class Game {
     this.audio.play('slam', { vol: 0.55, rate: 0.45 }); setTimeout(() => this.audio.play('step', { vol: 0.5, rate: 0.5 }), 500); this.shake(0.12);
     this.ui.toast('迷宮楼の大扉が開いた');
   }
-  // the beast that keeps the way to the guardian (v0.14, floor 1): while it stands before the doors they stay shut
-  doorGuard() { const lab = this.area.lab, b = lab && lab.bdPos; return b ? this.enemies.find((e) => !e.dead && e.kind.guard && Math.hypot(e.x - b[0], e.z - b[1]) < 18 && Math.abs(e.y - lab.arena.y) < 4) || null : null; }
+  // the beast that keeps the way to the guardian (v0.14, floor 1): as long as it lives the doors stay shut, however far it was lured off
+  guardPost() { const id = this.floorDef.dungeon.guard; return (id && (this.towerMobs || []).find((q) => q.id === id)) || null; }
+  doorGuard() { const s = this.guardPost(); return s && s.e && !s.e.dead ? s.e : null; }
   // is there still one to beat before the doors (it may not have come out yet)?
-  guardStands() { const id = this.floorDef.dungeon.guard, s = id && (this.towerMobs || []).find((q) => q.id === id); return !!id && (!s || (s.e ? !s.e.dead : this.time - s.deadAt > s.wait)); }
+  guardStands() { const s = this.guardPost(); return !!this.floorDef.dungeon.guard && (!s || (s.e ? !s.e.dead : this.time - s.deadAt > s.wait)); }
   openBossDoor() {
     const lab = this.area.lab; if (!lab || lab.bossDoor.want || this.bossFight) return;
     const p = this.player, a = lab.arena, inside = Math.abs(p.y - a.y) < 4 && Math.hypot(p.x - a.x, p.z - a.z) < Math.hypot(lab.bdPos[0] - a.x, lab.bdPos[1] - a.z); // (whoever comes down from the floor above is in the hall already: they can always get out)
-    const G = inside ? null : this.doorGuard(); if (G) { this.ui.toast(`《${G.name}》が扉を守っている。倒さなければ通れない`, 'warn'); this.audio.play('deny', { vol: 0.5 }); return; }
+    if (!inside && this.guardStands()) { this.ui.toast(`《${ENEMIES[this.floorDef.dungeon.guard].name}》が扉を守っている。倒さなければ通れない`, 'warn'); this.audio.play('deny', { vol: 0.5 }); return; }
     lab.setDoor(lab.bossDoor, true); this.audio.play('slam', { vol: 0.5, rate: 0.5 }); this.shake(0.1);
   }
   // transfer crystals: jump between the levels already reached, or out to the gate

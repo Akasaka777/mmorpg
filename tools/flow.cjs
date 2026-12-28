@@ -57,7 +57,7 @@ const out = process.argv[2] || '.';
   const killBoss = async (n) => {
     await ev((n) => { const g = window.__AG.game; window.__dbg.give(n === 1 ? 9 : n === 2 ? 15 : 22); const s = g.area.lab.sanct, P = g.player; P.x = s.x; P.z = s.z; P.y = s.y; g.cam.inited = false; }, n);
     await p.waitForTimeout(1500); // v0.14: on floor 1 a beast stands before the doors: it has to be beaten first
-    console.log('  guard', JSON.stringify(await ev(async () => { const g = window.__AG.game, id = g.floorDef.dungeon.guard, G = g.doorGuard(); if (!id) return 'none'; g.openBossDoor(); const shut = !g.area.lab.bossDoor.want; if (G) G.takeDamage(G.hp + 5, { dir: [0, 1], src: g.player }); await new Promise((q) => setTimeout(q, 1500)); return { name: G && G.name, shut, stands: g.guardStands() }; })));
+    console.log('  guard', JSON.stringify(await ev(async () => { const g = window.__AG.game, id = g.floorDef.dungeon.guard, G = g.doorGuard(); if (!id) return 'none'; g.openBossDoor(); const shut = !g.area.lab.bossDoor.want; if (G) G.takeDamage(G.hp + 5, { dir: [0, 1], src: g.player }); await new Promise((q) => setTimeout(q, 1500)); return { name: G && G.name, shut, stands: g.guardStands() }; }).then((r) => { if (r !== 'none' && (!r.name || !r.shut || r.stands)) errs.push('the beast before the doors: ' + JSON.stringify(r)); return r; })));
     await p.waitForTimeout(800); await skipScenes();
     await ev(() => { const g = window.__AG.game, L = g.area.lab, P = g.player, a = L.arena; P.x = L.bdPos[0]; P.z = L.bdPos[1]; P.y = a.y; P.face = Math.atan2(a.x - P.x, a.z - P.z); g.cam.yaw = P.face + Math.PI; g.cam.inited = false; P.hp = P.stats.maxHp; });
     await p.waitForTimeout(800); await skipScenes();
