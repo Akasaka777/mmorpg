@@ -195,9 +195,9 @@ export function wild(e, dt, p, dP, ok) {
       e.wt += dt; if (e.wt < 0.28 && !e.landed && !K.soar) { const s = 3.4 * (1 - e.wt / 0.28) * dt; e.moveBy(e.dirX() * s, e.dirZ() * s); if (Math.random() < 0.4) g.fx.dust(P3(e.x, e.y, e.z), 1); } // (it slides on a little)
       e.face += clamp(wrapAngle(e.angleTo(p) - e.face), -2.1 * dt, 2.1 * dt); if (e.wt >= K.miss) { e.state = 'chase'; e.openT = 0; e.atkCd = rand(0.9, 1.7) * e.windMul; } return 0;
     case 'slip': { // off to a hiding place
-      const S = e.slip, dx = S.to[0] - e.x, dz = S.to[1] - e.z, d = Math.hypot(dx, dz); S.t -= dt; if (!ok) { e.state = e.isBoss ? 'chase' : 'return'; return 0; }
-      if (S.go && (d < 0.9 || S.t <= 0)) { if (S.via && S.via.length && S.t > 0) { S.to = S.via.shift(); return K.speed; } e.slip = null; e.state = 'chase'; S.go(); return 0; }
-      if (d < Math.max(0.7, e.radius * 0.8)) { e.slip = null; lie(e, S.hide); return 0; } if (S.t <= 0) { e.slip = null; e.state = 'chase'; return 0; }
+      const near = Math.max(0.7, e.radius * 0.8), S = e.slip, dx = S.to[0] - e.x, dz = S.to[1] - e.z, d = Math.hypot(dx, dz); S.t -= dt; if (!ok) { e.state = e.isBoss ? 'chase' : 'return'; return 0; }
+      if (S.go && (d < Math.max(near, 0.9) || S.t <= 0)) { if (S.via && S.via.length && S.t > 0) { S.to = S.via.shift(); return K.speed; } e.slip = null; e.state = 'chase'; S.go(); return 0; }
+      if (d < near) { e.slip = null; lie(e, S.hide); return 0; } if (S.t <= 0) { e.slip = null; e.state = 'chase'; return 0; }
       e.turnTo(Math.atan2(dx, dz), 11, dt); return K.speed * (S.k || 1.35); }
     case 'gather': { const C = e.call; if (C.who[0] === e) C.t += dt;
       if (!ok || C.who.some((o) => o.dead || o.remove || o.staggerT > 0)) { for (const o of C.who) if (o.state === 'gather') { o.state = 'chase'; o.atkCd = rand(0.6, 1.4); } return 0; }
