@@ -28,7 +28,7 @@ export const PER_POINT = { strAtk: 2, strStr: 2, agiMove: 10, vitHp: 15, vitDef:
 export function newSave(name, app) {
   const gear = starterGear(app.weapon || 'sword');
   return {
-    v: 11, name: name || 'カイ', app, level: 1, exp: 0, cr: 120,
+    v: 12, name: name || 'カイ', app, level: 1, exp: 0, cr: 120,
     statPoints: 0, stats: { str: 0, agi: 0, dex: 0, vit: 0, luk: 0 }, skillPoints: 1, skills: baseSkills(), skillSet: [null, null, null, null],
     inv: { potion_s: 5, feather: 1 }, belt: ['potion_s'], beltI: 0, gear, equipped: { weapon: gear[0].uid, weapon2: null, body: gear[1].uid, lower: gear[2].uid, feet: gear[3].uid, shield: null, head: null, hands: null }, uniques: {}, martial: null,
     floor: 1, unlocked: 1, cleared: [], quests: {}, flags: {}, kills: {}, playTime: 0, chests: {}, beacons: {}, explored: {}, towers: {}, party: [], duelWins: 0, messages: [], kingdom: { renown: 0, codex: {} },
@@ -108,6 +108,8 @@ export function migrateSave(s) {
   }
   // v10 -> v11 (v0.13): 体術 is learnt from the master on floor 5 -> the points spent on it before that come back
   if (s.v === 10) { const n = forgetMartial(s); if (n > 0) s.flags.martRefund = n; s.v = 11; }
+  // v11 -> v12 (v0.15): floor 2 became the pastures 荒角の牧草地: its map is explored anew, and a delivery that asked for other goods starts over
+  if (s.v === 11) { for (const k of Object.keys(s.explored)) if (k === 'r2' || k.startsWith('v53t2_')) delete s.explored[k]; for (const id of ['s2_2', 's2_3', 'k2_c']) { const q = s.quests && s.quests[id]; if (q && q.state !== 'done') { q.state = 'active'; q.n = 0; } } s.v = 12; }
   s.skills = s.skills || {}; for (const id of Object.keys(s.skills)) if (!SKILL_BY_ID[id]) delete s.skills[id];
   s.skillSet = (s.skillSet || []).map((id) => (id && SKILL_BY_ID[id] ? id : null)); while (s.skillSet.length < 4) s.skillSet.push(null);
   s.uniques = s.uniques || {}; s.equipped = s.equipped || {}; if (s.equipped.weapon2 === undefined) s.equipped.weapon2 = null;

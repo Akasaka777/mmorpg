@@ -695,7 +695,7 @@ export class Game {
     for (const q of this.activeQuests()) {
       if (q.state !== 'active') continue; const o = q.def.obj;
       if (o.type === 'kill' && o.targets.includes(e.kindId) && (q.def.floor === this.floorN || (this.floorN > 3 && !q.def.main && !q.def.royal))) { this.save.quests[q.id].n = Math.min(o.n, (this.save.quests[q.id].n || 0) + 1); if (this.save.quests[q.id].n >= o.n) this.questReady(q.id); }
-      if (o.type === 'elite' && (e.isElite || e.isAreaBoss) && q.def.floor === this.floorN && (!o.boss || (e.fb && e.fb.id === o.boss))) { this.save.quests[q.id].n = 1; this.questReady(q.id); if (q.id === 'm2_2') this.runScene('volkDown'); }
+      if (o.type === 'elite' && (e.isElite || e.isAreaBoss) && q.def.floor === this.floorN && (!o.boss || (e.fb && e.fb.id === o.boss))) { this.save.quests[q.id].n = 1; this.questReady(q.id); }
     }
     this.questCheckCollect(); this.ui.refreshQuest();
   }
@@ -713,7 +713,7 @@ export class Game {
     if (up) this.onLevelUp(lvBefore, s.level);
     if (q.next) this.startQuest(q.next);
     this.ui.refreshQuest(); this.saveGame();
-    const after = { m1_1: 'afterM1_1', m1_2: 'afterM1_2' }[id]; if (after) setTimeout(() => this.runScene(after), 400);
+    const after = { m1_1: 'afterM1_1', m1_2: 'afterM1_2', m2_1: 'afterM2_1', m2_2: 'afterM2_2' }[id]; if (after) setTimeout(() => this.runScene(after), 400);
     if (id === 's5_1') { s.flags.hakuIntro = true; return this.runScene('hakuTeach').then(() => this.learnMartialArts()); }
   }
   // ======================================================================= boss flow

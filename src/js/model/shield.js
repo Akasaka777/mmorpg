@@ -26,6 +26,23 @@ export function buildShield(B, bone, s) {
     for (let i = 1; i < 70; i++) { const a = i * 2.39996, r = R * 0.84 * Math.sqrt(i / 70), z = 0.012 + 0.032 - 0.026 * Math.pow(r / (R * 0.86), 2); S(at(stud(0.0052), Math.cos(a) * r, Math.sin(a) * r, z), i < 16 ? '#a8c25a' : i % 3 ? '#8a5c30' : '#c08a3c', { fine: true, m: 'leather', outline: false }); } // seeds, in the spiral a real one has
     S(at(chamf(0.026, R * 1.9, 0.01, 0.003), 0, 0, -0.012), '#4f7a34', { m: 'wood', ot: 0.5 }); strap(0.055, -0.055, -0.018); return;
   }
+  if (s.type === 'oak') { // アイヒェンシルト (v0.15): a slice of an oak with its rings, bark all round, a branch with leaves and acorns across it
+    const R = 0.176, rim = (a) => 1 + 0.035 * Math.sin(a * 3 + 1) + 0.018 * Math.sin(a * 7), pts = Array.from({ length: 40 }, (_, i) => { const a = i / 40 * PI * 2; return [Math.cos(a) * R * rim(a), Math.sin(a) * R * rim(a)]; }); S(slab(pts, 0.022, 0.004), lightOf(c, 0.14), { m: 'wood', ot: 0.7 });
+    for (let k = 1; k < 6; k++) S(tube(Array.from({ length: 41 }, (_, i) => { const a = i / 40 * PI * 2, r = R * k / 6.2 * (1 + (rim(a) - 1) * k / 5); return V(Math.cos(a) * r + 0.012, Math.sin(a) * r - 0.008, 0.0118); }), () => 0.0021, 4, { n: 60 }), shadeOf(c, k % 2 ? 0.1 : 0.2), { m: 'wood', fine: true, outline: false });
+    S(tube(Array.from({ length: 49 }, (_, i) => { const a = i / 48 * PI * 2; return V(Math.cos(a) * R * rim(a), Math.sin(a) * R * rim(a), 0); }), (t) => 0.0165 * (1 + 0.12 * Math.sin(t * 90)), 7, { n: 90 }), '#6a4a2c', { m: 'wood', ot: 0.7 });
+    const br = [V(-0.12, -0.09, 0.018), V(-0.04, -0.03, 0.032), V(0.04, 0.025, 0.032), V(0.115, 0.1, 0.018)]; S(tube(br, (t) => 0.0088 * (1 - t * 0.5), 7, { n: 18 }), '#7a5632', { m: 'wood', ot: 0.5 });
+    const leaf = (x, y, a, k, col) => { const o2 = [[0, 0], [0.3, 0.18], [0.24, 0.32], [0.42, 0.46], [0.3, 0.6], [0.36, 0.78], [0.16, 0.9], [0, 1.04]].map(([w, h]) => [w * k * 0.8, h * k]), L = [...o2, ...o2.slice(1, -1).reverse().map(([w, h]) => [-w, h])]; S(slab(L, 0.005, 0.0018).rotateX(0.18).rotateZ(a).translate(x, y, 0.034), col, { m: 'cloth', ot: 0.5 }); S(tube([V(0, 0.004, 0.0035), V(0, k * 0.95, 0.0035)], () => 0.0018, 4, { n: 2 }).rotateX(0.18).rotateZ(a).translate(x, y, 0.034), shadeOf(col, 0.22), { fine: true, outline: false }); };
+    leaf(0.06, 0.045, -0.5, 0.085, '#7fb04a'); leaf(0.03, 0.02, 0.75, 0.085, '#93c65a'); leaf(-0.03, -0.022, -1.6, 0.08, '#6c9c3e'); leaf(-0.05, -0.036, 1.1, 0.082, '#86b850'); leaf(0.1, 0.082, 0.35, 0.07, '#a2d268');
+    for (const [x, y] of [[0.012, -0.034], [0.044, -0.022]]) { S(at(new THREE.SphereGeometry(0.0145, 12, 9), x, y - 0.01, 0.038, 0, 0, 0, 0.85, 1.25, 0.85), '#d29a52', { m: 'leather', ot: 0.45 }); S(at(new THREE.SphereGeometry(0.0155, 12, 6, 0, PI * 2, 0, H), x, y - 0.004, 0.038), '#7d5630', { m: 'leather', ot: 0.35 }); }
+    S(at(chamf(0.026, R * 1.7, 0.01, 0.003), 0, 0, -0.014), shadeOf(c, 0.3), { m: 'wood', ot: 0.5 }); strap(0.055, -0.055, -0.02); return;
+  }
+  if (s.type === 'rattan') { // 張角の藤牌: a dome of coiled cane bound with strips, red cords, a boss of iron
+    const R = 0.182, dome = (r) => 0.05 * (1 - Math.pow(r / R, 2)); for (let k = 0; k < 11; k++) { const r = R * (k + 0.6) / 11; S(at(torus(r, R / 11 * 0.58, 6, 40), 0, 0, dome(r)), k % 2 ? c : lightOf(c, 0.1), { m: 'wood', ot: k === 10 ? 0.7 : 0.25 }); }
+    for (let i = 0; i < 16; i++) { const a = i / 16 * PI * 2; S(tube([0.2, 0.45, 0.7, 0.98].map((k) => V(Math.cos(a + k * 0.5) * R * k, Math.sin(a + k * 0.5) * R * k, dome(R * k) + 0.0095)), () => 0.0052, 5, { n: 10, flat: 0.5 }), i % 4 ? shadeOf(c, 0.2) : '#a8332c', { m: 'leather', ot: 0.3 }); }
+    S(at(torus(R, 0.0125, 7, 40), 0, 0, -0.002), m, { m: 'wood', ot: 0.7 }); for (let i = 0; i < 24; i++) { const a = i / 24 * PI * 2; S(at(torus(0.0135, 0.0036, 5, 10), Math.cos(a) * R, Math.sin(a) * R, -0.002, H, 0, 0).rotateZ(0), lightOf(c, 0.2), { fine: true, m: 'leather' }); }
+    S(at(latheDown([[0.0, 0.034], [0.02, 0.03], [0.034, 0.016], [0.04, 0.002], [0.054, -0.002]], 22), 0, 0, 0.054, H), '#d8b04a', M); for (let i = 0; i < 6; i++) { const a = i / 6 * PI * 2; nd(Math.cos(a) * 0.046, Math.sin(a) * 0.046, 0.056, 0.0044); }
+    S(at(chamf(0.026, R * 1.7, 0.01, 0.003), 0, 0, -0.012), shadeOf(c, 0.34), { m: 'wood', ot: 0.5 }); strap(0.055, -0.055, -0.018); return;
+  }
   if (s.type === 'round' || !s.type) {
     const R = 0.172, dome = (r) => 0.034 * (1 - Math.pow(r / R, 2)), n = 7, wood = (i) => (i % 3 === 0 ? shadeOf(c, 0.1) : i % 3 === 1 ? c : lightOf(c, 0.07));
     for (let i = 0; i < n; i++) { const x0 = -R + (2 * R * i) / n + 0.0012, x1 = -R + (2 * R * (i + 1)) / n - 0.0012, h = (x) => Math.sqrt(Math.max(0.0004, R * R - x * x)), xs = (u) => lerp(x0, x1, (u + 1) / 2); // planks

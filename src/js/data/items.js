@@ -181,7 +181,7 @@ export function addProf(it, n, rnd = Math.random) {
   if (P.lv >= PROF_MAX) P.xp = 0;
   return ups;
 }
-const NAME_PREFIX = { 1: ['牙鳴りの', '若草の', '草原の'], 2: ['岩窟の', '紅岩の', '巨像の'], 3: ['霧影の', '亡霊王の', '月下の'], 4: ['天空の', '星屑の', '蒼穹の'], 5: ['竜鱗の', '覇者の', '紅蓮の'], 6: ['神域の', '天頂の', '終焉の'] };
+const NAME_PREFIX = { 1: ['牙鳴りの', '若草の', '草原の'], 2: ['荒角の', '牧野の', '石垣の'], 3: ['霧影の', '亡霊王の', '月下の'], 4: ['天空の', '星屑の', '蒼穹の'], 5: ['竜鱗の', '覇者の', '紅蓮の'], 6: ['神域の', '天頂の', '終焉の'] };
 const NAME_BASE = {
   sword: ['ブレード', 'ソード', 'エッジ'], dagger: ['ダガー', 'スティレット', 'ファング'], great: ['クレイモア', 'グレートソード', 'バスター'], katana: ['太刀', '打刀', '月影'], rapier: ['レイピア', 'エストック', 'フルーレ'], mace: ['メイス', 'モーニングスター', 'ウォーハンマー'], spear: ['スピア', 'ランス', 'パイク'],
   head: ['サークレット', '兜'], body: ['外套', '軽鎧', '胸当て'], lower: ['ズボン', '革脚衣', '腿当て'], hands: ['手袋', '籠手', 'グローブ'], feet: ['脚絆', 'グリーヴ', 'ブーツ'], shield: ['バックラー', 'カイトシールド', 'タワーシールド'],
@@ -225,7 +225,7 @@ export function genEquipment(floor, slot, iv, rng = new RNG(Math.random() * 1e9)
   return item;
 }
 // named gear (v4.2): the two dragons of floor 50 drop one of their 13 pieces (7 weapons + 6 armour) at random; v0.11: so do the
-// three great beasts of floor 1. tier: whose materials upgrade it; kinds / looks / cols: what
+// three great beasts of floor 1 (v0.15: and of floor 2). tier: whose materials upgrade it; kinds / looks / cols: what
 // the pieces are made of, how they look on the body and their colours (left out: metal, and the set's colour)
 export const NAMED = {
   // ガルヴォルグ・ザ・ファング: the flowering meadow
@@ -243,6 +243,21 @@ export const NAMED = {
     kinds: { body: 'cloth', lower: 'cloth', hands: 'leather' }, looks: { head: 'acorn', shield: 'tower' }, cols: { body: '#a85a34', lower: '#6f7d52', hands: '#7a4a2e', feet: '#8fa58a', head: '#d9a24a', shield: '#4f7a58' }, rim: '#c9b27a',
     names: { sword: 'ヴェズルフェルニル', dagger: 'ドゥネイル', rapier: 'ドヴァリン', great: 'ドゥラスロール', mace: 'レーラズ', spear: 'エイクスュルニル', katana: '若狭正宗',
       head: 'ラタトスクサークレット', body: 'ラタトスクローブ', lower: 'ラタトスクホーゼン', hands: 'ラタトスクグリップ', feet: 'ラタトスクソルレット', shield: 'ラタトスクランパート' } },
+  // floor 2 (v0.15). タウルガン・ザ・ホーン: young wood, bark and leaves
+  taurgan: { grade: 2, iv: 60, mul: 1.1, effects: 1, tier: 2, color: '#96703f', tint: { metal: '#ece2c2', glow: '#a6e27a', hilt: '#7b5732', grip: '#5c7a3a', gem: '#92d86a' },
+    kinds: { body: 'leather', lower: 'cloth', hands: 'leather', feet: 'leather' }, looks: { head: 'twig', shield: 'oak', body: 'bark', lower: 'kilt' }, cols: { body: '#8c6238', lower: '#93ab62', hands: '#6f8f48', feet: '#6b5030', head: '#9a7444', shield: '#a87845' }, rim: '#8a6a3a',
+    names: { sword: 'サプリングソード', dagger: 'バークピーラー', rapier: 'スルクルス', great: 'シルヴァティクス', mace: 'ノットウッド', spear: 'ラミフェル', katana: '若枝祓',
+      head: 'トゥイッグクレスト', body: 'コルテクス', lower: 'サリクス', hands: 'フォリウム', feet: 'アンダーグロース', shield: 'アイヒェンシルト' } },
+  // ザ・レイジング・ブル: the garb of the night demons, dark wine and old gold
+  pishacha: { grade: 1, iv: 40, mul: 1.05, effects: 1, tier: 2, color: '#7c3048', tint: { metal: '#e6d2cc', glow: '#ff8a6a', hilt: '#6a2a3c', grip: '#33222e', gem: '#ff6a4a' },
+    kinds: { body: 'leather', lower: 'cloth', hands: 'leather', feet: 'leather' }, looks: { head: 'diadem', shield: 'round', body: 'corset', lower: 'kilt' }, cols: { body: '#74283e', lower: '#4a3350', hands: '#5a2a3c', feet: '#43293a', head: '#c99a48', shield: '#6a2a40' }, rim: '#c79a4c',
+    names: { sword: 'パイシャーチー', dagger: 'プレータ', rapier: 'カピシャ', great: 'クローダヴァシャ', mace: 'シュマシャーナ', spear: 'ブータ', katana: '新身藤四郎',
+      head: 'ピシャーチャディアデム', body: 'ピシャーチャコルセット', lower: 'ピシャーチャキルト', hands: 'ピシャーチャグローブ', feet: 'ピシャーチャブーツ', shield: 'ピシャーチャシールド' } },
+  // ホーン・ザ・クラッシャー: the general under the yellow sky: lamellar armour, a yellow war skirt, a rattan shield
+  zhangjue: { grade: 1, iv: 40, mul: 1.05, effects: 1, tier: 2, color: '#d2a53a', tint: { metal: '#f2e6c0', glow: '#ffe07a', hilt: '#9a6f2a', grip: '#6a2f2a', gem: '#ffcf4a' },
+    kinds: { lower: 'cloth' }, looks: { head: 'guan', shield: 'rattan', body: 'lamellar', lower: 'kilt' }, cols: { body: '#c89a3e', lower: '#dcb23c', hands: '#8d8a86', feet: '#7d7a78', head: '#e0b648', shield: '#c99e5a' }, rim: '#8a5a30',
+    names: { sword: '太平道', dagger: '張梁', rapier: '黄天', great: '蒼天已死', mace: '九節杖', spear: '張宝', katana: '前田藤四郎',
+      head: '張角の束髪冠', body: '張角の筒袖鎧', lower: '張角の戦裙', hands: '張角の鉄爪', feet: '張角の鉄靴', shield: '張角の藤牌' } },
   valgrim: { grade: 4, iv: 70, mul: 1.15, effects: 2, color: '#d9b25a', tint: { metal: '#f2e2b0', glow: '#ffd36b', hilt: '#4e5a6e', gem: '#ffcf4a', guard: 'wing' },
     names: { sword: '始原竜鱗剣《プライモーディアル》', dagger: '眠れる古龍の爪《ドーマント・クロウ》', rapier: '星屑を貫く竜翼細剣《アストラル・ピアサー》', great: '大地を裂く古龍顎剣《アースシェイカー》', mace: '竜心核の戦棍《ドラゴンハート・メイス》', spear: '天を衝く古龍角槍《スカイピアサー》', katana: '星屑を断つ始原竜太刀《プライモーディアル・カタナ》',
       head: '太古竜の王冠《エンシェント・クラウン》', body: '始原竜鱗の鎧《プライモーディアル・メイル》', lower: '竜翼の腿甲《ドラゴンウィング・キュイス》', hands: '古龍爪の籠手《エンシェント・タロン》', feet: '大地を踏む竜脚甲《アースウォーカー》', shield: '不滅竜心盾《イモータル・ハート》' } },
