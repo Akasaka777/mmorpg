@@ -46,7 +46,7 @@ const TWO_HANDED = (wt) => wt !== 'holy' && (!WEAPON_TYPES[wt] || !WEAPON_TYPES[
 // ------------------------------------------------------------------ ring menu definition
 const GROUPS = [
   { id: 'status', label: 'STATUS', items: [['player', 'Player', 'ステータス'], ['skills', 'Skills', 'スキル'], ['items', 'Items', 'アイテム'], ['equip', 'Equipment', '装備']] },
-  { id: 'social', label: 'SOCIAL', items: [['party', 'Party', 'パーティ'], ['guild', 'Guild', 'ギルド'], ['duel', 'Duel', '決闘']] },
+  { id: 'social', label: 'SOCIAL', items: [['party', 'Party', 'パーティ'], ['duel', 'Duel', '決闘'], ['guild', 'Guild', 'ギルド']] }, // (Guild last: its sub-menus open below it and push nothing aside)
   { id: 'message', label: 'MESSAGE', items: [['message', 'Message', 'メッセージ']] },
   { id: 'map', label: 'MAP', items: [['map', 'Map', 'マップ'], ['quests', 'Quests', 'クエスト']] }, // v0.6: Quests moved here from STATUS
   { id: 'config', label: 'SETTINGS', items: [['system', 'System', 'システム'], ['logout', 'Logout', 'ログアウト']] },
@@ -62,24 +62,15 @@ const EMBLEM = {
   map: S('<circle cx="32" cy="32" r="21"/><path d="M32 13l5 19-5 19-5-19z" fill="currentColor" stroke-width="2.5"/><path d="M13 32h6M45 32h6"/>'),
   config: S('<circle cx="32" cy="32" r="8"/><path d="M32 8v8M32 48v8M8 32h8M48 32h8M15 15l6 6M43 43l6 6M15 49l6-6M43 21l6-6"/><circle cx="32" cy="32" r="17"/>'),
 };
-// popup widths (UI units): the ring column, the list and the popup are centred as one block, so how far everything
-// slides depends on which button / menu is open
-const POP_W = { skills: 880, equip: 840, map: 840, player: 820, system: 800, guild: 780, guild_info: 780, guild_join: 800, guild_found: 780, party: 760, duel: 760, items: 760, quests: 760, message: 720, logout: 640 };
+// v0.14: every popup has the same size (UI units). The ring column, the list and the popup are placed as one block for that
+// size: choosing an icon slides the column to its place on the left once, and from then on nothing moves, whatever is opened
+const POP_W = 880, RING_LEFT = Math.round((1280 - 322 - POP_W) / 2);
 const CTX_ICON = { player: '◆', skills: '✦', items: '◇', equip: '⚔', quests: '❖', party: '◎', guild: '⚑', guild_info: '▹', guild_join: '▹', guild_found: '▹', duel: '✕', message: '✉', map: '◈', system: '⚙', logout: '⏻' };
 
 export class Menus {
   constructor(ui) { this.ui = ui; this.el = ui.modal; this.mode = null; this.pop = null; this.group = null; this.sel = null; this.msgFilter = 'all'; this.sysTab = 'settings'; }
   get s() { return this.game.save; }
   get p() { return this.game.player; }
-  // left edge of the ring block (--rl) and popup width (--pw) for the current state
-  layout() {
-    const rm = $('.ringmenu', this.el); if (!rm) return;
-    const W = this.pop ? (POP_W[this.pop] || 800) : 0;
-    rm.style.setProperty('--pw', W || 800);
-    if (rm.classList.contains('solo')) return;
-    const block = this.pop ? 322 + W : this.group ? 304 : 96;
-    rm.style.setProperty('--rl', Math.max(8, Math.round((1280 - block) / 2)));
-  }
   close() {
     if (this._tvOff) this._tvOff();
     this.cancelKeyWait(); this._frameT = null;
@@ -111,7 +102,7 @@ export class Menus {
   openRing() {
     this.mode = 'ring'; this.pop = null; this.group = null; this.sel = null;
     const unread = this.ui.unread || 0;
-    this.el.innerHTML = `<div class="ringmenu"><div class="rcol">${GROUPS.map((g, i) => `<div class="ric" data-g="${g.id}" aria-label="${g.label}" style="--i:${i};top:${U(RING_TOP + i * RING_GAP)}"><div class="disc">${EMBLEM[g.id]}${g.id === 'message' && unread ? `<em class="badge">${Math.min(99, unread)}</em>` : ''}</div></div>`).join('')}</div>
+    this.el.innerHTML = `<div class="ringmenu" style="--rl:${RING_LEFT};--pw:${POP_W}"><div class="rcol">${GROUPS.map((g, i) => `<div class="ric" data-g="${g.id}" aria-label="${g.label}" style="--i:${i};top:${U(RING_TOP + i * RING_GAP)}"><div class="disc">${EMBLEM[g.id]}${g.id === 'message' && unread ? `<em class="badge">${Math.min(99, unread)}</em>` : ''}</div></div>`).join('')}</div>
       <div class="rctx" id="rCtx"></div><div class="rpop" id="rPop"></div>
       <div class="rfoot"><b>${esc(this.s.name)}</b>　Lv${this.s.level}　${esc(this.game.floorDef.name)}　<span>クリック：選択　Esc：戻る</span></div></div>`;
     this.el.classList.add('on', 'ring');
@@ -127,7 +118,7 @@ export class Menus {
     const ctx = $('#rCtx', this.el); ctx.style.top = U(RING_TOP + idx * RING_GAP - (g.items.length > 3 ? 40 : 0));
     this.renderCtx();
     ctx.classList.toggle('late', moved); ctx.classList.remove('show'); void ctx.offsetWidth; ctx.classList.add('show');
-    this.layout(); this.ui.audio.play('ui_ok', { vol: 0.3 });
+    this.ui.audio.play('ui_ok', { vol: 0.3 });
   }
   // context list entries; Guild expands into its own sub-menus (info / applications / founding or settings)
   ctxItems(g) {
@@ -168,28 +159,29 @@ export class Menus {
       this.openPopup(id);
     });
   }
-  hideCtx() { this.group = null; this.ctxSub = null; const ctx = $('#rCtx', this.el); if (ctx) { ctx.classList.remove('show'); ctx.innerHTML = ''; } this.el.querySelectorAll('.ric').forEach((b) => b.classList.remove('on')); const rm = $('.ringmenu', this.el); if (rm) rm.classList.remove('side'); this.pop = null; const host = $('#rPop', this.el); if (host) host.innerHTML = ''; this.layout(); }
+  hideCtx() { this.group = null; this.ctxSub = null; const ctx = $('#rCtx', this.el); if (ctx) { ctx.classList.remove('show'); ctx.innerHTML = ''; } this.el.querySelectorAll('.ric').forEach((b) => b.classList.remove('on')); const rm = $('.ringmenu', this.el); if (rm) rm.classList.remove('side'); this.pop = null; const host = $('#rPop', this.el); if (host) host.innerHTML = ''; }
   // popup: standalone=true opens it without the ring (e.g. from an NPC)
   openPopup(id, standalone = false) {
     if (standalone || this.mode !== 'ring') {
       this.mode = 'pop'; this.group = null;
-      this.el.innerHTML = '<div class="ringmenu solo"><div class="rpop" id="rPop"></div></div>'; this.el.classList.add('on', 'ring');
+      this.el.innerHTML = `<div class="ringmenu solo" style="--pw:${POP_W}"><div class="rpop" id="rPop"></div></div>`; this.el.classList.add('on', 'ring');
       $('.ringmenu', this.el).onclick = (e) => { if (e.target.classList.contains('ringmenu') || e.target.classList.contains('rpop')) this.close(); };
       this.game.input.exitLock();
     }
+    const swap = !standalone && this.mode === 'ring' && !!this.pop; // one popup takes the place of another: it only fades in
     this.pop = id; this.sel = null; this.ui.audio.play('ui_open', { vol: 0.35 });
     if (this.group === 'social') { this.ctxSub = id.startsWith('guild') ? 'guild' : null; this.renderCtx(true); }
     else this.el.querySelectorAll('.ci').forEach((c) => c.classList.toggle('on', c.dataset.p === id));
     if (id === 'message') { this.ui.unread = 0; this.el.querySelectorAll('.badge, .rctx .ci em').forEach((b) => b.remove()); }
-    this.layout(); this.renderPopup(true);
+    this.renderPopup(true, swap);
   }
   render() { if (this.mode === 'title_set') return this.openTitleSettings(this._titleClose); this.renderPopup(false); }
-  renderPopup(anim) {
+  renderPopup(anim, swap = false) {
     const id = this.pop; const host = $('#rPop', this.el); if (!host || !id) return;
     const P = this['pop_' + id]();
     // a fresh popup pops in; re-rendering the same one patches it in place (keeps its classes, so no animation replays)
     const live = host.querySelector('.win'), same = !anim && live && live.dataset.pop === id;
-    const html = `<div class="win panel pop ${anim || (same && live.classList.contains('anim')) ? 'anim' : ''} ${P.cls || ''}" data-pop="${id}"><div class="head"><h2>${P.title}</h2>${(P.tabs || []).map(([k, l, c]) => `<div class="tab ${c || ''} ${k === P.cur ? 'on' : ''}" data-ptab="${k}">${l}</div>`).join('')}<button class="btn small sub x" data-close>✕</button></div><div class="body">${P.body}</div></div>`;
+    const html = `<div class="win panel pop ${same ? ['anim', 'swap'].filter((c) => live.classList.contains(c)).join(' ') : anim ? (swap ? 'swap' : 'anim') : ''} ${P.cls || ''}" data-pop="${id}"><div class="head"><h2>${P.title}</h2>${(P.tabs || []).map(([k, l, c]) => `<div class="tab ${c || ''} ${k === P.cur ? 'on' : ''}" data-ptab="${k}">${l}</div>`).join('')}<button class="btn small sub x" data-close>✕</button></div><div class="body">${P.body}</div></div>`;
     if (same) morph(host, html); else host.innerHTML = html;
     host.querySelectorAll('[data-ptab]').forEach((t) => t.onclick = (e) => { e.stopPropagation(); this.ui.audio.play('ui_ok', { vol: 0.3 }); P.onTab(t.dataset.ptab); this.renderPopup(false); });
     host.querySelector('[data-close]').onclick = (e) => { e.stopPropagation(); this.closePopup(); };
@@ -200,7 +192,7 @@ export class Menus {
   closePopup() {
     if (this._tvOff) this._tvOff(); this.cancelKeyWait();
     if (this.mode !== 'ring') return this.close();
-    this.pop = null; const host = $('#rPop', this.el); if (host) host.innerHTML = ''; this.layout();
+    this.pop = null; const host = $('#rPop', this.el); if (host) host.innerHTML = '';
     if (this.ctxSub) { this.ctxSub = null; this.renderCtx(true); }
     this.el.querySelectorAll('.ci').forEach((c) => c.classList.remove('on')); this.ui.audio.play('ui_close', { vol: 0.3 });
   }
