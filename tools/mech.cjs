@@ -1314,7 +1314,7 @@ const out = process.argv[2] || '.';
       M.close(); M.slotSel = 'weapon'; M.wsel = null; M.openPopup('equip', true); r.multi0 = !!M.wsel || !!document.querySelector('.dualsel'); M.close();
       s.level = Math.max(lv0, 30); g.checkUniques(); r.unl = !!s.uniques.dual; const bn = document.querySelector('#hBanner'); r.banner = bn.classList.contains('on') && /二刀流/.test(bn.textContent);
       r.t1 = skillTabs();
-      M.skillTree = null; M.openPopup('skills', true); const tb = [...document.querySelectorAll('.skillpop .head .tab')]; r.gap = Math.round(tb[2].getBoundingClientRect().left - tb[1].getBoundingClientRect().right); M.close();
+      M.skillTree = null; M.openPopup('skills', true); const tb = [...document.querySelectorAll('.skillpop .head .tab')]; const iu = tb.findIndex((t) => t.classList.contains('uq')); r.gap = Math.round(tb[iu].getBoundingClientRect().left - tb[iu - 1].getBoundingClientRect().right); M.close();
       M.equipWeapons(dg.uid, null); r.tDag2 = skillTabs(); M.equipWeapons(sw.uid, null);
       // equipment: picks in click order (1st = right hand, 2nd = left hand)
       M.close(); M.slotSel = 'weapon'; M.wsel = null; M.sel = null; M.openPopup('equip', true);
