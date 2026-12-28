@@ -5,7 +5,7 @@ import { FX } from '../render/fx.js';
 import { Player } from './player.js';
 import { Enemy } from './enemy.js';
 import { Boss } from './boss.js';
-import { layLow, denAt, holesAt } from './beasts.js';
+import { layLow, roomFor, denAt, holesAt } from './beasts.js';
 import { NPC } from './npc.js';
 import { Actor } from './actor.js';
 import { buildField } from '../world/field.js';
@@ -276,7 +276,8 @@ export class Game {
   guardStands() { const id = this.floorDef.dungeon.guard, s = id && (this.towerMobs || []).find((q) => q.id === id); return !!id && (!s || (s.e ? !s.e.dead : this.time - s.deadAt > s.wait)); }
   openBossDoor() {
     const lab = this.area.lab; if (!lab || lab.bossDoor.want || this.bossFight) return;
-    const G = this.doorGuard(); if (G) { this.ui.toast(`《${G.name}》が扉を守っている。倒さなければ通れない`, 'warn'); this.audio.play('deny', { vol: 0.5 }); return; }
+    const p = this.player, a = lab.arena, inside = Math.abs(p.y - a.y) < 4 && Math.hypot(p.x - a.x, p.z - a.z) < Math.hypot(lab.bdPos[0] - a.x, lab.bdPos[1] - a.z); // (whoever comes down from the floor above is in the hall already: they can always get out)
+    const G = inside ? null : this.doorGuard(); if (G) { this.ui.toast(`《${G.name}》が扉を守っている。倒さなければ通れない`, 'warn'); this.audio.play('deny', { vol: 0.5 }); return; }
     lab.setDoor(lab.bossDoor, true); this.audio.play('slam', { vol: 0.5, rate: 0.5 }); this.shake(0.1);
   }
   // transfer crystals: jump between the levels already reached, or out to the gate
@@ -341,7 +342,7 @@ export class Game {
   }
   // where the monsters of the labyrinth live. Floor 1 (v0.14): each place has its own kind, and one beast stands before the guardian's doors
   towerPosts(lab, f) {
-    const D = f.dungeon, T = lab.spawns.map((sp, i) => ({ sp, e: null, deadAt: -1e9, id: D.guard ? D.enemies[i % D.enemies.length] : null }));
+    const D = f.dungeon, T = lab.spawns.map((sp, i) => { const id = D.guard ? D.enemies[i % D.enemies.length] : null; return { sp: id ? roomFor(this, sp, ENEMIES[id].den ? 1.5 : ENEMIES[id].brood ? 1.3 : 0.7) : sp, e: null, deadAt: -1e9, id }; });
     if (D.guard) { const a = lab.arena, b = lab.bdPos, d = Math.hypot(b[0] - a.x, b[1] - a.z), k = (d + 1.0) / d; T.push({ sp: { x: a.x + (b[0] - a.x) * k, z: a.z + (b[1] - a.z) * k, y: a.y, k: lab.top }, e: null, deadAt: -1e9, id: D.guard, wait: 900, face: Math.atan2(b[0] - a.x, b[1] - a.z) }); }
     return T;
   }
