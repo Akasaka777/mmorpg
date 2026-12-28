@@ -10,21 +10,23 @@ import { clamp, wrapAngle, rand, TAU } from '../core/util.js';
 
 const P3 = (x, y, z) => new THREE.Vector3(x, y, z);
 const EARTH = '#8a6a48', CEIL = 9.0; // the labyrinth's ceilings (labyrinth.js: WH)
+const HIDE = {}, STATES = {}; // more hiding places and states (pasture.js)
+export const WAYS_OF = { HIDE, STATES };
 const BUSY = ['attack', 'skill', 'drink', 'hurt'];
 const facing = (e, p) => Math.abs(wrapAngle(e.angleTo(p) - e.face));
 const say = (e, a) => { if (a.name) e.game.popText(e, a.name, a.big ? 'bigart' : 'art', 0.35 + Math.max(0, e.lift)); };
 
 // ------------------------------------------------------------------ choosing a blow
 // may a special be used now? (`when` of an attack)
-const WHEN = {
+export const WHEN = {
   brothers: (e) => { const b = alive(e.brood); return b.length === 3 && b.every((o) => o.state === 'chase' && !o.plan && !(o.hurtT > 0) && o.distTo(e) < 12); },
   hole: (e, p) => !!holeWay(e, p),
   roof: (e) => !!e.game.inTower,
   wolves: (e) => (e.calls || 0) < 2 && !e.game.enemies.some((o) => o.leader === e && !o.dead),
 };
-const alive = (l) => (l || []).filter((o) => !o.dead && !o.remove);
+export const alive = (l) => (l || []).filter((o) => !o.dead && !o.remove);
 // what it does next, whatever the distance is (it closes in first). A special more often than not once it is ready
-function planNext(e, p) {
+export function planNext(e, p) {
   const A = e.kind.attacks, L = A.filter((a, i) => (e.cds[i] || 0) <= 0 && (!a.when || WHEN[a.when](e, p)));
   const sp = L.filter((a) => a.cd), from = sp.length && Math.random() < 0.6 ? sp : L.filter((a) => !a.cd); if (!from.length) return null;
   const a = from[Math.floor(Math.random() * from.length)]; if (a.cd) e.cds[A.indexOf(a)] = a.cd; return a;
@@ -39,7 +41,14 @@ export function prowl(e, dt, p, dP, seen, want) {
   const g = e.game, K = e.kind, sp = K.speed * e.speedMul; e.look = 0;
   // it watches for an opening: a turned back, a swing, a blow taken
   if (seen && dP < K.prowl + 3.5) e.atkCd -= dt * ((Math.abs(wrapAngle(p.angleTo(e) - p.face)) > 1.8 ? 0.7 : 0) + (BUSY.includes(p.state) ? 0.7 : 0));
-  if (e.plan) { // closing in for the blow it has in mind
+  if (e.plan) return closeIn(e, dt, p, dP, seen, want);
+  if (!seen || dP > K.prowl + 2.4) { e.turnTo(want, 7, dt); return sp; }
+  if (e.atkCd <= 0 && !g.attackBusy(e)) { const a = planNext(e, p); if (a) { if (a.how) { strike(e, a, p); return 0; } e.plan = a; e.planT = 2.6; } }
+  return circle(e, dt, p, dP, K.prowl, sp * (K.pace || 0.55), 6);
+}
+// closing in for the blow it has in mind
+export function closeIn(e, dt, p, dP, seen, want) {
+  const g = e.game, K = e.kind, sp = K.speed * e.speedMul;
     const a = e.plan; e.planT -= dt; e.turnTo(want, 10, dt);
     if (e.planT <= 0) { e.plan = null; e.atkCd = rand(0.3, 0.8); if (a.cd) e.cds[K.attacks.indexOf(a)] = 1.5; return 0; }
     if (seen && dP <= a.range + e.radius) {
@@ -48,10 +57,6 @@ export function prowl(e, dt, p, dP, seen, want) {
       return 0;
     }
     return sp * 1.12;
-  }
-  if (!seen || dP > K.prowl + 2.4) { e.turnTo(want, 7, dt); return sp; }
-  if (e.atkCd <= 0 && !g.attackBusy(e)) { const a = planNext(e, p); if (a) { if (a.how) { strike(e, a, p); return 0; } e.plan = a; e.planT = 2.6; } }
-  return circle(e, dt, p, dP, K.prowl, sp * (K.pace || 0.55), 6);
 }
 // round the prey at a distance r, now one way, now the other (and back again when something is in the way)
 function circle(e, dt, p, dP, r, sp, turn) {
@@ -70,7 +75,7 @@ export function soar(e, dt, p, dP, seen, want) {
   return circle(e, dt, p, dP, S.r, sp * 0.72, 5);
 }
 // how high it flies now (above its own hovering height; below it when worn out)
-export function altitude(e) { const S = e.kind.soar; if (e.openT > 0) return -0.42; if (e.dead || e.staggerT > 0 || e.state === 'lurk') return 0; if (e.cur) return e.cur.dive && e.state === 'windup' ? S.h : 0; return e.state === 'slip' ? (Math.hypot(e.slip.to[0] - e.x, e.slip.to[1] - e.z) < 3 ? 0 : S.h * 0.7) : S.h; }
+export function altitude(e) { const S = e.kind.soar; if (e.openT > 0) return -0.42; if (e.dead || e.staggerT > 0 || e.state === 'lurk') return 0; if (e.cur) return (e.cur.dive && e.state === 'windup') || e.cur.high ? S.h : 0; return e.state === 'slip' ? (Math.hypot(e.slip.to[0] - e.x, e.slip.to[1] - e.z) < 3 ? 0 : S.h * 0.7) : S.h; }
 // the way a slime goes: at the prey, but towards the others while it is still some way off
 export function gatherWay(e, want, dP) {
   if (dP < 4) return want; let x = 0, z = 0, n = 0; for (const o of e.game.enemies) if (o !== e && !o.dead && o.kindId === e.kindId && o.distTo(e) < 13) { x += o.x; z += o.z; n++; } if (!n) return want;
@@ -111,20 +116,22 @@ export function leapStep(e, a, dt) {
   if (a.flat) { e.flatT = e.openT = a.flat; } else if (a.open) e.openT = a.open;
   if (e.crash && a.reel && !e.landed) e.reel(a.reel); e.crash = false;
 }
+// how fast a ball rolls here: faster down a slope, slower up it
+const rollPace = (e, ux, uz) => { const H = e.game.area.heightAt; return clamp(1 - (H(e.x + ux, e.z + uz, e.y) - H(e.x - ux, e.z - uz, e.y)) * 0.8, 0.45, 1.5); };
 // a straight charge: true once it is over (it ran into something, struck, or came to the end of its ground)
 export function chargeStep(e, a, dt) {
-  const g = e.game, x0 = e.x, z0 = e.z, sp = a.charge * dt, ux = e.dirX(), uz = e.dirZ(); e.moveBy(ux * sp, uz * sp);
+  const g = e.game, x0 = e.x, z0 = e.z, ux = e.dirX(), uz = e.dirZ(), k = a.roll ? rollPace(e, ux, uz) : 1, sp = a.charge * k * dt; if (a.smash) WAYS_OF.smash(e, a, ux, uz); e.moveBy(ux * sp, uz * sp);
   if (Math.random() < 0.5 || e.isBoss) g.fx.dust(P3(e.x - ux * e.radius, e.y, e.z - uz * e.radius), e.isBoss ? 2 : 1);
-  if (!a.reel) return false; // (a.through: it tramples on over whoever stands in its way)
+  if (!a.reel && !a.roll) return false; // (a.through: it tramples on over whoever stands in its way)
   const gone = (e.x - x0) * ux + (e.z - z0) * uz, B = e.bounds; e.blockT = gone < sp * 0.5 ? (e.blockT || 0) + dt : 0;
   if (e.landed && !a.through) return true; // it struck: it stops there
-  if (e.blockT > 0.04 && e.wt > 0.1) { e.reel(a.reel); return true; }
+  if (e.blockT > 0.04 && e.wt > 0.1) { if (a.roll) e.wt = 9; else e.reel(a.reel); return true; }
   return !!B && Math.hypot(e.x - B.x, e.z - B.z) > B.r - 0.5 && (e.x - B.x) * ux + (e.z - B.z) * uz > 0; // (at the gate of its ground: it pulls up)
 }
 
 // ------------------------------------------------------------------ the specials that are more than a blow
 const tallHere = (g) => (g.inTower ? g.area.lab && g.area.lab.tall : g.area.tall);
-const HOW = {
+export const HOW = {
   // 草隠れ跳び: into the tall grass if there is some near, else it crouches where it is; then it leaps out and kicks
   grass(e, a, p) {
     const g = e.game, T = tallHere(g); let s = null; if (T) for (let i = 0; i < 5 && !s; i++) { const q = T.spot([e.x, e.z], 9); if (q && Math.hypot(q[0] - p.x, q[1] - p.z) > 2.6 && Math.hypot(q[0] - p.x, q[1] - p.z) < 9) s = q; }
@@ -142,13 +149,13 @@ const HOW = {
   brothers(e, a) { const who = alive(e.brood), C = { a, who, t: 0, base: rand(0, TAU) }, n = e.kind.attacks.indexOf(a); who.forEach((o, i) => { o.cds[n] = a.cd; o.state = 'gather'; o.plan = null; o.call = C; o.callI = i; o.placed = false; }); say(e, a); e.game.audio.play('windup', { vol: 0.5, rate: 1.6 }); },
 };
 // ---- hiding places
-function lie(e, H) {
+export function lie(e, H) {
   const g = e.game, c = P3(e.x, e.y + 0.5, e.z); e.hide = H; e.state = 'lurk'; e.rustleT = rand(0.8, 2); e.look = 0;
   if (H.kind === 'leaf') { e.lift = 0; e.hidden = true; g.fx.leaves(c, 14, 0.5); g.audio.play('rustle', { vol: 0.4 }); if (!e.leaf) { e.leaf = leafPlant(); g.world.add(e.leaf); } e.leaf.visible = true; e.leaf.position.set(e.x, g.area.heightAt(e.x, e.z, e.y), e.z); e.leaf.rotation.y = rand(0, TAU); }
   else if (H.kind === 'grass') { g.fx.leaves(c, 12, 0.6); g.audio.play('rustle', { vol: 0.6 }); }
   else { e.hidden = e.gone = true; g.fx.dust(c, 8, H.kind === 'ambush' ? undefined : EARTH); if (H.kind === 'ambush') { g.fx.leaves(c, 36, e.scale); g.audio.play('rustle', { vol: 0.9 }); } }
 }
-export function unhide(e) { e.hide = null; e.hidden = e.gone = false; if (e.leaf) e.leaf.visible = false; }
+export function unhide(e) { e.hide = null; e.hidden = e.gone = false; if (e.leaf) e.leaf.visible = false; if (e.mound) e.mound.visible = false; if (e.cage && e.cage.up) e.cage.burst(); }
 // a wasp that waits as a leaf from the start (or again, back at its place)
 export function layLow(e) { if (e.kind.disguise) lie(e, { kind: 'leaf', t: 1e9, wait: true, a: e.kind.attacks.find((a) => a.how === 'leaf') }); }
 // lying hidden in the middle of a fight (or, a leaf, until somebody comes by)
@@ -169,6 +176,7 @@ export function hidden(e, dt, p, dP, ok) {
       if (H.t < 0.8 && !H.warn) { H.warn = true; const s = behind(tallHere(g), p, e) || g.area.col.resolve(p.x - p.dirX() * 4, p.z - p.dirZ() * 4, e.radius, e.y); [e.x, e.z] = s; }
       if (H.warn && (H.r = (H.r || 0) - dt) <= 0) { H.r = 0.22; g.fx.leaves(P3(e.x, e.y + 1.1, e.z), 8, 0.8); g.audio.play('rustle', { vol: 0.8, rate: rand(0.8, 1.1) }); }
       if (H.t <= 0) { const a = H.a; unhide(e); g.fx.leaves(P3(e.x, e.y + 1, e.z), 40, e.scale); e.face = e.angleTo(p); e.state = 'chase'; e.startAttack(a); } break; }
+    default: HIDE[H.kind](e, dt, p, dP);
   }
 }
 // the patch of grass that lies most behind the prey's back
@@ -199,9 +207,10 @@ export function wild(e, dt, p, dP, ok) {
       const G = e.grip, off = p.state === 'dodge'; e.wt += dt; if (!ok || off || e.wt > G.t) { letGo(e, off); return 0; }
       const r = e.radius + p.radius + 0.02; [e.x, e.z] = g.area.col.resolve(p.x + Math.sin(G.a) * r, p.z + Math.cos(G.a) * r, e.radius * 0.6, e.y); e.face = e.angleTo(p); if (p.applySlow) p.applySlow(G.k, 0.3); return 0; }
     case 'dig': { e.wt += dt; const s = clamp((e.wt - 0.55) / 0.6, 0, 1); e.lift = -s * (e.height + 0.2); if (Math.random() < dt * 30) g.fx.dust(P3(e.x + e.dirX() * 0.5, e.y + 0.1, e.z + e.dirZ() * 0.5), 2, EARTH);
-      if (e.wt >= 1.2) { const a = e.digA; lie(e, { kind: 'earth', t: 0.7 + a.clods * 0.62, a }); e.lift = 0; for (let i = 0; i < a.clods; i++) g.addHazard({ type: 'burst', delay: 0.2 + i * 0.62, r: 1.5, windup: 0.95, dmg: e.atk * a.dmg, soft: true, fall: CEIL, src: e, color: EARTH }); } return 0; }
+      if (e.wt >= 1.2) { const a = e.digA; if (a.under) { lie(e, { kind: 'mound', t: a.under, a }); e.lift = 0; return 0; } lie(e, { kind: 'earth', t: 0.7 + a.clods * 0.62, a }); e.lift = 0; for (let i = 0; i < a.clods; i++) g.addHazard({ type: 'burst', delay: 0.2 + i * 0.62, r: 1.5, windup: 0.95, dmg: e.atk * a.dmg, soft: true, fall: CEIL, src: e, color: EARTH }); } return 0; }
     case 'drop': e.vy -= 30 * dt; e.lift += e.vy * dt; if (e.lift <= 0) { e.lift = 0; e.vy = 0; const c = P3(e.x, e.y + 0.1, e.z); g.fx.dust(c, 16, EARTH); g.fx.burst(c, { n: 10, color: EARTH, speed: 5, size: 0.24, frame: 7, gravity: 14, vy: 4, life: 0.7, alpha: true }); g.audio.play('slam', { vol: 0.45, rate: 1.3 }); e.state = 'reface'; e.wt = 0; e.openT = K.miss; } return 0;
     case 'heel': e.wt += dt; e.turnTo(e.angleTo(p), 9, dt); if (e.wt > e.heelT) { const a = K.attacks.find((q) => q.anim === 'q_hop') || K.attacks[0]; e.state = 'chase'; e.startAttack({ ...a, lunge: clamp(dP - 1, 1, 7) }); } return 0;
+    default: if (STATES[e.state]) return STATES[e.state](e, dt, p, dP, ok);
   }
   return 0;
 }

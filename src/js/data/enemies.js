@@ -2,6 +2,7 @@
 import { MAX_LEVEL, killExp, ENEMY_GROWTH } from './levels.js';
 // attacks: anim = animator action, windup/active/recover = telegraph timings, shape = hit shape.
 const PROWL = '相手を見つけると近づき、周りを回って隙をうかがう', TURN = '攻撃を外した直後に向きを直す間'; // (floor 1, v0.14)
+const SLOW = 'ゆっくり近づき、のけぞりにくい', REST = '大振りのあと、腕が止まる間'; // (floor 2, v0.15)
 // the plain blows the beasts of floor 1 share: a short shove, a blow while turning about, a short hop
 const ram = (dmg, range = 2.0) => ({ label: '短い体当たり', anim: 'q_ram', range, windup: 0.5, active: 0.2, recover: 0.5, dmg, lunge: range, fit: true, shape: 'arc', arc: 76, reach: 0.75 });
 const turn = (dmg, reach = 1.35) => ({ label: '向きを変えての一撃', anim: 'q_turn', range: reach - 0.1, windup: 0.62, active: 0.24, recover: 0.55, dmg, lunge: 0.7, shape: 'arc', arc: 120, reach });
@@ -84,6 +85,45 @@ export const ENEMIES = {
   fang_guard: { name: 'ファング・ガード', cast: 'fang_guard', hp: 200, atk: 15, def: 4, speed: 5.5, radius: 0.8, aggro: 12, poise: 5, exp: 3.4, cr: 3.2, prowl: 5.0, miss: 1.3, guard: true, drops: [['fang', 1], ['fur', 0.8], ['potion_s', 0.5]],
     info: ['二本の長い牙', '王の露払い', '吠えて狼を2体呼び、先頭で飛びかかる', 'ボス部屋の手前を守る。' + PROWL, TURN],
     attacks: [turn(1.1, 2.0), hop(1.25, 4.6), ram(1.05, 2.6), { name: '王の露払い', when: 'wolves', anim: 'q_howl', range: 30, windup: 0.45, active: 0.9, recover: 0.25, mute: true, call: ['bite_wolf', 2], cd: 14, lead: { label: '先頭の跳びかかり', anim: 'q_hop', range: 9, windup: 0.75, active: 0.45, recover: 0.7, dmg: 1.5, lunge: 8, fit: true, shape: 'line' } }] },
+  // the pastures of floor 2 and their labyrinth (v0.15): see game/pasture.js. `cattle`: what the bat of the stalls can rouse; `sneak`: it
+  // comes from the cover of the walls and closes the ring with its litter; `cage`: it waits in a cage and breaks out; open: the seconds
+  // its arms rest after a heavy blow (the opening); then: what follows at once; ail: what a blow that lands does besides (player.js)
+  stomp_bull: { name: 'ストンプ・ブル', cast: 'stomp_bull', hp: 118, atk: 14.5, def: 5, speed: 4.7, radius: 0.78, aggro: 10, poise: 4, exp: 1.5, cr: 1.45, prowl: 5.0, miss: 1.35, cattle: true, drops: [['bull_hide', 0.45], ['bull_horn', 0.3], ['potion_s', 0.08]],
+    info: ['ひづめ', '地ならし', '足踏みで近くの相手をよろめかせる', PROWL, TURN],
+    attacks: [ram(1.0, 2.6), turn(1.1, 1.9), { name: '地ならし', anim: 'q_stomp', range: 2.6, windup: 0.95, active: 0.5, recover: 0.75, dmg: 0.85, shape: 'circle', reach: 3.3, ail: { stagger: 0.9 }, cd: 8 }] },
+  milk_goat: { name: 'ミルク・ゴート', cast: 'milk_goat', hp: 66, atk: 12, def: 2, speed: 5.0, radius: 0.55, aggro: 10, poise: 2, exp: 1.15, cr: 1.1, prowl: 4.4, miss: 1.2, drops: [['goat_milk', 0.45], ['fur', 0.25]],
+    info: ['巻いた角', '乳しぶき', '白い液を飛ばし、視界を悪くする', PROWL, TURN],
+    attacks: [turn(1.05, 1.6), hop(1.15, 3.9), { name: '乳しぶき', anim: 'q_spray', fx: 'milk', range: 4.0, windup: 0.85, active: 0.2, recover: 0.8, dmg: 0.5, shape: 'arc', arc: 66, reach: 4.4, ail: { milk: 5 }, cd: 9 }] },
+  beetlass: { name: 'ビートラス', cast: 'beetlass', hp: 46, atk: 11.5, def: 7, speed: 4.4, radius: 0.5, aggro: 13, poise: 3, exp: 0.75, cr: 0.8, pack: true, brood: 3, sneak: 3.4, drops: [['beetle_shell', 0.35], ['iron', 0.2]],
+    info: ['丸い甲殻', '転がり体当たり', '丸まって坂を転がる', '壁や物陰から近づき、数で囲む', 'ひっくり返って腹が見えた時'],
+    attacks: [{ label: '前脚での突き', anim: 'q_jab', range: 1.9, windup: 0.5, active: 0.18, recover: 0.55, dmg: 1.0, lunge: 1.7, fit: true, shape: 'arc', arc: 60, reach: 0.75 },
+      { label: '横へのすばやい移動', anim: 'q_side', range: 2.8, windup: 0.32, active: 0.24, recover: 0.06, dmg: 0.6, side: 2.6, shape: 'circle', reach: 0.3, then: { label: '回り込んでの突き', anim: 'q_jab', range: 9, windup: 0.3, active: 0.18, recover: 0.6, dmg: 0.95, lunge: 3.0, fit: true, shape: 'arc', arc: 60, reach: 0.75 }, cd: 3 },
+      { name: '転がり体当たり', anim: 'q_roll', range: 9.5, minRange: 2.2, windup: 0.8, active: 1.35, recover: 0.4, dmg: 1.4, charge: 10.5, roll: 2.6, len: 12, shape: 'line', heavy: true, cd: 9 }] },
+  claw_mole: { name: 'クロー・モール', cast: 'claw_mole', hp: 78, atk: 13.5, def: 3, speed: 4.0, radius: 0.55, aggro: 9, poise: 2, exp: 1.25, cr: 1.2, prowl: 3.8, miss: 1.3, drops: [['mole_claw', 0.4], ['fur', 0.25], ['iron', 0.15]],
+    info: ['掘る爪', '土もぐり', '地中を進み、足元から切り上げる', PROWL, TURN],
+    attacks: [hop(1.15, 3.6), ram(1.0, 2.2), { name: '土もぐり', how: 'burrow', under: 4.2, anim: 'q_burst', range: 13, windup: 0.02, active: 0.5, recover: 0.6, dmg: 1.4, shape: 'circle', reach: 1.15, rise: 1.3, quiet: true, knock: 1.4, ail: { stagger: 0.5 }, cd: 9 }] },
+  feather_duck: { name: 'フェザー・ダック', cast: 'feather_duck', fly: true, hp: 48, atk: 11, def: 1, speed: 5.4, radius: 0.5, aggro: 12, poise: 1, exp: 1.1, cr: 1.05, soar: { h: 2.7, r: 4.6, every: 3.4 }, miss: 1.6, drops: [['down', 0.45]],
+    info: ['くちばしと羽', '羽毛まき', '羽毛をまき、狙いを外させる', '頭上を飛び回り、一定の間隔で降りてくる', '降りてきた直後'],
+    attacks: [{ label: 'すれ違いざまの体当たり', anim: 'f_ram', range: 9, windup: 0.7, active: 0.5, recover: 0.2, dmg: 1.0, lunge: 8.5, fit: true, pass: 2.4, shape: 'line' }, { label: '羽ばたきの風', anim: 'f_gust', fx: 'gust', range: 4.4, windup: 0.75, active: 0.25, recover: 0.3, dmg: 0.6, shape: 'arc', arc: 74, reach: 5.0, knock: 4.2 },
+      { name: '羽毛まき', anim: 'f_feather', fx: 'feathers', range: 4.2, windup: 0.7, active: 0.5, recover: 0.3, dmg: 0.45, shape: 'circle', reach: 4.0, ail: { feather: 4 }, cd: 11 }] },
+  hay_golem: { name: 'ヘイ・ゴーレム', cast: 'hay_golem', hp: 190, atk: 17.5, def: 7, speed: 2.5, radius: 0.85, aggro: 11, poise: 9, exp: 1.9, cr: 1.7, drops: [['gold_hay', 0.5], ['core', 0.25], ['potion_s', 0.08]],
+    info: ['干し草の腕', '草束転がし', '干し草の束を転がす', SLOW, REST],
+    attacks: [{ label: '叩きつけ', anim: 'e_slam', range: 2.9, windup: 1.05, active: 0.2, recover: 1.7, open: 1.45, dmg: 1.5, shape: 'circle', reach: 2.6, offset: 1.6, heavy: true }, { label: '横なぎ', anim: 'e_sweep', range: 2.7, windup: 0.85, active: 0.2, recover: 1.5, open: 1.25, dmg: 1.2, shape: 'arc', arc: 170, reach: 2.5, knock: 1.6 },
+      { name: '草束転がし', anim: 'e_bowl', range: 13, minRange: 4, windup: 1.0, active: 0.15, recover: 1.3, open: 1.0, dmg: 1.25, projectile: 'bale', projSpeed: 8.5, count: 1, cd: 6 }] },
+  stall_bat: { name: 'ストール・バット', cast: 'stall_bat', fly: true, hp: 52, atk: 12, def: 1.5, speed: 5.4, radius: 0.45, aggro: 12, poise: 1, exp: 1.1, cr: 1.05, soar: { h: 2.6, r: 4.4, every: 3.2 }, miss: 1.5, drops: [['wing', 0.45], ['potion_s', 0.06]],
+    info: ['かぎ爪の翼', '牛追い', '羽音で牛を怒らせる', '頭上を飛び回り、一定の間隔で降りてくる', '降りてきた直後'],
+    attacks: [{ label: '急降下の一撃', anim: 'f_dive', special: 'leap', dive: true, range: 9, windup: 0.68, active: 0.36, recover: 0.25, dmg: 1.1, reach: 0.95, far: 8 }, { label: 'すれ違いざまの体当たり', anim: 'f_ram', range: 9, windup: 0.68, active: 0.5, recover: 0.2, dmg: 1.0, lunge: 8.5, fit: true, pass: 2.4, shape: 'line' },
+      { name: '牛追い', when: 'cattle', anim: 'f_buzz', range: 30, high: true, windup: 0.8, active: 0.6, recover: 0.3, mute: true, rouse: [18, 11], cd: 14 }] },
+  pen_bull: { name: 'ペン・ブル', cast: 'pen_bull', hp: 128, atk: 15, def: 5, speed: 4.8, radius: 0.8, aggro: 10, poise: 4, exp: 1.6, cr: 1.5, prowl: 5.0, miss: 1.4, cattle: true, cage: 7.5, drops: [['bull_hide', 0.45], ['bull_horn', 0.35], ['iron', 0.2]],
+    info: ['鎖の付いた角', '檻破り', '檻を壊して飛び出す', PROWL, TURN],
+    attacks: [hop(1.2, 4.2), ram(1.05, 2.8), { name: '檻破り', out: true, when: 'caged', anim: 'q_rush', range: 12, windup: 0.55, active: 0.75, recover: 0.8, dmg: 1.5, charge: 13, shape: 'line', heavy: true, reel: 1.6, cd: 9 }] },
+  chain_goat: { name: 'チェイン・ゴート', cast: 'chain_goat', hp: 82, atk: 13, def: 3, speed: 5.0, radius: 0.55, aggro: 10, poise: 2, exp: 1.3, cr: 1.2, prowl: 4.6, miss: 1.2, drops: [['bull_horn', 0.2], ['iron', 0.4], ['fur', 0.2]],
+    info: ['鎖と巻き角', '鎖引っかけ', '鎖で足を転ばせる', PROWL, TURN],
+    attacks: [ram(1.0, 2.4), turn(1.1, 1.65), { name: '鎖引っかけ', anim: 'q_chain', fx: 'chain', range: 5.2, minRange: 1.6, windup: 0.85, active: 0.24, recover: 0.95, dmg: 0.7, beam: 6.2, shape: 'line', ground: true, knock: 0, pull: 1.6, ail: { trip: 1.1 }, cd: 8 }] },
+  horn_keeper: { name: 'ホーン・キーパー', cast: 'horn_keeper', hp: 265, atk: 18.5, def: 7, speed: 3.0, radius: 0.72, scale: 1.36, aggro: 13, poise: 10, exp: 3.8, cr: 3.6, guard: true, drops: [['bull_horn', 1], ['iron', 0.8], ['potion_m', 0.4]],
+    info: ['角飾りの大槌', '放牛の鐘', '鐘を鳴らして暴れ牛を1頭走らせる', 'ボス部屋の手前を守る。' + SLOW, REST],
+    attacks: [{ label: '横なぎ', anim: 'e_mow', range: 2.9, windup: 0.9, active: 0.2, recover: 1.5, open: 1.2, dmg: 1.25, shape: 'arc', arc: 170, reach: 2.7, knock: 1.8 }, { label: '足踏み', anim: 'e_stomp', range: 2.6, windup: 0.75, active: 0.2, recover: 1.0, dmg: 0.95, shape: 'circle', reach: 3.0, ail: { stagger: 0.6 } }, { label: '叩きつけ', anim: 'e_chop', range: 3.1, windup: 1.1, active: 0.2, recover: 1.9, open: 1.6, dmg: 1.6, shape: 'circle', reach: 2.6, offset: 2.0, heavy: true },
+      { name: '放牛の鐘', when: 'lane', anim: 'e_bell', range: 30, windup: 0.6, active: 0.9, recover: 0.6, mute: true, bell: 1, cd: 15 }] },
   // called by ウルフ・オブ・メドウ (not a kind of its own: no entry in the 図鑑)
   meadow_cub: { name: '子狼', cast: 'meadow_cub', hp: 26, atk: 8, def: 1, speed: 6.0, radius: 0.36, aggro: 30, poise: 1, exp: 0.3, cr: 0.3, prowl: 3.6, miss: 1.0, called: true, drops: [], attacks: [hop(1.0), ram(0.9)] },
   // elites
@@ -127,4 +167,8 @@ export const BOSSES = {
   galvorg: { atk: 15, def: 8, speed: 6.2, radius: 1.6, poise: 30 },
   green_boar: { atk: 14, def: 9, speed: 4.8, radius: 1.7, poise: 32 },
   meadow_wolf: { atk: 13, def: 6, speed: 6.4, radius: 1.4, poise: 24 },
+  // floor 2 (v0.15): the floor guardian タウルガン (as strong as the golem lord it follows) and the two bulls of the pastures
+  taurgan: { atk: 17, def: 13, speed: 4.4, radius: 1.35, poise: 40 },
+  raging_bull: { atk: 15, def: 9, speed: 5.4, radius: 1.75, poise: 34 },
+  horn_crusher: { atk: 15.5, def: 12, speed: 4.9, radius: 1.8, poise: 36 },
 };

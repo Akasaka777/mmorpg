@@ -111,7 +111,7 @@ export class Enemy extends Actor {
         const a = this.cur; if (this.leapTo) { leapStep(this, a, dt); break; }
         this.wt += dt; let over = false;
         if (a.lunge && this.wt < a.active) { const sp = a.lunge / a.active; this.moveBy(this.dirX() * sp * dt, this.dirZ() * sp * dt); }
-        if (a.charge) over = chargeStep(this, a, dt);
+        if (a.charge) { over = chargeStep(this, a, dt); legs = Math.min(a.charge, 9.5); } // (its legs run with it)
         if ((a.lunge || a.charge) && !this.hitDone && this.state === 'active') this.checkHit(a, true);
         if (this.state === 'active' && (over || this.wt >= a.active)) { this.state = 'recover'; this.wt = 0; if (this.tele) { g.fx.removeTelegraph(this.tele); this.tele = null; } }
         break;

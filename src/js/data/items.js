@@ -31,9 +31,17 @@ export const ITEMS = {
   fur: { name: '獣の毛皮', type: 'mat', tier: 1, price: 8, icon: 'fur', color: '#c9b9a0', desc: 'やわらかな毛皮。防具の強化に。' },
   fang: { name: '鋭い牙', type: 'mat', tier: 1, price: 10, icon: 'fang', color: '#f2eee2', desc: '武器の強化素材。' },
   stinger: { name: '葉蜂の針', type: 'mat', tier: 1, price: 9, icon: 'fang', color: '#a8d06a', desc: 'リーフ・ワスプの細く鋭い針。先がほのかに緑を帯びている。' },
-  iron: { name: '鉄鉱石', type: 'mat', tier: 2, price: 16, icon: 'ore', color: '#9aa4b4', desc: '峡谷で採れる良質な鉱石。' },
+  iron: { name: '鉄鉱石', type: 'mat', tier: 2, price: 16, icon: 'ore', color: '#9aa4b4', desc: '岩場で採れる良質な鉱石。' },
   wing: { name: '蝙蝠の翼膜', type: 'mat', tier: 2, price: 14, icon: 'wingm', color: '#8a6aa8', desc: '薄く丈夫な膜。' },
   core: { name: '岩の核', type: 'mat', tier: 2, price: 22, icon: 'gem', color: '#ffb347', desc: 'ゴーレムの動力源。' },
+  // floor 2 (v0.15): what the beasts of the pastures leave
+  bull_hide: { name: '荒牛の革', type: 'mat', tier: 2, price: 17, icon: 'fur', color: '#a0644a', desc: '荒ぶる牛の厚い革。鎧の裏打ちによい。' },
+  bull_horn: { name: '荒牛の角', type: 'mat', tier: 2, price: 20, icon: 'fang', color: '#e6d2a4', desc: '太く反った角。削れば武器の柄にも刃にもなる。' },
+  goat_milk: { name: '山羊の濃乳', type: 'mat', tier: 2, price: 13, icon: 'flask', color: '#fbf6ea', desc: 'ミルク・ゴートの濃い乳。革をなめすのに使う。' },
+  beetle_shell: { name: '丸甲虫の甲殻', type: 'mat', tier: 2, price: 18, icon: 'gem', color: '#5aa07a', desc: '軽くて硬い、つやのある甲殻。' },
+  mole_claw: { name: '掘り爪', type: 'mat', tier: 2, price: 18, icon: 'fang', color: '#c4ccd8', desc: 'クロー・モールの爪。石をも削る。' },
+  down: { name: '水鴨の羽毛', type: 'mat', tier: 2, price: 14, icon: 'feather', color: '#d8c4a4', desc: '水をはじく、ふかふかの羽毛。' },
+  gold_hay: { name: '黄金の干し草', type: 'mat', tier: 2, price: 16, icon: 'fur', color: '#e4be5a', desc: '固く編まれた干し草。ほのかに魔力を帯びる。' },
   bone: { name: '古びた骨片', type: 'mat', tier: 3, price: 24, icon: 'bone', color: '#e9e2cc', desc: '霧の森に眠る兵の骨。' },
   ecto: { name: '霊光の欠片', type: 'mat', tier: 3, price: 30, icon: 'gem', color: '#9fe0ff', desc: '淡く光る不思議な結晶。' },
   steel: { name: '黒鋼片', type: 'mat', tier: 3, price: 36, icon: 'ore', color: '#5a5470', desc: '亡霊騎士の鎧の欠片。' },
@@ -52,7 +60,7 @@ export const ITEMS = {
 // v0.5.1: the item belt holds recovery and buff items (switched in battle with the next / prev keys, used with the use key)
 export const BELT_TYPES = ['potion', 'buff'];
 export const BELT_MAX = 8;
-export const MAT_BY_TIER = { 1: ['jelly', 'fur', 'fang', 'stinger'], 2: ['iron', 'wing', 'core'], 3: ['bone', 'ecto', 'steel'], 4: ['star'], 5: ['scale'], 6: ['aether'], 7: ['mist_fur', 'frost_plume', 'frost_scale', 'silver_core', 'snow_jelly'] };
+export const MAT_BY_TIER = { 1: ['jelly', 'fur', 'fang', 'stinger'], 2: ['iron', 'wing', 'core', 'bull_hide', 'bull_horn', 'goat_milk', 'beetle_shell', 'mole_claw', 'down', 'gold_hay'], 3: ['bone', 'ecto', 'steel'], 4: ['star'], 5: ['scale'], 6: ['aether'], 7: ['mist_fur', 'frost_plume', 'frost_scale', 'silver_core', 'snow_jelly'] };
 export const F50_MATS = MAT_BY_TIER[7];
 export function tierOfFloor(f) { return f <= 1 ? 1 : f <= 2 ? 2 : f <= 3 ? 3 : f <= 30 ? 4 : f <= 65 ? 5 : 6; }
 
