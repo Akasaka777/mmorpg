@@ -5,7 +5,7 @@ import { Actor } from './actor.js';
 import { playerType } from '../data/cast.js';
 import { computeStats, equippedItem, STA, dualOff, sheathPosOf } from './stats.js';
 import { SKILL_BY_ID, artUsable, artBlockReason, MARTIAL } from '../data/skills.js';
-import { HABIT, styleOfBlow, levelOf, dmgMul, evadeP, learnBlow, styleLabel } from './habit.js';
+import { styleOfBlow, levelOf, dmgMul, evadeP, learnBlow } from './habit.js';
 import { ITEMS, SLOTS, WEAR_SLOTS, maxDurOf, addProf, profStage, PROF_XP, AFFIXES, BELT_TYPES, BELT_MAX, weaponTypeDef, HOLY_DRAIN } from '../data/items.js';
 import { clamp, wrapAngle, rand, damp } from '../core/util.js';
 import { afterimage3D } from '../model/fx3d.js';
@@ -403,7 +403,7 @@ export class Player extends Actor {
     if (n === 0) g.audio.play('whiff', { vol: 0.25 });
     return n;
   }
-  // ---- 慣れ (v0.12, game/habit.js): bosses get used to the weapon they are fought with
+  // ---- 慣れ (v0.12, game/habit.js): bosses get used to the weapon they are fought with (hidden: nothing on the screen tells how much, v0.12.0.1)
   moveId() { return this.state === 'skill' && this.skill ? this.skill.id : this.stepAnim === 'thrust' ? 'thrust' : 'slash'; }
   // what gets through to a boss of a blow of dmg; null: it slipped the blow
   pastHabit(e, dmg, art, move = this.moveId(), swing = this.swingId) {
@@ -411,9 +411,6 @@ export class Player extends Actor {
     const st = styleOfBlow(S, art), f = levelOf(e, st);
     if (e.canSlip() && Math.random() < evadeP(f)) { e.slip(this); return null; }
     learnBlow(e, st, dmg, { mates: g.matesNear(e), art, move, swing, calm: S.calm, shake: art ? S.shake : 0 });
-    const H = e.habit, f1 = levelOf(e, st), told = f1 >= 0.75 ? 2 : f1 >= HABIT.from ? 1 : 0;
-    if (told > (H.told[st.t] || 0)) { H.told[st.t] = told; g.ui.toast(told > 1 ? `${e.name}は${styleLabel(st)}の動きを見切っている！　別の武器種や体術に切り替えよう` : `${e.name}が${styleLabel(st)}の動きに慣れてきた`, 'warn'); }
-    for (const k in H.told) if ((H.v[k] || 0) < 0.12) delete H.told[k];
     return Math.max(1, Math.round(dmg * dmgMul(f)));
   }
   dealDamage(e, o) {

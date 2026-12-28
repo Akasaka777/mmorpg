@@ -7,7 +7,6 @@
 // - it is learnt fastest by a boss that has only one foe to watch: the more fight beside the player, the slower (and the
 //   blows of the others make it forget). Today those are the companions; other players online are to count the same way.
 import { clamp } from '../core/util.js';
-import { WT_LABEL } from '../data/skills.js';
 
 export const HABIT = {
   full: 0.42, // share of its life taken with one weapon, alone, that makes a boss wholly used to it
@@ -18,7 +17,7 @@ export const HABIT = {
   ally: 1.5, // the blows of the others
   same: 0.5, sameFrom: 5, // the same move again and again: up to 50 % faster, from the 5th on
 };
-export const habitOf = (b) => b.habit || (b.habit = { v: {}, move: '', streak: 0, swing: -1, told: {} });
+export const habitOf = (b) => b.habit || (b.habit = { v: {}, move: '', streak: 0, swing: -1 });
 // the style of a blow: { t: the kind, u: the very weapon }
 export function styleOfBlow(S, art) {
   if (art) return { t: art, u: art };
@@ -40,4 +39,3 @@ export function learnBlow(b, st, raw, o = {}) {
 }
 // a companion's blow: the boss has to watch it too
 export function allyBlow(b, raw) { if (b.habit) drop(b.habit, [], (raw / b.maxHp / HABIT.full) * HABIT.ally); }
-export const styleLabel = (st) => WT_LABEL[st.t] || '武器';

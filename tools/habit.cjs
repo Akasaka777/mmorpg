@@ -96,7 +96,7 @@ const out = process.argv[2];
     // strike(share of its life, times): what got through
     const strike = (share, n, art, move = 'x') => { let sum = 0; for (let i = 0; i < n; i++) { P.swingId = ++sw + 1e6; const d = P.pastHabit(B, B.maxHp * share, art, move + (i % 3)); if (d !== null) { sum += d / (B.maxHp * share); B.hp = B.maxHp; } } return +(sum / n).toFixed(3); };
     M.equipWeapons(of('sword')[0], null); M.close(); fresh(); g.party = []; g.allies = [];
-    res.first = strike(0.01, 1); strike(0.01, 41); res.solo = lv(); res.dmgAt1 = strike(0.0001, 20); res.toast = window.__toasts.filter((t) => /慣れてきた|見切っている/.test(t)).length;
+    res.first = strike(0.01, 1); strike(0.01, 41); res.solo = lv(); res.dmgAt1 = strike(0.0001, 20); 
     // another weapon of its kind: half; another kind: nothing; and the first one is forgotten meanwhile
     M.equipWeapons(of('sword')[1], null); M.close(); res.sameKind = lv(); M.equipWeapons(of('mace')[0], null); M.close(); res.other = lv(); strike(0.01, 20); res.otherAfter = lv(); M.equipWeapons(of('sword')[0], null); M.close(); res.back = lv();
     // 体術 brings it down much faster and does not count as the weapon
@@ -107,20 +107,20 @@ const out = process.argv[2];
     const mate = { dead: false, x: B.x + 3, z: B.z }; res.mates = [0, 1, 2, 3].map((n) => { g.party = Array.from({ length: n }, () => ({ ...mate })); fresh(); strike(0.01, 25); return lv(); }); g.party = []; fresh(); strike(0.01, 25); const c0 = lv(); H.allyBlow(B, B.maxHp * 0.02); res.ally = [c0, lv()];
     // slipping blows: never at first or while it strikes or reels, about a quarter once it knows them
     const slips = (state, stag) => { let n = 0; const rem = B.slip; B.slip = () => { n++; }; for (let i = 0; i < 1500; i++) { const keep = JSON.stringify(B.habit); B.state = state; B.staggerT = stag; P.pastHabit(B, 10, null); B.habit = JSON.parse(keep); } B.slip = rem; return +(n / 1500).toFixed(3); };
-    fresh(); B.habit = { v: {}, move: '', streak: 0, swing: -1, told: {} }; res.slip0 = slips('chase', 0); strike(0.01, 60); res.slips = [slips('chase', 0), slips('windup', 0), slips('active', 0), slips('chase', 1)];
+    fresh(); B.habit = { v: {}, move: '', streak: 0, swing: -1 }; res.slip0 = slips('chase', 0); strike(0.01, 60); res.slips = [slips('chase', 0), slips('windup', 0), slips('active', 0), slips('chase', 1)];
     // a slipped blow does nothing: no damage, a word instead
     const rnd = Math.random; B.state = 'chase'; B.staggerT = 0; B.slipT = 0; const h0 = B.hp; Math.random = () => 0.1; const pops = window.__AG.ui.overlay.pops; pops.length = 0; P.dealDamage(B, { mul: 1 }); Math.random = rnd; res.slipped = [h0 - B.hp, pops.map((q) => q.text).join()];
-    // the bar under the boss's name
-    g.ui.bossBar(B); g.update(0.02); const el = document.querySelector('#hHabit'); res.hud = [el.classList.contains('on'), el.textContent]; strike(0.01, 3, 'martial'); g.update(0.02); res.hud2 = el.textContent;
+    // hidden (v0.12.0.1): the boss knows sword and kicks, and nothing on the screen says so
+    g.ui.bossBar(B); g.update(0.02); strike(0.01, 3, 'martial'); g.update(0.02); const bar = document.querySelector('#hBoss'); res.hud = [bar.classList.contains('on'), bar.textContent, lv() > 0.5 && lv('martial') > 0]; res.said = window.__toasts.filter((t) => /慣れ|見切っている/.test(t)).length + (/慣れ/.test(document.querySelector('#hud, .hud')?.textContent || '') ? 1 : 0);
     // ordinary monsters do not learn
     const e = g.spawnEnemy(Object.values(window.__dbg.f50.ENEMIES)[0], 5, P.x + 2, P.z, { y: P.y }); P.pastHabit(e, 10, null); res.mob = !!e.habit; e.dead = true; e.remove = true; delete B.update; return res;
   });
-  ok('慣れ, alone with one weapon: 42% of its life teaches a boss everything; then only 45% of the damage gets through; it is said twice', hb.first === 1 && hb.solo >= 0.99 && Math.abs(hb.dmgAt1 - 0.45) < 0.02 && hb.toast === 2, JSON.stringify(hb));
+  ok('慣れ, alone with one weapon: 42% of its life teaches a boss everything; then only 45% of the damage gets through', hb.first === 1 && hb.solo >= 0.99 && Math.abs(hb.dmgAt1 - 0.45) < 0.02, JSON.stringify(hb));
   ok('  another weapon of the same kind: half of it; another kind starts at nothing, and the first is forgotten meanwhile; 体術 makes it forget faster still', Math.abs(hb.sameKind - 0.5) < 0.02 && hb.other === 0 && hb.otherAfter > 0.4 && hb.back < 0.6 && hb.back > 0.4 && hb.kick[1] < hb.kick[0] - 0.25 && hb.kick[2] < 0.2, JSON.stringify([hb.sameKind, hb.other, hb.otherAfter, hb.back, hb.kick]));
   ok('  the same move again and again: learnt faster', hb.mono > hb.mixed * 1.2, JSON.stringify([hb.mono, hb.mixed]));
   ok('  in company: much slower (alone > 1 > 2 > 3 beside the player), and the others\' blows make it forget', hb.mates[0] > hb.mates[1] * 1.6 && hb.mates[1] > hb.mates[2] * 1.3 && hb.mates[2] > hb.mates[3] * 1.15 && hb.ally[1] < hb.ally[0], JSON.stringify([hb.mates, hb.ally]));
   ok('  it slips about a quarter of the blows it knows, none at first, none while it strikes or reels; a slipped blow does nothing', hb.slip0 === 0 && hb.slips[0] > 0.22 && hb.slips[0] < 0.34 && hb.slips.slice(1).every((v) => v === 0) && hb.slipped[0] === 0 && /見切り|受け流し/.test(hb.slipped[1]), JSON.stringify([hb.slip0, hb.slips, hb.slipped]));
-  ok('  shown under the boss\'s HP (weapon, and 体術 once used); ordinary monsters do not learn', hb.hud[0] && /^慣れ片手直剣100%$/.test(hb.hud[1]) && /体術/.test(hb.hud2) && !hb.mob, JSON.stringify([hb.hud, hb.hud2, hb.mob]));
+  ok('  hidden: the boss\'s bar holds its name and HP only, no message tells of it; ordinary monsters do not learn', hb.hud[0] && hb.hud[2] && !/慣れ|体術|%/.test(hb.hud[1]) && hb.said === 0 && !hb.mob, JSON.stringify([hb.hud, hb.said, hb.mob]));
   if (out) { await draw(true); await p.waitForTimeout(1500); await p.screenshot({ path: out + '/habit_hud.png' }); }
   console.log(errs.join('\n') || 'no errors'); if (errs.length) fails++;
   console.log(fails ? `${fails} FAILED` : 'ALL PASSED'); await b.close();
