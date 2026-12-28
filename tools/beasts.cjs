@@ -1,40 +1,9 @@
 // How the beasts of floor 1 fight (v0.14): node tools/beasts.cjs <outdir> [field,labyrinth,boar,wolf,fang]
 // every monster: its named blows and its special, going round the prey, the opening after a miss; the guard before the doors;
 // the three lords: their blows, the big move, what changes at 50 % and 20 %, and that a wall makes them reel.
-const { chromium } = require('playwright');
 const only = (process.argv[3] || '').split(',').filter(Boolean), want = (k) => !only.length || only.includes(k);
 (async () => {
-  const b = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
-  const p = await b.newPage({ viewport: { width: 1280, height: 720 } }); p.setDefaultTimeout(90000);
-  const errs = []; p.on('pageerror', (e) => errs.push('pageerror ' + e.message + ' @ ' + (e.stack || '').split('\n')[1])); p.on('console', (m) => { if (m.type() === 'error') errs.push(m.text()); });
-  const ev = (fn, a) => p.evaluate(fn, a); let fails = 0;
-  const ok = (name, cond, extra = '') => { if (!cond) fails++; console.log((cond ? 'PASS ' : 'FAIL ') + name + (extra ? '  ' + extra : '')); };
-  const J = JSON.stringify;
-  await require('./testlock.cjs')(p);
-  await p.goto('http://localhost:8080/'); await p.waitForFunction(() => window.__ready, null, { timeout: 90000 }); await ev(() => { window.__R.render = () => {}; });
-  await ev(() => localStorage.clear()); await p.click('text=はじめから'); await p.waitForTimeout(400); await p.click('#cGo'); await p.waitForTimeout(1200); await ev(() => { window.__dbg.steps = 10; });
-  for (let i = 0; i < 80; i++) { const d = await ev(() => { const g = window.__AG.game, ui = window.__AG.ui; if (ui.narr.open) ui.advanceNarr(); if (ui.dlg.open) { ui.advanceDialog(); ui.advanceDialog(); } return g && !g.cutscene && !ui.narr.open && !ui.dlg.open; }); if (d && i > 2) break; await p.waitForTimeout(200); }
-  await ev(() => {
-    const g = window.__AG.game, ui = window.__AG.ui, P = g.player, t = ui.toast; window.__toasts = []; ui.toast = function (s, ...a) { window.__toasts.push(s); return t.call(this, s, ...a); }; window.__dbg.give(10); g.settings.dev = true; g.dev = Object.assign(g.dev || {}, { god: true }); g.updateSpawner = () => {}; g.bossSkip = true;
-    window.E = window.__dbg.f50.ENEMIES; window.wait = (ms) => new Promise((q) => setTimeout(q, ms)); window.frame = () => new Promise((q) => requestAnimationFrame(q)); window.fast = (n) => { window.__dbg.steps = n; };
-    window.put = (x, z, y) => { P.x = x; P.z = z; P.y = y === undefined ? g.area.heightAt(x, z) : y; P.vx = P.vz = 0; };
-    window.until = async (f, sec) => { const t0 = g.time, w0 = performance.now(); while (g.time - t0 < sec && performance.now() - w0 < 40000) { const v = f(); if (v) return v; await frame(); } return null; }; // (seconds of the game)
-    window.clearMobs = () => { for (const e of g.enemies) { e.dead = true; e.remove = true; } };
-    window.said = []; const pop = g.popText; g.popText = function (e, s, k, ...a) { if (['art', 'bigart', 'break'].includes(k)) window.said.push([e, s]); return pop.call(this, e, s, k, ...a); };
-    // follow one beast (or a few of a kind) until done() or sec seconds have passed: its blows, states, openings
-    window.study = async (es, sec, each, done) => {
-      const R = { blows: {}, st: {}, dist: [], turn: 0, open: 0, lift: 0, name: es[0].name, said: {} }, n0 = window.said.length; let la = null; const t0 = g.time, w0 = performance.now();
-      while (g.time - t0 < sec && performance.now() - w0 < 40000 && !(done && done(R))) {
-        await frame(); if (each) each(es[0], R); const e = es[0];
-        for (const q of es) { R.st[q.state] = (R.st[q.state] || 0) + 1; if (q.openT > 0) R.open++; R.lift = Math.max(R.lift, q.lift); if (q.cur && q.state === 'windup' && q._seen !== q.cur) { q._seen = q.cur; const k = q.cur.name || q.cur.label || q.cur.anim; R.blows[k] = (R.blows[k] || 0) + 1; } if (q.state !== 'windup') q._seen = null; }
-        if (e.state === 'chase') { const a = Math.atan2(e.x - P.x, e.z - P.z); if (la !== null) R.turn += Math.abs(Math.atan2(Math.sin(a - la), Math.cos(a - la))); la = a; R.dist.push(e.distTo(P)); } else la = null;
-      }
-      for (const [e, s] of window.said.slice(n0)) if (es.includes(e)) R.said[s] = (R.said[s] || 0) + 1;
-      R.dist.sort((a, b) => a - b); R.mid = +(R.dist[R.dist.length >> 1] || 0).toFixed(1); delete R.dist; R.turn = +R.turn.toFixed(1); R.lift = +R.lift.toFixed(1); R.blows_ = Object.keys(R.blows).sort().join('・'); R.states = Object.keys(R.st).join(); delete R.st; return R;
-    };
-    // the blows the data promises
-    window.promised = (id) => E[id].attacks.map((a) => a.name || a.label).sort().join('・');
-  });
+  const { ev, ok, J, end } = await require('./study.cjs')();
 
   // ---------------------------------------------------------------- the data
   const dt = await ev(() => { const W = { grass_rabbit: '前歯と後ろ足/短い体当たり,向きを変えての一撃/草隠れ跳び', horn_rat: '額の小さな角/向きを変えての一撃,小さく跳んで襲う/角突き走り', slalim: '粘る体/体当たり,体を伸ばす打撃/ぷるぷる弾み', leaf_wasp: '葉の形の羽と針/急降下の一撃,すれ違いざまの体当たり/葉隠れ針', bite_wolf: '牙/小さく跳んで襲う,短い体当たり/食らいつき', dart_mole: '泥の付いた爪/短い体当たり,向きを変えての一撃/天井掘り', ritter_pup: '小さな牙/向きを変えての一撃,小さく跳んで襲う/兄弟噛み', den_wolf: '泥まみれの牙/小さく跳んで襲う,短い体当たり/寝床守り', barrow_rat: '前歯/短い体当たり,向きを変えての一撃/横穴抜け', fang_guard: '二本の長い牙/向きを変えての一撃,小さく跳んで襲う,短い体当たり/王の露払い' }; const bad = []; for (const k in W) { const e = E[k], s = e && [e.info[0], e.attacks.filter((a) => a.label).map((a) => a.label).join(), e.info[1]].join('/'); if (s !== W[k]) bad.push(k + ':' + s); }
@@ -125,5 +94,5 @@ const only = (process.argv[3] || '').split(',').filter(Boolean), want = (k) => !
     else ok(`${r.name} at 50 %: ${big} comes round sooner, one blow more in every turn`, r.phase[0] === 1 && r.phase[1] === 2 && r.phase[2] === 2 && r.p2.gap !== null && r.p2.gap < (k === 'boar' ? 15.5 : 22) && r.p2.more > 0, J({ phase: r.phase, ...r.p2 }));
     ok(`${r.name}: made to run into a wall it reels for some seconds`, r.wall && r.reel > 1.5, J({ wall: r.wall, reel: r.reel }));
   }
-  ok('no page errors', !errs.length, errs.slice(0, 3).join(' | ')); console.log(fails ? `${fails} FAILED` : 'ALL PASS'); await b.close(); process.exit(fails ? 1 : 0);
+  await end();
 })();
