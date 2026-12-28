@@ -13,6 +13,12 @@
 
 | | |
 |---|---|
+| ![猛牛の群れ（v0.15）](docs/screenshots/v150_herd.jpg) | ![にわか雨（v0.15）](docs/screenshots/v150_rain.jpg) |
+| v0.15：第2層《荒角の牧草地》を横切る猛牛の群れ。石垣も飛び越える | にわか雨の牧場跡。柵と石垣はジャンプで越えられる |
+| ![第2層のモンスター（v0.15）](docs/screenshots/v150_mobs.jpg) | ![檻の中のペン・ブル（v0.15）](docs/screenshots/v150_cage.jpg) |
+| 第2層のモンスター10種。上の2段がフィールドの5種とストール・バット、下の段が迷宮楼 | 迷宮楼のペン・ブル。近づくと檻を破って飛び出す |
+| ![第2層のボス（v0.15）](docs/screenshots/v150_boss.jpg) | ![第2層のボスの装備（v0.15）](docs/screenshots/v150_gear.jpg) |
+| ザ・レイジング・ブル、ホーン・ザ・クラッシャー、タウルガン・ザ・ホーン（右下は斧を捨てた姿） | 3体のボスが落とす名前付きの装備 |
 | ![食らいつき（v0.14）](docs/screenshots/v140_latch.jpg) | ![群狼の遠吠え（v0.14）](docs/screenshots/v140_pack.jpg) |
 | v0.14：バイト・ウルフの《食らいつき》。足に噛みついて動きを遅くする | ウルフ・オブ・メドウの《群狼の遠吠え》。子狼を3体呼び、1人に狙いを絞る |
 | ![転倒した大猪（v0.14）](docs/screenshots/v140_boar.jpg) | ![牙嵐（v0.14）](docs/screenshots/v140_storm.jpg) |
