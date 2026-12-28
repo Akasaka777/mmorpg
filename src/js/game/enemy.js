@@ -8,7 +8,7 @@ import { mitigate } from '../data/levels.js';
 import { clamp, damp, wrapAngle, rand, TAU } from '../core/util.js';
 import { softCircle } from '../render/textures.js';
 import { addOutline } from '../render/toon.js';
-import { prowl, soar, altitude, gatherWay, hopPace, guardDen, hidden, unhide, layLow, wild, latch, letGo, callPack, leadOn, aimLeap, leapStep, chargeStep, strike } from './beasts.js';
+import { WHEN, prowl, soar, altitude, gatherWay, hopPace, guardDen, hidden, unhide, layLow, wild, latch, letGo, callPack, leadOn, aimLeap, leapStep, chargeStep, strike } from './beasts.js';
 import { FX, sneak, flip, raging, rouse, ringBell } from './pasture.js';
 import { baleGeo, hayMat } from '../world/ranch.js';
 
@@ -88,6 +88,7 @@ export class Enemy extends Actor {
         // through the labyrinth: head for the next cell on the way to the player rather than straight into a wall
         const seen = this.sees(p); let want = this.angleTo(p); // (v0.12: with a wall between them it goes on round it)
         if (g.area.mazeRoute) { this.routeT = (this.routeT || 0) - dt; if (this.routeT <= 0) { this.routeT = 0.3; this.wp = g.area.mazeRoute(this.x, this.z, p.x, p.z, this.y, p.y); } if (this.wp && (dP > 2.6 || dY > 1.5 || !seen)) want = Math.atan2(this.wp[0] - this.x, this.wp[1] - this.z); }
+        if (this.asideT > 0) { this.asideT -= dt; want += this.asideS * 1.25; } // (round whatever it was held up by)
         if (this.kind.soar) { moveSpeed = soar(this, dt, p, dP, seen && dY < 2.5, want); break; }
         if (this.kind.sneak) { moveSpeed = sneak(this, dt, p, dP, seen && dY < 2.5, want); break; }
         if (this.kind.prowl) { moveSpeed = prowl(this, dt, p, dP, seen && dY < 2.5, want); break; }
@@ -129,11 +130,20 @@ export class Enemy extends Actor {
       }
       default: moveSpeed = wild(this, dt, p, dP, pAlive); // (beasts.js: turning about, slipping off, digging, hanging on to a leg...)
     }
+    const x0 = this.x, z0 = this.z;
     if (moveSpeed !== 0) this[this.state === 'idle' || moveSpeed < 0 ? 'moveBy' : 'walkBy'](this.dirX() * moveSpeed * dt, this.dirZ() * moveSpeed * dt); // (on its way somewhere it leaps over low walls)
+    if (this.state === 'chase') this.heldUp(dt, moveSpeed, Math.hypot(this.x - x0, this.z - z0));
     if (!this.gone && !(this.state === 'active' && this.leapTo) && this.state !== 'latch' && this.state !== 'dig') this.separate(dt);
     if (g.area.townClamp && !this.duelist) { const c = g.area.townClamp(this.x, this.z); if (c) { this.x = c[0]; this.z = c[1]; } }
     this.speed = Math.abs(moveSpeed); k = pulse ? null : open;
     this.syncPuppet(dt, { speed: legs ?? this.speed, pulse, pulseColor: '#ff3a3a', crouch: this.state === 'lurk', look: this.look, gnaw: this.state === 'latch', hop: this.kind.hop, flat: this.flatT > 0, ...k });
+  }
+  // something stands right in its way (the crystal of the sanctuary, a rock) and it does not slide off: a few steps to one side, then on;
+  // held up again soon, it tries the other side and goes farther
+  heldUp(dt, sp, got) {
+    this.freeT = (this.freeT || 0) + dt; if (sp <= 0 || this.vault || got > sp * dt * 0.35) { this.heldT = 0; return; }
+    this.heldT = (this.heldT || 0) + dt; if (this.heldT < 0.25) return;
+    this.heldN = this.freeT < 3 ? Math.min(4, (this.heldN || 0) + 1) : 1; this.heldT = this.freeT = 0; this.asideS = this.asideS ? -this.asideS : Math.random() < 0.5 ? -1 : 1; this.asideT = 0.5 * this.heldN;
   }
   // which way to strike: at its prey, or (a.pass) just past it on one side
   aimAt(p, a = {}) { return this.angleTo(p) + (a.pass ? (this.passS || 1) * Math.asin(clamp((this.radius + p.radius) * 0.75 / Math.max(1, this.distTo(p)), 0, 0.8)) : 0); }
@@ -170,15 +180,23 @@ export class Enemy extends Actor {
     if (this.kind.pack) for (const o of this.game.enemies) if (!o.dead && o !== this && !o.hide && o.kindId !== 'fang_guard' && (o.state === 'idle' || o.state === 'lurk') && o.distTo(this) < 14 && Math.abs(o.y - this.y) < 3) { o.state = 'chase'; o.alertT = 1; o.atkCd = rand(0.8, 1.8); }
   }
   chooseAttack(d) {
+    if (this.kind.mix) return this.nextBlow(d);
     const opts = (this.kind.attacks || []).filter((a, i) => (this.cds[i] || 0) <= 0 && d <= a.range + this.radius && d >= (a.minRange || 0));
     if (!opts.length) return null;
-    // a slow, heavy one does not open with the same blow again and again from as far as it reaches: it comes closer first
-    if (this.kind.mix && opts.length === 1 && opts[0] === this.lastA && d > this.radius + 1.9) return null;
     // prefer special (cooldown) attacks when available
     const special = opts.filter((a) => a.cd); const pickFrom = special.length && Math.random() < 0.6 ? special : opts;
     const a = pickFrom[Math.floor(Math.random() * pickFrom.length)];
-    const i = this.kind.attacks.indexOf(a); if (a.cd) this.cds[i] = a.cd; this.lastA = a;
+    const i = this.kind.attacks.indexOf(a); if (a.cd) this.cds[i] = a.cd;
     return a;
+  }
+  // a slow, heavy one (`mix`) makes up its mind first and then comes as close as that blow needs; never the same plain blow twice running
+  nextBlow(d) {
+    const A = this.kind.attacks, g = this.game, p = this.playerRef(), near = (a) => d <= a.range + this.radius;
+    if (!this.mind || g.time > this.mindT || d < (this.mind.minRange || 0)) {
+      const L = A.filter((a, i) => (this.cds[i] || 0) <= 0 && d >= (a.minRange || 0) && a !== this.lastA && (!a.when || !p || WHEN[a.when](this, p))), sp = L.filter((a) => a.cd), pl = L.filter((a) => !a.cd), from = sp.length && (Math.random() < 0.6 || !pl.some(near)) ? sp : pl;
+      this.mind = from.length ? from[Math.floor(Math.random() * from.length)] : null; this.mindT = g.time + 3; if (!this.mind) return null;
+    }
+    const a = this.mind; if (!near(a)) return null; this.mind = null; if (a.cd) this.cds[A.indexOf(a)] = a.cd; else this.lastA = a; return a;
   }
   startAttack(a) {
     const g = this.game;
