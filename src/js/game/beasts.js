@@ -257,7 +257,8 @@ function holeWay(e, p) {
 }
 // a wolf's den: trampled straw, sticks and bones
 export function denAt(g, x, z, y) {
-  const lab = g.area.lab, K = Math.round(x) + ',' + Math.round(z) + ',' + Math.round(y); lab.dens = lab.dens || {}; if (lab.dens[K]) return; const d = new THREE.Group(), R = (i, k = 0) => { const n = Math.sin(i * 91.7 + k * 37.3) * 9973; return n - Math.floor(n); };
+  const lab = g.area.lab, K = Math.round(x) + ',' + Math.round(z) + ',' + Math.round(y); lab.dens = lab.dens || {}; if (lab.dens[K]) return; [x, z] = g.area.col.resolve(x, z, 1.5, y); // (not under a chest)
+  const d = new THREE.Group(), R = (i, k = 0) => { const n = Math.sin(i * 91.7 + k * 37.3) * 9973; return n - Math.floor(n); };
   const bed = new THREE.Mesh(new THREE.CylinderGeometry(1.25, 1.4, 0.1, 22), M('#7d6238')); bed.position.y = 0.05; d.add(bed);
   for (let i = 0; i < 46; i++) { const a = i / 46 * TAU * 2 + R(i) * 0.4, r = 1.2 + 0.24 * R(i, 1), m = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.03, 0.75 + 0.5 * R(i, 2), 5), M(['#b8954e', '#9a7a3e', '#6a4c30', '#cbab62'][i % 4])); m.position.set(Math.sin(a) * r, 0.1 + 0.22 * R(i, 3), Math.cos(a) * r); m.rotation.set(1.45 + 0.35 * (R(i, 4) - 0.5), 0, a + 1.57 + (R(i, 5) - 0.5) * 0.9, 'ZYX'); m.rotation.set(0, a, 1.4 + 0.4 * (R(i, 4) - 0.5)); d.add(m); }
   for (let i = 0; i < 4; i++) { const b = new THREE.Group(), s = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.42, 7), M('#efe5cc')); b.add(s); for (const y1 of [-0.21, 0.21]) for (const x1 of [-0.035, 0.035]) { const q = new THREE.Mesh(new THREE.SphereGeometry(0.05, 8, 6), M('#efe5cc')); q.position.set(x1, y1, 0); b.add(q); } const a = i * 1.9 + 0.4; b.position.set(Math.sin(a) * 0.65, 0.14, Math.cos(a) * 0.65); b.rotation.set(1.5, 0, a * 2.3); d.add(b); }

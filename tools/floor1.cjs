@@ -1,5 +1,5 @@
 // Floor 1 as redone in v0.11 (牙鳴りの草原): node tools/floor1.cjs <outdir>
-// its data, the five monsters and the leaf projectile, the gentle hills, the tall grass with the wolves lying in it, the two area
+// its data, the five monsters, the gentle hills, the tall grass with the wolves lying in it, the two area
 // bosses (each on ground of its own, with drops and a clock of its own), the guardian, the three named sets, quests and older saves.
 const { chromium } = require('playwright');
 const out = process.argv[2] || '.';
@@ -21,8 +21,8 @@ const out = process.argv[2] || '.';
     window.until = async (f, ms) => { const t0 = performance.now(); while (performance.now() - t0 < ms) { const v = f(); if (v) return v; await window.wait(60); } return null; }; });
 
   // --- data
-  const fd = await ev(() => { const f = window.__dbg.lvl.getFloor(1), z = f.zones, A = z[4].areaBoss, B = z[5].areaBoss; return { title: f.title, field: f.fieldName, theme: f.theme, mobs: [...new Set(z.flatMap((q) => q.enemies))].map((k) => window.__dbg.f50.ENEMIES[k].name).sort(), a: [A.name, A.lv, A.ai, A.drops], b: [B.name, B.lv, B.ai, B.drops], boss: [f.boss.name, f.boss.lv, f.boss.ai, f.boss.drops], hud: document.getElementById('hFloor').textContent, elite: z.some((q) => q.elite), dun: f.dungeon.enemies }; });
-  ok('floor 1 data: 牙鳴りの草原 (草原), five monsters, two area bosses, the guardian', fd.title === '牙鳴りの草原' && fd.field === '牙鳴りの草原' && fd.theme === 'meadow' && fd.hud.includes('牙鳴りの草原') && fd.mobs.join() === ['グラス・ラビット', 'ホーン・ラット', 'スラリム', 'リーフ・ワスプ', 'バイト・ウルフ'].sort().join() && fd.a[0] === 'ザ・グリーン・ボア' && fd.b[0] === 'ウルフ・オブ・メドウ' && fd.boss[0] === 'ガルヴォルグ・ザ・ファング' && !fd.elite, JSON.stringify(fd));
+  const fd = await ev(() => { const f = window.__dbg.lvl.getFloor(1), z = f.zones, A = z[4].areaBoss, B = z[5].areaBoss; return { title: f.title, field: f.fieldName, theme: f.theme, mobs: [...new Set(z.flatMap((q) => q.enemies))].map((k) => window.__dbg.f50.ENEMIES[k].name).sort(), a: [A.name, A.lv, A.ai, A.drops], b: [B.name, B.lv, B.ai, B.drops], boss: [f.boss.name, f.boss.lv, f.boss.ai, f.boss.drops], hud: document.getElementById('hFloor').textContent, elite: z.some((q) => q.elite), dun: [...f.dungeon.enemies, f.dungeon.guard].join() }; });
+  ok('floor 1 data: 牙鳴りの草原 (草原), five monsters, two area bosses, the guardian', fd.title === '牙鳴りの草原' && fd.field === '牙鳴りの草原' && fd.theme === 'meadow' && fd.hud.includes('牙鳴りの草原') && fd.mobs.join() === ['グラス・ラビット', 'ホーン・ラット', 'スラリム', 'リーフ・ワスプ', 'バイト・ウルフ'].sort().join() && fd.a[0] === 'ザ・グリーン・ボア' && fd.b[0] === 'ウルフ・オブ・メドウ' && fd.boss[0] === 'ガルヴォルグ・ザ・ファング' && !fd.elite && fd.dun === 'dart_mole,ritter_pup,den_wolf,barrow_rat,fang_guard', JSON.stringify(fd));
 
   // --- the wild: name, hills (gentle: nothing steep, a wide view), few trees, the light breeze
   const wild = await ev(() => { const g = window.__AG.game, A = g.area, hs = []; let sl = 0, mx = 0, n = 0, name = null; for (let x = -900; x <= 900; x += 30) for (let z = -1650; z <= -230; z += 30) { if (Math.hypot(x, z + 785) > 1050 || A.isTown(x, z)) continue; const h = A.heightAt(x, z), s = Math.hypot(A.heightAt(x + 1.5, z) - h, A.heightAt(x, z + 1.5) - h) / 1.5; hs.push(h); if (s < 2) { sl += s; mx = Math.max(mx, s); n++; } if (!name && A.areaName(x, z) === '牙鳴りの草原') name = '牙鳴りの草原'; } hs.sort((a, b) => a - b); return { name, lo: +hs[hs.length * 0.05 | 0].toFixed(1), hi: +hs[hs.length * 0.95 | 0].toFixed(1), slope: +(sl / n).toFixed(3), steep: +mx.toFixed(2), air: g.floorDef.particles }; });
@@ -32,10 +32,8 @@ const out = process.argv[2] || '.';
   const mons = await ev(async () => { const g = window.__AG.game, P = g.player, E = window.__dbg.f50.ENEMIES, z = g.zones.find((q) => q.tier === 0), res = {}; window.put(z.c[0], z.c[1]); for (const e of g.enemies) { e.dead = true; e.remove = true; }
     const ids = ['grass_rabbit', 'horn_rat', 'slalim', 'leaf_wasp', 'bite_wolf'], es = ids.map((id, i) => { const e = g.spawnEnemy(E[id], 3, P.x + Math.sin(i * 1.26) * 5, P.z + Math.cos(i * 1.26) * 5, { id }); e.maxHp = e.hp = 9999; e.aggro(); return e; }), atk = {};
     window.__dbg.steps = 4; for (let i = 0; i < 60; i++) { await window.wait(120); for (const e of es) if (e.cur) atk[e.kindId + ':' + e.cur.anim] = 1; if (i === 30) { P.x += 8; P.y = g.area.heightAt(P.x, P.z); } } window.__dbg.steps = 1;
-    res.names = es.map((e) => e.name).join(); res.atk = Object.keys(atk); const wasp = es[3]; for (const e of es) if (e !== wasp) { e.dead = true; e.remove = true; }
-    // from further off the wasp shoots leaves
-    window.__dbg.steps = 2; res.leaf = !!(await window.until(() => { if (!wasp.cur) { P.x = wasp.x + 8; P.z = wasp.z; P.y = g.area.heightAt(P.x, P.z); } return g.projectiles.some((q) => q.whirl); }, 15000)); window.__dbg.steps = 1; wasp.dead = true; wasp.remove = true; P.hp = P.stats.maxHp; return res; });
-  ok('the five monsters chase and attack; the wasp shoots leaves from further off', mons.names === 'グラス・ラビット,ホーン・ラット,スラリム,リーフ・ワスプ,バイト・ウルフ' && new Set(mons.atk.map((a) => a.split(':')[0])).size === 5 && mons.leaf, JSON.stringify(mons));
+    res.names = es.map((e) => e.name).join(); res.atk = Object.keys(atk); for (const e of es) { e.dead = true; e.remove = true; } P.hp = P.stats.maxHp; return res; });
+  ok('the five monsters chase and attack (what each of them does: tools/beasts.cjs)', mons.names === 'グラス・ラビット,ホーン・ラット,スラリム,リーフ・ワスプ,バイト・ウルフ' && new Set(mons.atk.map((a) => a.split(':')[0])).size === 5, JSON.stringify(mons));
 
   // --- tall grass: patches in the wolves' zones, drawn and on the map; the wolves lie in it unseen and leap out when someone comes near
   const tg = await ev(async () => {
@@ -59,7 +57,7 @@ const out = process.argv[2] || '.';
   });
   await draw(true); await p.waitForTimeout(1500); await p.screenshot({ path: out + '/f1_map.png' }); await draw(false); await ev(() => window.__AG.ui.menus.close());
   ok('tall grass: several big patches in every wolf zone, none in the country, not over rocks; shown on the map', tg.patches > 120 && Math.min(...tg.perZone) >= 2 && tg.city === 0 && tg.blocked < 0.06 && tg.draw >= 1 && tg.legend, JSON.stringify({ n: tg.patches, z: tg.perZone, city: tg.city, blocked: tg.blocked, draw: tg.draw }));
-  ok('wolves lie hidden in the grass: crouched, no tag, no target; near them (or hit) they leap out; chased off, they lie down again', tg.wolves >= 1 && tg.lurk === tg.wolves && tg.inGrass === tg.wolves && tg.still && !tg.tag && !tg.near && tg.drawn && tg.crouch > 0.7 && tg.leap === 'q_pounce' && tg.awake && tg.toast && tg.flag && tg.again && tg.hit, JSON.stringify(tg));
+  ok('wolves lie hidden in the grass: crouched, no tag, no target; near them (or hit) they leap out; chased off, they lie down again', tg.wolves >= 1 && tg.lurk === tg.wolves && tg.inGrass === tg.wolves && tg.still && !tg.tag && !tg.near && tg.drawn && tg.crouch > 0.7 && tg.leap === 'q_hop' && tg.awake && tg.toast && tg.flag && tg.again && tg.hit, JSON.stringify(tg));
 
   // --- two area bosses
   const NAMES = {

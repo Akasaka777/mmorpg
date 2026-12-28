@@ -46,7 +46,8 @@ const out = process.argv[2] || '.';
   const rlPlayer = await ev(() => +getComputedStyle(document.querySelector('.ringmenu')).getPropertyValue('--rl'));
   await p.click('.ci[data-p="skills"]'); await p.waitForTimeout(500);
   const rlSkills = await ev(() => +getComputedStyle(document.querySelector('.ringmenu')).getPropertyValue('--rl'));
-  await p.click('.ci[data-p="player"]'); await p.waitForTimeout(400);
+  // v0.14: the column of icons, the first tab and the popup, for every tab of three groups
+  const spots = []; for (const pg of ['skills', 'items', 'equip', 'player']) { const c = await p.$(`.ci[data-p="${pg}"]`); if (!c) { spots.push('no ' + pg); continue; } await c.click(); await p.waitForTimeout(500); spots.push(await ev(() => ['.rcol', '.ci', '.win.pop'].map((q) => { const r = document.querySelector(q).getBoundingClientRect(); return [r.left, r.top, r.width, q === '.win.pop' ? r.height : 0].map(Math.round).join(); }).join(' / '))); }
   await p.screenshot({ path: out + '/m_ring.png' });
   // (each Esc is read on the next game frame, which can take ~0.7 s under software rendering: wait for one to be handled before the next)
   await p.keyboard.press('Escape'); await p.waitForFunction(() => !window.__AG.ui.menus.pop, null, { timeout: 8000 }).catch(() => {}); await p.waitForTimeout(450);
@@ -54,8 +55,8 @@ const out = process.argv[2] || '.';
   const xb = await colX();
   await p.keyboard.press('Escape'); await p.waitForTimeout(250);
   const closed = await ev(() => !window.__AG.ui.modalOpen());
-  ok('ring menu: icons drop to the centre, slide left when chosen, return; no labels under icons', Math.abs(xc - 640) < 8 && xs < xc - 40 && xp < xs - 200 && Math.abs(xb - 640) < 8 && iconText === '', JSON.stringify({ xc, xs, xp, xb, iconText }));
-  ok('ring menu: shift depends on the opened menu (v2.2)', rlSkills !== rlPlayer && rlSkills > 0, JSON.stringify({ rlPlayer, rlSkills }));
+  ok('ring menu: icons drop to the centre, slide left when chosen (and stay there, v0.14), return; no labels under icons', Math.abs(xc - 640) < 8 && xs < xc - 40 && Math.abs(xp - xs) < 2 && Math.abs(xb - 640) < 8 && iconText === '', JSON.stringify({ xc, xs, xp, xb, iconText }));
+  ok('ring menu: neither the round icons nor the tabs move, whichever tab is opened; every popup has the same size (v0.14)', rlSkills === rlPlayer && rlSkills > 0 && new Set(spots).size === 1, JSON.stringify({ rlPlayer, rlSkills, spots: [...new Set(spots)] }));
   ok('ring menu: 5 icons, context list, popup, Esc back; Quests under MAP (v0.6)', ring === 5 && ctx.join(',') === 'Player,Skills,Items,Equipment' && ctxMap.join(',') === 'Map,Quests' && pop && closed, `${ring} ${ctx.join(',')} map=${ctxMap.join(',')} pop=${pop} closed=${closed}`);
   // --- defence logic
   const r = await ev(() => {

@@ -1059,15 +1059,16 @@ export class Menus {
       });
       body = `<div class="card"><h3>王国の手配書　<small style="color:var(--sub)">${esc(g.floorDef.name)}</small></h3>${rows.join('')}</div>`;
     } else if (tab === 'codex') {
-      const seenOn = (k) => { const out = []; for (let n = 1; n <= Math.min(s.unlocked, 100) && out.length < 3; n++) { const f = getFloor(n); if (f.zones.some((z) => z.enemies.includes(k)) || (f.dungeon && f.dungeon.enemies.includes(k))) out.push(n); } return out; };
+      const seenOn = (k) => { const out = []; for (let n = 1; n <= Math.min(s.unlocked, 100) && out.length < 3; n++) { const f = getFloor(n); if (f.zones.some((z) => z.enemies.includes(k)) || (f.dungeon && (f.dungeon.enemies.includes(k) || f.dungeon.guard === k))) out.push(n); } return out; };
       const known = CODEX_KINDS.filter((k) => (s.kills[k] || 0) > 0);
       const rows = [...known, ...CODEX_KINDS.filter((k) => !known.includes(k))].map((k) => {
         const n = s.kills[k] || 0, E = ENEMIES[k];
         if (!n) return `<div class="li" style="opacity:0.5"><div class="d"><b>？？？</b><small>まだ記録がない</small></div></div>`;
         const got = K.codex[k] || 0; const step = CODEX_STEPS[got];
         const btn = step ? (n >= step.n ? `<button class="btn small" data-codex="${k}">謝礼を受け取る</button>` : `<span style="color:var(--sub);font-size:12px">次の謝礼 ${n}/${step.n}</span>`) : '<span style="color:#8fdc8f;font-weight:900">記録完了</span>';
-        const fl = seenOn(k);
-        return `<div class="li"><div class="d"><b>${esc(E.name)}　<span style="color:var(--gold)">討伐 ${fmt(n)}</span></b><small>落とす物：${(E.drops || []).map(([id]) => ITEMS[id] ? ITEMS[id].name : id).join('・') || 'なし'}${fl.length ? `　出現：${fl.map((x) => '第' + x + '層').join('・')}` : ''}</small></div>${btn}</div>`;
+        const fl = seenOn(k), I = E.info, rowOf = (h, t) => `<br><span style="color:var(--gold)">${h}</span>　${esc(t)}`;
+        const ways = I ? rowOf('使用武器', I[0]) + rowOf('通常攻撃', E.attacks.filter((a) => a.label).map((a) => a.label).join('・') || '—') + rowOf('特技', `「${I[1]}」${I[2]}`) + rowOf('行動', I[3]) + rowOf('攻めどき', I[4]) : ''; // (v0.14)
+        return `<div class="li"><div class="d"><b>${esc(E.name)}　<span style="color:var(--gold)">討伐 ${fmt(n)}</span></b><small>落とす物：${(E.drops || []).map(([id]) => ITEMS[id] ? ITEMS[id].name : id).join('・') || 'なし'}${fl.length ? `　出現：${fl.map((x) => '第' + x + '層').join('・')}` : ''}${ways}</small></div>${btn}</div>`;
       });
       body = `<div class="card"><h3>魔物図鑑　<small style="color:var(--sub)">記録 ${known.length} / ${CODEX_KINDS.length}種</small></h3><div style="color:var(--sub);margin-bottom:8px">討伐数が ${CODEX_STEPS.map((x) => x.n + '体').join('・')} に達するごとに、王立書庫から謝礼（名声とクラウン）が出ます。</div><div class="list">${rows.join('')}</div></div>`;
     } else {
