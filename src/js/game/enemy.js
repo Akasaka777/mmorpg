@@ -263,7 +263,7 @@ export class Enemy extends Actor {
     if (this.deathT > 1.2) this.remove = true; if (this.lift) this.lift = damp(this.lift, 0, 7, dt);
     this.syncPuppet(dt, { speed: 0 });
   }
-  dispose() { if (this.hide && this.hide.out) this.hide.out.glow.visible = false; if (this.leaf) this.game.world.remove(this.leaf); this.unmark(); super.dispose(); }
+  dispose() { if (this.tele) { this.game.fx.removeTelegraph(this.tele); this.tele = null; } if (this.hide && this.hide.out) this.hide.out.glow.visible = false; if (this.leaf) this.game.world.remove(this.leaf); this.unmark(); super.dispose(); }
 }
 
 // ------------------------------------------------------------------ projectiles
