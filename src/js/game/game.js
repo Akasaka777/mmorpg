@@ -6,6 +6,7 @@ import { Player } from './player.js';
 import { Enemy } from './enemy.js';
 import { Boss } from './boss.js';
 import { layLow, roomFor, denAt, holesAt } from './beasts.js';
+import { penUp } from './pasture.js';
 import { NPC } from './npc.js';
 import { Actor } from './actor.js';
 import { buildField } from '../world/field.js';
@@ -340,14 +341,16 @@ export class Game {
           const a = i / n * Math.PI * 2 + s.sp.x, [x, z] = n > 1 ? this.area.col.resolve(s.sp.x + Math.sin(a) * 1.1, s.sp.z + Math.cos(a) * 1.1, K.radius, s.sp.y) : [s.sp.x, s.sp.z];
           const e = this.spawnEnemy(K, K.guard ? hi : rand(lo, hi + 0.99) | 0, x, z, { id, y: s.sp.y }); s.kin.push(e); e.brood = s.kin; if (s.face !== undefined) e.face = e.post = s.face;
         }
-        s.e = s.kin[0]; if (K.den) denAt(this, s.sp.x, s.sp.z, s.sp.y); if (K.burrow) holesAt(this, s.sp.x, s.sp.z, s.sp.y);
+        s.e = s.kin[0]; if (K.cage) penUp(s.e); if (K.den) denAt(this, s.sp.x, s.sp.z, s.sp.y); if (K.burrow) holesAt(this, s.sp.x, s.sp.z, s.sp.y);
       } else if (!near && s.e && !s.kin.some((e) => !e.dead && AT_IT.has(e.state))) { for (const e of s.kin) if (!e.dead) { e.dead = true; e.remove = true; } s.e = null; s.up = false; }
     }
     if (this.inTower && k >= lab.top - 1 && !this.bossSkip && !this.boss) this.spawnBoss();
   }
   // where the monsters of the labyrinth live. Floor 1 (v0.14): each place has its own kind, and one beast stands before the guardian's doors
   towerPosts(lab, f) {
-    const D = f.dungeon, T = lab.spawns.map((sp, i) => { const id = D.guard ? D.enemies[i % D.enemies.length] : null; return { sp: id ? roomFor(this, sp, ENEMIES[id].den ? 1.5 : ENEMIES[id].brood ? 1.3 : 0.7) : sp, e: null, deadAt: -1e9, id }; });
+    const D = f.dungeon, T = lab.spawns.map((sp, i) => { const id = D.guard ? D.enemies[i % D.enemies.length] : null; return { sp: id ? roomFor(this, sp, ENEMIES[id].cage ? 2.1 : ENEMIES[id].den ? 1.5 : ENEMIES[id].brood ? 1.3 : 0.7) : sp, e: null, deadAt: -1e9, id }; });
+    // (v0.15) whoever drives cattle mad lives next door to some: it takes the place nearest to a caged bull
+    for (const t of T) if (t.id && (ENEMIES[t.id].attacks || []).some((a) => a.when === 'cattle')) { const near = (u) => Math.min(...T.filter((q) => ENEMIES[q.id].cattle && q.sp.k === u.sp.k).map((q) => Math.hypot(q.sp.x - u.sp.x, q.sp.z - u.sp.z)), 99), b = T.filter((u) => u.sp.k === t.sp.k && u !== t && !u.set && !ENEMIES[u.id].cattle && !ENEMIES[u.id].guard).sort((u, v) => near(u) - near(v))[0]; t.set = true; if (b && near(b) < near(t)) { const s = b.sp; b.sp = t.sp; t.sp = s; } }
     if (D.guard) { const a = lab.arena, b = lab.bdPos, d = Math.hypot(b[0] - a.x, b[1] - a.z), k = (d + 1.0) / d; T.push({ sp: { x: a.x + (b[0] - a.x) * k, z: a.z + (b[1] - a.z) * k, y: a.y, k: lab.top }, e: null, deadAt: -1e9, id: D.guard, wait: 900, face: Math.atan2(b[0] - a.x, b[1] - a.z) }); }
     return T;
   }
@@ -407,7 +410,7 @@ export class Game {
   // zones populate when the player approaches and are cleared again when far away (keeps the big island light)
   activateZone(z, on) {
     if (on === z.active) return; z.active = on;
-    if (on) { for (let k = z.alive.length; k < z.target; k++) this.spawnInZone(z); if (z.elite && (!z.eliteAlive || z.eliteAlive.dead)) this.spawnElite(z); if (z.areaBoss) this.maybeSpawnAreaBoss(z, true); }
+    if (on) { for (let k = z.alive.length; k < z.target; k++) { const n = z.alive.length; this.spawnInZone(z); if (z.alive.length > n + 1) k++; } if (z.elite && (!z.eliteAlive || z.eliteAlive.dead)) this.spawnElite(z); if (z.areaBoss) this.maybeSpawnAreaBoss(z, true); }
     else { for (const e of [...z.alive, z.eliteAlive]) if (e && !e.dead && !AT_IT.has(e.state)) { e.dead = true; e.remove = true; } z.alive = z.alive.filter((e) => !e.dead); if (z.eliteAlive && z.eliteAlive.dead) z.eliteAlive = null; const AB = this.areaBossOf(z); if (AB && !AB.fight && AB.boss && !AB.boss.dead) { AB.boss.dead = true; AB.boss.remove = true; this.dropAreaBoss(AB); } }
   }
   spawnInZone(zone) {
@@ -416,14 +419,21 @@ export class Game {
       const p = this.player, s = this.area.tall.spot(zone.c, zone.r + 6);
       if (s && !(p && Math.hypot(s[0] - p.x, s[1] - p.z) < 16)) { const e = this.spawnEnemy(kind, rand(zone.lv[0], zone.lv[1] + 0.99) | 0, s[0], s[1], { id, zone, lurk: true }); zone.alive.push(e); return e; }
     }
+    const W = kind.sneak && this.area.ranch ? this.area.ranch.around(zone.c[0], zone.c[1], zone.r + 8) : [];
     for (let tries = 0; tries < 8; tries++) {
-      const a = rand(0, Math.PI * 2), r = Math.sqrt(Math.random()) * zone.r;
-      const x = zone.c[0] + Math.cos(a) * r, z = zone.c[1] + Math.sin(a) * r;
+      const a = rand(0, Math.PI * 2), r = Math.sqrt(Math.random()) * zone.r, w = W.length ? pick(W) : null, sd = Math.random() < 0.5 ? 1.5 : -1.5; // (v0.15: in the cover of a wall)
+      const x = w ? w[0] + w[2] * sd : zone.c[0] + Math.cos(a) * r, z = w ? w[1] + w[3] * sd : zone.c[1] + Math.sin(a) * r;
       if (this.player && Math.hypot(x - this.player.x, z - this.player.z) < 16 && this.zones.length && zone.alive.length) continue;
       const [rx, rz] = this.area.col.resolve(x, z, 0.8);
+      if (kind.brood) return this.spawnBrood(zone, id, kind, rx, rz);
       const e = this.spawnEnemy(kind, rand(zone.lv[0], zone.lv[1] + 0.99) | 0, rx, rz, { id, zone, leaf: Math.random() < (kind.disguise || 0) });
       zone.alive.push(e); return e;
     }
+  }
+  // a litter out in the field (v0.15): it counts as two of the zone's monsters
+  spawnBrood(zone, id, kind, x, z) {
+    const kin = [], lv = rand(zone.lv[0], zone.lv[1] + 0.99) | 0; for (let i = 0; i < kind.brood; i++) { const a = i / kind.brood * Math.PI * 2, [rx, rz] = this.area.col.resolve(x + Math.sin(a) * 1.0, z + Math.cos(a) * 1.0, kind.radius); const e = this.spawnEnemy(kind, lv, rx, rz, { id, zone }); e.brood = kin; kin.push(e); }
+    zone.alive.push(...kin); return kin[0];
   }
   spawnElite(zone) {
     const el = zone.elite; const base = ENEMIES[el.type];
@@ -449,7 +459,7 @@ export class Game {
       z.alive = z.alive.filter((e) => !e.dead);
       z.t += dt;
       const far = dist > z.r + 18;
-      if (z.alive.length < z.target && z.t > (far ? 6 : 14)) { z.t = 0; this.spawnInZone(z); }
+      if (z.alive.length - z.alive.filter((e) => e.brood).length * 0.4 < z.target && z.t > (far ? 6 : 14)) { z.t = 0; this.spawnInZone(z); }
       if (z.elite && (!z.eliteAlive || z.eliteAlive.dead)) { z.eliteT += dt; if (z.eliteT > 150 && far) { z.eliteT = 0; this.spawnElite(z); } }
       if (z.areaBoss) this.maybeSpawnAreaBoss(z, false);
     }
@@ -486,7 +496,7 @@ export class Game {
   }
   spawnAreaBoss(z) {
     const fb = { ...z.areaBoss }; const [rx, rz] = this.lairSpot(z);
-    const b = new Boss(this, fb, { x: rx, z: rz }); if (z.ground) b.bounds = { x: z.ground.c[0], z: z.ground.c[1], r: z.ground.r }; // (it pulls up at the gate of its ground)
+    const b = new Boss(this, fb, { x: rx, z: rz }); if (z.ground && z.ground.walls) { b.walls = z.ground.walls; b.walls.mend(); } if (z.ground) b.bounds = { x: z.ground.c[0], z: z.ground.c[1], r: z.ground.r }; // (it pulls up at the gate of its ground)
     b.isAreaBoss = true; b.face = rand(0, Math.PI * 2); b.home = [rx, rz];
     this.enemies.push(b); this.areaBosses = [...this.areaBosses.filter((q) => q.zone !== z), { boss: b, zone: z, home: [rx, rz], fight: false, wakeT: 0 }];
     return b;
@@ -736,7 +746,7 @@ export class Game {
     const s = this.save, n = this.floorN, first = !s.cleared.includes(n);
     this.bossFight = null; // the fight is over: the light pillar can be used, the objective points to it
     this.slowmo(1.4, 0.3); this.audio.music(null); this.audio.play('victory');
-    this.ui.bossBar(null);
+    this.ui.bossBar(null); for (const S of this.stampedes || []) S.end();
     for (const e of this.enemies) if (e !== b && !e.dead && e.minion) e.die();
     // equipment drops (bosses only)
     const rng = new RNG(Math.floor(Math.random() * 1e9));
@@ -1225,7 +1235,7 @@ export class Game {
   updateHazards(dt) {
     const p = this.player;
     for (let i = this.hazards.length - 1; i >= 0; i--) {
-      const h = this.hazards[i]; h.t += dt;
+      const h = this.hazards[i]; h.t += dt; if (h.type === 'step') { if (!h.step(dt)) { const j = this.hazards.indexOf(h); if (j >= 0) this.hazards.splice(j, 1); } continue; } // (v0.15: something with a course of its own)
       if (h.type === 'ring') {
         const u = h.t / h.dur; const r = h.r0 + (h.r1 - h.r0) * u;
         if (!h.mesh) { h.mesh = new THREE.Mesh(new THREE.RingGeometry(0.92, 1, 64), new THREE.MeshBasicMaterial({ color: h.color, transparent: true, opacity: 0.85, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide })); h.mesh.rotation.x = -Math.PI / 2; this.scene.add(h.mesh); }

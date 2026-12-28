@@ -1,11 +1,15 @@
 // Floor guardians: pattern-based bosses with telegraphed moves, special mechanics and an enraged second phase.
 import * as THREE from 'three';
-import { Enemy } from './enemy.js';
+import { Enemy, Projectile } from './enemy.js';
 import { ENEMIES, BOSSES } from '../data/enemies.js';
 import { killExp } from '../data/levels.js';
 import { clamp, rand } from '../core/util.js';
 import { afterimage3D } from '../model/fx3d.js';
-import { stalk, singleOut } from './beasts.js';
+import { Model3D } from '../model/builder.js';
+import { makeAnimator3D } from '../model/anim3d.js';
+import { stalk, singleOut, WAYS_OF } from './beasts.js';
+import { FlyingAxe, rubbleFan, wallRun } from './pasture.js';
+import { getType } from '../data/cast.js';
 
 const M = {
   beast: {
@@ -104,11 +108,63 @@ M.fang = {
   biteZ: { anim: 'q_bite', windup: 0.4, active: 0.2, recover: 0.9, dmg: 0.95, shape: 'arc', arc: 90, reach: 2.8, lunge: 2.8, q: true },
   enrage: { anim: 'q_howl', windup: 0.4, active: 1.4, recover: 0.4, mute: true },
 };
-// how those three go about it, per phase (from half the HP, from a fifth): seconds between the big moves, blows per turn
+// Floor 2 (v0.15): the bulls of 荒角の牧草地. All of them can be made to run into a wall, and then lie there for some seconds.
+// ザ・レイジング・ブル: its big move is a row of stomps whose shockwaves throw everybody off their feet (jump over them).
+// ホーン・ザ・クラッシャー: it gets behind one of the walls that stand in its ground and comes through it, stones and all.
+// タウルガン・ザ・ホーン: a great axe first (after its heavy blow the arms rest: strike then); from half its HP it throws the axe
+// away and fights on all fours, one charge after the other; from a fifth it calls the herd, which runs right across the arena.
+const RUSH = { label: '低く構えて突進', anim: 'q_rush', range: 19, minRange: 2.6, windup: 0.95, active: 0.95, recover: 0.85, dmg: 1.35, shape: 'line', charge: 21, reel: 3.2, heavy: true, w: 3 };
+const WHIRL = { label: 'その場で体を回す体当たり', anim: 'q_whirl', range: 5, windup: 0.85, active: 0.36, recover: 0.9, dmg: 1.25, shape: 'circle', reach: 4.5, heavy: true, w: 2 };
+M.raging = {
+  kick: { label: '後ろ足の蹴り上げ', anim: 'q_hindkick', range: 4.8, windup: 0.76, active: 0.24, recover: 0.85, dmg: 1.25, shape: 'arc', arc: 84, reach: 3.2, knock: 3, heavy: true, w: 3 },
+  whirl: WHIRL, rush: RUSH,
+  grand: { name: '怒りの蹄', big: true, special: 'hooves', anim: 'q_stomp', range: 60, windup: 1.15, active: 0.4, recover: 0.25, dmg: 1.1, shape: 'circle', reach: 4.6, ring: 14, ringDmg: 0.9, ail: { trip: 1.1 }, q: true },
+  hoof: { anim: 'q_stomp', windup: 0.66, active: 0.4, recover: 0.25, dmg: 1.0, shape: 'circle', reach: 4.6, ring: 14, ringDmg: 0.9, ail: { trip: 1.1 }, q: true },
+  hoofZ: { anim: 'q_stomp', windup: 0.8, active: 0.4, recover: 1.3, dmg: 1.2, shape: 'circle', reach: 5.0, ring: 18, ringDmg: 1.05, ail: { trip: 1.2 }, q: true },
+  enrage: { anim: 'q_rear', windup: 0.5, active: 0.9, recover: 0.5, mute: true },
+};
+M.crusher = {
+  whirl: WHIRL, rush: RUSH,
+  claws: { label: '前足の2連ひっかき', anim: 'q_swipe', range: 4.8, windup: 0.68, active: 0.2, recover: 0.22, dmg: 0.9, shape: 'arc', arc: 120, reach: 2.9, lunge: 1.2, then: ['clawL'], w: 3 },
+  clawL: { anim: 'q_swipeL', windup: 0.44, active: 0.2, recover: 0.9, dmg: 1.0, shape: 'arc', arc: 120, reach: 2.9, lunge: 1.8, q: true },
+  // 柵砕き: from behind a wall and through it; without a wall that still stands, its horns tear up the ground
+  grand: { name: '柵砕き', big: true, special: 'breakwall', range: 60, q: true },
+  crash: { anim: 'q_rush', windup: 1.15, active: 1.5, recover: 1.2, dmg: 1.6, shape: 'line', charge: 23, len: 20, through: true, smash: true, reel: 3.6, heavy: true, knock: 3, big: true, q: true },
+  tear: { anim: 'q_break', windup: 1.15, active: 0.25, recover: 1.3, dmg: 1.4, shape: 'circle', reach: 3.4, offset: 2.4, debris: true, heavy: true, big: true, q: true },
+  enrage: { anim: 'q_rear', windup: 0.5, active: 0.9, recover: 0.5, mute: true },
+};
+M.taurgan = {
+  chop: { label: '大振りの叩きつけ', anim: 'e_chop', range: 6.0, windup: 1.2, active: 0.2, recover: 2.1, open: 1.8, dmg: 1.6, shape: 'circle', reach: 3.5, offset: 3.0, heavy: true, knock: 2, w: 3 },
+  mow: { label: '横なぎ', anim: 'e_mow', range: 5.0, windup: 0.95, active: 0.2, recover: 1.35, open: 1.0, dmg: 1.25, shape: 'arc', arc: 180, reach: 4.0, knock: 2, w: 3 },
+  stomp: { label: '足踏みの衝撃波', anim: 'e_stomp', range: 12, windup: 0.95, active: 0.2, recover: 1.1, dmg: 1.05, shape: 'circle', reach: 3.6, ring: 14, ringDmg: 0.95, w: 2, cd: 6 },
+  // 角落とし: first the axe comes whirling, then he himself, horns down
+  grand: { name: '角落とし', big: true, special: 'hurl', anim: 'e_hurl', range: 60, windup: 1.15, active: 0.3, recover: 0.2, dmg: 1.35, shape: 'line', len: 24, mute: true, then: ['gore'], q: true },
+  gore: { anim: 'e_gore', windup: 0.62, active: 0.95, recover: 1.5, open: 1.2, dmg: 1.55, shape: 'line', charge: 22, reel: 3, heavy: true, knock: 3, q: true },
+  enrage: { anim: 'e_roar', windup: 0.5, active: 1.3, recover: 0.4, mute: true },
+};
+M.taurganBeast = {
+  rush: { ...RUSH, windup: 0.85, active: 1.0, charge: 22, reel: 3, w: 4 },
+  whirl: { ...WHIRL, label: '角の横なぎ', windup: 0.8, reach: 4.7 },
+  stomp: { label: '足踏みの衝撃波', anim: 'q_stomp', range: 11, windup: 0.85, active: 0.4, recover: 1.0, dmg: 1.05, shape: 'circle', reach: 4.2, ring: 14, ringDmg: 0.95, w: 2, cd: 6 },
+  serial: { name: '四つ足の連続突進', big: true, special: 'serial', anim: 'q_rush', range: 60, windup: 1.05, active: 1.0, recover: 0.3, dmg: 1.3, shape: 'line', charge: 23, reel: 3, heavy: true, q: true },
+  serialQ: { anim: 'q_rush', windup: 0.58, active: 0.95, recover: 0.3, dmg: 1.2, shape: 'line', charge: 24, reel: 3, heavy: true, q: true },
+  serialZ: { anim: 'q_rush', windup: 0.64, active: 1.0, recover: 1.6, open: 1.4, dmg: 1.4, shape: 'line', charge: 25, reel: 3.4, heavy: true, q: true },
+  enrage: { anim: 'q_howl', windup: 0.5, active: 1.3, recover: 0.4, mute: true },
+};
+// how those of the lower floors go about it, per phase (from half the HP, from a fifth): seconds between the big moves, blows per turn
 const WAYS = {
   boar: { big: 'grand', every: [16, 10], chain: [1, 2] },
   meadow: { big: 'pack', every: [24, 15], chain: [1, 2], ready: (b) => b.game.enemies.filter((e) => e.leader === b && !e.dead).length < 3 },
   fang: { big: 'storm', every: [15, 15, 13], chain: [1, 1, 1], stalk: [0, 14, 12] },
+  raging: { big: 'grand', every: [16, 10], chain: [1, 2] },
+  crusher: { big: 'grand', every: [16, 10], chain: [1, 2] },
+  taurgan: { big: 'grand', every: [15, 12], chain: [1, 1] },
+  taurganBeast: { big: 'serial', every: [13, 13, 12], chain: [1, 2, 2] },
+};
+// the crusher's way through a wall (beasts.js, chargeStep): the stones fly on ahead of it
+WAYS_OF.smash = (e, a, ux, uz) => {
+  const w = e.walls && e.walls.at(e.x + ux * (e.radius + 0.9), e.z + uz * (e.radius + 0.9), 0.7); if (!w) return; e.walls.smash(w); e.wt = Math.max(e.wt, a.active - 0.42);
+  rubbleFan(e, (o) => new Projectile(e.game, o), { x: e.x + ux * (e.radius + 1), y: e.y, z: e.z + uz * (e.radius + 1), ang: e.face, n: e.phase > 1 ? 9 : 7, arc: 84, dmg: e.atk * 0.95 });
 };
 M.final = { ...M.knight, quake: { ...M.golem.quake, anim: 'e_slam' }, pillars: { ...M.golem.pillars, anim: 'e_roar' }, orbs: { anim: 'e_throw', special: 'fan', projectile: 'orb', count: 5, range: 24, minRange: 4, windup: 0.8, active: 0.2, recover: 0.7, dmg: 0.8, w: 2, cd: 5 } };
 
@@ -125,7 +181,7 @@ export class Boss extends Enemy {
     this.state = 'dormant';
   }
   wake() { this.state = 'chase'; this.atkCd = 1.2; }
-  roarAnim() { return ['beast', 'dragon', 'icedragon', 'fang', 'meadow'].includes(this.ai) ? 'q_howl' : this.ai === 'boar' ? 'q_rear' : this.ai === 'slime' ? 'b_slam' : 'e_roar'; }
+  roarAnim() { return this.beast ? 'q_howl' : ['raging', 'crusher'].includes(this.ai) ? 'q_rear' : ['beast', 'dragon', 'icedragon', 'fang', 'meadow'].includes(this.ai) ? 'q_howl' : this.ai === 'boar' ? 'q_rear' : this.ai === 'slime' ? 'b_slam' : 'e_roar'; }
   chooseAttack(d) {
     if (this.queue.length) return this.moves[this.queue.shift()];
     const hpK = this.hp / this.maxHp; if (this.way) return this.nextMove(d, hpK);
@@ -142,7 +198,8 @@ export class Boss extends Enemy {
   // the turns of the lords of floor 1
   nextMove(d, hpK) {
     const W = this.way, g = this.game, i = this.phase - 1;
-    if (this.phase === 1 && hpK <= 0.5) { this.phase = 2; this.bigT = Math.min(this.bigT, 4); g.onBossPhase(this); return { ...this.moves.enrage, _enrage: true }; }
+    if (this.phase === 1 && hpK <= 0.5) { this.phase = 2; this.bigT = Math.min(this.bigT, 4); const T = this.ai === 'taurgan'; g.onBossPhase(this, T ? `${this.name}は斧を投げ捨て、四つ足で駆けだした！` : undefined); return { ...this.moves.enrage, _enrage: true, beast: T }; }
+    if (this.beast && this.phase === 2 && hpK <= 0.2) { this.phase = 3; this.speedMul = 1.12; this.windMul = this.recMul = 0.9; this.herdT = 1.6; g.onBossPhase(this, `${this.name}の咆哮が、牛の群れを呼び寄せる！`); return { ...this.moves.enrage, _enrage: true }; }
     if (this.ai === 'fang' && this.phase === 2 && hpK <= 0.2) { this.phase = 3; this.speedMul = 1.2; this.windMul = this.recMul = 0.66; g.onBossPhase(this, `${this.name}の遠吠えが響く。攻撃が速くなった！`); return { ...this.moves.enrage, _enrage: true }; }
     if (this.linked) this.linked = false; else {
       if (this.bigT <= 0 && this.turns > 0 && (!W.ready || W.ready(this))) { this.bigT = W.every[i]; this.turns = 0; // (never two of them without a turn between)
@@ -170,6 +227,8 @@ export class Boss extends Enemy {
     if (this.stormOn && this.storm.length && a.special === 'leap') { this.prey = this.storm.shift(); this.preyT = 4; }
     if (a.then) this.queue = [...a.then]; if (a.bites) this.queue = [...Array((this.phase >= 3 ? 5 : 3) - 2).fill('biteQ'), 'biteZ'];
     if (a.single) singleOut(this, a.single);
+    if (a.special === 'hooves') this.queue = [...Array(this.phase > 1 ? 2 : 1).fill('hoof'), 'hoofZ']; if (a.special === 'serial') this.queue = [...Array(this.phase > 2 ? 2 : 1).fill('serialQ'), 'serialZ'];
+    if (a.special === 'breakwall') { const p = this.playerRef(), C = { ...this.moves.crash, name: a.name }; if (p && wallRun(this, p, () => this.startAttack(C))) return; a = { ...this.moves.tear, name: a.name }; }
     if (a.special === 'teleport') { this.cur = { ...a, windup: 0.45, active: 0.25, recover: 0.05 }; this.state = 'windup'; this.wt = 0; this.tp = true; if (a.leaves) { g.audio.play('rustle', { vol: 0.9 }); g.fx.leaves(new THREE.Vector3(this.x, this.y + 0.8, this.z), 40, this.scale); } else g.audio.play('magic', { rate: 0.6 }); return; }
     if (a._enrage) { this.invulnT = 1.6; }
     super.startAttack(a);
@@ -186,11 +245,32 @@ export class Boss extends Enemy {
       this.state = 'recover'; this.wt = 0; this.cur = { recover: 0.05 }; this.queue.unshift(a.then); this.atkCd = 0; return;
     }
     super.beginActive();
+    if (a.ring && a.special !== 'leap') g.addHazard({ type: 'ring', x: this.x, y: this.y, z: this.z, r0: (a.reach || this.radius) * 0.8, r1: a.ring, dur: a.ring / 14, width: 1.1, dmg: this.atk * (a.ringDmg || 1), src: this, color: '#ff8a5a', ail: a.ail });
+    if (a.debris) rubbleFan(this, (o) => new Projectile(g, o), { x: this.x + this.dirX() * 3, y: this.y, z: this.z + this.dirZ() * 3, ang: this.face, n: this.phase > 1 ? 9 : 7, arc: 90, dmg: this.atk * 0.9 });
+    if (a.special === 'hurl') { this.axe = new FlyingAxe(this, this.face, this.atk * a.dmg); }
+    if (a.beast) this.becomeBeast();
     if (a.special === 'fan') this.fireProjectiles({ ...a, count: a.projectile === 'wave' && this.phase === 2 ? 3 : a.count, projSpeed: a.projectile === 'wave' ? 11 : undefined });
     if (a.special === 'shock') g.addHazard({ type: 'ring', x: this.x, y: this.y, z: this.z, r0: this.radius + 1, r1: a.r1, dur: 1.0, width: 1.1, dmg: this.atk * a.dmg, unblockable: true, src: this, color: a.color || '#ff8a5a' });
     if (a.special === 'pillars') { for (let i = 0; i < a.count; i++) g.addHazard({ type: 'burst', delay: i * 0.42, follow: true, r: a.reach, windup: 0.85, dmg: this.atk * a.dmg, unblockable: true, src: this, color: a.color || '#ffb36b' }); }
     if (a.special === 'breath') { g.audio.play('roar', { rate: 0.7, vol: 0.8 }); g.shake(0.2); }
     if (a.special === 'summon') this.summon(a);
+  }
+  // タウルガン: the axe comes back to his hand
+  catchAxe() { const g = this.game; this.axe.recall(); this.axe = null; g.fx.ring(new THREE.Vector3(this.x, this.y + 1.5, this.z), { color: '#ffd98a', r0: 2.4, r1: 0.3, life: 0.35 }); g.audio.play('equip', { vol: 0.9, rate: 0.7 }); this.flash(0.2, '#ffd98a'); }
+  // half beaten he throws it away and goes down on all fours: another body, other moves
+  becomeBeast() {
+    const g = this.game, b = this.model.b.weapon; void b; if (this.axe) { this.axe.recall(); this.axe = null; } this.model.root.updateMatrixWorld(true);
+    { const A = new FlyingAxe(this, this.face + 1.9, 0), [x, z] = g.area.col.resolve(this.x + Math.sin(this.face + 1.9) * 5, this.z + Math.cos(this.face + 1.9) * 5, 1, this.y); A.x = x; A.z = z; A.stick(); }
+    g.fx.dust(new THREE.Vector3(this.x, this.y + 0.6, this.z), 40); g.shake(0.7); if (this.trail) { this.trail.dispose(); this.trail = null; } this.model.dispose(); g.world.remove(this.root);
+    const T = getType('taurgan_beast', null, this.scale); this.type = T; this.model = this.puppet = new Model3D(T, { scale: this.scale }); this.anim = makeAnimator3D(this.model); this.root = this.model.root; this.root.rotation.order = 'YXZ'; g.world.add(this.root); this.height = T.meta.height * this.scale;
+    this.beast = true; this.kind = { ...this.kind, cast: 'taurgan_beast', speed: 6.2 }; this.radius *= 1.18; this.moves = M.taurganBeast; this.way = WAYS.taurganBeast; this.cds = {}; this.anim.play('q_howl', { windup: 0.15, active: 1.0, recover: 0.4 }); this.syncPuppet(0.001, { speed: 0 });
+  }
+  // a fifth left: the herd answers him and runs across the arena, over the place where the player stands
+  callHerd() {
+    const g = this.game, A = this.arena, p = g.player; if (!A || !p || g.stampedes.length) return false; const R = A.r - 1.6; let L = null;
+    for (let i = 0; i < 14; i++) { const a = rand(0, Math.PI * 2), sx = Math.sin(a), sz = Math.cos(a), k = i < 7 ? 1 : 0.5, px = (p.x - A.x) * k, pz = (p.z - A.z) * k, b = px * sx + pz * sz, q = b * b - (px * px + pz * pz - R * R); if (q <= 0) continue; const s = Math.sqrt(q), len = 2 * s; if (!L || len > L.len + 4) L = { x: A.x + px + sx * (-b - s), z: A.z + pz + sz * (-b - s), ang: a, len }; }
+    if (!L || L.len < 16) return false; g.audio.play('roar', { vol: 0.8, rate: 0.7 }); g.ui.toast('牛の群れが、戦場を横切る！', 'warn');
+    g.addStampede({ ...L, y: A.y, half: 3.4, n: 6, warn: 2.9, lv: this.lv, dmg: this.atk * 1.25, cast: 'herd_bull', scale: 1.15, walls: true, friendly: true }); return true;
   }
   summon(a) {
     const g = this.game; const kind = ENEMIES[a.summon]; if (!kind) return;
@@ -208,6 +288,9 @@ export class Boss extends Enemy {
     if (this.state === 'active' && a && a.special === 'breath') this.breathFx(dt, a);
     if (this.slipT > 0) { const k = Math.min(dt, this.slipT); this.slipT -= dt; this.moveBy(this.slipV[0] * k, this.slipV[1] * k); }
     super.update(dt);
+    if (this.herdT !== undefined && !this.dead && !g0(this)) { this.herdT -= dt; if (this.herdT <= 0) this.herdT = this.callHerd() ? 19 : 2; }
+    if (this.axe && !this.axe.fly && this.axe.t > 1 && !this.dead && !this.queue.length && this.state === 'chase') this.catchAxe();
+    if (this.ai === 'taurgan' && !this.beast && this.model.b.weapon) this.model.b.weapon.scale.setScalar(this.axe ? 0.001 : 1);
     if (this.phase >= 2 && !this.gone && Math.random() < dt * (this.phase > 2 ? 26 : 14)) this.game.fx.add.spawn({ x: this.x + rand(-1, 1) * this.radius, y: this.y + rand(0.2, 1) * this.height, z: this.z + rand(-1, 1) * this.radius, vy: rand(1, 2.5), life: 0.8, size: 0.3, size1: 0.05, color: [1, 0.35, 0.3], frame: 0, drag: 1 });
   }
   // a breath attack: a cone of light (the ancient dragon) or frost (the ice dragon) streams from the jaws while it lasts
@@ -227,7 +310,7 @@ export class Boss extends Enemy {
   // away. Never while it strikes, reels or gathers itself: those are the openings
   canSlip() { return !(this.staggerT > 0) && ['chase', 'recover', 'idle'].includes(this.state) && !(this.hurtT > 0); }
   slip(from) {
-    const g = this.game, heavy = HEAVY.includes(this.kind.ai), p = new THREE.Vector3(this.x, this.y + Math.min(1.4, this.height * 0.5), this.z);
+    const g = this.game, heavy = HEAVY.includes(this.ai), p = new THREE.Vector3(this.x, this.y + Math.min(1.4, this.height * 0.5), this.z);
     g.popText(this, heavy ? '受け流し' : '見切り', 'dodge');
     if (heavy) { g.fx.guardSpark(p.set(p.x + (from.x - this.x) * 0.4, p.y, p.z + (from.z - this.z) * 0.4)); g.audio.play('guard', { rate: 0.75, vol: 0.7 }); return; }
     g.audio.play('dodge', { rate: 0.85 }); if (this.slipT > 0) return;
@@ -238,4 +321,5 @@ export class Boss extends Enemy {
   reel(sec) { super.reel(sec); this.more = 0; this.linked = false; if (this.stormOn) { this.stormOn = false; this.unmark(); } this.bigT = Math.max(this.bigT, 1.5); }
 }
 const _hv = new THREE.Vector3();
-const HEAVY = ['golem', 'slime', 'dragon', 'icedragon'];
+const g0 = (b) => !!b.game.cutscene || b.game.player.dead;
+const HEAVY = ['golem', 'slime', 'dragon', 'icedragon', 'crusher', 'taurgan'];

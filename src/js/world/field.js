@@ -13,7 +13,7 @@ import { styleOf } from './styles.js';
 import { Terrain, islandUnderside, Scatter, distToPath } from './nature.js';
 import { GroundCover } from './flora.js';
 import { TallGrass } from './tallgrass.js';
-import { planRanch } from './ranch.js';
+import { planRanch, lairWalls } from './ranch.js';
 import { Builder } from './buildings.js';
 import { Halls } from './interiors.js';
 import { batchPieces } from './batch.js';
@@ -368,7 +368,7 @@ export function buildField(floor, quality = 'high') {
   }
   // the area boss's ground (v0.5.3): cliffs, the gate, crystals; its name comes with the boss (floors.js)
   const lairs = lairsAt.map((q) => ({ ...buildLair({ theme, col, S, c: q.c, ga: q.ga, H, seed: floor.seed + 61 + (q.def - 4) * 40, name: floor.zones[q.def].areaBoss.lair || floor.zones[q.def].name }), def: q.def })), lair = lairs[0] || null;
-  for (const q of lairs) group.add(q.group);
+  for (const q of lairs) { group.add(q.group); if (floor.zones[q.def].areaBoss.walls) { q.walls = lairWalls({ c: q.c, H, col, at: [1, 2, 3, 4, 5].map((k) => [q.ga + k * Math.PI / 3 + (k % 2 ? 0.12 : -0.12), k % 2 ? 23 : 18, k === 3 ? 2 : 1.5]) }); group.add(q.walls.group); } } // (v0.15: pieces of the pasture's walls stand inside)
   for (let i = 0; i < 240; i++) { const x = rng.range(BOX.x0, BOX.x1), z = rng.range(BOX.z0, BOX.z1); if (!inIsland(x, z, 20) || countryEdge(x, z) < 30 || allPaths.some((pth) => distToPath(pth, x, z) < 6) || Math.hypot(x - tower[0], z - tower[1]) < LAB_R + 16 || (exitAt && Math.hypot(x - exitAt[0], z - exitAt[1]) < 30) || nearAny([x, z], [L.spring], springR + 6) || nearLair(x, z, 6)) continue; B.pillarRuin(x, H(x, z), z, rng.range(1.5, 5)); }
   // ---------------- villages: houses round a plaza with a well, a fence with a gap towards the trail, a merchant's stall
   for (const v of villages) {

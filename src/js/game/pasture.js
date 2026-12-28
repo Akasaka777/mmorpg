@@ -150,6 +150,17 @@ function chainMesh(len) {
   const g = new THREE.Group(), m = new THREE.Mesh(_chain, toonMat({ color: 0x99a1ae })); m.scale.z = len; m.castShadow = true; g.add(m); return g;
 }
 
+// ------------------------------------------------------------------ 柵砕き: round to the far side of a wall that stands between it and its prey, then `go`
+export function wallRun(e, p, go) {
+  const W = e.walls, col = e.game.area.col; if (!W) return false; let best = null;
+  for (const w of W.list) {
+    if (!w.up) continue; const dx = p.x - w.x, dz = p.z - w.z, d = Math.hypot(dx, dz) || 1, ux = dx / d, uz = dz / d, sp = Math.sign(dx * w.nx + dz * w.nz) || 1, sb = Math.sign((e.x - w.x) * w.nx + (e.z - w.z) * w.nz) || 1;
+    if (Math.abs(ux * w.nx + uz * w.nz) < 0.5 || d < 2.5 || d > 24) continue; const r = e.radius + 4.6, at = [w.x - ux * r, w.z - uz * r], B = e.bounds; if (col.covers(at[0], at[1], e.radius * 0.9) || (B && Math.hypot(at[0] - B.x, at[1] - B.z) > B.r - e.radius - 1)) continue;
+    const via = []; if (sb === sp) { const tx = w.nz, tz = -w.nx, s = Math.sign((e.x - w.x) * tx + (e.z - w.z) * tz) || 1, k = w.hx + e.radius + 1.1, m = e.radius + 0.8; for (const q of [sp, -sp]) via.push([w.x + tx * s * k + w.nx * q * m, w.z + tz * s * k + w.nz * q * m]); }
+    let len = 0, x = e.x, z = e.z; for (const q of [...via, at]) { len += Math.hypot(q[0] - x, q[1] - z); [x, z] = q; } const cost = len + Math.abs(d - 7) * 0.5; if (!best || cost < best.cost) best = { cost, len, pts: [...via, at] };
+  }
+  if (!best) return false; const k = 2.1; e.state = 'slip'; e.slip = { to: best.pts.shift(), via: best.pts, t: best.len / (e.kind.speed * k) + 0.9, k, go: () => { e.face = e.angleTo(p); go(); } }; e.game.audio.play('roar', { vol: 0.5, rate: 0.9 }); return true;
+}
 // ------------------------------------------------------------------ rubble: `n` stones thrown in a fan of `arc` degrees from (x, y, z) towards ang
 export function rubbleFan(e, make, o) {
   const g = e.game, h = o.arc * Math.PI / 360; for (let i = 0; i < o.n; i++) { const u = o.n > 1 ? i / (o.n - 1) * 2 - 1 : 0, ang = o.ang + u * h + rand(-0.04, 0.04); g.addProjectile(make({ kind: 'rock', x: o.x + Math.sin(ang) * 0.8, y: o.y + 1.1, z: o.z + Math.cos(ang) * 0.8, ang, speed: rand(11, 15), size: rand(0.75, 1.25), dmg: o.dmg, owner: e, life: 2.2 })); }

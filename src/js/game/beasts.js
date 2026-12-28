@@ -120,7 +120,7 @@ export function leapStep(e, a, dt) {
 const rollPace = (e, ux, uz) => { const H = e.game.area.heightAt; return clamp(1 - (H(e.x + ux, e.z + uz, e.y) - H(e.x - ux, e.z - uz, e.y)) * 0.8, 0.45, 1.5); };
 // a straight charge: true once it is over (it ran into something, struck, or came to the end of its ground)
 export function chargeStep(e, a, dt) {
-  const g = e.game, x0 = e.x, z0 = e.z, ux = e.dirX(), uz = e.dirZ(), k = a.roll ? rollPace(e, ux, uz) : 1, sp = a.charge * k * dt; if (a.smash) WAYS_OF.smash(e, a, ux, uz); e.moveBy(ux * sp, uz * sp);
+  const g = e.game, x0 = e.x, z0 = e.z, ux = e.dirX(), uz = e.dirZ(), k = a.roll ? rollPace(e, ux, uz) : 1, sp = a.charge * k * dt; if (a.smash && WAYS_OF.smash) WAYS_OF.smash(e, a, ux, uz); e.moveBy(ux * sp, uz * sp);
   if (Math.random() < 0.5 || e.isBoss) g.fx.dust(P3(e.x - ux * e.radius, e.y, e.z - uz * e.radius), e.isBoss ? 2 : 1);
   if (!a.reel && !a.roll) return false; // (a.through: it tramples on over whoever stands in its way)
   const gone = (e.x - x0) * ux + (e.z - z0) * uz, B = e.bounds; e.blockT = gone < sp * 0.5 ? (e.blockT || 0) + dt : 0;
@@ -155,7 +155,7 @@ export function lie(e, H) {
   else if (H.kind === 'grass') { g.fx.leaves(c, 12, 0.6); g.audio.play('rustle', { vol: 0.6 }); }
   else { e.hidden = e.gone = true; g.fx.dust(c, 8, H.kind === 'ambush' ? undefined : EARTH); if (H.kind === 'ambush') { g.fx.leaves(c, 36, e.scale); g.audio.play('rustle', { vol: 0.9 }); } }
 }
-export function unhide(e) { e.hide = null; e.hidden = e.gone = false; if (e.leaf) e.leaf.visible = false; if (e.mound) e.mound.visible = false; if (e.cage && e.cage.up) e.cage.burst(); }
+export function unhide(e) { e.hide = null; e.hidden = e.gone = false; if (e.leaf) e.leaf.visible = false; if (e.mound) e.mound.visible = false; if (e.cage && e.cage.up) { e.lair = false; e.cage.burst(); } }
 // a wasp that waits as a leaf from the start (or again, back at its place)
 export function layLow(e) { if (e.kind.disguise) lie(e, { kind: 'leaf', t: 1e9, wait: true, a: e.kind.attacks.find((a) => a.how === 'leaf') }); }
 // lying hidden in the middle of a fight (or, a leaf, until somebody comes by)
@@ -196,6 +196,7 @@ export function wild(e, dt, p, dP, ok) {
       e.face += clamp(wrapAngle(e.angleTo(p) - e.face), -2.1 * dt, 2.1 * dt); if (e.wt >= K.miss) { e.state = 'chase'; e.openT = 0; e.atkCd = rand(0.9, 1.7) * e.windMul; } return 0;
     case 'slip': { // off to a hiding place
       const S = e.slip, dx = S.to[0] - e.x, dz = S.to[1] - e.z, d = Math.hypot(dx, dz); S.t -= dt; if (!ok) { e.state = e.isBoss ? 'chase' : 'return'; return 0; }
+      if (S.go && (d < 0.9 || S.t <= 0)) { if (S.via && S.via.length && S.t > 0) { S.to = S.via.shift(); return K.speed; } e.slip = null; e.state = 'chase'; S.go(); return 0; }
       if (d < Math.max(0.7, e.radius * 0.8)) { e.slip = null; lie(e, S.hide); return 0; } if (S.t <= 0) { e.slip = null; e.state = 'chase'; return 0; }
       e.turnTo(Math.atan2(dx, dz), 11, dt); return K.speed * (S.k || 1.35); }
     case 'gather': { const C = e.call; if (C.who[0] === e) C.t += dt;
