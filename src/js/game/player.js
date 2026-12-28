@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { Actor } from './actor.js';
 import { playerType } from '../data/cast.js';
 import { computeStats, equippedItem, STA, dualOff, sheathPosOf } from './stats.js';
-import { SKILL_BY_ID, artUsable, artBlockReason, MARTIAL } from '../data/skills.js';
+import { SKILL_BY_ID, artUsable, artBlockReason, handBlock, MARTIAL } from '../data/skills.js';
 import { styleOfBlow, levelOf, dmgMul, evadeP, learnBlow } from './habit.js';
 import { ITEMS, SLOTS, WEAR_SLOTS, maxDurOf, addProf, profStage, PROF_XP, AFFIXES, BELT_TYPES, BELT_MAX, weaponTypeDef, HOLY_DRAIN } from '../data/items.js';
 import { clamp, wrapAngle, rand, damp } from '../core/util.js';
@@ -33,7 +33,7 @@ const KICK_COL = '#9ff0d8'; // 体術 (v0.12)
 const PROF_TRAIL = [0xbfe8ff, 0x9ef0a0, 0x8fd0ff, 0xd59bff, 0xffd36b]; // the slash trail takes the weapon's proficiency colour (v5)
 const TIRED_AT = 0.3; // out of stamina until 30% is back
 const TIRED_MOVE = 0.4, TIRED_ATK = 0.5; // v0.5.1: out of stamina = moving at 40% and swinging at half speed (no dodge / jump / dash / skills)
-const SKILL_ANIM = { mkick: 'arts_mkick', mbreak: 'arts_mbreak', mrise: 'arts_mrise', msweep: 'arts_msweep', mult: 'arts_mult', dcross: 'arts_dcross', dspin: 'arts_dspin', drush: 'arts_drush', dguard: 'arts_dguard', dult: 'arts_dult', thrust: 'arts_thrust', spin: 'arts_spin', flurry: 'arts_flurry', smash: 'arts_smash', cross: 'arts_cross', twin: 'arts_twin', breaker: 'slash4', iai: 'arts_iai', meteor: 'arts_meteor', shadow: 'slash1', bash: 'arts_bash', sram: 'arts_sram', fortress: 'guard_hold', warcry: 'victory', wave: 'slash1', nova: 'arts_smash', cyclone: 'arts_spin', ultimate: 'arts_flurry' };
+const SKILL_ANIM = { mhead: 'arts_mhead', mfistR: 'arts_mfistR', mfistL: 'arts_mfistL', mfootR: 'arts_mfootR', mfootL: 'arts_mfootL', mkick: 'arts_mkick', mbreak: 'arts_mbreak', mrise: 'arts_mrise', msweep: 'arts_msweep', mult: 'arts_mult', dcross: 'arts_dcross', dspin: 'arts_dspin', drush: 'arts_drush', dguard: 'arts_dguard', dult: 'arts_dult', thrust: 'arts_thrust', spin: 'arts_spin', flurry: 'arts_flurry', smash: 'arts_smash', cross: 'arts_cross', twin: 'arts_twin', breaker: 'slash4', iai: 'arts_iai', meteor: 'arts_meteor', shadow: 'slash1', bash: 'arts_bash', sram: 'arts_sram', fortress: 'guard_hold', warcry: 'victory', wave: 'slash1', nova: 'arts_smash', cyclone: 'arts_spin', ultimate: 'arts_flurry' };
 
 export class Player extends Actor {
   constructor(game, save) {
@@ -41,7 +41,7 @@ export class Player extends Actor {
     this.save = save; this.buffs = {}; this.recompute(); this.hp = this.stats.maxHp;
     this.state = 'move'; this.combo = 0; this.comboWindow = 0; this.queued = false;
     this.parryT = 0; this.parryCd = 0; this.dodgeT = 0; this.dodgeCd = 0; this.iframe = 0; this.dodgeDir = [0, 1];
-    this.cd = {}; this.counterT = 0; this.lastStandCd = 0; this.hurtT = 0; this.dashT = 0; this.hitSet = new Set();
+    this.cd = {}; this.counterT = 0; this.openFoes = new Map(); this.lastStandCd = 0; this.hurtT = 0; this.dashT = 0; this.hitSet = new Set();
     this.moveDir = [0, 0]; this.ghostT = 0; this.invuln = 0; this.fortressT = 0; this.combatT = 99;
     this.calmT = 0; this.pendAct = null; // seconds without attacking (5 s: the weapon is put away), action waiting for the draw
     this.sta = this.stats.maxSta; this.staDelay = 0; this.staFlash = 0; this.exhausted = false; this.sprinting = false; // stamina (v2.9)
@@ -92,14 +92,18 @@ export class Player extends Actor {
   get airborne() { return this.lift > 0.02; }
   heal(n) { const b = this.hp; this.hp = Math.min(this.stats.maxHp, this.hp + n); return this.hp - b; }
   skillSlot(i) { const id = this.save.skillSet[i]; return id ? SKILL_BY_ID[id] : null; }
-  skillReady(s) { return s && this.save.skills[s.id] > 0 && artUsable(s, this.stats.wtype, this.stats.hasShield) && !(this.cd[s.id] > 0); }
+  skillReady(s) { return this.artOk(s) && !(this.cd[s.id] > 0); }
+  // why a skill of the player's cannot be used as they stand now ('' if it can): the wrong weapon, or (体術, v0.13) a fist
+  // that holds a weapon. A weapon that is being drawn counts as drawn
+  artBlock(s) { const S = this.stats; return (artUsable(s, S.wtype, S.hasShield) ? '' : artBlockReason(s, S.wtype, S.hasShield)) || handBlock(s, S.wtype, !!S.weapon && (this.anim.armed || this.state === 'draw')); }
+  artOk(s) { return !!s && this.save.skills[s.id] > 0 && !this.artBlock(s); }
   update(dt, input) {
     const g = this.game, S = this.stats;
     if (this.lookDirty && (this.state === 'move' || this.state === 'guard' || this.dead)) { this.lookDirty = false; this.refreshLook(); this.refreshTrail(); }
     for (const k in this.cd) this.cd[k] = Math.max(0, this.cd[k] - dt);
     for (const k in this.buffs) { const b = this.buffs[k]; if (b.t > 0) { b.t -= dt; if (b.t <= 0) { delete this.buffs[k]; this.recompute(); } } }
     this.parryT = Math.max(0, this.parryT - dt); this.parryCd = Math.max(0, this.parryCd - dt); this.dodgeCd = Math.max(0, this.dodgeCd - dt);
-    this.iframe = Math.max(0, this.iframe - dt); this.counterT = Math.max(0, this.counterT - dt); this.lastStandCd = Math.max(0, this.lastStandCd - dt);
+    this.iframe = Math.max(0, this.iframe - dt); this.counterT = Math.max(0, this.counterT - dt); for (const [e, t] of this.openFoes) { if (t <= dt || e.dead) this.openFoes.delete(e); else this.openFoes.set(e, t - dt); } this.lastStandCd = Math.max(0, this.lastStandCd - dt);
     this.comboWindow = Math.max(0, this.comboWindow - dt); this.invuln = Math.max(0, this.invuln - dt); this.fortressT = Math.max(0, this.fortressT - dt); this.combatT += dt; this.calmT += dt;
     if (S.valor && ((this.hp / S.maxHp < 0.4) !== this._valorOn)) { this._valorOn = this.hp / S.maxHp < 0.4; this.recompute(); }
     if (S.regen && this.combatT > 4 && !this.dead && this.hp < S.maxHp) this.heal(S.maxHp * S.regen * dt);
@@ -139,7 +143,7 @@ export class Player extends Actor {
         if (dodgePressed) { this.pendAct = null; if (this.startDodge()) break; }
         if (jumpPressed && !this.airborne) { if (this.canSpend(STA.jump)) { this.useSta(STA.jump); this.jump(); } else this.staDeny(); }
         if (guardHeld && !this.airborne) { if (this.needDraw()) this.startDraw({ kind: 'guard' }); else { this.state = 'guard'; break; } }
-        const sk = I && this.skillKey(I); if (sk) { if (this.needDraw()) this.startDraw({ kind: 'skill', s: sk }); else { this.startSkill(sk); break; } }
+        const sk = I && this.skillKey(I); if (sk && this.useSkill(sk)) break;
         if (!drawing && I && I.act('itemUse')) { if (this.useBelt()) break; }
         // put the weapon away after 5 s without attacking (each weapon type has its own motion; the legs keep walking)
         if (!drawing && this.calmT > 5 && this.anim.canSheathe && this.anim.armed && !this.anim.acting && !this.airborne) this.anim.sheathe();
@@ -177,7 +181,11 @@ export class Player extends Actor {
           if (u > 0.5 && dodgePressed) { this.startDodge(); break; }
           if (u > 0.6 && guardHeld) { this.state = 'guard'; break; } // the swing's tail blends into the guard
           if (u > 0.6 && !tired) { const sk = I && this.skillKey(I); if (sk) { this.startSkill(sk); break; } }
-        } else this.updateSkill(dt, u, has, wx, wz);
+        } else {
+          this.updateSkill(dt, u, has, wx, wz);
+          // the plain blows of 体術 run into one another (or into a dodge) as they end
+          if (this.skill.base && u > 0.66) { if (dodgePressed && this.startDodge()) break; const sk = !tired && I && this.skillKey(I); if (sk && this.useSkill(sk)) break; }
+        }
         allowTurn = false;
         break;
       }
@@ -214,7 +222,7 @@ export class Player extends Actor {
     for (let i = 0; i < 4; i++) if (I.act('skill' + (i + 1))) {
       const s = this.skillSlot(i);
       if (!s) { this.game.ui.toast('スキルセットが空です（メニュー → Skills でセット）', 'warn'); return null; }
-      if (!artUsable(s, this.stats.wtype, this.stats.hasShield)) { this.game.ui.toast(`《${s.name.replace(/《.*》/, '')}》は発動できません：${artBlockReason(s, this.stats.wtype, this.stats.hasShield)}`, 'warn'); this.game.audio.play('deny'); return null; }
+      const no = this.artBlock(s); if (no) { this.game.ui.toast(`《${s.name.replace(/《.*》/, '')}》は発動できません：${no}`, 'warn'); this.game.audio.play('deny'); return null; }
       if (this.cd[s.id] > 0) { this.game.audio.play('deny', { vol: 0.4 }); return null; }
       return s;
     }
@@ -228,6 +236,12 @@ export class Player extends Actor {
   }
   // the weapon is put away (or on its way into the scabbard): it has to be drawn before attacking / guarding
   needDraw() { return this.anim.canSheathe && !this.anim.armed; }
+  // a skill's key: a weapon that is put away comes out first, but 体術 (v0.13) needs none and leaves it where it is. True: begun
+  useSkill(s) {
+    if (s.wt === MARTIAL && this.state === 'draw') { this.pendAct = { kind: 'skill', s }; return false; } // (as soon as the hand is done drawing)
+    if (s.wt !== MARTIAL && this.needDraw()) { this.startDraw({ kind: 'skill', s }); return false; }
+    this.startSkill(s); return true;
+  }
   startDraw(p) {
     this.pendAct = p; this.calmT = 0;
     if (this.state === 'draw') return;
@@ -314,15 +328,15 @@ export class Player extends Actor {
       const t = this.autoAim(11) || g.nearestEnemy(this, 11);
       if (t) { const bx = t.x - t.dirX() * (t.radius + 1.0), bz = t.z - t.dirZ() * (t.radius + 1.0); g.addGhost(afterimage3D(g.world, this.model, 0x9a7aff, 0.4)); const [rx, rz] = g.area.col.resolve(bx, bz, this.radius, this.y); this.x = rx; this.z = rz; this.face = this.angleTo(t); g.fx.deathMotes(new THREE.Vector3(this.x, this.y + 0.8, this.z), '#c9a0ff', 16); this.counterT = Math.max(this.counterT, 0.6); }
     } else this.autoAim(s.kind === 'thrust' || s.kind === 'sram' ? 9 : 6);
-    this.useSta(s.wt === MARTIAL ? STA.kick : S.atkSta * 2, 0.8); // (a kick costs the same whatever the weapon weighs)
+    this.useSta(s.wt === MARTIAL ? s.sta || STA.kick : S.atkSta * 2, 0.8); // (a kick costs the same whatever the weapon weighs)
     const sp = S.skillSpd;
-    g.fx.burst(new THREE.Vector3(this.x, this.y + 1, this.z), { n: 14, color: '#9fd8ff', speed: 4, size: 0.2, frame: 5, gravity: -2, life: 0.5 });
-    g.audio.play('art'); g.ui.artName(s.name);
+    if (!s.base) g.fx.burst(new THREE.Vector3(this.x, this.y + 1, this.z), { n: 14, color: '#9fd8ff', speed: 4, size: 0.2, frame: 5, gravity: -2, life: 0.5 });
+    if (!s.base) g.audio.play('art'); g.ui.artName(s.name);
     if (s.kind === 'warcry') { this.buffs.atk = { amount: 0.3, t: 12, name: '鼓舞' }; this.buffs.aspd = { amount: 0.1, t: 12, name: '鼓舞' }; this.recompute(); g.fx.ring(new THREE.Vector3(this.x, this.y, this.z), { color: '#ff9a5a', r0: 0.5, r1: 6, life: 0.6 }); g.audio.play('roar', { rate: 1.6, vol: 0.5 }); }
     if (s.kind === 'fortress') { const d = s.dur || 1.6; this.fortressT = d; this.invuln = 0; g.fx.ring(new THREE.Vector3(this.x, this.y, this.z), { color: S.holy ? '#ffe9a0' : '#7fc8ff', r0: 0.4, r1: 2.2, life: d }); }
     if (s.kind === 'dguard') { this.fortressT = 1.3; this.invuln = 0; g.fx.ring(new THREE.Vector3(this.x, this.y, this.z), { color: '#ffd9a0', r0: 0.4, r1: 2.0, life: 1.3 }); }
     this.strikeHand = 'B';
-    this.anim.play(SKILL_ANIM[s.kind] || 'slash1', { speed: s.kind === 'meteor' || s.kind === 'twin' ? sp * 1.1 : sp, holdFor: s.kind === 'warcry' ? 0.35 : undefined, onEvent: (ev, idx) => this.skillEvent(ev, idx) });
+    this.anim.play(SKILL_ANIM[s.kind + (s.hand || s.foot || '')] || 'slash1', { speed: s.kind === 'meteor' || s.kind === 'twin' ? sp * 1.1 : sp, holdFor: s.kind === 'warcry' ? 0.35 : undefined, onEvent: (ev, idx) => this.skillEvent(ev, idx) });
   }
   skillEvent(ev, idx) {
     const g = this.game, s = this.skill; const P = new THREE.Vector3(this.x, this.y, this.z);
@@ -352,6 +366,10 @@ export class Player extends Actor {
         if (last && s.kind === 'dult') { const c = s.color || '#ffd9a0'; this.fireWave(s.mul * 1.4, c, 1.3, false, { side: 0.75, turn: -0.22 }); this.fireWave(s.mul * 1.4, c, 1.3, false, { side: -0.75, turn: 0.22 }); g.slowmo(0.3, 0.35); }
       } break;
       // ---- 体術 (v0.12): kicks. No blade in them: no wear, no proficiency, and a boss used to the weapon does not know them
+      // the five plain blows (v0.13)
+      case 'mhead': if (ev === 'dash') this.dashT = 0.12; if (ev === 'hit') { this.kick({ mul: s.mul, arc: 90, range: 1.9, knock: 1.1, poise: 8, stop: 0.09, stun: 0.8, brk: 0.6 }); g.fx.burst(new THREE.Vector3(this.x + this.dirX() * 0.8, this.y + 1.45, this.z + this.dirZ() * 0.8), { n: 8, color: KICK_COL, speed: 4, size: 0.15, life: 0.25 }); g.shake(0.12); } break;
+      case 'mfist': if (ev === 'hit') { this.kick({ mul: s.mul, arc: 80, range: 2.1, knock: 0.7, poise: 3, stop: 0.05 }); g.fx.burst(new THREE.Vector3(this.x + this.dirX() * 0.95, this.y + 1.3, this.z + this.dirZ() * 0.95), { n: 6, color: KICK_COL, speed: 4, size: 0.13, life: 0.22 }); } break;
+      case 'mfoot': if (ev === 'hit') { this.kick({ mul: s.mul, arc: 140, range: 2.4, knock: 1.3, poise: 4.5, stop: 0.06 }); g.fx.burst(new THREE.Vector3(this.x + this.dirX() * 1.1, this.y + 1.0, this.z + this.dirZ() * 1.1), { n: 8, color: KICK_COL, speed: 5, size: 0.15, life: 0.25 }); } break;
       case 'mkick': if (ev === 'hit') { this.kick({ mul: s.mul, arc: 220, range: 2.6, knock: 1.6, poise: 4, stop: 0.07 }, 1.15, 2.4); } break;
       case 'mbreak': if (ev === 'dash') { this.dashT = 0.16; g.audio.play('dash', { rate: 1.1, vol: 0.7 }); } if (ev === 'hit') { this.kick({ mul: s.mul, arc: 90, range: 2.5, knock: 2.6, poise: 9, stop: 0.1, stun: 1.1, brk: 0.7 }); const c = new THREE.Vector3(this.x + this.dirX() * 1.4, this.y + 1.0, this.z + this.dirZ() * 1.4); g.fx.burst(c, { n: 14, color: KICK_COL, speed: 6, size: 0.18, life: 0.3 }); g.shake(0.2); } break;
       case 'mrise': if (ev === 'jump') { this.iframe = Math.max(this.iframe, 0.3); g.audio.play('dodge', { rate: 0.9 }); } if (ev === 'hit') this.kick({ mul: s.mul, arc: 360, range: 2.6, knock: idx ? 1.6 : 0.3, poise: 3, stop: 0.06 }, idx ? 1.5 : 1.9, 2.4); break;
@@ -382,6 +400,8 @@ export class Player extends Actor {
     } else if (s.kind === 'sram') {
       if (this.dashT > 0) { this.dashT -= dt; const sp = 22; this.moveBy(this.dirX() * sp * dt, this.dirZ() * sp * dt); this.ghostT -= dt; if (this.ghostT <= 0) { this.ghostT = 0.05; this.game.addGhost(afterimage3D(this.game.world, this.model, 0xffe9a0, 0.22)); }
         for (const e of this.game.enemies) { if (e.dead || this.hitSet.has(e) || e.friendly || Math.abs(e.y - this.y) > 3) continue; if (this.distTo(e) < e.radius + 1.2 && this.game.clearLine(this, e)) { this.hitSet.add(e); this.dealDamage(e, { mul: s.mul * 0.5, knock: 0.6, poise: 6, stop: 0.05, stun: 0.8 }); if ((e.x - this.x) * this.dirX() + (e.z - this.z) * this.dirZ() > 0.3 * this.distTo(e)) this.dashT = 0; } } } // (the shield meets one in front: the charge stops there and the bash lands on it)
+    } else if (s.kind === 'mhead') { if (this.dashT > 0) { this.dashT -= dt; if (!this.game.nearestEnemy(this, 1.0)) this.moveBy(this.dirX() * 9 * dt, this.dirZ() * 9 * dt); }
+    } else if (s.kind === 'mfist' || s.kind === 'mfoot') { if (u < 0.42 && !this.game.nearestEnemy(this, 1.0)) { const sp = (s.kind === 'mfist' ? 0.7 : 0.55) / (this.anim.act.cur.dur * 0.42); this.moveBy(this.dirX() * sp * dt, this.dirZ() * sp * dt); }
     } else if (s.kind === 'mbreak') { if (this.dashT > 0) { this.dashT -= dt; const t = this.game.nearestEnemy(this, 1.2); if (!t) this.moveBy(this.dirX() * 11 * dt, this.dirZ() * 11 * dt); }
     } else if (s.kind === 'mult') { if (has) this.turnTo(Math.atan2(wx, wz), 3, dt); this.moveBy(this.dirX() * 1.4 * dt, this.dirZ() * 1.4 * dt);
     } else if (s.kind === 'smash' || s.kind === 'nova') { if (u > 0.16 && u < 0.56) { const sp = 3.2 / (this.anim.act.cur.dur * 0.4); this.moveBy(this.dirX() * sp * dt, this.dirZ() * sp * dt); } }
@@ -415,7 +435,7 @@ export class Player extends Actor {
   }
   dealDamage(e, o) {
     const g = this.game, S = this.stats;
-    const crit = o.crit || Math.random() < S.crit || this.counterT > 0;
+    const crit = o.crit || Math.random() < S.crit || this.counterT > 0 || this.openFoes.has(e); // (v0.13: a parry opens only the foe that was parried)
     // crit: x critMul, plus (critPow - 1) x attack on top; weak point (from behind or staggered): x weak (DEX)
     const base = S.atk * (o.mul || 1);
     let dmg = base * rand(0.93, 1.07); if (crit) dmg = dmg * S.critMul + (S.critPow - 1) * base;
@@ -582,7 +602,8 @@ export class Player extends Actor {
     const p = new THREE.Vector3(this.x + this.dirX() * 0.6, this.y + 1.2, this.z + this.dirZ() * 0.6);
     g.fx.parryFlash(p); g.audio.play('parry'); g.slowmo(0.4, 0.22); g.popText(this, 'PARRY!', 'parry'); g.shake(0.2);
     if (this.state === 'guard') this.anim.play('parry_ok'); // the blade (or shield) follows through, then settles back into the guard
-    this.counterT = 2.0; this.parryT = 0; this.parryCd = 0.15; this.invuln = 0.3; this.sta = Math.min(S.maxSta, this.sta + 15);
+    if (src && src.takeDamage && !src.dead) this.openFoes.set(src, 2.0); // every blow at this foe (nobody else) is a critical hit for 2 seconds
+    this.parryT = 0; this.parryCd = 0.15; this.invuln = 0.3; this.sta = Math.min(S.maxSta, this.sta + 15);
     if (S.parryHeal) { const h = this.heal(S.maxHp * S.parryHeal); if (h > 0) g.popText(this, '+' + Math.round(h), 'heal'); }
     if (info.projectile) info.projectile.reflect(this);
     else if (src && src.onParried) { src.onParried(); if (S.parryDmg) this.dealDamage(src, { mul: 1.5, knock: 1.5, poise: 4, stop: 0.08 }); }
@@ -590,6 +611,6 @@ export class Player extends Actor {
     if (S.hasShield && !S.holy) { const sv = this.save; sv.shieldParries = (sv.shieldParries || 0) + 1; if (sv.shieldParries >= 100 && g.checkUniques) g.checkUniques(); } // (神聖剣's condition, v0.6.1)
   }
   die() { this.dead = true; this.state = 'dead'; this.anim.die(); this.game.audio.play('down'); this.game.onPlayerDeath(); }
-  revive() { this.dead = false; this.state = 'move'; this.hp = this.stats.maxHp; this.sta = this.stats.maxSta; this.exhausted = false; this.model.resetPose(); this.anim = new (this.anim.constructor)(this.model); this.cd = {}; this.invuln = 2; this.lift = 0; this.vy = 0; }
+  revive() { this.dead = false; this.openFoes.clear(); this.state = 'move'; this.hp = this.stats.maxHp; this.sta = this.stats.maxSta; this.exhausted = false; this.model.resetPose(); this.anim = new (this.anim.constructor)(this.model); this.cd = {}; this.invuln = 2; this.lift = 0; this.vy = 0; }
 }
 const BIP_HITS = { mrise: 2, mult: 5, flurry: 5, ultimate: 5, meteor: 6, twin: 2, cross: 2, dcross: 2, drush: 9, dult: 10 };

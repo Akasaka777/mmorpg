@@ -243,13 +243,14 @@ export class Model3D {
     if (type.hull) { this.outline = new THREE.SkinnedMesh(type.hull, skinnedOutlineMat()); this.outline.bind(sk); this.outline.frustumCulled = false; this.root.add(this.outline); }
     this.extras = [];
     for (const a of type.attachments) { const m = a.factory(); if (m) { this.b[a.bone].add(m); this.extras.push(m); } }
+    for (const b of bones) if (b.name.startsWith('fist')) b.scale.setScalar(1e-4); // (shown by the animator only; after the skeleton is bound at full size)
     this.scale = o.scale || 1; this.root.scale.setScalar(this.scale); this.detail = 2;
   }
   setScale(s) { this.scale = s; this.root.scale.setScalar(s); }
   // 2 = every part, 1 = without the small ones (stitches, rivets, laces ...), 0 = the light model for the distance
   setDetail(l) { if (this.detail === l) return; this.detail = l; const t = this.type, m = t.meta; this.mesh.geometry = l > 1 ? t.geometry : l ? m.farGeometry : m.lowGeometry; if (this.outline) this.outline.geometry = l > 1 ? t.hull : l ? m.farHull : m.lowHull; }
   flash(v, color) { this.u.uFlash.value = v; if (color) this.u.uFlashColor.value.set(color); }
-  resetPose() { for (const b of this.bones) { b.rotation.set(0, 0, 0); b.position.copy(b.userData.rest); b.scale.set(1, 1, 1); } }
+  resetPose() { for (const b of this.bones) { b.rotation.set(0, 0, 0); b.position.copy(b.userData.rest); b.scale.setScalar(b.name.startsWith('fist') ? 1e-4 : 1); } } // (fists: shown by the animator only)
   worldOf(name, local, out = new THREE.Vector3()) { const b = this.b[name]; out.copy(local || _zero); this.root.updateMatrixWorld(); return b.localToWorld(out); }
   dispose() { if (!this.gone) { this.gone = true; this.type.users--; } this.mat.dispose(); for (const e of this.extras) { e.traverse((o) => { if (o.material) { if (o.material.map && o.userData.ownMap) o.material.map.dispose(); o.material.dispose(); } }); } }
 }

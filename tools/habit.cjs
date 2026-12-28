@@ -65,10 +65,10 @@ const out = process.argv[2];
   ok('  nor can the player strike, aim at or be hit through it: blows, knives, orbs, waves of either side stop there (in the open they land)', wl.myHit.join() === '0,0' && !wl.aim && !wl.near && wl.blow === 0 && wl.blowOpen && wl.shots === 'false,false,false,false' && wl.open === 'true,true,true,true', JSON.stringify([wl.myHit, wl.blow, wl.shots, wl.open]));
   ok('  it comes round the wall (5 walls tried) and attacks only then', wl.round.filter((q) => q[2]).length >= 4 && !wl.round.some((q) => q[1] >= 0 && !q[2]), JSON.stringify([wl.id, wl.round]));
 
-  // --- 体術: with every kind of weapon, no wear, no proficiency; the menu
+  // --- 体術 (learnt on floor 5, see martial.cjs): with every kind of weapon, no wear, no proficiency; the menu
   await ev(() => { window.__AG.game.loadFloor(1, 'town'); }); await talk();
   const KINDS = ['sword', 'dagger', 'great', 'katana', 'rapier', 'mace', 'spear', 'dual', 'holy'];
-  await ev(() => { const g = window.__AG.game, s = g.save; g.unlockUnique('dual'); g.unlockUnique('holy'); s.stats.str = 200; for (const k of ['sword', 'sword', 'dagger', 'great', 'katana', 'rapier', 'mace', 'spear']) { const it = window.__dbg.lvl.genEquipment(3, 'weapon', 50, undefined, k); it.t12 = 1; s.gear.push(it); } s.skillPoints = 40; });
+  await ev(() => { const g = window.__AG.game, s = g.save; g.unlockUnique('dual'); g.unlockUnique('holy'); g.learnMartialArts(); s.stats.str = 200; for (const k of ['sword', 'sword', 'dagger', 'great', 'katana', 'rapier', 'mace', 'spear']) { const it = window.__dbg.lvl.genEquipment(3, 'weapon', 50, undefined, k); it.t12 = 1; s.gear.push(it); } s.skillPoints = 40; });
   const ma = await ev(async (KINDS) => {
     const g = window.__AG.game, P = g.player, s = g.save, M = window.__AG.ui.menus, SK = window.__AG.SKILL_BY_ID, E = window.__dbg.f50.ENEMIES, res = { by: {} }, of = (t) => s.gear.filter((x) => x.wtype === t && (x.t12 || t === 'holy')).map((x) => x.uid); const arts = ['mart_kick', 'mart_break', 'mart_sweep', 'mart_rise', 'mart_ult'], tick = (n, f) => { for (let i = 0; i < n; i++) { g.update(0.03); if (f) f(); } };
     M.equipWeapons(of('sword')[0], null); M.skillTree = null; M.openPopup('skills', true); res.tabs = M.skillTabs().join(); M.skillTree = 'martial'; M.openPopup('skills', true); res.warn = !!document.querySelector('.svwarn'); res.nodes = document.querySelectorAll('.sn').length;
@@ -85,7 +85,7 @@ const out = process.argv[2];
     }
     return res;
   }, KINDS);
-  ok('体術: a tab of its own beside the weapon\'s, 10 nodes, learnt with skill points; its passives count', ma.tabs === 'sword,martial,dual,holy' && !ma.warn && ma.nodes === 10 && ma.learnt === 5 && ma.st === '1.1,0.1,0.15,0.4', JSON.stringify({ ...ma, by: 0 }));
+  ok('体術: once learnt a tab of its own beside the weapon\'s, 15 nodes, learnt with skill points; its passives count', ma.tabs === 'sword,martial,dual,holy' && !ma.warn && ma.nodes === 15 && ma.learnt === 5 && ma.st === '1.1,0.1,0.15,0.4', JSON.stringify({ ...ma, by: 0 }));
   ok('  its five skills work with every weapon (二刀流 and 神聖剣 too): 1, 1, 1, 2 and 5 blows, the same stamina, no wear and no proficiency for the weapon', KINDS.every((k) => { const r = ma.by[k]; return r && r.wt === k && r.ready && r.hits.join() === '1,1,1,2,5' && r.idle && r.wear === 0 && r.sta === 20 && r.cd === 0.9; }), JSON.stringify(ma.by));
 
   // --- 慣れ: the guardian of floor 1, with everything standing still but the blows

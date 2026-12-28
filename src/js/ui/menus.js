@@ -5,8 +5,8 @@
 // Every change applies to the real player stats immediately.
 import { ITEMS, WEAPON_TYPES, WTYPE_IDS, weaponTypeLabel, weaponTypeDef, OFF_ATK, AFFIXES, SLOTS, SLOT_LABEL, gearMain, upgradeCost, MAX_PLUS, genEquipment, MAT_BY_TIER, gearWeight, maxDurOf, UP_DEFS, applyUpgrade, repairCost, gradeOf, upIdsOf, upDesc, addProf, profNext, PROF_MAX, PROF_EFFECT_LV, MAX_EFFECTS, BELT_TYPES, BELT_MAX, armorKind, KIND_LABEL } from '../data/items.js';
 import { ACTIONS, DEFAULT_BINDS, RESERVED_KEYS, keyLabel } from '../core/input.js';
-import { MARTIAL, ARTS, BRANCHES, BRANCH_BY_ID, TREE_BY_ID, WT_LABEL, SKILL_BY_ID, UNIQUES, UNIQUE_BY_ID, uniqueOn, skillsOfTree, treeLayout, rootOf, rankOf, baseSkills, reqMet, artUsable, artBlockReason } from '../data/skills.js';
-import { STAT_DEFS, STAT_CAP, computeStats, expToNext, MAX_LEVEL, equippedItem, canLearn, SHEATH_POS, sheathKey, sheathPosOf } from '../game/stats.js';
+import { MARTIAL, martialOn, handBlock, ARTS, BRANCHES, BRANCH_BY_ID, TREE_BY_ID, WT_LABEL, SKILL_BY_ID, UNIQUES, UNIQUE_BY_ID, uniqueOn, skillsOfTree, treeLayout, rootOf, rankOf, baseSkills, reqMet, artUsable, artBlockReason } from '../data/skills.js';
+import { STAT_DEFS, STAT_CAP, computeStats, expToNext, MAX_LEVEL, equippedItem, canLearn, SHEATH_POS, sheathKey, sheathPosOf, forgetMartial } from '../game/stats.js';
 import { QUESTS } from '../data/quests.js';
 import { getFloor, MAX_FLOOR } from '../data/floors.js';
 import { COMPANIONS, COMPANION_BY_ID, MAX_PARTY, DUELISTS, guildRank, GUILD_RANKS, GUILD_FOUND_COST, GUILD_FOUND_RANK, EMBLEM_COLORS, NPC_GUILDS, NPC_GUILD_BY_ID, GUILD_RECRUIT, GUILD_MIN_LV, GUILD_MAX_MEMBERS, defaultGuildSettings, guildCondList, guildBonus } from '../data/party.js';
@@ -39,6 +39,7 @@ export function profHtml(it) {
     <div class="psub">効果 ${ef.length}/${MAX_EFFECTS}${next ? `　次の効果：熟練度 Lv${next}` : ''}（戦闘で敵に当てる・倒すと上がる）</div></div>`;
 }
 const slotName = SLOT_LABEL;
+const SENS_MIN = 0.1, SENS_MAX = 3; // mouse sensitivity (v0.13: in steps of 1 %)
 const pctOf = (v) => Math.round((v || 0) * 100) + '%';
 const TWO_HANDED = (wt) => wt !== 'holy' && (!WEAPON_TYPES[wt] || !WEAPON_TYPES[wt].shield); // (神聖剣: its own shield)
 
@@ -222,9 +223,9 @@ export class Menus {
   pop_quests() { return { title: 'Quests　クエスト', body: this.tab_quests() }; }
   // ---------------------------------------------------------------- skills: the equipped weapon type's tree + unique trees
   // v0.6: only the tree of the weapon type in hand is shown (it follows the equipment), and apart from it the trees of
-  // the unique skills unlocked so far (二刀流...), whatever the weapon. The common tree is gone.
+  // 体術 once it is learnt (v0.13), and the unique skills unlocked so far (二刀流...), whatever the weapon. The common tree is gone.
   // The tree sits in a viewport that can be zoomed (mouse wheel) and panned (right drag / left drag on empty space).
-  skillTabs() { const S = this.p.stats, s = this.s; return [...new Set([S.itemType || 'sword', MARTIAL, ...UNIQUES.filter((u) => uniqueOn(s, u.id)).map((u) => u.tree)])]; } // (神聖剣 in hand: its tree comes first, once)
+  skillTabs() { const S = this.p.stats, s = this.s; return [...new Set([S.itemType || 'sword', ...(martialOn(s) ? [MARTIAL] : []), ...UNIQUES.filter((u) => uniqueOn(s, u.id)).map((u) => u.tree)])]; } // (神聖剣 in hand: its tree comes first, once)
   skillTreeOf() {
     const tabs = this.skillTabs(), S = this.p.stats;
     if (this._skillWt !== S.wtype) { this._skillWt = S.wtype; this.skillTree = null; } // the equipment changed: open on what is in hand now
@@ -250,8 +251,8 @@ export class Menus {
     const rings = L.rad.slice(1).map((r) => `<circle cx="${C}" cy="${C}" r="${r}" class="rg"/>`).join('');
     const links = [];
     for (const k of list) for (const q of k.req || []) { const a = this.skillPos(SKILL_BY_ID[q]), b = this.skillPos(k); const on = rankOf(s, q) > 0 && rankOf(s, k.id) > 0; links.push(`<line x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}" class="${on ? 'on' : rankOf(s, q) > 0 ? 'half' : ''}"/>`); }
-    const brs = BRANCHES.filter((b) => b.tree === tree);
-    const brLabels = brs.map((b) => { const a = (b.angle + 22) * Math.PI / 180; const r = (L.rad[1] + L.rad[2]) / 2; const x = C + Math.sin(a) * r, y = C - Math.cos(a) * r; return `<div class="brl" style="left:${U(x - 17)};top:${U(y - 17)};color:${b.color}">${b.name}</div>`; }).join('');
+    const brs = BRANCHES.filter((b) => b.tree === tree && !b.plain);
+    const brLabels = brs.map((b) => { const a = (b.angle + b.lab) * Math.PI / 180, n = L.rad.length - 3; const r = (L.rad[n] + L.rad[n + 1]) / 2; const x = C + Math.sin(a) * r, y = C - Math.cos(a) * r; return `<div class="brl" style="left:${U(x - 17)};top:${U(y - 17)};color:${b.color}">${b.name}</div>`; }).join('');
     const nodes = list.map((k) => {
       const [x, y] = this.skillPos(k); const r = rankOf(s, k.id); const can = canLearn(s, k); const reqOk = reqMet(s, k);
       const br = BRANCH_BY_ID[k.branch]; const big = k.type === 'root' ? 76 : k.type === 'art' ? 62 : 54;
@@ -262,14 +263,14 @@ export class Menus {
     // detail
     const r = rankOf(s, sel.id); const br = BRANCH_BY_ID[sel.branch];
     const reqTxt = sel.req ? sel.req.map((q) => SKILL_BY_ID[q].name.replace(/《.*》/, '')).join(sel.any ? ' または ' : ' と ') : '';
-    const block = sel.type === 'art' ? artBlockReason(sel, S.wtype, S.hasShield) : '';
+    const block = sel.type === 'art' ? artBlockReason(sel, S.wtype, S.hasShield) : '', hands = sel.type === 'art' ? handBlock(sel, S.wtype, true) : '';
     const lvNg = sel.lv && s.level < sel.lv;
     const learnBtn = r >= sel.max ? '<span class="tagok">習得済み</span>' : `<button class="btn small" data-learn="${sel.id}" ${canLearn(s, sel) ? '' : 'disabled'}>習得（${sel.cost}pt）</button>${lvNg ? `<small class="note">Lv${sel.lv}で習得できます</small>` : ''}`;
     const setBtns = sel.type === 'art' && r > 0 ? `<div class="setbtns">セット先：${[0, 1, 2, 3].map((i) => `<button class="btn small ${s.skillSet[i] === sel.id ? '' : 'sub'}" data-setart="${i}">${i + 1}</button>`).join('')}</div>` : '';
     const where = br ? `【${TREE_BY_ID[tree].label}・${br.name}】` : `【${TREE_BY_ID[tree].label}・中心】`;
-    const kindTxt = sel.type === 'art' ? 'ソードスキル' : sel.type === 'root' ? '起点' : 'パッシブ';
+    const kindTxt = sel.type === 'art' ? (tree === MARTIAL ? (sel.base ? '基本技' : '体術スキル') : 'ソードスキル') : sel.type === 'root' ? '起点' : 'パッシブ';
     const detail = `<div class="card sdet"><div class="sh"><img src="${sel.type === 'root' && sel.wt && sel.wt !== MARTIAL ? gearIcon({ slot: 'weapon', wtype: sel.wt, grade: 3 }) : skillIcon(sel.id)}"><div><b>${esc(sel.name)}</b><small style="color:${br ? br.color : 'var(--gold)'}">${where}${kindTxt}　Lv ${r}/${sel.max}</small></div></div>
-      <p>${esc(sel.desc)}</p>${sel.type === 'art' ? `<div class="kv"><span>対応武器</span><b>${sel.wt === MARTIAL ? 'どの武器でも' : WT_LABEL[sel.wt]}${sel.needShield ? '（盾が必要）' : ''}</b></div><div class="kv"><span>再使用</span><b>${sel.cd}秒</b></div>${sel.mul ? `<div class="kv"><span>威力</span><b>×${sel.mul}</b></div>` : ''}${block ? `<div class="warn">${esc(block)}。セットはできますが、発動できません。</div>` : ''}` : ''}
+      <p>${esc(sel.desc)}</p>${sel.type === 'art' ? `<div class="kv"><span>対応武器</span><b>${sel.wt === MARTIAL ? 'どの武器でも' : WT_LABEL[sel.wt]}${sel.needShield ? '（盾が必要）' : ''}</b></div><div class="kv"><span>再使用</span><b>${sel.cd}秒</b></div>${sel.mul ? `<div class="kv"><span>威力</span><b>×${sel.mul}</b></div>` : ''}${block ? `<div class="warn">${esc(block)}。セットはできますが、発動できません。</div>` : hands ? `<div class="warn">今の装備（${WT_LABEL[S.wtype]}）では、武器を構えている間は使えません。武器を納めている間は使えます。</div>` : ''}` : ''}
       ${sel.type === 'passive' && sel.wt && sel.wt !== S.wtype && sel.wt !== MARTIAL ? `<div class="warn">${WT_LABEL[sel.wt]}を装備している時だけ効果があります</div>` : ''}
       ${reqTxt && sel.type !== 'root' ? `<div class="kv"><span>前提</span><b>${esc(reqTxt)}</b></div>` : ''}${sel.lv ? `<div class="kv"><span>必要レベル</span><b class="${lvNg ? 'dn' : ''}">Lv${sel.lv}</b></div>` : ''}${sel.type !== 'root' ? `<div class="acts">${learnBtn}</div>` : ''}${setBtns}</div>`;
     const set = [0, 1, 2, 3].map((i) => { const id = s.skillSet[i]; const k = id && SKILL_BY_ID[id]; const ok = k && artUsable(k, S.wtype, S.hasShield); return `<div class="aslot ${k ? '' : 'empty'} ${k && !ok ? 'ng' : ''}" data-slotart="${i}"><em>${i + 1}</em>${k ? `<img src="${skillIcon(id)}"><b>${esc(k.name.replace(/《.*》/, ''))}<small>${WT_LABEL[k.wt] || ''}</small></b><span data-clear="${i}">×</span>` : '<b>空き</b>'}</div>`; }).join('');
@@ -282,7 +283,7 @@ export class Menus {
           <div class="svctl"><button class="btn small sub" data-zin title="拡大">＋</button><button class="btn small sub" data-zout title="縮小">－</button><button class="btn small sub" data-zfit title="全体表示">⟲</button></div>
           <div class="svhint">右ドラッグ：移動　ホイール：拡大・縮小</div>${tree !== S.wtype && tree !== MARTIAL ? `<div class="svwarn">${tree === 'dual' ? '二刀流のソードスキルは、片手直剣を2本（右手・左手）装備している時だけ発動します' : S.wtype === 'dual' ? '二刀流の間は、片手直剣のソードスキルは発動しません' : `装備中の武器は${WT_LABEL[S.wtype]}です。このツリーのソードスキルは${WT_LABEL[tree]}装備時のみ発動します`}</div>` : ''}</div>
         <div class="sside"><div class="pts">スキルポイント <b>${s.skillPoints}</b></div>${detail}
-        <div class="card"><h3>ソードスキル・セット（1〜4キー）</h3><div class="aset">${set}</div><small class="note">どの武器のスキルもセットできますが、発動できるのは装備中の武器（${WT_LABEL[S.wtype]}）のスキルと体術だけです。発動できないスキルは赤く表示されます。${uniqueOn(s, 'dual') ? '二刀流の間は片手直剣のスキルは使えず、片手直剣1本の時は二刀流のスキルは使えません。' : ''}</small>
+        <div class="card"><h3>ソードスキル・セット（1〜4キー）</h3><div class="aset">${set}</div><small class="note">どの武器のスキルもセットできますが、発動できるのは装備中の武器（${WT_LABEL[S.wtype]}）のスキル${martialOn(s) ? 'と体術' : ''}だけです。発動できないスキルは赤く表示されます。${uniqueOn(s, 'dual') ? '二刀流の間は片手直剣のスキルは使えず、片手直剣1本の時は二刀流のスキルは使えません。' : ''}</small>
         ${arts.length ? `<div class="artlist">${arts.map((k) => `<img src="${skillIcon(k.id)}" title="${esc(k.name)}（${WT_LABEL[k.wt]}）" data-quick="${k.id}" class="${s.skillSet.includes(k.id) ? 'in' : ''} ${artUsable(k, S.wtype, S.hasShield) ? '' : 'ng'}">`).join('')}</div>` : ''}</div>
         <div style="text-align:right"><button class="btn small sub" data-sreset>すべて振り直す（${fmt(this.skillResetCost())} クラウン）</button></div></div></div>`,
       after: (host) => this.bindTreeView(host, tree),
@@ -324,7 +325,7 @@ export class Menus {
     this.bind('[data-sreset]', async () => {
       const c = this.skillResetCost(); const spent = Object.entries(s.skills).reduce((a, [id, r]) => a + (rankOf(s, id) && SKILL_BY_ID[id] && SKILL_BY_ID[id].type !== 'root' ? r * SKILL_BY_ID[id].cost : 0), 0);
       if (!spent) return this.ui.toast('振り直すスキルがありません'); if (s.cr < c) return this.ui.toast('クラウンが足りません', 'warn');
-      s.cr -= c; s.skillPoints += spent; s.skills = baseSkills(); s.skillSet = [null, null, null, null]; this.p.recompute(); this.ui.skillEls = null; this.ui.toast(`スキルを振り直した（${spent}pt 返還）`, 'good'); this.game.saveGame(); this.render();
+      s.cr -= c; s.skillPoints += spent; s.skills = baseSkills(s); s.skillSet = [null, null, null, null]; this.p.recompute(); this.ui.skillEls = null; this.ui.toast(`スキルを振り直した（${spent}pt 返還）`, 'good'); this.game.saveGame(); this.render();
     });
   }
   // ---------------------------------------------------------------- equipment: 7 slots around a full-body view
@@ -653,12 +654,12 @@ export class Menus {
     let body;
     if (t === 'settings') body = this.tab_settings();
     else if (t === 'keys') body = this.tab_keys();
-    else if (t === 'controls') { const L = (a) => esc(this.game.input.label(a)); body = `<div class="card"><h3>操作 <small style="color:var(--sub);font-weight:500">（キーは「キー配置」タブで変更できます）</small></h3><div class="ctl">${[['移動', `${L('up')} ${L('left')} ${L('down')} ${L('right')} / 方向キー（斜めでも速度一定）`], ['視点', 'マウス（画面クリックで視点ロック）　ホイール：ズーム　上下で見上げる・見下ろす'], ['攻撃', '左クリック短押し（斬撃の4段コンボ。4段目の後は1段目に戻って続く。武器種ごとにモーションが変化）'], ['突き', '左クリック長押し（単発の突き。ダメージ1.6倍・リーチが長い。細剣・槍はさらに強い）'], ['ガード', '右クリック長押し'], ['パリィ', 'ガード中、敵の攻撃が当たる瞬間に左クリック'], ['ジャンプ', `${L('jump')}（地面を走る衝撃波はジャンプでかわせる。スタミナ10）`], ['回避', `${L('dodge')}（無敵時間あり。スタミナ25）`], ['ダッシュ', `${L('dash')} 長押し（移動中に押し続ける。スタミナを使い続ける）`], ['スタミナ', 'HPの下の黄緑のゲージ。尽きると30%回復するまで移動・攻撃が大きく鈍り、回避・ジャンプ・ダッシュ・ソードスキルが使えない。重量超過中は回復しない'], ['ソードスキル', `${L('skill1')} ${L('skill2')} ${L('skill3')} ${L('skill4')}（Skillsでセットしたもの）`], ['アイテム', `${L('itemUse')}：手に持つアイテムを使う　${L('itemPrev')}／${L('itemNext')}：前／次に切り替え（Itemsでベルトにセット）`], ['マップ', L('map')], ['話す・調べる', L('interact')], ['メニュー', 'Esc（もう一度押すと一段階戻る）']].map(([a, b]) => `<div class="kv"><span>${a}</span><b>${b}</b></div>`).join('')}</div></div><div class="card"><h3>ヒント</h3><p style="color:var(--sub);line-height:1.8">敵の攻撃範囲は地面に赤く表示され、満ちる瞬間がパリィのタイミング。ピンク色はガード不能。<br>迷宮楼は島のどこかに隠れている。霧の晴れていない場所を探そう。<br>守護者とエリアボスは、同じ武器で攻撃し続けると慣れてしまい、ダメージが通りにくくなり、攻撃を避けるようになる。別の武器種に持ち替えるか、どの武器でも使える「体術」のスキルを交ぜよう。仲間がいると慣れにくい。</p></div>`; }
+    else if (t === 'controls') { const L = (a) => esc(this.game.input.label(a)); body = `<div class="card"><h3>操作 <small style="color:var(--sub);font-weight:500">（キーは「キー配置」タブで変更できます）</small></h3><div class="ctl">${[['移動', `${L('up')} ${L('left')} ${L('down')} ${L('right')} / 方向キー（斜めでも速度一定）`], ['視点', 'マウス（画面クリックで視点ロック）　ホイール：ズーム　上下で見上げる・見下ろす'], ['攻撃', '左クリック短押し（斬撃の4段コンボ。4段目の後は1段目に戻って続く。武器種ごとにモーションが変化）'], ['突き', '左クリック長押し（単発の突き。ダメージ1.6倍・リーチが長い。細剣・槍はさらに強い）'], ['ガード', '右クリック長押し'], ['パリィ', 'ガード中、敵の攻撃が当たる瞬間に左クリック（成功すると、パリィした敵への攻撃だけが2秒間 必ずクリティカルになる）'], ['ジャンプ', `${L('jump')}（地面を走る衝撃波はジャンプでかわせる。スタミナ10）`], ['回避', `${L('dodge')}（無敵時間あり。スタミナ25）`], ['ダッシュ', `${L('dash')} 長押し（移動中に押し続ける。スタミナを使い続ける）`], ['スタミナ', 'HPの下の黄緑のゲージ。尽きると30%回復するまで移動・攻撃が大きく鈍り、回避・ジャンプ・ダッシュ・ソードスキルが使えない。重量超過中は回復しない'], ['ソードスキル', `${L('skill1')} ${L('skill2')} ${L('skill3')} ${L('skill4')}（Skillsでセットしたもの）`], ['アイテム', `${L('itemUse')}：手に持つアイテムを使う　${L('itemPrev')}／${L('itemNext')}：前／次に切り替え（Itemsでベルトにセット）`], ['マップ', L('map')], ['話す・調べる', L('interact')], ['メニュー', 'Esc（もう一度押すと一段階戻る）']].map(([a, b]) => `<div class="kv"><span>${a}</span><b>${b}</b></div>`).join('')}</div></div><div class="card"><h3>ヒント</h3><p style="color:var(--sub);line-height:1.8">敵の攻撃範囲は地面に赤く表示され、満ちる瞬間がパリィのタイミング。ピンク色はガード不能。<br>迷宮楼は島のどこかに隠れている。霧の晴れていない場所を探そう。<br>守護者とエリアボスは、同じ武器で攻撃し続けると慣れてしまい、ダメージが通りにくくなり、攻撃を避けるようになる。別の武器種に持ち替えるか、どの武器でも使える「体術」のスキルを交ぜよう。仲間がいると慣れにくい。</p></div>`; }
     else if (t === 'dev') body = this.tab_dev();
     else body = `<div class="card"><h3>セーブ</h3><p style="color:var(--sub)">街に入る・クエスト報告・ボス撃破・宿屋・安息の結晶・階の移動で自動セーブされます。</p><button class="btn" data-save>今すぐセーブ</button></div>
       <div class="card"><h3>書き出し・読み込み</h3><p style="color:var(--sub)">新しいバージョンを別のフォルダに展開したときなど、進行状況を引き継ぐためにセーブデータをファイルに書き出せます。</p><div class="acts"><button class="btn sub" data-export>ファイルに書き出す</button> <button class="btn sub" data-import>ファイルから読み込む</button></div><input type="file" id="svFile" accept=".json,application/json" style="display:none"></div>
       <div class="card"><h3>セーブデータの削除</h3><p style="color:var(--sub)">セーブデータを削除してタイトルに戻ります。元に戻せません。</p><button class="btn red" data-delsave>セーブデータを削除する</button></div>
-      <div class="card"><h3>保存場所</h3><p style="color:var(--sub)">${window.agNative ? 'デスクトップ版では、ゲームを展開したフォルダ内の <b>userdata</b> フォルダに保存されます。フォルダごと削除するとセーブデータも消えます。' : 'ブラウザ版では、このブラウザのサイトデータ（localStorage）に保存されます。'}</p><p>Ars Gladii v${window.AG_VERSION || '0.12.0.1'}</p></div>`;
+      <div class="card"><h3>保存場所</h3><p style="color:var(--sub)">${window.agNative ? 'デスクトップ版では、ゲームを展開したフォルダ内の <b>userdata</b> フォルダに保存されます。フォルダごと削除するとセーブデータも消えます。' : 'ブラウザ版では、このブラウザのサイトデータ（localStorage）に保存されます。'}</p><p>Ars Gladii v${window.AG_VERSION || '0.13.0.0'}</p></div>`;
     void st;
     return { title: 'System　システム', tabs: [['settings', '設定'], ['keys', 'キー配置'], ['controls', '操作'], ['dev', '開発者モード'], ['data', 'データ']], cur: t, onTab: (k) => { this.cancelKeyWait(); this.sysTab = k; }, body };
   }
@@ -698,9 +699,10 @@ export class Menus {
     if (!st.dev) return `<div class="card"><h3>開発者モード</h3><p style="color:var(--sub);line-height:1.8">動作確認・デバッグ用の機能（無敵、一撃撃破、マップ全開放、ワープ、装備生成など）を使えるようにします。<br>通常のプレイでは無効のままにしてください。</p><button class="btn" data-devon>開発者モードを有効にする</button></div>`;
     const tg = (k, l) => `<div class="set"><label>${l}</label><div class="seg"><span class="${dv[k] ? '' : 'on'}" data-dtg="${k}" data-v="0">オフ</span><span class="${dv[k] ? 'on' : ''}" data-dtg="${k}" data-v="1">オン</span></div></div>`;
     const b = (k, l, cls = 'sub') => `<button class="btn small ${cls}" data-dact="${k}">${l}</button>`;
-    return `<div class="card"><h3>開発者モード <span class="tagok">有効</span></h3>${tg('god', '無敵')}${tg('oneHit', '一撃撃破')}${tg('reveal', 'マップ全開放')}${tg('info', 'FPS・座標表示')}${tg('fast', '移動速度 ×2')}${tg('ivShow', '個体値を表示')}<small class="note">個体値は武器・防具ごとの隠しステータス（1〜100）です。「個体値を表示」をオンにすると、装備画面・鍛冶屋・装備生成で数値を確認できます。</small></div>
+    return `<div class="card"><h3>開発者モード <span class="tagok">有効</span></h3>${tg('god', '無敵')}${tg('oneHit', '一撃撃破')}${tg('reveal', 'マップ全開放')}${tg('info', 'FPS・座標表示')}${tg('fast', '移動速度 ×2')}${tg('ivShow', '個体値を表示')}${tg('habitShow', '慣れを表示')}<small class="note">「慣れを表示」をオンにすると、エリアボス・守護者との戦闘中、HPバーの下に今の武器と体術への慣れ（0〜100%）と、そのとき与えるダメージの倍率・かわされる確率が出ます。<br>個体値は武器・防具ごとの隠しステータス（1〜100）です。「個体値を表示」をオンにすると、装備画面・鍛冶屋・装備生成で数値を確認できます。</small></div>
       <div class="card"><h3>キャラクター</h3><div class="dbtns">${b('lv1', 'レベル +1')}${b('lv10', 'レベル +10')}${b('cr', '10000 クラウン')}${b('sp', 'スキルpt +5')}${b('mats', '素材・回復薬セット')}${b('allItems', '全素材・回復・バフ ×99')}${b('heal', '全回復')}</div></div>
       <div class="card"><h3>ユニークスキル</h3><div class="dbtns">${UNIQUES.map((u) => (uniqueOn(this.s, u.id) ? b('uqoff_' + u.id, `《${u.name}》を未習得に戻す`) : b('uq_' + u.id, `《${u.name}》を解放`, ''))).join('')}${b('swords', '片手直剣を2本生成')}</div><small class="note">通常は条件（${UNIQUES.map((u) => `${u.name}：${u.condText}`).join(' / ')}）を満たすと解放される。</small></div>
+      <div class="card"><h3>体術</h3><div class="dbtns">${martialOn(this.s) ? b('martoff', '体術を未習得に戻す') : b('marton', '体術を習得', '')}</div><small class="note">通常は第5層のクエスト「奪われた型の書」（師範ハクエン）を達成すると習得する。未習得に戻すと、体術に使ったスキルポイントは返還される。</small></div>
       <div class="card"><h3>装備生成</h3><div class="set"><label>部位</label><select id="dvSlot">${SLOTS.map((k) => `<option value="${k}">${slotName[k]}</option>`).join('')}</select><label style="width:auto">武器種</label><select id="dvWt">${WTYPE_IDS.map((k) => `<option value="${k}">${WEAPON_TYPES[k].label}</option>`).join('')}</select>${dv.ivShow ? `<label style="width:auto">個体値</label><select id="dvIv">${['r', 1, 25, 50, 75, 100].map((v) => `<option value="${v}">${v === 'r' ? 'ランダム' : v}</option>`).join('')}</select>` : ''}${b('gear', '生成する', '')}</div><div class="dbtns" style="margin-top:8px">${b('prof10', '武器の熟練度 +10')}${b('prof100', '武器の熟練度を最大に')}</div></div>
       <div class="card"><h3>層を選んで移動</h3><div class="set"><label>層</label><select id="dvFloor">${Array.from({ length: MAX_FLOOR }, (_, i) => i + 1).map((n) => `<option value="${n}" ${n === (this._dvFloorN || g0.floorN) ? 'selected' : ''}>第${n}層${n === g0.floorN ? '（現在）' : ''}</option>`).join('')}</select><label style="width:auto">行き先</label><select id="dvWhere">${[['town', '街'], ['entrance', '迷宮楼の前'], ['towerTop', '塔の最上階（ボス）']].map(([k, l]) => `<option value="${k}" ${k === (this._dvWhere || 'town') ? 'selected' : ''}>${l}</option>`).join('')}</select>${b('floor', '移動する', '')}</div><small class="note">1〜${MAX_FLOOR}層のどこへでも移動できます（その層までを解放済みにします）。</small></div>
       <div class="card"><h3>ワープ・進行</h3><div class="dbtns">${b('town', '街へ')}${b('tower', '迷宮楼の前へ')}${b('top', '塔の最上階へ')}${b('next', '次の層へ')}${b('unlock', '全層を解放')}${b('kill', '周囲の敵を全滅')}${b('boss1', 'ボスHPを1に')}</div></div>
@@ -736,6 +738,8 @@ export class Menus {
         case 'unlock': s.unlocked = MAX_FLOOR; this.ui.toast(`全${MAX_FLOOR}層を解放しました（天輪門から移動）`, 'good'); break;
         case 'kill': for (const e of g.enemies) if (!e.dead && !e.isBoss && !e.duelist && Math.hypot(e.x - p.x, e.z - p.z) < 60) e.takeDamage(e.hp, { dir: [0, 0] }); break;
         default:
+          if (k === 'marton') { this.close(); g.learnMartialArts(); return; }
+          if (k === 'martoff') { const n = forgetMartial(s); p.recompute(); this.ui.skillEls = null; this.ui.toast(`体術を未習得に戻した（スキルポイント +${n}）`, 'good'); break; }
           if (k.startsWith('uq_')) { this.close(); g.unlockUnique(k.slice(3)); return; }
           if (k.startsWith('uqoff_')) { const id = k.slice(6); delete s.uniques[id]; if (id === 'dual') s.equipped.weapon2 = null; if (id === 'holy') { const hw = s.gear.find((x) => x.wtype === 'holy'); if (hw && s.equipped.weapon === hw.uid) { const o = s.gear.find((x) => x.slot === 'weapon' && x.wtype !== 'holy'); s.equipped.weapon = o ? o.uid : s.equipped.weapon; } s.gear = s.gear.filter((x) => x.wtype !== 'holy' || x.uid === s.equipped.weapon); } p.recompute(); p.refreshLook(); this.ui.skillEls = null; this.ui.toast(`《${UNIQUE_BY_ID[id].name}》を未習得に戻した`); }
           break;
@@ -824,10 +828,10 @@ export class Menus {
   tab_settings() {
     const st = this.game.settings;
     // v0.12: volumes in steps of 1 %, by the slider or the buttons beside it, with the value shown
-    const vol = (k, label) => `<div class="set vol"><label>${label}</label><button class="btn small sub" data-vol="${k}" data-by="-1" title="1%下げる">－</button><input type="range" min="0" max="1" step="0.01" value="${st[k]}" data-range="${k}"><button class="btn small sub" data-vol="${k}" data-by="1" title="1%上げる">＋</button><b class="vv" data-vv="${k}">${pctOf(st[k])}</b></div>`;
+    const vol = (k, label, lo = 0, hi = 1) => `<div class="set vol"><label>${label}</label><button class="btn small sub" data-vol="${k}" data-by="-1" title="1%下げる">－</button><input type="range" min="${lo}" max="${hi}" step="0.01" value="${st[k]}" data-range="${k}"><button class="btn small sub" data-vol="${k}" data-by="1" title="1%上げる">＋</button><b class="vv" data-vv="${k}">${pctOf(st[k])}</b></div>`;
     const seg = (k, opts) => `<div class="seg">${opts.map(([v, l]) => `<span class="${st[k] === v ? 'on' : ''}" data-set="${k}" data-v="${v}">${l}</span>`).join('')}</div>`;
     return `<div class="card"><h3>サウンド</h3>${vol('bgm', 'BGM 音量')}${vol('sfx', '効果音 音量')}<small class="note">－／＋ で1%ずつ変えられます（押し続けると続けて変わります）。</small></div>
-      <div class="card"><h3>操作・カメラ</h3><div class="set"><label>マウス感度</label><input type="range" min="0.3" max="2.5" step="0.05" value="${st.sens}" data-range="sens"></div><div class="set"><label>上下反転</label>${seg('invertY', [[false, 'オフ'], [true, 'オン']])}</div><div class="set"><label>画面の揺れ</label>${seg('shake', [['off', 'なし'], ['low', '弱'], ['normal', '標準']])}</div></div>
+      <div class="card"><h3>操作・カメラ</h3>${vol('sens', 'マウス感度', SENS_MIN, SENS_MAX)}<small class="note">100%が標準です。${Math.round(SENS_MIN * 100)}〜${Math.round(SENS_MAX * 100)}%の間を1%ずつ変えられます（－／＋ を押し続けると続けて変わります）。</small><div class="set"><label>上下反転</label>${seg('invertY', [[false, 'オフ'], [true, 'オン']])}</div><div class="set"><label>画面の揺れ</label>${seg('shake', [['off', 'なし'], ['low', '弱'], ['normal', '標準']])}</div></div>
       <div class="card"><h3>グラフィック</h3><div class="set"><label>描画品質</label>${seg('quality', [['low', '低'], ['mid', '中'], ['high', '高']])}</div>${window.agNative ? `<div class="set"><label>フルスクリーン</label>${seg('fullscreen', [[false, 'オフ'], [true, 'オン']])}</div>` : ''}<div style="color:var(--sub);font-size:calc(var(--u)*12)">品質「低」で影と草の密度を抑えます。変更は次のエリア読み込みから一部反映されます。</div></div>`;
   }
   bind_settings() {
@@ -838,7 +842,7 @@ export class Menus {
       r.oninput = () => { st[k] = Number(r.value); put(); };
       if (k === 'sfx') r.onchange = () => this.ui.audio.play('ui_ok'); // (heard at the new volume)
       this.el.querySelectorAll(`[data-vol="${k}"]`).forEach((b) => {
-        const step = () => { st[k] = Math.round(clamp(st[k] + Number(b.dataset.by) / 100, 0, 1) * 100) / 100; r.value = st[k]; put(); };
+        const step = () => { st[k] = Math.round(clamp(st[k] + Number(b.dataset.by) / 100, Number(r.min), Number(r.max)) * 100) / 100; r.value = st[k]; put(); };
         let t = 0; const stop = () => { clearTimeout(t); t = 0; if (k === 'sfx') this.ui.audio.play('ui_ok'); };
         b.onpointerdown = (e) => { if (e.button) return; step(); const rep = () => { if (!b.isConnected) return; step(); t = setTimeout(rep, 45); }; t = setTimeout(rep, 380); };
         b.onpointerup = b.onpointerleave = b.onpointercancel = () => { if (t) stop(); };
@@ -895,11 +899,11 @@ export class Menus {
   }
   openGuild(tab = 'guild') {
     this.mode = 'guild'; const g = this.game;
-    const ready = g.activeQuests().filter((q) => q.state === 'ready' && (!q.def.giver || q.def.giver === 'board' || tab === 'guild') && q.def.giver !== 'garrd' && q.def.giver !== 'elna' && q.def.giver !== 'royal');
+    const ready = g.activeQuests().filter((q) => q.state === 'ready' && (!q.def.giver || q.def.giver === 'board' || tab === 'guild') && q.def.giver !== 'garrd' && q.def.giver !== 'elna' && q.def.giver !== 'royal' && q.def.giver !== 'haku');
     const avail = this.availableQuests();
     const act = g.activeQuests().filter((q) => q.state === 'active');
     const say = ready.length ? 'お疲れさまでした！ 報告を受け付けますね。' : avail.length ? '新しい依頼が届いています。腕試しにいかがですか？' : act.length ? '依頼の達成、お待ちしていますね。どうかお気をつけて。' : '今日も塔の攻略、がんばってください！';
-    const line = (id, st, btn) => { const q = g.questDef(id); return `<div class="qline ${q.main ? 'main' : ''}"><div class="d"><b>${q.main ? '<span class="tag">メイン</span>' : ''}${esc(q.title)}</b><small>${esc(q.desc)}</small><div class="rw">報酬：EXP ${fmt(q.reward.exp || 0)} / ${fmt(q.reward.cr || 0)} クラウン${Object.keys(q.reward.items || {}).map((k) => ` / ${ITEMS[k].name}×${q.reward.items[k]}`).join('')}</div></div>${btn}</div>`; };
+    const line = (id, st, btn) => { const q = g.questDef(id); return `<div class="qline ${q.main ? 'main' : ''}"><div class="d"><b>${q.main ? '<span class="tag">メイン</span>' : ''}${esc(q.title)}</b><small>${esc(q.desc)}</small><div class="rw">報酬：EXP ${fmt(q.reward.exp || 0)} / ${fmt(q.reward.cr || 0)} クラウン${Object.keys(q.reward.items || {}).map((k) => ` / ${ITEMS[k].name}×${q.reward.items[k]}`).join('')}${q.teach ? ` / <b class="tch">「${q.teach}」を習得</b>` : ''}</div></div>${btn}</div>`; };
     const body = `<div class="npchead"><img src="${this.ui.portrait('mira')}"><div class="say">${tab === 'board' ? '掲示板には冒険者向けの依頼が貼られている。' : say}</div></div>
       ${ready.length ? `<div class="card"><h3>報告できる依頼</h3>${ready.map((q) => line(q.id, q, `<button class="btn" data-report="${q.id}">報告する</button>`)).join('')}</div>` : ''}
       <div class="card"><h3>受けられる依頼</h3>${avail.map((id) => line(id, null, `<button class="btn sub" data-accept="${id}">受注</button>`)).join('') || '<div style="color:var(--sub)">今は新しい依頼はありません。</div>'}</div>

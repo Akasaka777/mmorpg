@@ -103,6 +103,10 @@ export function skillIcon(skillId) {
       case 'spd_up': boot(g); break;
       // 体術 (v0.12): the boot that kicks and the way it goes
       case 'martial_root': swoosh(g, 48, 48, 36, -2.7, 0.2, '#9ff0d8'); swoosh(g, 48, 48, 36, 0.5, 3.3, '#5fc8b0'); kickBoot(g, 48, 48, -0.9, 0.85); break;
+      case 'm_head': g.strokeStyle = '#ffd36b'; g.lineWidth = 6; g.lineCap = 'round'; for (const a of [-1.0, -0.5, 0, 0.5, 1.0]) { g.beginPath(); g.moveTo(66 + Math.cos(a) * 8, 40 + Math.sin(a) * 10); g.lineTo(66 + Math.cos(a) * 20, 40 + Math.sin(a) * 26); g.stroke(); } g.lineCap = 'butt'; headGlyph(g, 40, 50); break;
+      case 'm_fist_r': fistGlyph(g, 1); break;
+      case 'm_fist_l': fistGlyph(g, -1); break;
+      case 'm_foot_r': case 'm_foot_l': g.save(); if (id === 'm_foot_l') { g.translate(96, 0); g.scale(-1, 1); } swoosh(g, 40, 62, 38, -2.2, -0.35, '#9ff0d8'); kickBoot(g, 50, 50, -1.0, 0.8); g.restore(); break;
       case 'm_kick': swoosh(g, 48, 52, 34, -2.6, 0.5, '#9ff0d8'); kickBoot(g, 60, 58, -1.1); break;
       case 'm_break': g.strokeStyle = '#ffd36b'; g.lineWidth = 6; for (const a of [-0.7, -0.25, 0.25, 0.7]) { g.beginPath(); g.moveTo(66 + Math.cos(a) * 6, 48 + Math.sin(a) * 20); g.lineTo(70 + Math.cos(a) * 18, 48 + Math.sin(a) * 42); g.stroke(); } kickBoot(g, 40, 48, -Math.PI / 2); break;
       case 'm_rise': swoosh(g, 48, 40, 26, -2.9, 0.1, '#9ff0d8'); swoosh(g, 48, 58, 32, 0.4, 3.0, '#5fc8b0'); kickBoot(g, 54, 46, -1.9); break;
@@ -144,6 +148,20 @@ export function skillIcon(skillId) {
 function heart(g, col) { g.beginPath(); g.moveTo(48, 80); g.bezierCurveTo(10, 56, 16, 18, 48, 34); g.bezierCurveTo(80, 18, 86, 56, 48, 80); g.fillStyle = col; g.strokeStyle = INK; g.lineWidth = 5; g.stroke(); g.fill(); shine(g, 34, 40, 6, 4, -0.5); }
 function boot(g, dx = 0) { g.beginPath(); g.moveTo(34 + dx, 16); g.lineTo(56 + dx, 16); g.lineTo(56 + dx, 56); g.lineTo(80 + dx, 66); g.lineTo(80 + dx, 80); g.lineTo(30 + dx, 80); g.closePath(); g.fillStyle = '#b07a4a'; g.strokeStyle = INK; g.lineWidth = 5; g.stroke(); g.fill(); }
 function swoosh(g, x, y, r, a0, a1, col) { g.lineCap = 'round'; g.strokeStyle = INK; g.lineWidth = 10; g.beginPath(); g.arc(x, y, r, a0, a1); g.stroke(); g.strokeStyle = col; g.lineWidth = 5; g.beginPath(); g.arc(x, y, r, a0, a1); g.stroke(); g.lineCap = 'butt'; }
+// (v0.13) a closed fist flying to the side (d = 1: right, -1: left), and a head bowed into its blow
+function fistGlyph(g, d) {
+  g.save(); if (d < 0) { g.translate(96, 0); g.scale(-1, 1); } g.lineCap = 'round';
+  for (const [y, x0] of [[34, 12], [50, 6], [66, 14]]) { g.strokeStyle = '#9ff0d8'; g.lineWidth = 6; g.beginPath(); g.moveTo(x0, y); g.lineTo(28, y); g.stroke(); } g.lineCap = 'butt';
+  g.beginPath(); g.roundRect(32, 36, 18, 28, 5); g.fillStyle = '#5b4650'; g.strokeStyle = INK; g.lineWidth = 5; g.fill(); g.stroke();
+  g.beginPath(); g.roundRect(46, 28, 28, 44, 10); g.fillStyle = '#f6d3b8'; g.fill(); g.stroke();
+  for (let i = 0; i < 4; i++) { g.beginPath(); g.roundRect(64, 28 + i * 11, 18, 11, 5); g.fillStyle = '#fbe0c8'; g.fill(); g.lineWidth = 3.5; g.stroke(); }
+  g.beginPath(); g.roundRect(48, 48, 24, 11, 5.5); g.fillStyle = '#f0c6a6'; g.fill(); g.stroke(); g.restore();
+}
+function headGlyph(g, x, y) {
+  g.save(); g.translate(x, y); g.rotate(0.5); g.strokeStyle = INK; g.lineWidth = 5; g.beginPath(); g.ellipse(0, 0, 23, 27, 0, 0, 7); g.fillStyle = '#fbe0c8'; g.fill(); g.stroke();
+  g.beginPath(); g.moveTo(-24, 4); g.quadraticCurveTo(-30, -30, 2, -32); g.quadraticCurveTo(28, -30, 24, -4); g.quadraticCurveTo(14, -12, 6, -13); g.quadraticCurveTo(-10, -12, -12, 6); g.closePath(); g.fillStyle = '#3a3446'; g.fill(); g.stroke();
+  g.beginPath(); g.moveTo(-23, -10); g.quadraticCurveTo(2, -26, 24, -9); g.lineWidth = 7; g.strokeStyle = '#d8404a'; g.stroke(); g.restore();
+}
 function kickBoot(g, x, y, rot, s = 0.8) { g.save(); g.translate(x, y); g.rotate(rot); g.scale(s, s); g.translate(-48, -48); boot(g); g.restore(); }
 // stamina: a ring gauge, mostly full, with a gust of wind through it
 function stamina(g) {

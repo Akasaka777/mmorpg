@@ -372,6 +372,47 @@ BIPED_ACTIONS.arts_mult = { free: true, dur: 1.9, events: { hit: [0.13, 0.31, 0.
   footF: [[0, 0.08], [0.07, 0.34], [0.13, 1.0, 1], [0.17, 0.95], [0.23, 0.2], [0.3, 0.12, 1], [0.47, 0.14], [0.8, 0.1], [0.9, 0.18], [1, 0.08]], liftF: [[0, 0], [0.07, 0.62], [0.13, 0.88, 1], [0.17, 0.82], [0.23, 0.3], [0.3, 1.0, 1], [0.35, 0.95], [0.41, 0.2], [0.46, 0.05], [0.51, 0.05], [0.55, 0.3], [0.6, 0.78, 1], [0.64, 0.7], [0.69, 0], [0.77, 1.6, 1], [0.82, 1.5], [0.89, 0], [1, 0]],
   sideF: [[0, 0], [0.2, 0], [0.3, 0.78, 1], [0.36, 0.72], [0.41, 0.4], [0.46, 0.84, 1], [0.51, 0.8], [0.55, 0.4], [0.6, 0.8, 1], [0.64, 0.74], [0.69, 0.1], [0.77, 0.78, 1], [0.83, 0.74], [0.9, 0.1], [1, 0]], pitchF: [[0, 0], [0.07, 0.2], [0.13, 1.1, 1], [0.2, 0], [0.3, -0.7], [0.36, -0.6], [0.46, -0.15], [0.6, -0.6], [0.69, 0], [0.77, -0.7], [0.88, 0], [1, 0]],
   footB: [[0, -0.08], [0.1, 0.06], [0.66, 0.05], [0.8, 0], [0.9, -0.16], [1, -0.08]], liftB: [[0, 0], [0.69, 0], [0.76, 0.75], [0.81, 0.85], [0.89, 0], [1, 0]], pitchB: [[0, 0], [0.13, -0.2], [0.3, -0.2], [0.46, -0.55], [0.6, -0.2], [0.7, -0.5], [0.8, -0.6], [0.89, 0], [1, 0]] } };
+// ---- the plain blows (v0.13), and 体術 with the weapon put away. bare: the clip for empty hands (anim3d play): the arms keep
+// a fighter's guard instead of holding a weapon out of the way. fist: the empty hands are closed
+const NEG = (tr) => tr.map((k) => [k[0], -k[1], ...k.slice(2)]);
+const SIDES = { footF: 'footB', liftF: 'liftB', pitchF: 'pitchB', toeF: 'toeB', upperArmF: 'upperArmB', foreArmF: 'foreArmB', armZ: 'armLZ' };
+for (const k of Object.keys(SIDES)) SIDES[SIDES[k]] = k;
+// the same motion with the other side of the body
+const MIRROR = (T) => { const out = {}; for (const k in T) { if (k === 'sideF' || k === 'sideB') out[k === 'sideF' ? 'sideB' : 'sideF'] = NEG(T[k]); else if (['twist', 'hipTurn', 'lean'].includes(k)) out[k] = NEG(T[k]); else out[SIDES[k] || k] = T[k]; } return out; };
+// both fists up: the right one by the chin, the left one ahead of it; (u0) gathered, (u1) at the blow
+const FISTS = (u0, u1) => ({
+  upperArmF: [[0, 0.05], [u0, 0.75], [u1, 0.35], [0.72, 0.5], [1, 0.05]], foreArmF: [[0, 0.2], [u0, 2.05], [u1, 1.75], [0.72, 1.7], [1, 0.2]], armZ: [[0, 0.12], [u0, 0.02], [u1, 0.3], [0.72, 0.15], [1, 0.12]],
+  upperArmB: [[0, -0.06], [u0, 0.95], [u1, 0.8], [0.72, 0.8], [1, -0.06]], foreArmB: [[0, 0.28], [u0, 1.8], [u1, 1.7], [0.72, 1.6], [1, 0.28]], armLZ: [[0, 0.12], [u0, 0.0], [u1, 0.15], [0.72, 0.1], [1, 0.12]] });
+const without = (T, ...ks) => Object.fromEntries(Object.entries(T).filter(([k]) => !ks.includes(k)));
+const bareOf = (d, arms) => { d.fist = true; d.bare = { ...d, tracks: { ...without(d.tracks, 'aim'), ...arms }, bare: undefined }; return d; };
+bareOf(BIPED_ACTIONS.arts_mkick, FISTS(0.16, 0.4)); bareOf(BIPED_ACTIONS.arts_mbreak, FISTS(0.24, 0.46)); bareOf(BIPED_ACTIONS.arts_mrise, FISTS(0.14, 0.32)); bareOf(BIPED_ACTIONS.arts_msweep, FISTS(0.18, 0.4)); bareOf(BIPED_ACTIONS.arts_mult, FISTS(0.07, 0.13));
+// the weapon arm out of the way of a blow of the other side: swung back, the blade trailing
+const TRAIL = (u0, u1) => { const { upperArmF, foreArmF, armZ, aim } = KICK_ARMS(u0, u1); return { upperArmF, foreArmF, armZ, aim }; };
+// a punch: the hips and the shoulders turn behind a straight right, the left foot a step ahead, the right heel up
+const PUNCH = {
+  hipTurn: [[0, 0], [0.2, -0.28], [0.42, 0.42, 1], [0.6, 0.38], [1, 0]], twist: [[0, 0], [0.2, -0.6], [0.42, 0.72, 1], [0.6, 0.66], [1, 0]], torso: [[0, -0.03], [0.2, 0.0], [0.42, -0.3, 1], [0.6, -0.27], [1, -0.03]], head: [[0, 0.03], [0.42, 0.14], [0.6, 0.12], [1, 0.03]],
+  rootX: [[0, 0], [0.2, -0.02], [0.42, 0.15, 1], [0.6, 0.14], [1, 0]], rootY: [[0, 0], [0.2, -0.05], [0.42, -0.09, 1], [0.6, -0.08], [1, 0]],
+  footB: [[0, -0.08], [0.14, 0.0], [0.38, 0.36, 1], [0.64, 0.34], [0.9, 0.0], [1, -0.08]], liftB: [[0, 0], [0.1, 0.01], [0.25, 0.07], [0.38, 0], [0.7, 0], [0.82, 0.04], [0.94, 0], [1, 0]],
+  footF: [[0, 0.08], [0.42, -0.2], [0.64, -0.18], [1, 0.08]], pitchF: [[0, 0], [0.42, -0.45, 1], [0.62, -0.4], [0.85, 0], [1, 0]], toeF: [[0, 0], [0.42, 0.42, 1], [0.62, 0.38], [0.85, 0], [1, 0]],
+  upperArmF: [[0, 0.05], [0.2, -0.55], [0.42, 1.78, 1], [0.54, 1.72], [0.74, 0.7], [1, 0.05]], foreArmF: [[0, 0.2], [0.2, 2.15], [0.33, 1.3], [0.42, 0.04, 1], [0.54, 0.1], [0.74, 1.4], [1, 0.2]], armZ: [[0, 0.12], [0.2, 0.12], [0.42, 0.62, 1], [0.54, 0.58], [0.74, 0.2], [1, 0.12]],
+  upperArmB: [[0, -0.06], [0.2, 0.95], [0.42, 0.1, 1], [0.6, 0.15], [1, -0.06]], foreArmB: [[0, 0.28], [0.2, 1.6], [0.42, 2.0, 1], [0.6, 1.9], [1, 0.28]], armLZ: [[0, 0.12], [0.2, 0.0], [0.42, 0.25], [1, 0.12]] };
+BIPED_ACTIONS.arts_mfistR = { free: true, fist: true, dur: 0.45, events: { hit: 0.4 }, blendOut: 0.16, tracks: PUNCH };
+{ const L = MIRROR(PUNCH); BIPED_ACTIONS.arts_mfistL = { free: true, fist: true, dur: 0.45, events: { hit: 0.4 }, blendOut: 0.16, tracks: { ...L, ...TRAIL(0.2, 0.42) } }; BIPED_ACTIONS.arts_mfistL.bare = { ...BIPED_ACTIONS.arts_mfistL, tracks: L }; }
+// a middle kick: the hip opens, the leg comes round from the side and snaps out in front at the height of the waist
+const MIDDLE = {
+  hipTurn: [[0, 0], [0.18, -0.22], [0.42, 0.7, 1], [0.58, 0.62], [0.84, 0.1], [1, 0]], twist: [[0, 0], [0.18, -0.35], [0.42, 0.42, 1], [0.58, 0.36], [1, 0]], torso: [[0, -0.03], [0.18, -0.1], [0.42, 0.2, 1], [0.58, 0.16], [0.82, -0.1], [1, -0.03]], lean: [[0, 0], [0.2, -0.05], [0.42, -0.38, 1], [0.58, -0.32], [0.84, 0], [1, 0]], head: [[0, 0.03], [0.42, -0.08], [1, 0.03]],
+  rootY: [[0, 0], [0.16, -0.07], [0.42, 0.01], [0.58, 0], [0.82, -0.06], [1, 0]], rootX: [[0, 0], [0.42, 0.12, 1], [0.6, 0.11], [1, 0]],
+  footB: [[0, -0.08], [0.2, 0.05], [0.7, 0.05], [1, -0.08]], pitchB: [[0, 0], [0.42, -0.25], [0.6, -0.2], [0.8, 0], [1, 0]], toeB: [[0, 0], [0.42, 0.25], [0.6, 0.2], [0.8, 0], [1, 0]],
+  footF: [[0, 0.08], [0.12, -0.12], [0.26, 0.18], [0.42, 0.98, 1], [0.54, 0.94], [0.7, 0.4], [0.84, 0.14], [1, 0.08]], liftF: [[0, 0], [0.12, 0.05], [0.26, 0.6], [0.42, 0.88, 1], [0.54, 0.84], [0.7, 0.45], [0.86, 0], [1, 0]], sideF: [[0, 0], [0.12, 0.14], [0.26, 0.4], [0.42, 0.02, 1], [0.54, -0.04], [0.7, 0.05], [0.86, 0.02], [1, 0]], pitchF: [[0, 0], [0.12, -0.5], [0.26, -0.7], [0.42, -0.45, 1], [0.56, -0.4], [0.7, -0.3], [0.84, 0], [1, 0]] };
+const KICKER = (L) => { const T = L ? MIRROR(MIDDLE) : MIDDLE, g = FISTS(0.18, 0.42), d = { free: true, dur: 0.5, events: { hit: 0.41 }, blendOut: 0.16, tracks: { ...KICK_ARMS(0.18, 0.42, L), ...T } }; return bareOf(d, L ? MIRROR(g) : g); };
+BIPED_ACTIONS.arts_mfootR = KICKER(false); BIPED_ACTIONS.arts_mfootL = KICKER(true);
+// a headbutt: a step in, the back arched, then the forehead thrown forward with the whole trunk behind it
+{ const T = {
+  torso: [[0, -0.03], [0.24, 0.34], [0.44, -0.72, 1], [0.6, -0.66], [1, -0.03]], head: [[0, 0.03], [0.24, 0.5], [0.44, -0.35, 4], [0.6, -0.3], [1, 0.03]], twist: [[0, 0], [0.24, 0], [1, 0]], hipTurn: [[0, 0], [0.24, 0], [1, 0]],
+  rootX: [[0, 0], [0.24, -0.05], [0.44, 0.2, 1], [0.62, 0.18], [1, 0]], rootY: [[0, 0], [0.16, -0.05], [0.44, -0.12, 1], [0.62, -0.11], [1, 0]],
+  footB: [[0, -0.08], [0.12, 0], [0.38, 0.4, 1], [0.66, 0.38], [0.9, 0.0], [1, -0.08]], liftB: [[0, 0], [0.1, 0.02], [0.26, 0.1], [0.38, 0], [0.7, 0], [0.82, 0.05], [0.94, 0], [1, 0]], footF: [[0, 0.08], [0.44, -0.16], [0.64, -0.14], [1, 0.08]], pitchF: [[0, 0], [0.44, -0.4], [0.64, -0.34], [0.86, 0], [1, 0]], toeF: [[0, 0], [0.44, 0.38], [0.64, 0.32], [0.86, 0], [1, 0]] };
+  BIPED_ACTIONS.arts_mhead = bareOf({ free: true, dur: 0.56, events: { dash: 0.12, hit: 0.43 }, blendOut: 0.18, tracks: { ...T, ...TRAIL(0.24, 0.44), upperArmB: [[0, -0.08], [0.24, 0.3], [0.44, -0.8, 1], [0.62, -0.7], [1, -0.08]], foreArmB: [[0, 0.3], [0.24, 1.2], [0.44, 0.7], [1, 0.3]], armLZ: [[0, 0.12], [0.24, 0.35], [0.44, 0.45], [1, 0.12]] } },
+    { upperArmF: [[0, 0.05], [0.24, 0.3], [0.44, -0.8, 1], [0.62, -0.7], [1, 0.05]], foreArmF: [[0, 0.2], [0.24, 1.2], [0.44, 0.7], [1, 0.2]], armZ: [[0, 0.12], [0.24, 0.35], [0.44, 0.45], [1, 0.12]] }); }
 BIPED_ACTIONS.guard_hold = { dur: 1.6, keep: true, tracks: { torso: [[0, -0.06], [1, -0.06]], upperArmF: [[0, 1.2], [1, 1.2]], foreArmF: [[0, 1.45], [1, 1.45]], weapon: [[0, -2.2], [1, -2.2]], upperArmB: [[0, 0.9], [1, 0.9]], foreArmB: [[0, 1.2], [1, 1.2]], rootY: [[0, -0.06], [1, -0.06]] } };
 
 // ---------------- guard reactions. A parry starts from the held guard (anim3d GUARD) and settles back into it while the

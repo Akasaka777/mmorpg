@@ -516,7 +516,7 @@ export function buildField(floor, quality = 'high') {
   // ---------------- interactables, NPC spots, chests
   const npcSpots = {
     mira: halls.spots.mira, garrd: halls.spots.garrd, elna: halls.spots.elna,
-    inn: halls.spots.inn, priest: { pos: T2(-24, -19.5), face: T2(-24, -5) }, trainer: { pos: T2(18.4, -15.6), face: T2(27, -24) },
+    inn: halls.spots.inn, priest: { pos: T2(-24, -19.5), face: T2(-24, -5) }, trainer: { pos: T2(18.4, -15.6), face: T2(27, -24) }, master: { pos: T2(13.2, -19.4), face: T2(4, -14) },
     guardN: { pos: [-4.8, WALL_Z + 7], face: [0, WALL_Z - 40] }, guardN2: { pos: [4.8, WALL_Z + 7], face: [0, WALL_Z - 40] },
     guardE: { pos: [TC[0] + 50 * mx, TC[1] - 4], face: [TC[0] + 80 * mx, TC[1]] }, guardW: { pos: [TC[0] - 50 * mx, TC[1] + 4], face: [TC[0] - 80 * mx, TC[1]] },
     castleL: { pos: [castle.gate[0] - 7, castle.gate[1]], face: [castle.gate[0] - 7, castle.gate[1] - 30] }, castleR: { pos: [castle.gate[0] + 7, castle.gate[1]], face: [castle.gate[0] + 7, castle.gate[1] - 30] },

@@ -8,7 +8,9 @@ const PI = Math.PI, H = PI / 2;
 
 // a hand: palm, fingers and thumb. grip: closed round a hilt; otherwise it hangs relaxed. c: the back of the hand, tip: the outer half of the fingers
 export function hand(F, s, o) {
-  const inn = s === 'R' ? 1 : -1, bone = 'hand' + s, k = F.M.fem ? 0.93 : 1.02, add = (g, c, op = {}) => F.add(bone, g.scale(k, k, k), c, { m: o.m || 'skin', noAo: true, ot: 0.6, ...op }), c = o.c, tip = o.tip || c, tm = o.tip ? 'skin' : o.m || 'skin';
+  // the player's empty hand (sp.fists, v0.13) comes twice, open and closed, on two bones of which the animator shows one
+  if (!o.grip && !o.bone && F.B.byName['fist' + s]) { hand(F, s, { ...o, bone: 'open' + s }); hand(F, s, { ...o, grip: true, bone: 'fist' + s }); return; }
+  const inn = s === 'R' ? 1 : -1, bone = o.bone || 'hand' + s, k = F.M.fem ? 0.93 : 1.02, add = (g, c, op = {}) => F.add(bone, g.scale(k, k, k), c, { m: o.m || 'skin', noAo: true, ot: 0.6, ...op }), c = o.c, tip = o.tip || c, tm = o.tip ? 'skin' : o.m || 'skin';
   if (o.grip) {
     const palm = rbox(0.04, 0.058, 0.062, 0.018, 2); warp(palm, (x, y, z) => [x * (y > 0 ? 1 - 0.2 * (y / 0.03) : 1), y, z * (y > 0 ? 1 - 0.24 * (y / 0.03) : 1)]); add(put(palm, -inn * 0.002, -0.033, 0.004), c);
     for (let i = 0; i < 4; i++) { const z = 0.0285 - i * 0.0158, q = i === 3 ? 0.88 : i === 1 ? 1.05 : 1; add(tube([[-inn * 0.017, -0.052, z], [-inn * 0.009, -0.0645 * q, z], [inn * 0.006, -0.065 * q, z]], () => 0.0092, 7, { n: 4 }), c, { ot: 0.45 }); add(tube([[inn * 0.004, -0.065 * q, z], [inn * 0.0165, -0.059 * q, z], [inn * 0.0225, -0.046, z], [inn * 0.0165, -0.034, z]], (t) => 0.0088 - 0.0016 * t, 7, { n: 6 }), tip, { ot: 0.45, m: tm }); }

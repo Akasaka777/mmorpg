@@ -22,6 +22,7 @@ export function buildAvatar(name, sp) {
   for (const [s, side] of [['R', -1], ['L', 1]]) { B.bone('thigh' + s, 'hips', [side * hx, -HJ, 0]); B.bone('shin' + s, 'thigh' + s, [0, -L1, 0]); B.bone('foot' + s, 'shin' + s, [0, -L2, 0]); B.bone('toe' + s, 'foot' + s, [0, -FH + 0.016, 0.085 * M.sc]); }
   B.bone('spine', 'hips', [0, 0.06, 0]); B.bone('chest', 'spine', [0, T * 0.45, 0]); B.bone('neck', 'chest', [0, T * 0.55, 0]); B.bone('head', 'neck', [0, neckLen, 0]);
   for (const [s, side] of [['R', -1], ['L', 1]]) { B.bone('arm' + s, 'chest', [side * sh, shY, 0]); B.bone('fore' + s, 'arm' + s, [0, -b.armU, 0]); B.bone('hand' + s, 'fore' + s, [0, -b.armF, 0]); }
+  if (sp.fists) for (const s of ['R', 'L']) if (!(s === 'R' ? sp.weapon : sp.shield || sp.weapon2)) { B.bone('open' + s, 'hand' + s, [0, 0, 0]); B.bone('fist' + s, 'hand' + s, [0, 0, 0]); }
   B.bone('weapon', 'handR', [0, -0.04, 0.005]); if (sp.weapon2) B.bone('weapon2', 'handL', [0, -0.04, 0.005]);
   B.bone('shield', 'foreL', [b.armR * 1.6, -b.armF * 0.45, 0]); B.bone('cape', 'chest', [0, T * 0.5, -0.1 * M.W]); B.bone('tail', 'hips', [0, 0.04, -0.09 * M.W]); B.bone('tail2', 'tail', [0, -0.21, 0]); B.bone('skirt', 'hips', [0, 0.05, 0]);
   const tied = !!P.hair && P.hair.style === 'pony'; B.bone('hair1', 'head', [0, hc + hr * (tied ? 0.5 : 0.35), -hr * (tied ? 1.12 : 0.9)]); B.bone('hair2', 'hair1', [0, -hr * (tied ? 1.25 : 1.6), -hr * 0.12]);

@@ -3,7 +3,9 @@
 //     攻 = three sword skills, 練 = training passive → sword skill → passive, 極 = passives → the ultimate.
 // - Unique skills (v0.6): skills unlocked by meeting a hidden condition. Each has its own tree, shown in the skill menu
 //   only once unlocked (the first is 二刀流: a one-handed sword in each hand, with its own swings and tree).
-// - 体術 (v0.12): the martial arts. One tree for everyone; its skills fire and its passives count whatever the weapon.
+// - 体術 (v0.12): the martial arts. One tree for everyone; its skills fire and its passives count whatever the weapon. It is
+//   learnt from the master on floor 5 (v0.13, quest s5_1) and shows in the skill menu from then on: the five plain blows
+//   (headbutt, a punch with either hand, a kick with either foot) come with it, the kicks beyond them cost points.
 // The skill menu shows the equipped weapon type's tree, the martial arts and the unlocked unique trees. Sword skills ("art" nodes) only
 // activate while a weapon of their own type (wt) is equipped (二刀流's: while holding two swords; then the one-handed
 // sword's do not, and the other way round). Passives (nodes with wt) only apply under the same rule.
@@ -22,8 +24,7 @@ export const UNIQUES = [
 ];
 export const UNIQUE_BY_ID = Object.fromEntries(UNIQUES.map((u) => [u.id, u]));
 const UNIQUE_TREES = [['dual', '二刀流'], ['holy', '神聖剣']];
-// 体術 (v0.12): the martial arts, kicks for the most part (the hands hold the weapon). Theirs is the one tree that works with
-// every weapon, and what a boss used to the weapon does not expect (game/habit.js)
+// 体術 (v0.12): the martial arts. Theirs is the one tree that works with every weapon, in hand or put away (v0.13), and what a boss used to the weapon does not expect (game/habit.js)
 export const MARTIAL = 'martial';
 const COMMON_TREES = [[MARTIAL, '体術']];
 const ALL_TREES = [...WEAPON_TREES, ...COMMON_TREES, ...UNIQUE_TREES];
@@ -31,16 +32,20 @@ export const TREES = ALL_TREES.map(([id, label]) => ({ id, label, weapon: true, 
 export const TREE_BY_ID = Object.fromEntries(TREES.map((t) => [t.id, t]));
 export const WT_LABEL = Object.fromEntries(ALL_TREES);
 export const uniqueOn = (save, id) => !!(save && save.uniques && save.uniques[id]);
+export const martialOn = (save) => !!(save && save.martial); // learnt from the master of floor 5
 
 // tree layout (in tree units; the view can be zoomed and panned)
-export const LAYOUT = { weapon: { size: 820, rad: [0, 140, 252, 360] } };
-export const treeLayout = () => LAYOUT.weapon;
+// (体術 has one ring more: the five plain blows round the centre, laid out like a body: head, hands, feet)
+export const LAYOUT = { weapon: { size: 820, rad: [0, 140, 252, 360] }, martial: { size: 1000, rad: [0, 134, 250, 352, 450] } };
+export const treeLayout = (tree) => LAYOUT[tree] || LAYOUT.weapon;
 
 export const BRANCHES = [];
 for (const [wt] of ALL_TREES) {
-  BRANCHES.push({ id: wt + '_a', tree: wt, name: '攻', angle: 0, color: '#ff9a6a' });
-  BRANCHES.push({ id: wt + '_b', tree: wt, name: '練', angle: 120, color: '#7fe0c0' });
-  BRANCHES.push({ id: wt + '_c', tree: wt, name: '極', angle: 240, color: '#ffd36b' });
+  const m = wt === MARTIAL; // (体術: the kicks go on from the right foot, the training from the left one, the ultimate from the head)
+  BRANCHES.push({ id: wt + '_a', tree: wt, name: '攻', angle: m ? 120 : 0, lab: m ? -20 : 22, color: '#ff9a6a' });
+  BRANCHES.push({ id: wt + '_b', tree: wt, name: '練', angle: m ? 240 : 120, lab: m ? 20 : 22, color: '#7fe0c0' });
+  BRANCHES.push({ id: wt + '_c', tree: wt, name: '極', angle: m ? 0 : 240, lab: 22, color: '#ffd36b' });
+  if (m) BRANCHES.push({ id: wt + '_0', tree: wt, name: '基', angle: 0, color: '#9ff0d8', plain: true });
 }
 export const BRANCH_BY_ID = Object.fromEntries(BRANCHES.map((b) => [b.id, b]));
 
@@ -131,8 +136,14 @@ const WEAPON_SKILLS = {
       PAS('spear_hp', '不退', { hpP: 0.06 }, '【槍装備時】最大HP +6%', { cost: 2, icon: 'hp_up' }),
       ART('spear_ult', '奥義・天穿《スカイピアサー》', 'ultimate', 30, 1.15, { icon: 'ultimate', color: '#9fd8ff', desc: '天を穿つ五連突きから、光の槍を放つ奥義。' })],
   },
-  // 体術 (v0.12): works with any weapon in hand
+  // 体術 (v0.12): works with any weapon, in hand or put away. base: the five plain blows, learnt together from the master
+  // (hand: the hand that strikes: not while it holds a drawn weapon, see handBlock)
   martial: {
+    base: [ART('mart_head', '頭突き《ヘッドバット》', 'mhead', 5, 1.35, { icon: 'm_head', off: 0, sta: 16, desc: '一歩踏み込んで額を打ちつける。間合いは短いが、敵を怯ませ、出そうとしている攻撃を止めやすい。' }),
+      ART('mart_fist_r', '右パンチ《ライトフィスト》', 'mfist', 2, 0.9, { icon: 'm_fist_r', off: 72, sta: 9, hand: 'R', desc: '腰を回して右の拳をまっすぐ打ち込む。隙が小さく、すぐ次の動きに移れる。' }),
+      ART('mart_foot_r', '右蹴り《ライトキック》', 'mfoot', 3, 1.2, { icon: 'm_foot_r', off: 144, sta: 13, foot: 'R', desc: '右足で前を蹴り払う中段蹴り。拳より間合いが長く、前の敵をまとめて蹴る。' }),
+      ART('mart_foot_l', '左蹴り《レフトキック》', 'mfoot', 3, 1.2, { icon: 'm_foot_l', off: 216, sta: 13, foot: 'L', desc: '左足で前を蹴り払う中段蹴り。拳より間合いが長く、前の敵をまとめて蹴る。' }),
+      ART('mart_fist_l', '左パンチ《レフトフィスト》', 'mfist', 2, 0.9, { icon: 'm_fist_l', off: 288, sta: 9, hand: 'L', desc: '腰を回して左の拳をまっすぐ打ち込む。隙が小さく、すぐ次の動きに移れる。' })],
     a: [ART('mart_kick', '旋脚《ラウンドヒール》', 'mkick', 4, 1.5, { icon: 'm_kick', desc: '体を回して、前方を大きく薙ぐ回し蹴り。' }),
       ART('mart_break', '崩脚《ブレイクヒール》', 'mbreak', 7, 2.0, { icon: 'm_break', desc: '踏み込んで足裏で蹴り抜く。体勢を崩す力が高く、敵を怯ませ、出そうとしている攻撃を止めやすい。' }),
       ART('mart_rise', '天昇脚《ライジングヒール》', 'mrise', 10, 1.35, { icon: 'm_rise', desc: '跳び上がりながら、回し蹴りを2回叩き込む。' })],
@@ -170,14 +181,17 @@ const WEAPON_SKILLS = {
 };
 for (const [wt, label] of ALL_TREES) {
   const root = wt + '_root';
-  const when = wt === 'dual' ? '二刀流（片手直剣を左右の手に1本ずつ持っている時）だけ発動できる。二刀流の間は、片手直剣のソードスキルは使えない' : wt === 'holy' ? '神聖剣を装備している時だけ発動できる。神聖剣の間は、ほかの武器種のソードスキルは使えない' : wt === MARTIAL ? 'どの武器を装備していても発動できる。ボスが武器に慣れてきたとき、体術を交ぜると慣れを下げられる' : `${label}を装備している時だけ発動できる`;
+  const when = wt === 'dual' ? '二刀流（片手直剣を左右の手に1本ずつ持っている時）だけ発動できる。二刀流の間は、片手直剣のソードスキルは使えない' : wt === 'holy' ? '神聖剣を装備している時だけ発動できる。神聖剣の間は、ほかの武器種のソードスキルは使えない' : wt === MARTIAL ? 'どの武器を装備していても、武器を構えていても納めていても発動できる（納めた武器は抜かない）。武器を構えている手ではパンチできない。ボスが武器に慣れてきたとき、体術を交ぜると慣れを下げられる' : `${label}を装備している時だけ発動できる`;
   SKILLS.push({ id: root, tree: wt, wt, branch: null, ring: 0, off: 0, type: 'root', name: `${label}の心得`, max: 1, cost: 0, desc: `${label}の技の始まり。ここから「攻・練・極」の三方向へ習得を広げる。${wt === MARTIAL ? '体術' : 'この木のソードスキル'}は${when}。` });
-  const W = WEAPON_SKILLS[wt];
+  const W = WEAPON_SKILLS[wt], up = W.base ? 1 : 0;
+  // (base: owned from the day the art is learnt, in no need of points)
+  for (const k of W.base || []) SKILLS.push({ tree: wt, wt, branch: wt + '_0', ring: 1, max: 1, cost: 0, base: true, req: [root], ...k, desc: `【${label}】` + k.desc });
+  const from = up ? { a: 'mart_foot_r', b: 'mart_foot_l', c: 'mart_head' } : {};
   for (const [key, list] of [['a', W.a], ['b', W.b], ['c', W.c]]) {
     list.forEach((k, i) => {
       const ring = i + 1;
-      const node = { tree: wt, wt, branch: wt + '_' + key, ring, off: 0, max: 1, cost: 1, ...k };
-      node.req = [i === 0 ? root : list[i - 1].id];
+      const node = { tree: wt, wt, branch: wt + '_' + key, ring: ring + up, off: 0, max: 1, cost: 1, ...k };
+      node.req = [i === 0 ? from[key] || root : list[i - 1].id];
       if (node.type === 'art') { node.cost = k.cost || (ring === 3 ? (key === 'c' ? 3 : 2) : ring === 2 ? (key === 'b' ? 2 : 1) : 1); node.lv = k.lv || (key === 'c' && ring === 3 ? 20 : ring === 3 ? 12 : ring === 2 ? (key === 'b' ? 8 : 5) : 0); }
       if (node.type === 'passive') node.lv = k.lv || (ring >= 2 ? 6 : 0);
       if (!node.lv) delete node.lv;
@@ -193,12 +207,23 @@ export const skillsOfTree = (tree) => SKILLS.filter((s) => s.tree === tree);
 export const rootOf = (tree) => tree + '_root';
 // roots are always owned
 export function rankOf(save, id) { const s = SKILL_BY_ID[id]; if (s && s.type === 'root') return 1; return save.skills[id] || 0; }
-export function baseSkills() { return {}; }
+// what a character owns with no points spent: the plain blows of 体術, once learnt
+export function baseSkills(save) { return martialOn(save) ? Object.fromEntries(SKILLS.filter((s) => s.base).map((s) => [s.id, 1])) : {}; }
 // requirement: any:true -> one of req is enough; otherwise all
 export function reqMet(save, s) { if (!s.req) return true; const ok = s.req.map((q) => rankOf(save, q) > 0); return s.any ? ok.some(Boolean) : ok.every(Boolean); }
 // a sword skill fires only with a weapon of its own type (and a shield when it needs one)
 export function artUsable(s, wtype, hasShield) { if (s.wt === MARTIAL) return true; // (体術: with any weapon, v0.12)
   if (s.needShield && !hasShield) return false; if (s.wt && s.wt !== wtype) return false; return true; }
+// v0.13: a hand that holds a drawn weapon cannot punch (its reason, or ''). Two-handed weapons, two swords and the sword-and-shield
+// set take both hands, the others the right one; the shield on the left arm is strapped on and leaves the fist free
+const BOTH_HANDS = ['great', 'katana', 'spear', 'dual', 'holy'];
+export const handsOf = (wtype) => (BOTH_HANDS.includes(wtype) ? 'RL' : 'R');
+export function handBlock(s, wtype, drawn) {
+  if (!s || !s.hand || !drawn || !handsOf(wtype).includes(s.hand)) return '';
+  if (wtype === 'dual') return '両手に剣を構えています（納めるとパンチできます）';
+  if (wtype === 'holy') return '剣と盾を両手で構えています（納めるとパンチできます）';
+  return BOTH_HANDS.includes(wtype) ? `${WT_LABEL[wtype]}を両手で構えています（納めるとパンチできます）` : '右手に武器を構えています（左パンチか、武器を納めると使えます）';
+}
 export function artBlockReason(s, wtype, hasShield) {
   if (s.wt === MARTIAL) return '';
   if (s.wt === 'sword' && wtype === 'dual') return '二刀流の間は、片手直剣のソードスキルは使えません';

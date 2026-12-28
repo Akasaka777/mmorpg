@@ -227,6 +227,7 @@ export class HumanoidAnimator {
     let d = BIPED_ACTIONS[name]; if (!d) return null;
     if (this.shield && d.alt && d.alt.shield) d = d.alt.shield; // a shield has its own parry
     else if (this.altSet && d.alt && d.alt[this.altSet]) d = d.alt[this.altSet];
+    if (d.bare && !this.armed) d = d.bare; // 体術 with the weapon put away (v0.13): its own arms
     const user = o.onEvent; let c = null;
     c = this.act.start(d, { ...o, onEvent: (ev, i) => { if (c) this.actEvent(c, ev); if (user) user(ev, i); } });
     c.name = name; c.from = !d.keep && !c.loop && this.lastCh ? { ...this.lastCh } : null;
@@ -247,6 +248,8 @@ export class HumanoidAnimator {
       else if ((ev === 'grab2' || (ev === 'grab' && !own)) && w2.parent === this.b.sheath2) L.pend = { mode: 'out', c };
     }
   }
+  // the player's empty hands (v0.13): closed for the blows of 体術, open otherwise
+  setFists(on) { const b = this.b; for (const s of ['R', 'L']) if (b['fist' + s]) { b['fist' + s].scale.setScalar(on ? 1 : 1e-4); b['open' + s].scale.setScalar(on ? 1e-4 : 1); } }
   // put the weapon away / take it out with the weapon type's own motion; setArmed switches instantly (no motion)
   get canSheathe() { return !!this.sh; }
   get sheathing() { const c = this.act.cur; return !!(c && c.def.stow); }
@@ -386,7 +389,7 @@ export class HumanoidAnimator {
     if (this.dual) { const m = aw; ch.upperArmB = lerp(ch.upperArmB, ch.upperArmF, m); ch.foreArmB = lerp(ch.foreArmB, ch.foreArmF, m); ch.armLZ = lerp(ch.armLZ, ch.armZ, m); ch.handYawL = ch.handYaw * m; ch.weaponL = ch.weapon; }
     const aimWeaponL = (c, W) => this.weaponRest - W - c.pelvis - c.torso - c.upperArmB - c.foreArmB;
     // actions
-    const c = this.act.update(dt);
+    const c = this.act.update(dt); this.setFists(!!(c && c.def.fist && c.u > 0.04 && c.u < 0.9));
     let yaw = 0, ikR = 0, ikL = 0, ik2 = 0, twoOv;
     if (c) {
       const wg = this.act.weight(c), D = c.def, T = D.tracks, u = c.map ? this.act.pt(c, c.u) : c.u, end = c.map ? 3 : 1, from = D.keep ? null : c.from, add = D.add;

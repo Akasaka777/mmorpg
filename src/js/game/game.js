@@ -17,8 +17,8 @@ import { ITEMS, genEquipment, genBossDrop, DROP_RATE, rollIV, MAT_BY_TIER, tierO
 import { QUESTS, genQuests } from '../data/quests.js';
 import { royalBounties, renownRank, RENOWN_RANKS, COACH_FARE } from '../data/kingdom.js';
 import { SCENES, CREDITS } from './story.js';
-import { addExp, computeStats, migrateSave, equippedItem, uniquesMet } from './stats.js';
-import { UNIQUE_BY_ID, uniqueOn } from '../data/skills.js';
+import { addExp, computeStats, migrateSave, equippedItem, uniquesMet, learnMartial } from './stats.js';
+import { UNIQUE_BY_ID, uniqueOn, martialOn } from '../data/skills.js';
 import { MAX_LEVEL, defK, mitigate } from '../data/levels.js';
 import { chroniclePages } from '../data/lore.js';
 import { styleOf } from '../world/styles.js';
@@ -105,6 +105,11 @@ export class Game {
       const n = save.flags.commonRefund; delete save.flags.commonRefund;
       this.msg('system', `スキルツリーの「共通」がなくなったため、共通スキルに使っていたスキルポイント${n}を返還した。スキルメニューには、装備している武器のツリーだけが表示される。`);
       setTimeout(() => this.ui.toast(`「共通」スキルツリーがなくなりました。スキルポイント${n}を返還しました（Esc → STATUS → Skills）`, 'good'), 2200);
+    }
+    if (save.flags.martRefund) { // 体術 is taught on floor 5 now (v0.13)
+      const n = save.flags.martRefund; delete save.flags.martRefund;
+      this.msg('system', `体術は、第5層の街にいる師範ハクエンのクエスト「奪われた型の書」を達成すると習得できるようになった。体術に使っていたスキルポイント${n}を返還した。`);
+      setTimeout(() => this.ui.toast(`体術は第5層のクエストで習得するようになりました。スキルポイント${n}を返還しました`, 'good'), 2400);
     }
     setTimeout(() => this.checkUniques(), 3200); // a unique skill whose condition is already met (an older save)
     if (save.flags.skillRefund) {
@@ -341,6 +346,7 @@ export class Game {
     mk({ id: 'inn', cast: 'folk', seed: 777, staff: true, name: '宿屋のマーサ', role: 'inn', pos: S.inn.pos, face: S.inn.face });
     mk({ id: 'priest', cast: 'folk', seed: 4242, staff: true, name: '修道士セオ', role: 'priest', pos: S.priest.pos, face: S.priest.face });
     mk({ id: 'trainer', cast: 'guard', name: '教官ブラム', role: 'trainer', pos: S.trainer.pos, face: S.trainer.face });
+    if (this.floorN === 5 && S.master) mk({ id: 'haku', cast: 'haku', name: '師範ハクエン', role: 'master', pos: S.master.pos, face: S.master.face, talkR: 2.8 }); // (v0.13) teaches 体術
     for (const k of ['guardN', 'guardN2', 'guardE', 'guardW']) mk({ id: k, cast: 'guard', name: '門番', role: 'guard', pos: S[k].pos, face: S[k].face });
     for (const k of ['castleL', 'castleR']) if (S[k]) mk({ id: k, cast: 'guard', name: '王城の衛兵', role: 'castle', pos: S[k].pos, face: S[k].face });
     // kingdom services (v2.9): the royal clerk, two food stalls in the market, a driver at every coach station
@@ -611,6 +617,24 @@ export class Game {
     setTimeout(() => this.ui.toast(`ユニークスキル《${u.name}》を習得！ スキルメニューに${u.name}のツリーが追加されました`, 'good'), 900);
     this.saveGame(); return true;
   }
+  // 体術 (v0.13): taught by the master on floor 5 once the quest is done; its tree then stands in the skill menu
+  learnMartialArts() {
+    const s = this.save, p = this.player; if (!learnMartial(s, this.floorN)) return false;
+    p.recompute(); this.ui.skillEls = null; this.audio.play('quest'); this.audio.play('levelup', { vol: 0.6, rate: 0.85 }); this.ui.flash('#d8fff0', 0.45);
+    this.fx.levelUp(new THREE.Vector3(p.x, p.y, p.z)); this.ui.uniqueBanner('体術', 'NEW SKILL', '― 新しいスキルを習得 ―');
+    this.msg('system', '体術を習得した。頭突き、左右の拳、左右の蹴りの5つの基本技が使える。Esc → STATUS → Skills の「体術」でスキルセットに入れて使おう。武器を納めたままでも使えるが、武器を構えている手では殴れない。');
+    setTimeout(() => this.ui.toast('体術を習得！ スキルメニューに体術のツリーが追加されました', 'good'), 900);
+    this.saveGame(); return true;
+  }
+  async talkMaster(o) {
+    const s = this.save, q = s.quests.s5_1;
+    if (q && q.state === 'ready') return this.completeQuest('s5_1');
+    if (q && q.state === 'done') { if (!martialOn(s)) { await this.runScene('hakuTeach'); this.learnMartialArts(); return; } return o.say(pick(['型は身体で覚えるものよ。武器を納めて、一から打ってみい。', '得物を握った手では殴れぬ。空いた手と足、それに額を使え。', '大物ほど、同じ武器の太刀筋に慣れてくるもの。そこへ蹴りを混ぜてやるのよ。']), 4.5); }
+    if (!s.flags.hakuIntro) { s.flags.hakuIntro = true; await this.runScene('hakuIntro'); }
+    if (q) return o.say(`盗賊どもは北門の外の野におる。書はまだ見つからぬか。（${q.n || 0}/${this.questDef('s5_1').obj.n}）`, 4.5);
+    const k = await this.ui.choice('師範ハクエンの頼み', '「盗賊を8人倒し、奪われた《型の書》を取り返してくれぬか。礼に、わしの体術を教えよう」　― 達成すると体術を習得できる', ['引き受ける', 'やめておく']);
+    if (k === 0) { this.startQuest('s5_1'); o.say('頼んだぞ。無理はするでない。', 3.5); }
+  }
   // ======================================================================= quests
   ensureQuests() {
     const s = this.save; if (!s) return;
@@ -640,7 +664,7 @@ export class Game {
     this.questCheckCollect(); this.ui.refreshQuest();
   }
   questCheckCollect() { for (const q of this.activeQuests()) { const o = q.def.obj; if (o.type === 'collect') { const have = this.save.inv[o.item] || 0; this.save.quests[q.id].n = Math.min(o.n, have); if (have >= o.n && q.state === 'active') this.questReady(q.id); else if (have < o.n && q.state === 'ready') this.save.quests[q.id].state = 'active'; } } }
-  questReady(id) { const st = this.save.quests[id]; if (st.state === 'ready') return; st.state = 'ready'; const q = this.questDef(id); const who = { royal: '王城の書記官', garrd: '鍛冶屋のガルド', elna: 'よろず屋のエルナ' }[q.def ? q.def.giver : q.giver] || 'ギルド'; this.ui.toast(`目標達成：${q.title}　${who}に報告しよう`, 'good'); this.audio.play('quest'); }
+  questReady(id) { const st = this.save.quests[id]; if (st.state === 'ready') return; st.state = 'ready'; const q = this.questDef(id); const who = { royal: '王城の書記官', garrd: '鍛冶屋のガルド', elna: 'よろず屋のエルナ', haku: '街の師範ハクエン' }[q.def ? q.def.giver : q.giver] || 'ギルド'; this.ui.toast(`目標達成：${q.title}　${who}に報告しよう`, 'good'); this.audio.play('quest'); }
   completeQuest(id) {
     const q = this.questDef(id), st = this.save.quests[id]; if (!q || !st) return;
     if (q.obj.type === 'collect') { this.save.inv[q.obj.item] -= q.obj.n; if (this.save.inv[q.obj.item] <= 0) delete this.save.inv[q.obj.item]; }
@@ -654,6 +678,7 @@ export class Game {
     if (q.next) this.startQuest(q.next);
     this.ui.refreshQuest(); this.saveGame();
     const after = { m1_1: 'afterM1_1', m1_2: 'afterM1_2' }[id]; if (after) setTimeout(() => this.runScene(after), 400);
+    if (id === 's5_1') { s.flags.hakuIntro = true; return this.runScene('hakuTeach').then(() => this.learnMartialArts()); }
   }
   // ======================================================================= boss flow
   startBossFight() {
@@ -805,6 +830,7 @@ export class Game {
         case 'castle': return o.say(pick([`ここは${this.area.countryName || '王国'}の王城だ。許可なき者は通せない。`, '北門の外は魔物の領域だ。国の中にいる限りは安全だぞ。', '陛下は塔を登る冒険者たちに期待しておられる。']), 3.8);
         case 'priest': return this.bless(o);
         case 'trainer': this.duelVenue = 'train'; return this.ui.openDuel();
+        case 'master': return this.talkMaster(o);
         case 'colo': this.duelVenue = 'colo'; if (!s.flags.coloIntro) { s.flags.coloIntro = true; o.say('ようこそ、コロシアムへ！ 砂場での決闘なら、満員の観客が見届けてくれますよ。', 3.5); return new Promise((r) => setTimeout(r, 900)).then(() => this.ui.openDuel()); } return this.ui.openDuel();
         case 'royal': if (!s.flags.royalIntro) { s.flags.royalIntro = true; return this.runScene('royalIntro').then(() => this.ui.menus.openRoyal()); } return this.ui.menus.openRoyal();
         case 'food': return this.ui.menus.openFood(o.vendor);
@@ -1089,7 +1115,7 @@ export class Game {
     const q = qs.find((x) => x.def.main && (x.def.floor === this.floorN || this.floorN > 3)) || qs.find((x) => x.def.floor === this.floorN) || null; if (!q) return null;
     const o = q.def.obj;
     const leave = () => { const d = lab.downAt(this.towerK); return d ? { x: d[0], z: d[1], label: '下り階段' } : { x: lab.gatePos[0], z: lab.gatePos[1], label: '出口' }; };
-    if (q.state === 'ready') { if (D) return leave(); const m = this.npcs.find((n) => n.role === (q.def.giver === 'garrd' ? 'smith' : q.def.giver === 'elna' ? 'shop' : q.def.giver === 'royal' ? 'royal' : 'guild')); return m ? { x: m.x, z: m.z, label: '報告' } : null; }
+    if (q.state === 'ready') { if (D) return leave(); const m = this.npcs.find((n) => n.role === (q.def.giver === 'garrd' ? 'smith' : q.def.giver === 'elna' ? 'shop' : q.def.giver === 'royal' ? 'royal' : q.def.giver === 'haku' ? 'master' : 'guild')); return m ? { x: m.x, z: m.z, label: '報告' } : null; }
     if (o.type === 'boss') {
       if (!D) { if (this.towerFound()) return { x: A.entrance[0], z: A.entrance[1], label: '迷宮楼' }; const c = this.towerSearch(); return { x: c[0], z: c[1], label: `迷宮楼を探す（${dirName(A.tower[0] - A.townCenter[0], A.tower[1] - A.townCenter[1])}）`, area: 80 }; }
       const k = this.towerK; if (k < lab.top) { const u = lab.upAt(k); return { x: u[0], z: u[1], label: `上り階段（${k + 2}階へ）` }; }

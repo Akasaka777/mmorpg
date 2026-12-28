@@ -20,6 +20,8 @@ export const QUESTS = {
   s3_1: { floor: 3, title: '迷い火の浄化', giver: 'board', desc: 'ウィスプを6体鎮めてほしい。', obj: { type: 'kill', targets: ['wisp', 'wisp_dark'], n: 6 }, reward: { exp: 900, cr: 900, items: { ecto: 2 } } },
   s3_2: { floor: 3, title: '彷徨う近衛騎士', giver: 'board', desc: '古城の外郭を彷徨う近衛騎士を眠らせてほしい。', obj: { type: 'elite', floor: 3 }, reward: { exp: 1500, cr: 1600, items: { gem: 2 } } },
   s3_3: { floor: 3, title: '霊光の研究', giver: 'elna', desc: '霊光の欠片を4つエルナに届ける。', obj: { type: 'collect', item: 'ecto', n: 4 }, reward: { exp: 800, cr: 1000, items: { potion_l: 1 } } },
+  // floor 5 (v0.13): the master of 体術; done, the martial arts are learnt (game.js learnMartialArts)
+  s5_1: { floor: 5, title: '奪われた型の書', giver: 'haku', teach: '体術', desc: '春霞の里の師範ハクエンが、代々伝わる《型の書》を盗賊に奪われた。盗賊を8人倒して書を取り返し、訓練場のそばにいる師範へ届けよう。', obj: { type: 'kill', targets: ['bandit'], n: 8 }, reward: { exp: Math.round(killExp(33) * 6), cr: Math.round((4 + 2.2 * 33) * 8), items: { potion_l: 2 } }, hint: '盗賊は北門の外の野にいる。達成したら、街の訓練場のそばの師範ハクエンに報告しよう。' },
 };
 // generated quests for floors 4-100. Rewards follow the floor's level: EXP in "enemies of that level" (killExp), crowns
 // like the enemies' own drops

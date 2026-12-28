@@ -1,5 +1,5 @@
 // Player progression: save-data shape, level curve, derived stats from level + allocated points + skills + gear + buffs.
-import { MARTIAL, SKILL_BY_ID, reqMet, rankOf, baseSkills, OLD_SKILL_COST, COMMON_COST, uniqueOn, UNIQUES } from '../data/skills.js';
+import { MARTIAL, SKILL_BY_ID, martialOn, reqMet, rankOf, baseSkills, OLD_SKILL_COST, COMMON_COST, uniqueOn, UNIQUES } from '../data/skills.js';
 import { gearMain, starterGear, WEAPON_TYPES, DUAL_TYPE, HOLY_TYPE, OFF_ATK, SLOTS, gearWeight, upOf, initGearV4, initGearV5, UP_PT, ARM_CAP, ivWeight, ivWeightOld, armorKind, convertSlot, convertHat, starterTrousers } from '../data/items.js';
 import { MAX_LEVEL, expToNext } from '../data/levels.js';
 export { MAX_LEVEL, expToNext };
@@ -28,9 +28,9 @@ export const PER_POINT = { strAtk: 2, strStr: 2, agiMove: 10, vitHp: 15, vitDef:
 export function newSave(name, app) {
   const gear = starterGear(app.weapon || 'sword');
   return {
-    v: 10, name: name || 'カイ', app, level: 1, exp: 0, cr: 120,
+    v: 11, name: name || 'カイ', app, level: 1, exp: 0, cr: 120,
     statPoints: 0, stats: { str: 0, agi: 0, dex: 0, vit: 0, luk: 0 }, skillPoints: 1, skills: baseSkills(), skillSet: [null, null, null, null],
-    inv: { potion_s: 5, feather: 1 }, belt: ['potion_s'], beltI: 0, gear, equipped: { weapon: gear[0].uid, weapon2: null, body: gear[1].uid, lower: gear[2].uid, feet: gear[3].uid, shield: null, head: null, hands: null }, uniques: {},
+    inv: { potion_s: 5, feather: 1 }, belt: ['potion_s'], beltI: 0, gear, equipped: { weapon: gear[0].uid, weapon2: null, body: gear[1].uid, lower: gear[2].uid, feet: gear[3].uid, shield: null, head: null, hands: null }, uniques: {}, martial: null,
     floor: 1, unlocked: 1, cleared: [], quests: {}, flags: {}, kills: {}, playTime: 0, chests: {}, beacons: {}, explored: {}, towers: {}, party: [], duelWins: 0, messages: [], kingdom: { renown: 0, codex: {} },
     settings: null, created: Date.now(),
   };
@@ -106,6 +106,8 @@ export function migrateSave(s) {
     if (!eq.lower && (eq.body || eq.feet)) { const t = starterTrousers(); (s.gear = s.gear || []).push(t); eq.lower = t.uid; }
     s.v = 10;
   }
+  // v10 -> v11 (v0.13): 体術 is learnt from the master on floor 5 -> the points spent on it before that come back
+  if (s.v === 10) { const n = forgetMartial(s); if (n > 0) s.flags.martRefund = n; s.v = 11; }
   s.skills = s.skills || {}; for (const id of Object.keys(s.skills)) if (!SKILL_BY_ID[id]) delete s.skills[id];
   s.skillSet = (s.skillSet || []).map((id) => (id && SKILL_BY_ID[id] ? id : null)); while (s.skillSet.length < 4) s.skillSet.push(null);
   s.uniques = s.uniques || {}; s.equipped = s.equipped || {}; if (s.equipped.weapon2 === undefined) s.equipped.weapon2 = null;
@@ -220,8 +222,16 @@ export function addExp(save, n) {
   if (save.level >= MAX_LEVEL) save.exp = 0; // EXP past the level cap is not kept
   return gained;
 }
+// 体術 (v0.13): learnt all at once from the master, with its five plain blows; forgotten (old saves, developer mode) with the
+// points spent on the rest given back (returns how many)
+export function learnMartial(save, floor) { if (martialOn(save)) return false; save.martial = { at: Date.now(), floor }; save.skills = { ...save.skills, ...baseSkills(save) }; return true; }
+export function forgetMartial(save) {
+  let n = 0; const S = save.skills || {}; for (const id of Object.keys(S)) { const k = SKILL_BY_ID[id]; if (k && k.tree === MARTIAL) { n += (S[id] || 0) * (k.cost || 0); delete S[id]; } }
+  save.skillPoints = (save.skillPoints || 0) + n; save.skillSet = (save.skillSet || []).map((id) => (id && SKILL_BY_ID[id] && SKILL_BY_ID[id].tree === MARTIAL ? null : id)); save.martial = null; return n;
+}
 export function skillUnlocked(save, id) { return rankOf(save, id) > 0; }
 export function canLearn(save, s) {
+  if (s.base || (s.wt === MARTIAL && !martialOn(save))) return false; // (taught by the master, not bought)
   const r = rankOf(save, s.id); if (r >= s.max) return false; if (save.skillPoints < s.cost) return false;
   if (s.lv && save.level < s.lv) return false;
   return reqMet(save, s);
