@@ -172,10 +172,12 @@ export class Enemy extends Actor {
   chooseAttack(d) {
     const opts = (this.kind.attacks || []).filter((a, i) => (this.cds[i] || 0) <= 0 && d <= a.range + this.radius && d >= (a.minRange || 0));
     if (!opts.length) return null;
+    // a slow, heavy one does not open with the same blow again and again from as far as it reaches: it comes closer first
+    if (this.kind.mix && opts.length === 1 && opts[0] === this.lastA && d > this.radius + 1.9) return null;
     // prefer special (cooldown) attacks when available
     const special = opts.filter((a) => a.cd); const pickFrom = special.length && Math.random() < 0.6 ? special : opts;
     const a = pickFrom[Math.floor(Math.random() * pickFrom.length)];
-    const i = this.kind.attacks.indexOf(a); if (a.cd) this.cds[i] = a.cd;
+    const i = this.kind.attacks.indexOf(a); if (a.cd) this.cds[i] = a.cd; this.lastA = a;
     return a;
   }
   startAttack(a) {
