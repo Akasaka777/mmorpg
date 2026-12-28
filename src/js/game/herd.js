@@ -68,7 +68,7 @@ export class Herd {
   // out in the wild, with nothing going on that it would spoil
   allowed() {
     const g = this.game, A = g.area, p = g.player; if (!p || p.dead || g.inTower || g.cutscene || g.duel || g.bossFight || (g.areaBosses || []).some((q) => q.fight) || g.stampedes.length) return false;
-    return A.countryEdge(p.x, p.z) > 60 && !A.villageAt(p.x, p.z, 25) && !(A.lairs || []).some((l) => l.inside(p.x, p.z, 26)) && Math.hypot(p.x - A.tower[0], p.z - A.tower[1]) > 100 && !(g.inTownNow && g.inTownNow());
+    return A.countryEdge(p.x, p.z) > 40 && !A.villageAt(p.x, p.z, 25) && !(A.lairs || []).some((l) => l.inside(p.x, p.z, 26)) && Math.hypot(p.x - A.tower[0], p.z - A.tower[1]) > 100 && !(g.inTownNow && g.inTownNow());
   }
   // a lane across the way ahead, on open ground
   plan() {
