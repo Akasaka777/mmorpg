@@ -6,8 +6,6 @@ import { bodyDetail } from '../model/builder.js';
 import { setTexSize } from '../model/avatar/atlas.js';
 import { updateGraph, oneFrame } from './graph.js';
 
-const SHADOW_EVERY = 1 / 72; // (s) the shadows are drawn anew at most this often: at 60 pictures a second with each, at 144 with every other one
-
 class CardClock {
   constructor(gl) { this.gl = gl; this.x = gl.getExtension('EXT_disjoint_timer_query_webgl2'); this.open = []; this.ms = null; this.sum = 0; this.n = 0; this.skip = 0; }
   begin() { if (!this.x || this.open.length > 3 || this.skip++ % 4) return null; const q = this.gl.createQuery(); this.gl.beginQuery(this.x.TIME_ELAPSED_EXT, q); return q; }
@@ -24,7 +22,7 @@ export class Renderer {
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     anime(this.renderer);
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap; this.renderer.shadowMap.autoUpdate = false; this.shadowAt = 0;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.canvas = this.renderer.domElement;
     this.canvas.id = 'gl';
     container.appendChild(this.canvas);
@@ -119,7 +117,11 @@ export class Renderer {
     this.sky.position.copy(this.camera.position);
   }
   render() {
-    const now = performance.now() / 1000; if (now - this.shadowAt > SHADOW_EVERY - 0.001) { this.shadowAt = now; this.renderer.shadowMap.needsUpdate = true; }
+    // Every picture counts as a new one from its very start (v0.17.1.1). three.js takes over changed bones, trees and colours once per
+    // counted picture and counts on only just before the shadows: left to itself, whatever was in the last shadows is drawn as it was then.
+    // (v0.17.1.0 drew the shadows with every other picture only: above 72 pictures a second bodies lagged behind their faces, and trees that
+    // came near in a picture without shadows stayed black, their colours never having been sent.)
+    this.renderer.info.render.frame++;
     updateGraph(this.scene); const q = this.clock && this.clock.begin(); oneFrame(() => this.renderer.render(this.scene, this.camera)); if (q) this.clock.end(q);
   }
   // how long the graphics card takes for a picture (developer mode's display, v0.17.1); null where the browser does not tell

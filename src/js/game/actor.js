@@ -76,9 +76,9 @@ export class Actor {
       this.trail2.update(dt);
     }
   }
-  // townsfolk (v0.17.1): who is out of sight does not move, and nobody more often than the eye can tell
+  // townsfolk (v0.17.1): who is out of sight does not move, and who is far off no more often than the eye can tell
   idleStep(dt, st) {
-    this.lag = Math.min(0.2, (this.lag || 0) + dt); const d = this.camD; if (d !== undefined && !this.talking && (!this.root.visible || this.lag < (this.behind ? 0.1 : d > 55 ? 0.045 : d > 28 ? 0.03 : 0.0125))) return;
+    this.lag = Math.min(0.2, (this.lag || 0) + dt); const d = this.camD; if (d !== undefined && !this.talking && (!this.root.visible || this.lag < (this.behind ? 0.1 : d > 55 ? 0.028 : d > 28 ? 0.0125 : 0))) return;
     const t = this.lag; this.lag = 0; this.anim.update(t, st);
   }
   weaponTip(out = new THREE.Vector3()) { const wb = this.model.b.weapon; out.set(0, (this.weaponLen || 0.7), 0); return wb.localToWorld(out); }

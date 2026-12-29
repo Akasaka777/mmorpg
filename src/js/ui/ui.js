@@ -352,7 +352,7 @@ export class UI {
     text('#hFloor', `${game.floorDef.name}　${game.inTower ? `迷宮楼 ${game.towerK + 1}F` : game.floorDef.title}`);
     if (this.boss) { const b = this.boss; const br = clamp(b.hp / b.maxHp, 0, 1); wide('#hBossF', br); this.bossShown = Math.max(br, this.bossShown - 0.003); wide('#hBossT', this.bossShown); $('#hBoss').classList.toggle('rage', b.phase === 2); this.habitGauge(b, p); if (b.dead) this.bossBar(null); }
     if (!this._qtT || game.time - this._qtT > 0.5) { this._qtT = game.time; this.refreshQuest(); }
-    const t = performance.now(); if (t - (this.mmAt || 0) > 15 || this.mm.data !== this.mmOf) { this.mmAt = t; this.mmOf = this.mm.data; this.drawMinimap(game); } // (the small map turns with the view: 60 times a second at the most)
+    this.drawMinimap(game);
   }
   refreshQuest() {
     const g = this.game; if (!g || !g.save) return;
