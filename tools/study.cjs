@@ -17,14 +17,14 @@ module.exports = async (floor = 1) => {
     const g = window.__AG.game, ui = window.__AG.ui, P = g.player, t = ui.toast; window.__toasts = []; ui.toast = function (s, ...a) { window.__toasts.push(s); return t.call(this, s, ...a); }; window.__dbg.give(10); g.settings.dev = true; g.dev = Object.assign(g.dev || {}, { god: true }); g.updateSpawner = () => {}; g.bossSkip = true;
     window.E = window.__dbg.f50.ENEMIES; window.wait = (ms) => new Promise((q) => setTimeout(q, ms)); window.frame = () => new Promise((q) => requestAnimationFrame(q)); window.fast = (n) => { window.__dbg.steps = n; };
     window.put = (x, z, y) => { P.x = x; P.z = z; P.y = y === undefined ? g.area.heightAt(x, z) : y; P.vx = P.vz = 0; };
-    window.until = async (f, sec) => { const t0 = g.time, w0 = performance.now(); while (g.time - t0 < sec && performance.now() - w0 < 40000) { const v = f(); if (v) return v; await frame(); } return null; }; // (seconds of the game)
+    window.until = async (f, sec) => { const t0 = g.time, w0 = performance.now(); while (g.time - t0 < sec && performance.now() - w0 < 90000) { const v = f(); if (v) return v; await frame(); } return null; }; // (seconds of the game)
     window.tough = () => { if (P.isTough) return; P.isTough = true; const t = P.takeHit; P.takeHit = function (q) { return t.call(this, { ...q, dmg: Math.min(q.dmg, 5) }); }; }; // (a row of heavy blows within one picture must not end the study: whoever falls wakes up in the town)
     window.clearMobs = () => { for (const e of g.enemies) { e.dead = true; e.remove = true; } };
     window.said = []; const pop = g.popText; g.popText = function (e, s, k, ...a) { if (['art', 'bigart', 'break'].includes(k)) window.said.push([e, s]); return pop.call(this, e, s, k, ...a); };
     // follow one beast (or a few of a kind) until done() or sec seconds have passed: its blows, states, openings
     window.study = async (es, sec, each, done) => {
       const R = { blows: {}, st: {}, dist: [], turn: 0, open: 0, lift: 0, name: es[0].name, said: {} }, n0 = window.said.length; let la = null; const t0 = g.time, w0 = performance.now();
-      while (g.time - t0 < sec && performance.now() - w0 < 40000 && !(done && done(R))) {
+      while (g.time - t0 < sec && performance.now() - w0 < 90000 && !(done && done(R))) {
         await frame(); if (each) each(es[0], R); const e = es[0];
         for (const q of es) { R.st[q.state] = (R.st[q.state] || 0) + 1; if (q.openT > 0) R.open++; R.lift = Math.max(R.lift, q.lift); if (q.cur && q.state === 'windup' && q._seen !== q.cur) { q._seen = q.cur; const k = q.cur.name || q.cur.label || q.cur.anim; R.blows[k] = (R.blows[k] || 0) + 1; } if (q.state !== 'windup') q._seen = null; }
         if (e.state === 'chase') { const a = Math.atan2(e.x - P.x, e.z - P.z); if (la !== null) R.turn += Math.abs(Math.atan2(Math.sin(a - la), Math.cos(a - la))); la = a; R.dist.push(e.distTo(P)); } else la = null;

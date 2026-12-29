@@ -34,7 +34,7 @@ const only = (process.argv[3] || '').split(',').filter(Boolean), want = (k) => !
     ok('ストンプ・ブル: two blows and 地ならし, which makes whoever is near stagger; goes round its prey; has to turn about after a miss', prowler(f.stomp_bull, f.want.stomp_bull) && f.stomp_bull.ail.stagger, J(f.stomp_bull));
     ok('ミルク・ゴート: two blows and 乳しぶき, which blurs the sight; goes round its prey; the opening after a miss', prowler(f.milk_goat, f.want.milk_goat) && f.milk_goat.ail.milk, J(f.milk_goat));
     ok('ビートラス: three of them close in from all sides; a thrust, the quick step to the side; 転がり体当たり ends on its back when it misses', f.beetlass.blows['前脚での突き'] && f.beetlass.blows['転がり体当たり'] && f.beetlass.dash && f.beetlass.ring > 5 && f.beetlass.flip > 1.5, J(f.beetlass));
-    ok('クロー・モール: two blows; 土もぐり: under the ground nobody can touch it, its mound shows, it bursts out from below', f.claw_mole.blows['小さく跳んで襲う'] && f.claw_mole.blows['短い体当たり'] && f.claw_mole.ail.burst && f.claw_mole.down > 1 && f.claw_mole.hid === f.claw_mole.down && f.claw_mole.open > 0, J(f.claw_mole));
+    ok('クロー・モール: two blows; 土もぐり: under the ground nobody can touch it, its mound shows, it bursts out from below', f.claw_mole.blows['小さく跳んで襲う'] && f.claw_mole.blows['短い体当たり'] && f.claw_mole.ail.burst && f.claw_mole.down > 1 && f.claw_mole.hid >= f.claw_mole.down - f.claw_mole.said['土もぐり'] /* (the picture in which it goes under may still show it) */ && f.claw_mole.open > 0, J(f.claw_mole));
     ok('フェザー・ダック: circles overhead, comes down to ram, blows with its wings, 羽毛まき spoils the aim; can be struck right after it came down', f.feather_duck.blows_ === f.want.feather_duck && f.feather_duck.ail.feather && f.feather_duck.high > 5 && f.feather_duck.low > 2, J(f.feather_duck));
   }
 

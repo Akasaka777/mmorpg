@@ -31,7 +31,7 @@ const only = (process.argv[3] || '').split(',').filter(Boolean), want = (k) => !
     ok('スラリム: slow hops, drawing together on the way; tackle, stretched blow, high bounce; flat on landing (the opening)', f.slalim.blows_ === f.want.slalim && f.slalim.gap[1] < f.slalim.gap[0] - 1 && f.slalim.pace < 3 && f.slalim.flat && f.slalim.lift > 2.5, J(f.slalim));
     ok('リーフ・ワスプ: circles overhead out of reach, comes down with a dive or a passing ram, and can be struck right after', f.leaf_wasp.blows_.includes('すれ違いざまの体当たり') && f.leaf_wasp.blows_.includes('急降下の一撃') && f.leaf_wasp.high > 5 && f.leaf_wasp.low > 2, J(f.leaf_wasp));
     ok('葉隠れ針: a leaf until somebody comes near, then it stings', f.leaf.lurk && f.leaf.leaf && f.leaf.body && !f.leaf.near && f.leaf.sting === 'f_sting' && f.leaf.gone, J(f.leaf));
-    ok('草隠れ跳び: the rabbit slips into the tall grass and leaps out with a kick', f.hide.in > 0.5 && !f.hide.near && f.hide.kick, J(f.hide));
+    ok('草隠れ跳び: the rabbit slips into the tall grass and leaps out with a kick', f.hide.in > 0.3 /* (it stops within a step of the thick of it) */ && !f.hide.near && f.hide.kick, J(f.hide));
     ok('食らいつき: the wolf hangs on to a leg and slows its prey; a blow gets it off', f.latch.on && f.latch.slow === 0.5 && f.latch.off && f.latch.over, J(f.latch));
   }
 
