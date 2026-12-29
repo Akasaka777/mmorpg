@@ -699,7 +699,7 @@ const out = process.argv[2] || '.', runs = (k) => !process.argv[3] || process.ar
     g.save.party = ['yukito']; g.spawnParty(); const c = g.party[0]; const ux = r.doorIn[0] - r.doorOut[0], uz = r.doorIn[1] - r.doorOut[1], l = Math.hypot(ux, uz);
     c.x = r.doorOut[0] - ux / l * 3 + uz / l * 3; c.z = r.doorOut[1] - uz / l * 3 - ux / l * 3; c.farT = 0; let tIn = null;
     for (let i = 0; i < 300; i++) { c.update(1 / 30); if (A.roomAt(c.x, c.z) === r) { tIn = +(i / 30).toFixed(1); break; } }
-    P.x = r.doorOut[0] + 3 * -ux / l; P.z = r.doorOut[1] + 3 * -uz / l; for (let i = 0; i < 60; i++) { g.updateRooms(1 / 30); C.update(1 / 30, P.pos, A.col, A.heightAt); }
+    P.x = r.doorOut[0] + 3 * -ux / l; P.z = r.doorOut[1] + 3 * -uz / l; C.yaw = Math.atan2(-ux, -uz); /* (looking back at the door: the other way round the camera stands in the open doorway) */ for (let i = 0; i < 60; i++) { g.updateRooms(1 / 30); C.update(1 / 30, P.pos, A.col, A.heightAt); }
     const out = { shell: r.shell.visible, maxD: +C.maxD.toFixed(1), name2: A.areaName(P.x, P.z) };
     g.save.party = []; g.spawnParty();
     return { inShell, camIn, camY, ceil: r.ceil, light, name, tIn, out };
