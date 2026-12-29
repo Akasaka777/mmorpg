@@ -29,17 +29,18 @@ const ST_GLYPH = {
   slow: '<path d="M9 3v9l-4.5 3.5a2.6 2.6 0 0 0 1.6 4.7H18a2.5 2.5 0 0 0 0-5l-4-1.7V3z"/><path d="M8 7.5l2.4 1.8L8 11M15 7.5l-2.4 1.8L15 11"/>',
   milk: '<path d="M12 3c3.5 4.6 6 7.6 6 11a6 6 0 0 1-12 0c0-3.400 2.500-6.400 6-11z" fill="currentColor"/><path d="M4 4l16 16"/>',
   feather: '<path d="M19 4C11 4 6 9 6 16l-2 4M6 16c7 1 12-4 13-12M8 13h6M10 9.500h6"/>',
+  flame: '<path d="M12 2.5c1 4 6 6.500 6 12a6 6 0 0 1-12 0c0-2.500 1.200-4 2.500-5.500.3 2 1 3 2 3.500C10.500 9 10.500 6 12 2.500z" fill="currentColor"/>',
   root: '<path d="M8 21c0-5-3-6-3-10s3-5 3-8M16 21c0-5 3-6 3-10s-3-5-3-8M4 16c5-3 11 3 16 0M4 9c5 3 11-3 16 0"/>',
   bleed: '<path d="M12 3c3.5 4.6 6 7.6 6 11a6 6 0 0 1-12 0c0-3.4 2.5-6.4 6-11z" fill="currentColor"/><path d="M5 20.500l3-1M19 20.500l-3-1"/>',
   worn: '<path d="M12 3l8 3v6c0 5-4 8-8 9-4-1-8-4-8-9V6z"/><path d="M12.5 6.5l-2.5 5 3 2-2 5"/>',
 };
-const ST_COLOR = { atk: '#ff8a5a', aspd: '#6ad0ff', meal: '#ffd9a0', hp: '#ff7a8a', sta: '#d6ff7a', counter: '#ffe08a', guard: '#8fd0ff', over: '#ffb06a', tired: '#ff8a6a', slow: '#ff9a8a', milk: '#fff6e6', feather: '#ffe7b0', root: '#b9d27a', bleed: '#ff6a72', worn: '#ffb06a' };
+const ST_COLOR = { atk: '#ff8a5a', aspd: '#6ad0ff', meal: '#ffd9a0', hp: '#ff7a8a', sta: '#d6ff7a', counter: '#ffe08a', guard: '#8fd0ff', over: '#ffb06a', tired: '#ff8a6a', slow: '#ff9a8a', milk: '#fff6e6', feather: '#ffe7b0', root: '#b9d27a', flame: '#ffa04a', bleed: '#ff6a72', worn: '#ffb06a' };
 const stTime = (t) => t > 99 ? Math.ceil(t / 60) + 'm' : String(Math.ceil(t));
 // one icon: k = glyph, bad = a debuff, tip = its name (tooltip), lab = the small corner label (time left, %)
 const stIcon = (k, bad, tip, lab, col) => `<span class="st${bad ? ' bad' : ''}" data-st="${k}" title="${esc(tip)}" style="color:${col || ST_COLOR[k] || '#fff'}"><svg viewBox="0 0 24 24">${ST_GLYPH[k] || ST_GLYPH.counter}</svg>${lab ? `<i>${esc(lab)}</i>` : ''}</span>`;
 // a buff's glyph: from its key (atk / aspd ...) or, for a meal, the strongest of its effects
 function buffGlyph(k, b) {
-  if (k === 'meal') return 'meal';
+  if (k === 'meal' || k === 'flame') return k;
   const key = k.replace(/_item$/, '');
   return key === 'atk' ? 'atk' : key === 'aspd' ? 'aspd' : /hp/i.test(key) ? 'hp' : /sta/i.test(key) ? 'sta' : b && b.fx ? 'meal' : 'counter';
 }

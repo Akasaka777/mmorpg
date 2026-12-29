@@ -172,6 +172,8 @@ export const ENEMIES = {
     info: ['根の体', '根に紛れる', '床の根のふりをして足を縛る', LURK, NECK],
     attacks: [{ label: '噛みつき', anim: 's_bite', range: 2.6, windup: 0.55, active: 0.3, recover: 1.2, dmg: 1.15, shape: 'line', beam: 2.1, lunge: 0.5, fit: true, open: 1.05 }, { label: '尾の打撃', anim: 's_tail', range: 2.3, windup: 0.6, active: 0.4, recover: 0.6, dmg: 0.95, shape: 'circle', reach: 1.7, lunge: 0.6, fit: true },
       { name: '根に紛れる', anim: 's_coil', how: 'root', range: 8, windup: 0.42, active: 0.3, recover: 0.95, dmg: 0.85, shape: 'circle', reach: 1.7, ail: { root: 2.2 }, cd: 17 }] },
+  bind_vine: { name: '縛りつる', cast: 'bind_vine', hp: 60, atk: 15, def: 5, speed: 0, radius: 0.34, scale: 1.45, aggro: 60, poise: 5, exp: 0.25, cr: 0.2, still: 0.001, pin: true, drops: [],
+    attacks: [{ label: 'つるの叩きつけ', anim: 'v_slam', range: 4.2, windup: 0.95, active: 0.24, recover: 1.1, open: 0.8, dmg: 1.0, shape: 'line', beam: 4.0, heavy: true, ground: true }, { label: 'つるのなぎ払い', anim: 'v_lash', range: 3.0, windup: 1.0, active: 0.3, recover: 1.0, dmg: 0.85, shape: 'circle', reach: 3.2, cd: 5 }] },
   heart_treant: { name: 'ハート・トレント', mix: true, cast: 'heart_treant', hp: 330, atk: 19, def: 8, speed: 1.0, radius: 0.66, scale: 1.45, aggro: 13, poise: 14, exp: 4.4, cr: 4.0, still: 4, guard: true, with: ['seed_pixie', 'ring_beetle'], drops: [['heart_wood', 1], ['treant_twig', 0.8], ['potion_m', 0.5]],
     info: ['太い根の腕', '年輪の守り', '輪の形の壁で仲間を守る', 'ボス部屋の手前を守る。' + ROOTED, STRETCH],
     attacks: [{ label: 'つるの打撃', anim: 'e_vine', range: 5.2, windup: 0.9, active: 0.3, recover: 1.5, dmg: 1.15, shape: 'line', beam: 5.4, open: 1.35, fx: 'vine' },
@@ -220,4 +222,8 @@ export const BOSSES = {
   taurgan: { atk: 17, def: 13, speed: 4.4, radius: 1.35, poise: 40 },
   raging_bull: { atk: 15, def: 9, speed: 5.4, radius: 1.75, poise: 34 },
   horn_crusher: { atk: 15.5, def: 12, speed: 4.9, radius: 1.8, poise: 36 },
+  // floor 3 (v0.18): the tree king (rooted: speed 0) and the two lords of the forest, the archer and the old tree
+  treant_guardian: { atk: 17.5, def: 13, speed: 0, radius: 1.2, poise: 46 },
+  forest_hunter: { atk: 15.5, def: 9, speed: 4.6, radius: 1.05, poise: 26 },
+  elder_treant: { atk: 16, def: 12, speed: 0, radius: 1.15, poise: 40 },
 };

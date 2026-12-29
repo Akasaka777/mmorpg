@@ -255,4 +255,20 @@ export function buildWeapon(B, bone, w) {
     }
   }
 }
+// v0.18: a longbow, held in the left hand: its limbs run along z, the string on the side of the elbow (+y). Its middle hangs on the bone
+// 'nock' (drawn back by the animator, archery), the arrow on it on the bone 'shaft', pointing away from the archer (-y)
+export const BOW = { half: 0.8, brace: 0.2 };
+export function buildBow(B, bone, w) {
+  const h = BOW.half, wood = w.wood || '#6b4a2c', pale = w.pale || '#c9a56a', lea = w.grip || '#4a3526', y = [[0, 0], [0.12, -0.012], [0.32, 0.03], [0.52, 0.105], [0.68, 0.175], [0.77, 0.2], [0.83, 0.165]];
+  for (const s of [-1, 1]) {
+    B.add(bone, tube(y.map(([z, q]) => [0, q, s * z]), (t) => 0.0195 * (1 - t * 0.62), 9, { n: 26 }), wood, { m: 'wood' }); B.add(bone, tube(y.slice(1, 6).map(([z, q]) => [0, q - 0.013, s * z]), (t) => 0.011 * (1 - t * 0.5), 6, { n: 18 }), pale, { m: 'wood', outline: false });
+    B.add(bone, at(ellipsoid(0.013, 0.026, 0.013, 10, 8), 0, 0.17, s * 0.825, s * 0.6), pale, { m: 'bone', ot: 0.5 }); for (const z of [0.2, 0.42, 0.6]) { const q = y.findIndex((p) => p[0] > z), [z0, y0] = y[q - 1], [z1, y1] = y[q], k = (z - z0) / (z1 - z0); B.add(bone, at(cyl(0.021, 0.021, 0.03, 10), 0, y0 + (y1 - y0) * k, s * z, H - s * Math.atan2(y1 - y0, z1 - z0)), lea, { m: 'leather', ot: 0.5 }); }
+    const L = slab([[0, -0.05], [0.022, -0.012], [0.017, 0.028], [0, 0.055], [-0.017, 0.028], [-0.022, -0.012]], 0.004, 0.0015); B.add(bone, at(L, 0.03, 0.02, s * 0.26, 0.7, 0, 0.5), s > 0 ? '#c2762c' : '#8f9a3a', { m: 'plain', ot: 0.4 }); // (a leaf tied to either limb)
+    const S = tube([[0, BOW.brace, s * 0.79], [0, BOW.brace, s * 0.4], [0, BOW.brace, 0]], () => 0.0032, 5, { n: 12 }); B.add(bone, S, '#efe6cf', { m: 'plain', ot: 0.25, weigh: (px, py, pz) => [bone, 'nock', Math.max(0, 1 - Math.abs(pz) / 0.79)] });
+  }
+  B.add(bone, at(cyl(0.0235, 0.0235, 0.13, 12), 0, 0.0, 0, H), lea, { m: 'leather' }); for (const z of [-0.07, 0.07]) B.add(bone, at(torus(0.0235, 0.005, 5, 14), 0, 0.0, z), pale, { m: 'leather', ot: 0.4 });
+  // the arrow
+  B.add('shaft', at(cyl(0.0058, 0.0058, 0.78, 7), 0, -0.39, 0), '#b08a58', { m: 'wood', ot: 0.35 }); B.add('shaft', at(cone(0.017, 0.07, 6), 0, -0.815, 0, Math.PI, 0, 0, 1, 1, 0.5), w.head || '#cfe3b4', { ...M, ot: 0.4 }); if (w.glow) B.add('shaft', at(sphere(0.012, 7, 5), 0, -0.8, 0), w.glow, { glow: 1 });
+  for (let i = 0; i < 3; i++) B.add('shaft', at(slab([[0, -0.07], [0.03, -0.045], [0.03, 0.045], [0, 0.06]], 0.002, 0.0008), 0, -0.1, 0, 0, i * 2.0944, 0), i ? '#d9d2bf' : '#6f8f3a', { m: 'feather', ot: 0.3 });
+}
 void rbox; void limb;

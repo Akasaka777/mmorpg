@@ -3,12 +3,13 @@ import * as THREE from 'three';
 import { Enemy, Projectile } from './enemy.js';
 import { ENEMIES, BOSSES } from '../data/enemies.js';
 import { killExp } from '../data/levels.js';
-import { clamp, rand } from '../core/util.js';
+import { clamp, rand, wrapAngle } from '../core/util.js';
 import { afterimage3D } from '../model/fx3d.js';
 import { Model3D } from '../model/builder.js';
 import { makeAnimator3D } from '../model/anim3d.js';
 import { stalk, singleOut, WAYS_OF } from './beasts.js';
 import { FlyingAxe, rubbleFan, wallRun } from './pasture.js';
+import { LORDS, LORD_WAYS, PHASE_TEXT, lordWakes, lordStep, lordHurt, lordTurn, lordStrikes, lordGone } from './grovelords.js';
 import { getType } from '../data/cast.js';
 
 const M = {
@@ -151,6 +152,7 @@ M.taurganBeast = {
   serialZ: { anim: 'q_rush', windup: 0.64, active: 1.0, recover: 1.6, open: 1.4, dmg: 1.4, shape: 'line', charge: 25, reel: 3.4, heavy: true, q: true },
   enrage: { anim: 'q_howl', windup: 0.5, active: 1.3, recover: 0.4, mute: true },
 };
+Object.assign(M, LORDS); // floor 3 (v0.18): grovelords.js
 // how those of the lower floors go about it, per phase (from half the HP, from a fifth): seconds between the big moves, blows per turn
 const WAYS = {
   boar: { big: 'grand', every: [16, 10], chain: [1, 2] },
@@ -160,6 +162,7 @@ const WAYS = {
   crusher: { big: 'grand', every: [16, 10], chain: [1, 2] },
   taurgan: { big: 'grand', every: [15, 12], chain: [1, 1] },
   taurganBeast: { big: 'serial', every: [13, 13, 12], chain: [1, 2, 2] },
+  ...LORD_WAYS,
 };
 // the crusher's way through a wall (beasts.js, chargeStep): the stones fly on ahead of it
 WAYS_OF.smash = (e, a, ux, uz) => {
@@ -177,11 +180,12 @@ export class Boss extends Enemy {
     this.radius = base.radius * (fb.scale / 2.5);
     this.maxHp = this.hp = fb.hp; this.exp = Math.round(killExp(fb.lv) * 18 * (fb.expMul || 1)); this.cr = Math.round((4 + 2.2 * fb.lv) * 25 * (fb.expMul || 1));
     this.phase = 1; this.queue = []; this.summoned = { a: false, b: false }; this.arena = o.arena; this.lift = 0; this.vanish = 0;
+    this.tree = this.ai === 'elder' || this.ai === 'treeking'; if (this.tree) { this.kind.still = 0.001; this.kind.pin = true; } else if (this.ai === 'hunter') this.kind.keep = 9; // (v0.18)
     this.way = WAYS[this.ai] || null; this.bigT = 7; this.stalkT = 3; this.more = 0; this.turns = 0; // (v0.14: the lords of floor 1)
     this.state = 'dormant';
   }
-  wake() { this.state = 'chase'; this.atkCd = 1.2; }
-  roarAnim() { return this.beast ? 'q_howl' : ['raging', 'crusher'].includes(this.ai) ? 'q_rear' : ['beast', 'dragon', 'icedragon', 'fang', 'meadow'].includes(this.ai) ? 'q_howl' : this.ai === 'boar' ? 'q_rear' : this.ai === 'slime' ? 'b_slam' : 'e_roar'; }
+  wake() { this.state = 'chase'; this.atkCd = 1.2; lordWakes(this); }
+  roarAnim() { return this.tree ? 't_roar' : this.beast ? 'q_howl' : ['raging', 'crusher'].includes(this.ai) ? 'q_rear' : ['beast', 'dragon', 'icedragon', 'fang', 'meadow'].includes(this.ai) ? 'q_howl' : this.ai === 'boar' ? 'q_rear' : this.ai === 'slime' ? 'b_slam' : 'e_roar'; }
   chooseAttack(d) {
     if (this.queue.length) return this.moves[this.queue.shift()];
     const hpK = this.hp / this.maxHp; if (this.way) return this.nextMove(d, hpK);
@@ -198,9 +202,10 @@ export class Boss extends Enemy {
   // the turns of the lords of floor 1
   nextMove(d, hpK) {
     const W = this.way, g = this.game, i = this.phase - 1;
-    if (this.phase === 1 && hpK <= 0.5) { this.phase = 2; this.bigT = Math.min(this.bigT, 4); const T = this.ai === 'taurgan'; g.onBossPhase(this, T ? `${this.name}は斧を投げ捨て、四つ足で駆けだした！` : undefined); return { ...this.moves.enrage, _enrage: true, beast: T }; }
+    if (this.phase === 1 && hpK <= 0.5) { this.phase = 2; this.bigT = Math.min(this.bigT, 4); const T = this.ai === 'taurgan'; g.onBossPhase(this, T ? `${this.name}は斧を投げ捨て、四つ足で駆けだした！` : PHASE_TEXT[this.ai]); if (LORDS[this.ai]) this.windMul = 0.9; return { ...this.moves.enrage, _enrage: true, beast: T }; }
     if (this.beast && this.phase === 2 && hpK <= 0.2) { this.phase = 3; this.speedMul = 1.12; this.windMul = this.recMul = 0.9; this.herdT = 1.6; g.onBossPhase(this, `${this.name}の咆哮が、牛の群れを呼び寄せる！`); return { ...this.moves.enrage, _enrage: true }; }
     if (this.ai === 'fang' && this.phase === 2 && hpK <= 0.2) { this.phase = 3; this.speedMul = 1.2; this.windMul = this.recMul = 0.66; g.onBossPhase(this, `${this.name}の遠吠えが響く。攻撃が速くなった！`); return { ...this.moves.enrage, _enrage: true }; }
+    { const q = lordTurn(this, hpK); if (q) return q; }
     if (this.linked) this.linked = false; else {
       if (this.bigT <= 0 && this.turns > 0 && (!W.ready || W.ready(this))) { this.bigT = W.every[i]; this.turns = 0; // (never two of them without a turn between)
         return this.moves[W.big]; }
@@ -248,6 +253,7 @@ export class Boss extends Enemy {
     if (a.ring && a.special !== 'leap') g.addHazard({ type: 'ring', x: this.x, y: this.y, z: this.z, r0: (a.reach || this.radius) * 0.8, r1: a.ring, dur: a.ring / 14, width: 1.1, dmg: this.atk * (a.ringDmg || 1), src: this, color: '#ff8a5a', ail: a.ail });
     if (a.debris) rubbleFan(this, (o) => new Projectile(g, o), { x: this.x + this.dirX() * 3, y: this.y, z: this.z + this.dirZ() * 3, ang: this.face, n: this.phase > 1 ? 9 : 7, arc: 90, dmg: this.atk * 0.9 });
     if (a.special === 'hurl') { this.axe = new FlyingAxe(this, this.face, this.atk * a.dmg); }
+    if (LORDS[this.ai]) lordStrikes(this, a);
     if (a.beast) this.becomeBeast();
     if (a.special === 'fan') this.fireProjectiles({ ...a, count: a.projectile === 'wave' && this.phase === 2 ? 3 : a.count, projSpeed: a.projectile === 'wave' ? 11 : undefined });
     if (a.special === 'shock') g.addHazard({ type: 'ring', x: this.x, y: this.y, z: this.z, r0: this.radius + 1, r1: a.r1, dur: 1.0, width: 1.1, dmg: this.atk * a.dmg, unblockable: true, src: this, color: a.color || '#ff8a5a' });
@@ -277,7 +283,8 @@ export class Boss extends Enemy {
     for (let i = 0; i < a.count; i++) { const ang = this.face + (i - (a.count - 1) / 2) * 1.2 + Math.PI; const x = this.x + Math.sin(ang) * (this.radius + 2.5), z = this.z + Math.cos(ang) * (this.radius + 2.5); const e = g.spawnEnemy(kind, Math.max(1, this.lv - 3), x, z, { minion: true, y: this.y }); if (e) { e.aggro(); g.fx.deathMotes(new THREE.Vector3(x, e.y + 0.5, z), '#ff9a9a', 14); } }
   }
   update(dt) {
-    if (this.state === 'dormant') { this.syncPuppet(dt, { speed: 0 }); return; }
+    if (this.state === 'dormant') { this.syncPuppet(dt, { speed: 0, asleep: this.tree }); return; }
+    if (LORDS[this.ai] && !this.dead) lordStep(this, dt);
     if (this.invulnT > 0) this.invulnT -= dt;
     const a = this.cur; if (this.way) { this.bigT -= dt; this.stalkT -= dt; }
     // teleport fade
@@ -305,7 +312,14 @@ export class Boss extends Enemy {
       g.fx.add.spawn({ x: ox, y: oy, z: oz, vx: Math.sin(ang) * sp, vy: (this.y + 0.8 - _hv.y) / life + rand(-0.6, 0.6), vz: Math.cos(ang) * sp, life, size: core ? 0.35 : 0.6, size1: core ? 1.0 : 2.0, color: rgb, alpha: core ? 0.8 : 0.32, frame: 0, drag: 0.3 });
     }
   }
-  takeDamage(dmg, info) { if (this.invulnT > 0 || this.state === 'dormant') { this.game.popText(this, 'GUARD', 'guard'); return; } super.takeDamage(dmg, info); }
+  takeDamage(dmg, info) { if (this.invulnT > 0 || this.state === 'dormant') { this.game.popText(this, 'GUARD', 'guard'); return; } if (LORDS[this.ai]) dmg = lordHurt(this, dmg, info); super.takeDamage(dmg, info); }
+  // v0.18: a rooted lord aims at once, but its trunk turns slowly; its face and arms make up the rest
+  syncPuppet(dt, st = {}) {
+    if (!this.tree) { super.syncPuppet(dt, st); return; } const d = wrapAngle(this.face - (this.trunkF ?? (this.trunkF = this.face))); if (Math.abs(d) > 0.35 && !(this.staggerT > 0) && !this.dead && this.state !== 'dormant') { this.trunkF += clamp(d, -1, 1) * Math.min(1, dt * (this.state === 'windup' ? 2.4 : 1.4)); if (Math.random() < dt * 6) { const a = rand(0, 6.28); this.game.fx.dust(new THREE.Vector3(this.x + Math.sin(a) * this.radius * 1.3, this.y + 0.1, this.z + Math.cos(a) * this.radius * 1.3), 1); } }
+    super.syncPuppet(dt, { ...st, look: d }); this.root.rotation.y = this.trunkF + (this.anim.yaw || 0);
+  }
+  die() { lordGone(this); super.die(); }
+  dispose() { lordGone(this); super.dispose(); }
   // 慣れ (v0.12): a boss that has got used to a weapon slips some of its blows: light ones step aside, heavy ones turn them
   // away. Never while it strikes, reels or gathers itself: those are the openings
   canSlip() { return !(this.staggerT > 0) && ['chase', 'recover', 'idle'].includes(this.state) && !(this.hurtT > 0); }
@@ -318,8 +332,8 @@ export class Boss extends Enemy {
     g.addGhost(afterimage3D(g.world, this.model, 0xffffff, 0.22));
   }
   onParried() { if (this.cur && this.cur.special === 'leap') return; super.onParried(); this.queue = []; this.more = 0; this.linked = false; }
-  reel(sec) { super.reel(sec); this.more = 0; this.linked = false; if (this.stormOn) { this.stormOn = false; this.unmark(); } this.bigT = Math.max(this.bigT, 1.5); }
+  reel(sec, text) { super.reel(sec, text); this.more = 0; this.linked = false; if (this.stormOn) { this.stormOn = false; this.unmark(); } this.bigT = Math.max(this.bigT, 1.5); }
 }
 const _hv = new THREE.Vector3();
 const g0 = (b) => !!b.game.cutscene || b.game.player.dead;
-const HEAVY = ['golem', 'slime', 'dragon', 'icedragon', 'crusher', 'taurgan'];
+const HEAVY = ['golem', 'slime', 'dragon', 'icedragon', 'crusher', 'taurgan', 'elder', 'treeking'];

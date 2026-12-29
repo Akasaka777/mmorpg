@@ -267,6 +267,21 @@ export const NAMED = {
     kinds: { lower: 'cloth' }, looks: { head: 'guan', shield: 'rattan', body: 'lamellar', lower: 'kilt' }, cols: { body: '#c89a3e', lower: '#dcb23c', hands: '#8d8a86', feet: '#7d7a78', head: '#e0b648', shield: '#c99e5a' }, rim: '#8a5a30',
     names: { sword: '太平道', dagger: '張梁', rapier: '黄天', great: '蒼天已死', mace: '九節杖', spear: '張宝', katana: '前田藤四郎',
       head: '張角の束髪冠', body: '張角の筒袖鎧', lower: '張角の戦裙', hands: '張角の鉄爪', feet: '張角の鉄靴', shield: '張角の藤牌' } },
+  // floor 3 (v0.18). 〈〈樹王〉〉トレント・ザ・ガーディアン: rolling hills, wool, heather and stones piled up by wanderers
+  pastoralis: { grade: 2, iv: 60, mul: 1.1, effects: 1, tier: 3, color: '#8a9a6a', tint: { metal: '#e6ead8', glow: '#c6f07a', hilt: '#7d7a62', grip: '#7a5f8a', gem: '#c9a8e8' },
+    kinds: { body: 'cloth', lower: 'leather', feet: 'leather' }, looks: { head: 'pastoral', shield: 'cairn', body: 'tabard' }, cols: { body: '#8fb95a', lower: '#8a7650', hands: '#a9aaa2', feet: '#7d5f42', head: '#c9b37a', shield: '#a9aaa2' }, rim: '#b8944e',
+    names: { sword: 'コリヌス', dagger: 'シレクス', rapier: 'ラークソング', great: 'ハイランダー', mace: 'ヒューゲルファウスト', spear: 'スロープランス', katana: '野分走',
+      head: 'パストラリス', body: 'ダウンズタバード', lower: 'ダウンズブリーチズ', hands: 'ボルダーグラスプ', feet: 'ヴァンデラー', shield: 'ケルンシールド' } },
+  // ハンター・イン・フォレスト: the dress of a great thief: red, black and gold
+  goemon: { grade: 1, iv: 40, mul: 1.05, effects: 1, tier: 3, color: '#b03a34', tint: { metal: '#efe6d6', glow: '#ffb45a', hilt: '#a83a30', grip: '#2e2634', gem: '#ffcf5a', guard: '#e0b048' },
+    kinds: { body: 'cloth', hands: 'leather' }, looks: { head: 'maedate', shield: 'bamboo', body: 'jinbaori', lower: 'haidate' }, cols: { body: '#b0322e', lower: '#c9a04a', hands: '#7a3a30', feet: '#b8883e', head: '#c9a04a', shield: '#a9b85a' }, rim: '#c9a860',
+    names: { sword: '南禅寺', dagger: '千鳥香炉', rapier: '山門五三桐', great: '釜煎', mace: '葛籠', spear: '伏見城', katana: '五月雨江',
+      head: '石川五右衛門の前立兜', body: '石川五右衛門の陣羽織', lower: '石川五右衛門の佩楯', hands: '石川五右衛門の弓懸', feet: '石川五右衛門の脛当', shield: '石川五右衛門の竹束' } },
+  // ジ・エルダー・トレント: the shore of the old tale: white, the blues of the sea, a little coral
+  wani: { grade: 1, iv: 40, mul: 1.05, effects: 1, tier: 3, color: '#4a9cc0', tint: { metal: '#e2f0f4', glow: '#8fe6f4', hilt: '#3f7fa6', grip: '#2b4a68', gem: '#ff9a7a' },
+    kinds: { hands: 'cloth', feet: 'cloth' }, looks: { head: 'eboshi', shield: 'pavise', body: 'domaru', lower: 'kusazuri', feet: 'kyahan' }, cols: { body: '#5a9cba', lower: '#5a9cba', hands: '#7fc3d8', feet: '#dfeaec', head: '#2b3448', shield: '#3f7fa6' }, rim: '#d9e4e6',
+    names: { sword: '気多之岬', dagger: '八上比売', rapier: '蒲黄', great: '淤岐島', mace: '袋負', spear: '八十神', katana: '波游ぎ兼光',
+      head: '和邇の烏帽子', body: '和邇の胴丸', lower: '和邇の草摺', hands: '和邇の手覆', feet: '和邇の脚絆', shield: '和邇の持盾' } },
   valgrim: { grade: 4, iv: 70, mul: 1.15, effects: 2, color: '#d9b25a', tint: { metal: '#f2e2b0', glow: '#ffd36b', hilt: '#4e5a6e', gem: '#ffcf4a', guard: 'wing' },
     names: { sword: '始原竜鱗剣《プライモーディアル》', dagger: '眠れる古龍の爪《ドーマント・クロウ》', rapier: '星屑を貫く竜翼細剣《アストラル・ピアサー》', great: '大地を裂く古龍顎剣《アースシェイカー》', mace: '竜心核の戦棍《ドラゴンハート・メイス》', spear: '天を衝く古龍角槍《スカイピアサー》', katana: '星屑を断つ始原竜太刀《プライモーディアル・カタナ》',
       head: '太古竜の王冠《エンシェント・クラウン》', body: '始原竜鱗の鎧《プライモーディアル・メイル》', lower: '竜翼の腿甲《ドラゴンウィング・キュイス》', hands: '古龍爪の籠手《エンシェント・タロン》', feet: '大地を踏む竜脚甲《アースウォーカー》', shield: '不滅竜心盾《イモータル・ハート》' } },

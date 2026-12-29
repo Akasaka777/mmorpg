@@ -419,7 +419,7 @@ export class Game {
     const lab = this.area.lab, f = this.floorDef, cleared = this.save.cleared.includes(this.floorN);
     const fb = { ...f.boss }; if (cleared) { fb.name += '（残響）'; fb.echo = true; }
     const a = lab.arena, ang = Math.atan2(lab.bdPos[0] - a.x, lab.bdPos[1] - a.z);
-    const b = new Boss(this, fb, { x: a.x - Math.sin(ang) * a.r * 0.3, z: a.z - Math.cos(ang) * a.r * 0.3, arena: a }); // across the middle from the doors
+    const k = fb.stumps ? 0 : a.r * 0.3, b = new Boss(this, fb, { x: a.x - Math.sin(ang) * k, z: a.z - Math.cos(ang) * k, arena: a }); // across the middle from the doors (v0.18: the tree king has grown in the middle)
     b.y = a.y; b.face = ang; this.boss = b; this.enemies.push(b);
     if (!this.bossFight) lab.bossDoor.barrier.material.opacity = 0;
   }
@@ -640,7 +640,7 @@ export class Game {
   }
   addProjectile(p) { this.projectiles.push(p); }
   // something thrown from a height at whoever is meant (v0.18): o = { kind, at, y, speed, dmg, lead (seconds), ail, heavy }
-  throwFrom(e, o) { const p = o.at, x = p.x + (p.vx || 0) * (o.lead || 0) * 4, z = p.z + (p.vz || 0) * (o.lead || 0) * 4, d = Math.max(0.6, Math.hypot(x - e.x, z - e.z)), ang = Math.atan2(x - e.x, z - e.z) + (o.off || 0), q = new Projectile(this, { kind: o.kind, x: e.x, y: o.y, z: e.z, ang, speed: o.speed, vy: (p.y + 0.95 - o.y) / (d / o.speed), dmg: e.atk * o.dmg, owner: e, ail: o.ail, heavy: o.heavy, knock: o.knock }); this.addProjectile(q); return q; }
+  throwFrom(e, o) { const p = o.at, x = p.x + (p.vx || 0) * (o.lead || 0) * 4, z = p.z + (p.vz || 0) * (o.lead || 0) * 4, x0 = o.x ?? e.x, z0 = o.z ?? e.z, d = Math.max(0.6, Math.hypot(x - x0, z - z0)), ang = (o.ang ?? Math.atan2(x - x0, z - z0)) + (o.off || 0), q = new Projectile(this, { kind: o.kind, x: x0, y: o.y, z: z0, ang, speed: o.speed, vy: (p.y + 0.95 - o.y) / (d / o.speed), dmg: e.atk * o.dmg, owner: e, ail: o.ail, heavy: o.heavy, knock: o.knock }); this.addProjectile(q); return q; }
   addStampede(o) { const S = new Stampede(this, o); this.stampedes.push(S); return S; } // (v0.15: a run of bulls, herd.js)
   addHazard(h) { h.t = 0; h.hit = false; if (h.type === 'burst') h.state = 'wait'; this.hazards.push(h); }
   addGhost(g) { this.ghosts.push(g); }
@@ -800,7 +800,7 @@ export class Game {
     const inside = (m, i) => { if (lab.arenaAt(m.x, m.z, m.y, 1.2)) return; const ang = Math.atan2(p.x - a.x, p.z - a.z) + (i % 2 ? 0.35 : -0.35) * (1 + (i >> 1)); m.x = a.x + Math.sin(ang) * (a.r - 3); m.z = a.z + Math.cos(ang) * (a.r - 3); m.y = a.y; m.target = null; };
     this.party.forEach(inside); this.allies.forEach((m, i) => inside(m, i + 2));
     this.runScene(null, function* (d) {
-      d.focus(new THREE.Vector3(b.x, b.y, b.z), { dist: 14, pitch: 0.25, height: 2.5, yaw: d.game.cam.yaw });
+      const tall = b.height > 7; d.focus(new THREE.Vector3(b.x, b.y, b.z), { dist: tall ? 19 : 14, pitch: tall ? 0.12 : 0.25, height: tall ? 4.2 : 2.5, yaw: d.game.cam.yaw });
       d.music(null); d.sfx('boss_intro');
       yield d.wait(0.6);
       d.game.ui.bossIntro(b.fb.name, b.fb.title, d.game.floorDef.name);

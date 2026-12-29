@@ -2,7 +2,7 @@
 import { shadeOf, lightOf, smoothstep } from '../../core/util.js';
 import { curve } from '../shapes.js';
 import { inkC } from './atlas.js';
-import { rows, hipBend } from './body.js';
+import { rows, hipBend, lerp } from './body.js';
 import { tone } from './upper.js';
 const PI = Math.PI, H = PI / 2;
 
@@ -41,7 +41,8 @@ export const LOWER = {
   cuisses(F, C, o = {}) {
     const { M } = F, { L1, L2 } = M, c = C.leg, pl = C.plate || '#b9c4d2', tr = C.ptrim || C.met, end = L1 + L2 * 0.6, off = (x, t) => 0.005 + curve([[0, 0], [L1 * 0.4, 0.002], [L1, 0.004], [L1 + L2 * 0.2, 0.001], [end, 0]], t);
     seat(F, { c }); legs(F, { c, end, off, key: 'hose' });
-    for (const s of ['R', 'L']) { const G = M.leg[s], a = 0.055, b = L1 - 0.028, r = F.region('cuisse', { x0: -1.5, x1: 2.2, y0: a, y1: b, w: G.W * 0.62, base: pl, tone: '#a5abcb', wrap: false, paint: (p) => { p.all(pl); p.light([[-0.1, a], [0.4, a], [0.35, b], [-0.05, b]], 0.55, { c: '#ffffff' }); p.shade([[-1.5, a], [-0.9, a], [-0.75, b], [-1.5, b]], 0.8, { c: '#a3a9cc' }); p.shade([[1.7, a], [2.2, a], [2.2, b], [1.5, b]], 0.8, { c: '#a3a9cc' }); p.ink([[0.95, a], [1.0, (a + b) / 2], [0.8, b]], 1.7, { taper: '' }); p.ink([[-0.7, a], [-0.6, b]], 1.4); p.band(-1.5, 2.2, a + 0.011, a, tr); p.band(-1.5, 2.2, b, b - 0.011, tr); for (const x of [-1.2, 1.9]) for (const y of [0.35, 0.7]) { p.dot([x, a + (b - a) * y], 2.4, lightOf(pl, 0.3)); } if ((o.tier || 0) >= 2) p.ink([[0.2, a + 0.03], [0.42, a + 0.055], [0.2, a + 0.08], [0.0, a + 0.055], [0.2, a + 0.03]], 2, { c: tr, taper: '' }); } });
+    for (const s of ['R', 'L']) { const G = M.leg[s], a = 0.055, b = L1 - 0.028, r = F.region('cuisse', { x0: -1.5, x1: 2.2, y0: a, y1: b, w: G.W * 0.62, base: pl, tone: '#a5abcb', wrap: false, paint: (p) => { p.all(pl); p.light([[-0.1, a], [0.4, a], [0.35, b], [-0.05, b]], 0.55, { c: '#ffffff' }); p.shade([[-1.5, a], [-0.9, a], [-0.75, b], [-1.5, b]], 0.8, { c: '#a3a9cc' }); p.shade([[1.7, a], [2.2, a], [2.2, b], [1.5, b]], 0.8, { c: '#a3a9cc' }); p.ink([[0.95, a], [1.0, (a + b) / 2], [0.8, b]], 1.7, { taper: '' }); p.ink([[-0.7, a], [-0.6, b]], 1.4); p.band(-1.5, 2.2, a + 0.011, a, tr); p.band(-1.5, 2.2, b, b - 0.011, tr); for (const x of [-1.2, 1.9]) for (const y of [0.35, 0.7]) { p.dot([x, a + (b - a) * y], 2.4, lightOf(pl, 0.3)); } if ((o.tier || 0) >= 2 && !o.deco) p.ink([[0.2, a + 0.03], [0.42, a + 0.055], [0.2, a + 0.08], [0.0, a + 0.055], [0.2, a + 0.03]], 2, { c: tr, taper: '' });
+      if (o.deco === 'haidate') { const n = 5, h0 = a + 0.012, d = (b - 0.012 - h0) / n; for (let k = 0; k < n; k++) { const y0 = h0 + k * d, y2 = y0 + d; p.band(-1.5, 2.2, y0, y2, k % 2 ? '#3a3040' : '#463846', { ink: 1.3 }); for (let i = 0; i < 18; i++) { const x = -1.42 + i * 0.205; p.fill([[x, y0 + d * 0.16], [x + 0.15, y0 + d * 0.16], [x + 0.15, y0 + d * 0.74], [x + 0.075, y0 + d * 0.86], [x, y0 + d * 0.74]], (i + k) % 4 ? pl : lightOf(pl, 0.16), { smooth: false, ink: 1.1 }); p.ink([[x + 0.075, y0 - d * 0.1], [x + 0.075, y0 + d * 0.3]], 2, { c: '#c23a30', taper: '' }); } } p.band(-1.5, 2.2, b, b - 0.013, tr); p.band(-1.5, 2.2, a + 0.013, a, tr); } } }); // 石川五右衛門の佩楯 (v0.18): rows of small plates sewn to a cloth
       F.piece(G, { r, x0: -1.5, x1: 2.2, y0: (u) => a + 0.03 * Math.pow(Math.abs(u * 2 - 1), 2.5), y1: (u) => b - 0.02 * Math.pow(Math.abs(u * 2 - 1), 2), nu: 16, nv: 10, off: 0.0165, th: 0.007, back: true, c: pl, m: 'metal', ot: 0.8, weigh: null, bone: 'thigh' + s }); }
     knees(F, pl, tr, { m: 'metal' }); return { leg: end };
   },
@@ -50,6 +51,14 @@ export const LOWER = {
     const { M } = F, { L1, L2 } = M, c = C.skirt || C.leg, tights = C.tights || '#403a56', len = o.len ?? (L1 * 0.62), n = o.pleats || 15, end = L1 + L2 * 0.6;
     seat(F, { c: tights }); legs(F, { c: tights, end, off: () => 0.004, key: 'tights', fold: { k: 0.55 }, seam: false });
     skirtCloth(F, C, { c, len, n, trim: C.strim || C.c, wave: 0.016, line: C.met, panel: o.panel }); return { leg: end, skirt: true, band: bandOf(F) };
+  },
+  // 和邇の草摺 (v0.18): seven tails of laced plates hang from the waist over easy trousers
+  kusazuri(F, C, o = {}) {
+    const { M } = F, { L1, L2 } = M, c = '#e9ecec', end = L1 + L2 * 0.6, pl = C.plate || '#7fb0c8', L = ['#f4f6f2', '#bfe3ea', '#5fa8c8', '#2f6a9a'], out = (d) => 0.6 * Math.min(d, 0.08) + 0.3 * Math.max(0, d - 0.08), hk = 0.035, at = M.trunk, h0 = 0.05, h1 = -0.135, n = 7, w = PI * 2 / n;
+    seat(F, { c }); legs(F, { c, end, key: 'hakama', off: (x, t) => 0.0055 + curve([[0, 0], [L1 * 0.4, 0.005], [L1 * 0.85, 0.01], [L1 + 0.02, 0.011], [L1 + L2 * 0.2, 0.004], [end, 0]], t), paint: (p) => { p.band(-PI, PI, L1 + L2 * 0.24, L1 + L2 * 0.2, '#2f6a9a', { ink: 1.4, drop: 4 }); for (let i = 0; i < 12; i++) p.dot([-PI + (i + 0.5) * PI / 6, L1 * 0.72 + (i % 2) * 0.02], 3, '#7fc3d8', { ink: 0.8 }); } }); M.over = out;
+    const S = (a, h, off = 0) => { const p = at.S(a, Math.max(h, hk), off), e = out(Math.max(0, hk - h)); return [p[0] + Math.sin(a) * e, h, p[2] + Math.cos(a) * e * 0.92]; }, wg = skirtWeigh(M), r = F.region('kusazuri', { x0: -w / 2, x1: w / 2, y0: h0, y1: h1, w: at.W / n * 1.5, base: '#25405c', tone: '#a5abcb', wrap: false, paint: (p) => { p.all('#25405c'); const m = 4, d = (h0 - 0.022 - h1) / m; p.band(-w / 2, w / 2, h0 - 0.022, h0, '#2f4a68', { ink: 1.2 }); for (let k = 0; k < m; k++) { const a = h0 - 0.022 - k * d, b = a - d; for (let i = 0; i < 11; i++) { const x = -w / 2 + (i + 0.5) * w / 11; p.ink([[x, a - 0.001], [x, b + 0.013]], 4, { c: L[k], taper: '', smooth: false }); } p.band(-w / 2, w / 2, b, b + 0.012, k === m - 1 ? pl : lightOf(pl, 0.1), { ink: 1.3 }); for (const x of [-0.3, 0, 0.3]) p.dot([x, b + 0.006], 1.7, '#e0705a', { ink: 0.6 }); } } });
+    for (let i = 0; i < n; i++) { const a = (i + 0.5) * w + (i ? 0 : 0) - PI + w / 2 * 0, k = 0.9; F.piece({ ...at, S: (x, y, d) => S(x + a, y, d) }, { r, x0: (v) => -w / 2 * lerp(0.98, k, v), x1: (v) => w / 2 * lerp(0.98, k, v), y0: h0, y1: h1, nu: 8, nv: 10, off: (x, y) => 0.017 + (i % 2) * 0.004 + 0.004 * smoothstep(0, h1, y), th: 0.007, back: true, inner: 0.5, c: pl, m: 'metal', ot: 0.8, weigh: (x, y) => { const X = Math.sin(x + a) * 0.12; return wg(X, y); } }); }
+    M.standsOut = (h) => S(PI / 2, h, 0.026)[0]; return { leg: end, skirt: true, band: bandOf(F) };
   },
   // a long gathered skirt to the calf
   long(F, C, o = {}) {

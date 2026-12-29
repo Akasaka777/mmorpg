@@ -220,6 +220,7 @@ export class HumanoidAnimator {
     this.guard = GUARD[this.shield && this.twoGrip === undefined ? this.wall ? 'holy' : 'shield' : GUARD_SET[this.meta.weaponType] || 'sword'];
     this.blockT = 0; this.blockK = 0; this.offW = 0; this.offAdd = new THREE.Vector3(); this.gH = new THREE.Vector3(); this.gQ = new THREE.Quaternion(); this.gEnd = { h: new THREE.Vector3(), q: new THREE.Quaternion() };
     const b = this.b; if (b.weapon && b.handR && b.weapon.parent !== b.handR) { b.handR.add(b.weapon); b.weapon.position.copy(b.weapon.userData.rest); b.weapon.scale.set(1, 1, 1); }
+    this.bow = !!this.meta.bow; // (v0.18: a bow in the left hand, see archery)
     // 二刀流 (v0.6): a second sword in the left hand. The left side keeps its own swing / guard / grip state (L), in the
     // right hand's terms, and is mirrored onto the left arm
     this.dual = !!(this.meta.hasWeapon2 && b.weapon2 && b.handL && this.oneGrip);
@@ -535,6 +536,7 @@ export class HumanoidAnimator {
     }
     if (ikL > 0.001 && this.sh && this.sh.mouth != null) { b.sheath.updateWorldMatrix(true, false); _v2.set(0, this.sh.mouth, 0).applyQuaternion(this.sh.q).applyMatrix4(b.sheath.matrixWorld); this.ik2(b.armL, b.foreL, _v2, [0.75, -0.25, -0.6], ikL, 0.03); }
     const LC = this.lastCh || (this.lastCh = {}); Object.assign(LC, ch); LC.aim = this.weaponRest - ch.weapon - ch.pelvis - ch.torso - ch.upperArmF - ch.foreArmF; LC.aimL = this.weaponRest - ch.weaponL - ch.pelvis - ch.torso - ch.upperArmB - ch.foreArmB; LC.spinW = 0; LC.spinY = 0; LC.spinWL = 0; LC.spinYL = 0;
+    if (this.bow) this.archery(ch);
     this.measureSwing(); if (this.dual) this.measureSwingL();
     // footsteps (for dust and sounds): a foot touches down
     const prevF = this._contactF ?? ch.liftF; this.stepped = ww > 0.5 && speed > 1 && ((prevF > 0.01 && ch.liftF <= 0.01) || ((this._contactB ?? ch.liftB) > 0.01 && ch.liftB <= 0.01)); this._contactF = ch.liftF; this._contactB = ch.liftB;
@@ -553,6 +555,18 @@ export class HumanoidAnimator {
 }
 
 HumanoidAnimator.GUARD = GUARD; // (tuning from the gallery)
+// v0.18: an archer. The left arm holds the bow straight ahead (ch.bow), upright; the right hand comes to the string (ch.nock) and draws it back
+// to the cheek (ch.draw); the arrow is on the string as long as the hand is. The knife is at the belt until a clip asks for it (ch.knife).
+// this.pitch: how far up (+) or down the arrow points
+HumanoidAnimator.prototype.archery = function (ch) {
+  const b = this.b, M = this.meta, w = clamp(ch.bow || 0, 0, 1), n = clamp(ch.nock || 0, 0, 1), dr = clamp(ch.draw || 0, 0, 1.1), kn = (ch.knife || 0) > 0.5, up = clamp(this.pitch || 0, -0.5, 0.5);
+  b.weapon.scale.setScalar(kn ? 1 : 0.001); b.hilt.scale.setScalar(kn ? 0.001 : 1); b.shaft.scale.setScalar(n > 0.55 && w > 0.5 ? 1 : 0.001); b.nock.position.y = b.nock.userData.rest.y + dr * 0.34;
+  b.weapon2.rotation.set(-0.85 * (1 - w), 0, 0.25 * (1 - w)); if (w < 0.001) return;
+  const S = b.hips.position; _v2.set(M.sh * 0.35, S.y + M.shoulderY + Math.sin(up) * 1.2 - 0.02, S.z + Math.cos(up) * 1.2); b.root.updateWorldMatrix(true, true); b.root.localToWorld(_v2); this.ik2(b.armL, b.foreL, _v2, [0.7, -0.6, 0], w, 0);
+  // the hand on the grip: the arrow (-y of the hand) straight ahead, the bow upright (z of the hand), leaning a little to the right
+  b.root.getWorldQuaternion(_qa).multiply(_qb.setFromEuler(_e.set(-Math.PI / 2 - up, 0, 0))).multiply(_sq.setFromAxisAngle(_wY, 0.16)); b.foreL.updateWorldMatrix(true, false); b.foreL.getWorldQuaternion(_qb).invert(); b.handL.quaternion.slerp(_qb.multiply(_qa), w); if (n < 0.001) return;
+  b.handL.updateWorldMatrix(true, true); _v2.setFromMatrixPosition(b.nock.matrixWorld); this.ik2(b.armR, b.foreR, _v2, [-0.75, 0.35, -0.55], n * w, 0.05); b.handR.quaternion.slerp(_qb.identity(), n * w);
+};
 HumanoidAnimator.prototype.placeWeapon = function (dt, ch) {
   const b = this.b, wpn = b.weapon, sh = this.sh; if (!wpn) return;
   if (this.pend) {

@@ -12,6 +12,7 @@ import { afterimage3D } from '../model/fx3d.js';
 import { Projectile } from './enemy.js';
 import { mitigate } from '../data/levels.js';
 import { boundFeet } from './forest.js';
+import { swingAt, flameOn } from './grovelords.js';
 
 const STEP = { slash1: { mul: 1.0, lunge: 0.9, knock: 0.5, poise: 1, stop: 0.05 }, slash2: { mul: 1.1, lunge: 0.8, knock: 0.5, poise: 1, stop: 0.05 }, slash3: { mul: 1.3, lunge: 1.4, knock: 1.0, poise: 2, stop: 0.07 }, slash4: { mul: 1.8, lunge: 1.6, knock: 2.0, poise: 3, stop: 0.1, aoe: 1.2 },
   thrust: { mul: 1.6, lunge: 1.9, knock: 1.3, poise: 2.5, stop: 0.08 }, // v0.5.2: the held attack (one lunging thrust)
@@ -102,6 +103,7 @@ export class Player extends Actor {
     const g = this.game, S = this.stats;
     if (this.lookDirty && (this.state === 'move' || this.state === 'guard' || this.dead)) { this.lookDirty = false; this.refreshLook(); this.refreshTrail(); }
     for (const k in this.cd) this.cd[k] = Math.max(0, this.cd[k] - dt);
+    if (this.buffs.flame) flameOn(this.game, this, dt);
     for (const k in this.buffs) { const b = this.buffs[k]; if (b.t > 0) { b.t -= dt; if (b.t <= 0) { delete this.buffs[k]; this.recompute(); } } }
     this.parryT = Math.max(0, this.parryT - dt); this.parryCd = Math.max(0, this.parryCd - dt); this.dodgeCd = Math.max(0, this.dodgeCd - dt);
     this.iframe = Math.max(0, this.iframe - dt); this.counterT = Math.max(0, this.counterT - dt); for (const [e, t] of this.openFoes) { if (t <= dt || e.dead) this.openFoes.delete(e); else this.openFoes.set(e, t - dt); } this.lastStandCd = Math.max(0, this.lastStandCd - dt);
@@ -422,6 +424,7 @@ export class Player extends Actor {
     const g = this.game, S = this.stats;
     const range = o.range || S.range, arc = (o.arc || S.arc * 2) * Math.PI / 180 / 2;
     const cx = o.center ? o.center.x : this.x, cz = o.center ? o.center.z : this.z;
+    if (!o.art && S.weapon) swingAt(g, this, range + (o.aoe || 0), arc); // (v0.18: bowls of fire, hidden traps)
     let n = 0;
     for (const e of g.enemies) {
       if (e.dead || this.hitSet.has(e) || e.friendly || e.state === 'dormant' || !this.inReach(e)) continue; // not through a floor of the tower

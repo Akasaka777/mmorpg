@@ -165,10 +165,10 @@ export class Enemy extends Actor {
   // whoever its chain has hold of is dragged towards it (v0.15)
   reelIn(p, far) { const self = this; let t = 0.3; this.game.addHazard({ type: 'step', step(dt) { t -= dt; const dx = self.x - p.x, dz = self.z - p.z, d = Math.hypot(dx, dz), s = far / 0.3 * dt; if (d > self.radius + p.radius + 0.5 && !p.dead) p.moveBy(dx / d * s, dz / d * s); return t > 0; } }); }
   // knocked over (it ran into a wall): sec seconds of lying about
-  reel(sec) {
+  reel(sec, text) {
     const g = this.game; if (this.tele) { g.fx.removeTelegraph(this.tele); this.tele = null; }
     this.anim.stop(); this.anim.hurt(1); this.cur = null; this.leapTo = null; this.lift = 0; this.staggerT = sec; this.state = 'stagger'; this.felled = sec >= 1.5; if (this.queue) this.queue = [];
-    g.popText(this, sec >= 3 ? '転倒！' : 'ひるんだ！', 'break', 0.4); g.fx.dust(new THREE.Vector3(this.x + this.dirX() * this.radius, this.y + 0.3, this.z + this.dirZ() * this.radius), this.isBoss ? 34 : 14); g.audio.play('slam', { vol: this.isBoss ? 1 : 0.5, rate: 0.85 }); if (this.isBoss) g.shake(0.6);
+    g.popText(this, text || (sec >= 3 ? '転倒！' : 'ひるんだ！'), 'break', 0.4); g.fx.dust(new THREE.Vector3(this.x + this.dirX() * this.radius, this.y + 0.3, this.z + this.dirZ() * this.radius), this.isBoss ? 34 : 14); g.audio.play('slam', { vol: this.isBoss ? 1 : 0.5, rate: 0.85 }); if (this.isBoss) g.shake(0.6);
   }
   unmark() { this.prey = null; this.preyT = 0; if (this.mark) { this.game.fx.removeTelegraph(this.mark); this.mark = null; } }
   separate(dt) {
@@ -298,8 +298,9 @@ export class Enemy extends Actor {
     this.anim.die();
     this.game.onEnemyKilled(this);
   }
+  moveBy(dx, dz) { if (!(this.kind && this.kind.pin)) super.moveBy(dx, dz); } // (v0.18: what is rooted stays where it is)
   updateDeath(dt) {
-    this.deathT += dt;
+    this.deathT += this.isBoss && this.kind.pin ? dt * 0.42 : dt; // (a great tree falls slowly)
     if (this.deathT > 0.45) { this.dissolve = clamp((this.deathT - 0.45) / 0.6, 0, 1); this.puppet.u.uDissolve.value = this.dissolve * 1.05; if (!this.motes) { this.motes = true; this.game.fx.deathMotes(new THREE.Vector3(this.x, this.y + 0.3, this.z), this.isBoss ? '#ffe9a0' : '#bfefff', this.isBoss ? 80 : 26, this.scale); this.game.audio.play('vanish', { vol: 0.5 }); } }
     if (this.deathT > 1.2) this.remove = true; if (this.lift) this.lift = damp(this.lift, 0, 7, dt);
     this.syncPuppet(dt, { speed: 0 });
