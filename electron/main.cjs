@@ -10,9 +10,6 @@ protocol.registerSchemesAsPrivileged([
 
 const appDir = path.join(__dirname, '..', 'app');
 
-// On machines with two graphics chips (most gaming laptops) Windows hands a window the slow one unless it is asked not to (v0.17.1).
-app.commandLine.appendSwitch('force_high_performance_gpu');
-
 // Portable save data: the packaged game keeps its profile (localStorage = save data and settings) in a "userdata"
 // folder next to the executable instead of the OS app-data folder, so deleting the extracted game folder also deletes
 // its saves and a fresh install starts fresh. Falls back to the default location if that folder is not writable.

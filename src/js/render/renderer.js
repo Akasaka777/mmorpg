@@ -4,18 +4,6 @@ import { clamp } from '../core/util.js';
 import { anime } from './cel.js';
 import { bodyDetail } from '../model/builder.js';
 import { setTexSize } from '../model/avatar/atlas.js';
-import { updateGraph, oneFrame } from './graph.js';
-
-const SHADOW_EVERY = 1 / 72; // (s) the shadows are drawn anew at most this often: at 60 pictures a second with each, at 144 with every other one
-
-class CardClock {
-  constructor(gl) { this.gl = gl; this.x = gl.getExtension('EXT_disjoint_timer_query_webgl2'); this.open = []; this.ms = null; this.sum = 0; this.n = 0; this.skip = 0; }
-  begin() { if (!this.x || this.open.length > 3 || this.skip++ % 4) return null; const q = this.gl.createQuery(); this.gl.beginQuery(this.x.TIME_ELAPSED_EXT, q); return q; }
-  end(q) {
-    const gl = this.gl; gl.endQuery(this.x.TIME_ELAPSED_EXT); this.open.push(q); const bad = gl.getParameter(this.x.GPU_DISJOINT_EXT);
-    while (this.open.length && gl.getQueryParameter(this.open[0], gl.QUERY_RESULT_AVAILABLE)) { const d = this.open.shift(); if (!bad) { this.sum += gl.getQueryParameter(d, gl.QUERY_RESULT) / 1e6; if (++this.n >= 8) { this.ms = this.sum / this.n; this.sum = this.n = 0; } } gl.deleteQuery(d); }
-  }
-}
 
 export class Renderer {
   constructor(container) {
@@ -24,11 +12,11 @@ export class Renderer {
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     anime(this.renderer);
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap; this.renderer.shadowMap.autoUpdate = false; this.shadowAt = 0;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.canvas = this.renderer.domElement;
     this.canvas.id = 'gl';
     container.appendChild(this.canvas);
-    this.scene = new THREE.Scene(); this.scene.matrixWorldAutoUpdate = false; // (graph.js does it)
+    this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(50, 16 / 9, 0.3, 1400);
     this.quality = 'high';
     this.pixelRatioCap = 1.5;
@@ -80,7 +68,7 @@ export class Renderer {
         top: { value: new THREE.Color(0x4f8fd8) }, horizon: { value: new THREE.Color(0xcfe8f7) }, bottom: { value: new THREE.Color(0xeaf3fa) },
         sunDir: { value: new THREE.Vector3(0.4, 0.5, 0.3).normalize() }, sunColor: { value: new THREE.Color(0xfff6d8) }, time: { value: 0 },
       },
-      vertexShader: `varying vec3 vDir; void main(){ vDir = normalize(position); vec4 p = modelViewMatrix * vec4(position,1.0); gl_Position = projectionMatrix * p; gl_Position.z = gl_Position.w; }`,
+      vertexShader: `varying vec3 vDir; void main(){ vDir = normalize(position); vec4 p = modelViewMatrix * vec4(position,1.0); gl_Position = projectionMatrix * p; gl_Position.z = gl_Position.w * 0.99999; }`,
       fragmentShader: `uniform vec3 top; uniform vec3 horizon; uniform vec3 bottom; uniform vec3 sunDir; uniform vec3 sunColor; varying vec3 vDir;
         float h2(vec2 p){ p = fract(p * vec2(127.31, 311.77)); p += dot(p, p + 34.53); return fract(p.x * p.y); }
         float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h2(i), h2(i + vec2(1.0, 0.0)), f.x), mix(h2(i + vec2(0.0, 1.0)), h2(i + vec2(1.0, 1.0)), f.x), f.y); }
@@ -99,7 +87,7 @@ export class Renderer {
         }`,
     });
     const m = new THREE.Mesh(geo, mat);
-    m.frustumCulled = false; m.renderOrder = 100; // (after everything solid: only what is left open is painted, v0.17.1)
+    m.frustumCulled = false; m.renderOrder = -10;
     return m;
   }
   applyTheme(t) {
@@ -118,11 +106,5 @@ export class Renderer {
     this.sun.target.position.copy(target);
     this.sky.position.copy(this.camera.position);
   }
-  render() {
-    const now = performance.now() / 1000; if (now - this.shadowAt > SHADOW_EVERY - 0.001) { this.shadowAt = now; this.renderer.shadowMap.needsUpdate = true; }
-    updateGraph(this.scene); const q = this.clock && this.clock.begin(); oneFrame(() => this.renderer.render(this.scene, this.camera)); if (q) this.clock.end(q);
-  }
-  // how long the graphics card takes for a picture (developer mode's display, v0.17.1); null where the browser does not tell
-  timeCard(on) { if (!on) { this.clock = null; return null; } if (!this.clock) this.clock = new CardClock(this.renderer.getContext()); return this.clock.ms; }
-  cardName() { if (this._card === undefined) { const gl = this.renderer.getContext(), x = gl.getExtension('WEBGL_debug_renderer_info'), n = String((x && gl.getParameter(x.UNMASKED_RENDERER_WEBGL)) || ''), m = /^ANGLE \([^,]*, *([^,]*?)(?: \(0x[0-9a-f]+\))?(?: Direct3D.*| OpenGL.*)?(?:,.*)?\)$/i.exec(n); this._card = (m ? m[1] : n).trim() || '不明'; } return this._card; }
+  render() { this.renderer.render(this.scene, this.camera); }
 }

@@ -79,6 +79,6 @@ export function buildCastle(o) {
   const beam = new THREE.Mesh(new THREE.CylinderGeometry(rimR + 4, rimR + 4, 16, 160, 1, true), toonMat({ map: stoneTex(240, 2), noCache: true, side: THREE.DoubleSide }));
   beam.position.set(cx, beamY + 8, cz); group.add(beam);
   B.root.add(pg);
-  group.add(B.batch({ coarse: 4 })); // (few and huge pieces all round the island)
+  group.add(B.batch());
   return { group, colliders, pillars };
 }

@@ -54,13 +54,13 @@ export class Actor {
   // knocked off its feet (v0.15): down on the back, a moment on the ground, up again
   fall(sec) { this.fallen = { t: 0, T: sec }; }
   syncPuppet(dt, st = {}) {
-    const hop = this.vault ? this.vaultStep(dt) : 0, A = this.game.area, G = this.ground || (this.ground = {}), here = this.calm && G.A === A && G.x === this.x && G.z === this.z && G.y === this.y; if (!here) this.y = this.groundY(); // (whoever stands about in town stands where they stood a moment ago)
-    const pv = here ? G.pv : A && A.paveAt ? A.paveAt(this.x, this.z, this.y) : 0; if (this.calm && !here) { G.A = A; G.x = this.x; G.z = this.z; G.y = this.y; G.pv = pv; } // stand on the paving, not in it
+    const hop = this.vault ? this.vaultStep(dt) : 0; this.y = this.groundY();
+    const A = this.game.area, pv = A && A.paveAt ? A.paveAt(this.x, this.z, this.y) : 0; // stand on the paving, not in it
     this.pave = this.pave === null ? pv : damp(this.pave, pv, 18, dt);
     this.root.position.set(this.x, this.y + this.pave + this.lift + hop, this.z);
     let lay = 0; if (this.fallen) { const f = this.fallen; f.t += dt; const u = clamp(f.t / 0.22, 0, 1), v = clamp((f.T - f.t) / 0.34, 0, 1); lay = Math.min(1 - (1 - u) * (1 - u), v * v * (3 - 2 * v)); if (f.t >= f.T) this.fallen = null; this.root.position.y += lay * 0.13 * this.scale; }
     this.root.rotation.set(lay > 0 ? -1.5 * lay : hop > 0 ? -Math.cos(this.vaultK * Math.PI) * 0.3 : 0, this.face + (this.anim.yaw || 0), 0);
-    if (this.calm) this.idleStep(dt, st); else this.anim.update(dt, st);
+    this.anim.update(dt, st);
     const u = this.model.u;
     if (this.flashT > 0) { this.flashT -= dt; this.model.flash(clamp(this.flashT / (this.flashTotal || 0.12), 0, 1) * 0.8, this.flashColor); }
     else this.model.flash(st.pulse || 0, st.pulseColor || '#ff4040');
@@ -75,11 +75,6 @@ export class Actor {
       if (on) { const wb = this.model.b.weapon2; this.root.updateMatrixWorld(true); _b.set(0, this.weaponLen * 0.2, 0); _t.set(0, this.weaponLen + 0.05, 0); wb.localToWorld(_b); wb.localToWorld(_t); this.trail2.push(_b, _t); }
       this.trail2.update(dt);
     }
-  }
-  // townsfolk (v0.17.1): who is out of sight does not move, and nobody more often than the eye can tell
-  idleStep(dt, st) {
-    this.lag = Math.min(0.2, (this.lag || 0) + dt); const d = this.camD; if (d !== undefined && !this.talking && (!this.root.visible || this.lag < (this.behind ? 0.1 : d > 55 ? 0.045 : d > 28 ? 0.03 : 0.0125))) return;
-    const t = this.lag; this.lag = 0; this.anim.update(t, st);
   }
   weaponTip(out = new THREE.Vector3()) { const wb = this.model.b.weapon; out.set(0, (this.weaponLen || 0.7), 0); return wb.localToWorld(out); }
   shadowR() { return this.radius * 1.1; }
