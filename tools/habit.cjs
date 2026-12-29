@@ -65,28 +65,26 @@ const out = process.argv[2];
   ok('  nor can the player strike, aim at or be hit through it: blows, knives, orbs, waves of either side stop there (in the open they land)', wl.myHit.join() === '0,0' && !wl.aim && !wl.near && wl.blow === 0 && wl.blowOpen && wl.shots === 'false,false,false,false' && wl.open === 'true,true,true,true', JSON.stringify([wl.myHit, wl.blow, wl.shots, wl.open]));
   ok('  it comes round the wall (5 walls tried) and attacks only then', wl.round.filter((q) => q[2]).length >= 4 && !wl.round.some((q) => q[1] >= 0 && !q[2]), JSON.stringify([wl.id, wl.round]));
 
-  // --- 体術 (learnt on floor 5, see martial.cjs): with every kind of weapon, no wear, no proficiency; the menu
+  // --- 体術 (learnt on floor 3, see martial.cjs): with every kind of weapon, no wear, no proficiency; the menu
   await ev(() => { window.__AG.game.loadFloor(1, 'town'); }); await talk();
   const KINDS = ['sword', 'dagger', 'great', 'katana', 'rapier', 'mace', 'spear', 'dual', 'holy'];
   await ev(() => { const g = window.__AG.game, s = g.save; /* one unique skill at a time (v0.15.1) */ window.__uq = (id) => { const V = window.__dbg.v6; for (const u of V.uniquesHeld(s)) V.forgetUnique(s, u.id); return g.unlockUnique(id); }; window.__uq('dual'); g.learnMartialArts(); s.stats.str = 200; for (const k of ['sword', 'sword', 'dagger', 'great', 'katana', 'rapier', 'mace', 'spear']) { const it = window.__dbg.lvl.genEquipment(3, 'weapon', 50, undefined, k); it.t12 = 1; s.gear.push(it); } s.skillPoints = 40; });
   const ma = await ev(async (KINDS) => {
-    const g = window.__AG.game, P = g.player, s = g.save, M = window.__AG.ui.menus, SK = window.__AG.SKILL_BY_ID, E = window.__dbg.f50.ENEMIES, res = { by: {} }, of = (t) => s.gear.filter((x) => x.wtype === t && (x.t12 || t === 'holy')).map((x) => x.uid); const arts = ['mart_kick', 'mart_break', 'mart_sweep', 'mart_rise', 'mart_ult'], tick = (n, f) => { for (let i = 0; i < n; i++) { g.update(0.03); if (f) f(); } };
+    const g = window.__AG.game, P = g.player, s = g.save, M = window.__AG.ui.menus, SK = window.__AG.SKILL_BY_ID, E = window.__dbg.f50.ENEMIES, res = { by: {} }, of = (t) => s.gear.filter((x) => x.wtype === t && (x.t12 || t === 'holy')).map((x) => x.uid); const arts = ['mart_head', 'mart_fist_r', 'mart_fist_l', 'mart_foot_r', 'mart_foot_l'], tick = (n, f) => { for (let i = 0; i < n; i++) { g.update(0.03); if (f) f(); } };
     M.equipWeapons(of('sword')[0], null); M.skillTree = null; M.openPopup('skills', true); res.tabs = M.skillTabs().join(); M.skillTree = 'martial'; M.openPopup('skills', true); res.warn = !!document.querySelector('.svwarn'); res.nodes = document.querySelectorAll('.sn').length;
-    // learnt node by node in the menu
-    const lp = s.skillPoints; for (const id of ['mart_kick', 'mart_break', 'mart_rise', 'mart_mast', 'mart_sweep', 'mart_flow', 'mart_breath', 'mart_feint', 'mart_ult']) { M.skillSel = id; M.skillTree = 'martial'; M.openPopup('skills', true); const bt = document.querySelector('[data-learn]'); if (bt) bt.click(); } res.learnt = arts.filter((k) => s.skills[k] > 0).length; res.cost = lp - s.skillPoints; M.close();
-    res.st = [P.stats.mart, P.stats.martCd, P.stats.calm, P.stats.shake].map((v) => +v.toFixed(2)).join(); s.skillSet = ['mart_kick', 'mart_break', 'mart_sweep', 'mart_ult'];
+    res.learnt = arts.filter((k) => s.skills[k] > 0).length; res.old = ['mart', 'martCd', 'calm', 'shake'].some((k) => P.stats[k] !== undefined); M.close(); s.skillSet = [null, null, null, null, arts[0], arts[1]];
     for (const k of KINDS) {
       if (k === 'holy') window.__uq(k); if (k === 'dual') M.equipWeapons(of('sword')[0], of('sword')[1]); else M.equipWeapons(of(k)[0], null); M.close(); const w = P.stats.weapon, r = (res.by[k] = { wt: P.stats.wtype, hits: [] });
       for (const id of arts) {
-        for (const e of g.enemies) { e.dead = true; e.remove = true; } g.update(0.03); P.state = 'move'; P.anim.stop(); P.cd = {}; P.sta = P.stats.maxSta; P.exhausted = false; P.lift = 0; P.vy = 0;
+        for (const e of g.enemies) { e.dead = true; e.remove = true; } g.update(0.03); P.state = 'move'; P.anim.stop(); P.cd = {}; P.sta = P.stats.maxSta; P.exhausted = false; P.lift = 0; P.vy = 0; P.anim.setArmed(false);
         const e = g.spawnEnemy(E.grass_rabbit || Object.values(E)[0], 20, P.x + Math.sin(P.face) * 1.7, P.z + Math.cos(P.face) * 1.7, { id: 'grass_rabbit' }); e.maxHp = e.hp = 1e7; e.update = function (dt) { this.syncPuppet(dt, { speed: 0 }); }; let n = 0; const td = e.takeDamage; e.takeDamage = function (...a) { n++; return td.apply(this, a); };
         const dur = w.dur, xp = JSON.stringify(w.prof), sta = P.sta; r.ready = (r.ready ?? true) && P.skillReady(SK[id]); g.dev.god = false; P.startSkill(SK[id]); r.sta = Math.round(sta - P.sta); const cd = P.cd[id]; g.dev.god = true; tick(150); r.hits.push(n); r.cd = +(cd / SK[id].cd).toFixed(2); r.idle = P.state === 'move'; r.wear = (r.wear || 0) + (dur - w.dur) + (xp === JSON.stringify(w.prof) ? 0 : 1); e.dead = true; e.remove = true;
       }
     }
     return res;
   }, KINDS);
-  ok('体術: once learnt a tab of its own beside the weapon\'s, 15 nodes, learnt with skill points; its passives count', ma.tabs === 'sword,martial,dual' && !ma.warn && ma.nodes === 15 && ma.learnt === 5 && ma.st === '1.1,0.1,0.15,0.4', JSON.stringify({ ...ma, by: 0 }));
-  ok('  its five skills work with every weapon (二刀流 and 神聖剣 too): 1, 1, 1, 2 and 5 blows, the same stamina, no wear and no proficiency for the weapon', KINDS.every((k) => { const r = ma.by[k]; return r && r.wt === k && r.ready && r.hits.join() === '1,1,1,2,5' && r.idle && r.wear === 0 && r.sta === 20 && r.cd === 0.9; }), JSON.stringify(ma.by));
+  ok('体術: once learnt a tab of its own beside the weapon\'s: its root and the five plain blows, no skill points and no passives (v0.16)', ma.tabs === 'sword,martial,dual' && !ma.warn && ma.nodes === 6 && ma.learnt === 5 && !ma.old, JSON.stringify({ ...ma, by: 0 }));
+  ok('  the five blows work with every weapon put away (二刀流 and 神聖剣 too): one hit each, the same stamina, no wear and no proficiency for the weapon', KINDS.every((k) => { const r = ma.by[k]; return r && r.wt === k && r.ready && r.hits.join() === '1,1,1,1,1' && r.idle && r.wear === 0 && r.sta === 13 && r.cd === 1; }), JSON.stringify(ma.by));
 
   // --- 慣れ: the guardian of floor 1, with everything standing still but the blows
   const hb = await ev(async () => {

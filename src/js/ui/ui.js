@@ -159,7 +159,7 @@ export class UI {
     const g = this.game; if (!g || !g.save) return null;
     const qs = g.activeQuests();
     if (n.role === 'guild' && qs.some((q) => q.state === 'ready' && q.def.giver !== 'garrd' && q.def.giver !== 'elna' && q.def.giver !== 'royal' && q.def.giver !== 'haku')) return '？';
-    if (n.role === 'master') { const q = g.save.quests.s5_1; return !q ? '！' : q.state === 'ready' ? '？' : null; }
+    if (n.role === 'master') { const q = g.save.quests.s3_4; return !q ? '！' : q.state === 'ready' ? '？' : null; }
     if (n.role === 'royal') { if (qs.some((q) => q.state === 'ready' && q.def.giver === 'royal')) return '？'; if (g.royalBountyIds().some((id) => !g.save.quests[id])) return '！'; }
     if (n.role === 'smith' && qs.some((q) => q.state === 'ready' && q.def.giver === 'garrd')) return '？';
     if (n.role === 'shop' && qs.some((q) => q.state === 'ready' && q.def.giver === 'elna')) return '？';
