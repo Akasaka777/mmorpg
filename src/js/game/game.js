@@ -20,7 +20,7 @@ import { QUESTS, genQuests } from '../data/quests.js';
 import { royalBounties, renownRank, RENOWN_RANKS, COACH_FARE } from '../data/kingdom.js';
 import { SCENES, CREDITS } from './story.js';
 import { addExp, computeStats, migrateSave, equippedItem, uniquesMet, learnMartial } from './stats.js';
-import { UNIQUE_BY_ID, uniqueOn, martialOn } from '../data/skills.js';
+import { UNIQUE_BY_ID, uniquesHeld, martialOn } from '../data/skills.js';
 import { MAX_LEVEL, defK, mitigate } from '../data/levels.js';
 import { chroniclePages } from '../data/lore.js';
 import { styleOf } from '../world/styles.js';
@@ -119,6 +119,11 @@ export class Game {
       setTimeout(() => this.ui.toast(`体術は第5層のクエストで習得するようになりました。スキルポイント${n}を返還しました`, 'good'), 2400);
     }
     setTimeout(() => this.checkUniques(), 3200); // a unique skill whose condition is already met (an older save)
+    if (save.flags.uniqueOne) { // one unique skill a player, the one unlocked first (v0.15.1): a save that held more
+      const U = save.flags.uniqueOne, nm = (l) => l.map((id) => `《${UNIQUE_BY_ID[id].name}》`).join('と'); delete save.flags.uniqueOne;
+      this.msg('system', `ユニークスキルは、最初に解放した1つだけを持てるようになった。先に解放した${nm([U.keep])}が残り、${nm(U.gone)}は失われた。${U.gone.includes('holy') ? '神聖剣《セイクリッド・オース》も手元を離れた。' : ''}${U.n ? `使っていたスキルポイント${U.n}は返還した。` : ''}`);
+      setTimeout(() => this.ui.toast(`ユニークスキルは最初に解放した1つだけになりました。${nm([U.keep])}が残り、${nm(U.gone)}は失われました${U.n ? `（スキルポイント${U.n}を返還）` : ''}`, 'good'), 2600);
+    }
     if (save.flags.skillRefund) {
       const n = save.flags.skillRefund; delete save.flags.skillRefund;
       this.msg('system', `スキルツリーが「共通」と武器ごとのツリーに分かれたため、習得済みのスキルをリセットし、スキルポイント${n}を返還した。`);
@@ -633,23 +638,24 @@ export class Game {
     this.ui.levelUp(to, (to - from) * 3, to - from); this.msg('system', `レベル${to}に上がった。ステータスポイント+${(to - from) * 3}、スキルポイント+${to - from}`);
     setTimeout(() => this.checkUniques(), 1800);
   }
-  // ---- unique skills (v0.6): unlocked once their hidden condition is met; announced once, then shown in the skill menu
+  // ---- unique skills (v0.6): unlocked once their hidden condition is met; announced once, then shown in the skill menu.
+  // One a player (v0.15.1): the first whose condition is met; after that no other unlocks
   checkUniques() {
     if (!this.running || !this.player || !this.save) return;
-    for (const u of uniquesMet(this.save)) this.unlockUnique(u.id);
+    const u = uniquesMet(this.save)[0]; if (u) this.unlockUnique(u.id);
   }
   // 神聖剣 (v0.6.1): the set's strength follows the highest floor reached; it is handed over when the skill unlocks
   holyFloor() { return Math.max(this.save.unlocked || 1, this.floorN || 1); }
   syncHoly() { const s = this.save; if (!s) return; let up = false; for (const g of s.gear) if (g.wtype === 'holy' && syncHoly(g, this.holyFloor())) up = true; if (up && this.player) { this.player.recompute(); this.player.lookDirty = true; } }
   unlockUnique(id) {
-    const s = this.save, u = UNIQUE_BY_ID[id]; if (!u || uniqueOn(s, id)) return false;
+    const s = this.save, u = UNIQUE_BY_ID[id]; if (!u || uniquesHeld(s).length) return false; // (one a player)
     s.uniques = s.uniques || {}; s.uniques[id] = { at: Date.now(), floor: this.floorN };
     if (id === 'holy' && !s.gear.some((g) => g.wtype === 'holy')) s.gear.push(genHoly(this.holyFloor()));
     const p = this.player; p.recompute(); this.ui.skillEls = null;
     this.audio.play('quest'); this.audio.play('levelup', { vol: 0.6, rate: 0.8 }); this.ui.flash('#fff2c8', 0.5);
     if (p) this.fx.levelUp(new THREE.Vector3(p.x, p.y, p.z));
     this.ui.uniqueBanner(u.name);
-    this.msg('system', `ユニークスキル《${u.name}》が解放された。${u.desc}${id === 'dual' ? '（装備画面で片手直剣を2本選ぶと、選んだ順に右手・左手に持つ。二刀流のスキルツリーはスキルメニューに表示される）' : id === 'holy' ? '（神聖剣《セイクリッド・オース》を手に入れた。装備画面の武器から装備できる。剣と盾が一対のため、盾の枠は使わない。強さは到達した最も高い層に合わせて上がる）' : ''}`);
+    this.msg('system', `ユニークスキル《${u.name}》が解放された。${u.desc}${id === 'dual' ? '（装備画面で片手直剣を2本選ぶと、選んだ順に右手・左手に持つ。二刀流のスキルツリーはスキルメニューに表示される）' : id === 'holy' ? '（神聖剣《セイクリッド・オース》を手に入れた。装備画面の武器から装備できる。剣と盾が一対のため、盾の枠は使わない。強さは到達した最も高い層に合わせて上がる）' : ''}ユニークスキルは1人に1つだけで、ほかのユニークスキルはもう解放されない。`);
     setTimeout(() => this.ui.toast(`ユニークスキル《${u.name}》を習得！ スキルメニューに${u.name}のツリーが追加されました`, 'good'), 900);
     this.saveGame(); return true;
   }

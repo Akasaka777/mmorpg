@@ -15,14 +15,14 @@ const { chromium } = require('playwright');
   await ev(() => { window.__dbg.steps = 10; window.wait = (ms) => new Promise((q) => setTimeout(q, ms)); });
   const talk = async () => { for (let i = 0; i < 80; i++) { const d = await ev(() => { const g = window.__AG.game, ui = window.__AG.ui; if (ui.narr.open) ui.advanceNarr(); if (ui.dlg.open) { ui.advanceDialog(); ui.advanceDialog(); } return g && !g.cutscene && !ui.narr.open && !ui.dlg.open; }); if (d && i > 2) break; await p.waitForTimeout(120); } };
   await talk();
-  await ev(() => { const g = window.__AG.game, s = g.save; window.__dbg.give(50); g.settings.dev = true; g.dev = Object.assign(g.dev || {}, { god: true }); s.stats.str = 90; s.unlocked = 5; g.unlockUnique('holy'); g.unlockUnique('dual'); for (let i = 0; i < 2; i++) s.gear.push(window.__dbg.lvl.genEquipment(3, 'weapon', 50, undefined, 'sword')); s.gear.push(window.__dbg.lvl.genEquipment(3, 'weapon', 50, undefined, 'spear')); });
+  await ev(() => { const g = window.__AG.game, s = g.save; window.__dbg.give(50); g.settings.dev = true; g.dev = Object.assign(g.dev || {}, { god: true }); s.stats.str = 90; s.unlocked = 5; /* one unique skill at a time (v0.15.1) */ window.__uq = (id) => { const V = window.__dbg.v6; for (const u of V.uniquesHeld(s)) V.forgetUnique(s, u.id); return g.unlockUnique(id); }; for (let i = 0; i < 2; i++) s.gear.push(window.__dbg.lvl.genEquipment(3, 'weapon', 50, undefined, 'sword')); s.gear.push(window.__dbg.lvl.genEquipment(3, 'weapon', 50, undefined, 'spear')); });
   const KINDS = ['sword', 'dagger', 'great', 'katana', 'rapier', 'mace', 'spear', 'head', 'body', 'lower', 'hands', 'feet', 'shield'];
   for (const [hand, first, roll] of [['holy', true, 0.5], ['holy', false, 0.01], ['dual', true, 0.01], ['spear', true, 0.5], ['spear', false, 0.5]]) {
     const n0 = errs.length;
     await ev((first) => { const g = window.__AG.game, s = g.save; s.cleared = first ? [1] : [1, 2]; delete s.quests.m2_3; if (first) s.quests.m2_3 = { state: 'active', n: 0 }; g.loadFloor(2, 'town'); }, first); await talk();
     const r = await ev(async ([hand, first, roll]) => {
       const g = window.__AG.game, P = g.player, s = g.save, M = window.__AG.ui.menus, res = {}, of = (t) => s.gear.filter((x) => x.wtype === t && !x.fromTest).map((x) => x.uid);
-      if (hand === 'dual') M.equipWeapons(of('sword')[0], of('sword')[1]); else M.equipWeapons(of(hand)[0], null); M.close(); res.hand = P.stats.wtype;
+      if (hand === 'dual' || hand === 'holy') window.__uq(hand); if (hand === 'dual') M.equipWeapons(of('sword')[0], of('sword')[1]); else M.equipWeapons(of(hand)[0], null); M.close(); res.hand = P.stats.wtype;
       const lab = g.area.lab, a = lab.arena, put = () => { P.x = a.x + 4; P.z = a.z; P.y = a.y; }; g.inTower = true; g.spawnBoss(); const B = g.boss; put(); g.startBossFight(); lab.setDoor(lab.bossDoor, false); window.__dbg.steps = 6; for (let i = 0; i < 60 && g.cutscene; i++) { await window.wait(100); put(); } window.__dbg.steps = 1;
       // (roll: what the dice say. 0.01 = a lucky one, 0.5 = an ordinary one)
       const old = g.onBossDefeated, rnd = Math.random; g.onBossDefeated = function (q) { Math.random = () => roll; try { return old.call(this, q); } finally { Math.random = rnd; delete g.onBossDefeated; } };

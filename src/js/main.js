@@ -13,14 +13,14 @@ import { makeAnimator3D } from './model/anim3d.js';
 import { buildField } from './world/field.js';
 import { getFloor } from './data/floors.js';
 import { styleOf } from './world/styles.js';
-import { SKILL_BY_ID, UNIQUES, artUsable } from './data/skills.js';
+import { SKILL_BY_ID, UNIQUES, uniquesHeld, artUsable } from './data/skills.js';
 import { QUESTS } from './data/quests.js';
 import { THEMES } from './data/themes.js';
 import { ITEMS, SLOT_LABEL, genEquipment, genNamed, NAMED, NAMED_KEYS, upgradeCost, addProf, profNext, profStage, PROF_EFFECT_LV, PROF_MAX, AFFIXES, MAX_EFFECTS, applyUpgrade, rollIV, ivMul, initGearV5, gradeOf, upOf, upIdsOf, gearMain, gearWeight, DUAL_TYPE, OFF_ATK, HOLY_TYPE, genHoly, syncHoly, holyStats } from './data/items.js';
 import { ENEMIES } from './data/enemies.js';
 import * as habit from './game/habit.js';
 import { Projectile } from './game/enemy.js';
-import { addExp, MAX_LEVEL, expToNext, migrateSave, computeStats, uniquesMet, dualOff, SHEATH_POS, sheathPosOf, sheathKey } from './game/stats.js';
+import { addExp, MAX_LEVEL, expToNext, migrateSave, computeStats, uniquesMet, forgetUnique, dualOff, SHEATH_POS, sheathPosOf, sheathKey } from './game/stats.js';
 import { maxDurOf, armorKind, ivWeight, ivWeightOld, starterGear, WEAPON_TYPES } from './data/items.js';
 import { namedKeys, MAT_BY_TIER, DROP_RATE, genBossDrop } from './data/items.js';
 import { royalBounties } from './data/kingdom.js';
@@ -176,7 +176,7 @@ function fieldTest(R) {
   else if (view === 'gate') { cam.position.set(tc[0], 8, tc[1] - 60); cam.lookAt(tc[0], 3, tc[1] - 20); }
   R.followShadow(new THREE.Vector3(cam.position.x, 0, cam.position.z - 20)); R.render(); window.__ready = true;
 }
-window.AG_VERSION = '0.15.0.0'; // vW.X.Y.Z (W: 0 until the official release, then 1)
+window.AG_VERSION = '0.15.1.0'; // vW.X.Y.Z (W: 0 until the official release, then 1)
 // debug helpers exposed for automated testing
 window.__dbg = {
   steps: 1,
@@ -192,7 +192,7 @@ window.__dbg = {
   f50: { genNamed, NAMED, NAMED_KEYS, namedKeys, ENEMIES, upgradeCost }, // (v0.11: floor 1's too)
   royalBounties, ITEMS, MAT_BY_TIER,
   v52: { armorKind, ivWeight, ivWeightOld, starterGear, WEAPON_TYPES, playerSpec, SLOT_LABEL, GUILD_FOUND_COST, GUILD_FOUND_RANK }, // v0.5.2: gear kinds / weight, attack input, guild
-  v6: { uniquesMet, dualOff, UNIQUES, artUsable, DUAL_TYPE, OFF_ATK }, // v0.6: unique skills (二刀流)
+  v6: { uniquesMet, uniquesHeld, forgetUnique, dualOff, UNIQUES, artUsable, DUAL_TYPE, OFF_ATK }, // v0.6: unique skills (二刀流)
   v61: { HOLY_TYPE, genHoly, syncHoly, holyStats, SHEATH_POS, sheathPosOf, sheathKey }, // v0.6.1: 神聖剣, carry spots
   v12: { habit, DROP_RATE, genBossDrop, Projectile }, // v0.12: 慣れ, the drops
   v5: { addProf, profNext, profStage, PROF_EFFECT_LV, PROF_MAX, AFFIXES, MAX_EFFECTS, applyUpgrade, rollIV, ivMul, initGearV5, gradeOf, upOf, upIdsOf, gearMain, gearWeight }, // v5: individual values, proficiency, upgrade points

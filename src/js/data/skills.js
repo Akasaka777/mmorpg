@@ -14,7 +14,8 @@
 export const WEAPON_TREES = [
   ['sword', '片手直剣'], ['dagger', '短剣'], ['great', '両手剣'], ['katana', '刀剣'], ['rapier', '細剣'], ['mace', '片手棍'], ['spear', '槍'],
 ];
-// unique skills (v0.6). cond: what unlocks it (checked by the game; never shown before it is met)
+// unique skills (v0.6). cond: what unlocks it (checked by the game; never shown before it is met).
+// v0.15.1: a player has one of them at the most, the one unlocked first; after that no other can be had, whatever is met
 export const UNIQUES = [
   { id: 'dual', name: '二刀流', tree: 'dual', desc: '片手直剣を左右の手に1本ずつ持って戦える。二刀流専用の攻撃モーションとソードスキルを使う。',
     cond: { lv: 30, prof: { wtype: 'sword', lv: 30 } }, condText: 'Lv30以上で、熟練度Lv30以上の片手直剣を持っている' },
@@ -32,6 +33,7 @@ export const TREES = ALL_TREES.map(([id, label]) => ({ id, label, weapon: true, 
 export const TREE_BY_ID = Object.fromEntries(TREES.map((t) => [t.id, t]));
 export const WT_LABEL = Object.fromEntries(ALL_TREES);
 export const uniqueOn = (save, id) => !!(save && save.uniques && save.uniques[id]);
+export const uniquesHeld = (save) => UNIQUES.filter((u) => uniqueOn(save, u.id)); // (more than one only in a save from before v0.15.1: migrateSave)
 export const martialOn = (save) => !!(save && save.martial); // learnt from the master of floor 5
 
 // tree layout (in tree units; the view can be zoomed and panned)

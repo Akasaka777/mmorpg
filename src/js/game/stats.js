@@ -1,6 +1,6 @@
 // Player progression: save-data shape, level curve, derived stats from level + allocated points + skills + gear + buffs.
-import { MARTIAL, SKILL_BY_ID, martialOn, reqMet, rankOf, baseSkills, OLD_SKILL_COST, COMMON_COST, uniqueOn, UNIQUES } from '../data/skills.js';
-import { gearMain, starterGear, WEAPON_TYPES, DUAL_TYPE, HOLY_TYPE, OFF_ATK, SLOTS, gearWeight, upOf, initGearV4, initGearV5, UP_PT, ARM_CAP, ivWeight, ivWeightOld, armorKind, convertSlot, convertHat, starterTrousers } from '../data/items.js';
+import { MARTIAL, SKILL_BY_ID, martialOn, reqMet, rankOf, baseSkills, OLD_SKILL_COST, COMMON_COST, uniqueOn, uniquesHeld, UNIQUES } from '../data/skills.js';
+import { gearMain, genEquipment, starterGear, WEAPON_TYPES, DUAL_TYPE, HOLY_TYPE, OFF_ATK, SLOTS, gearWeight, upOf, initGearV4, initGearV5, UP_PT, ARM_CAP, ivWeight, ivWeightOld, armorKind, convertSlot, convertHat, starterTrousers } from '../data/items.js';
 import { MAX_LEVEL, expToNext } from '../data/levels.js';
 export { MAX_LEVEL, expToNext };
 
@@ -113,6 +113,8 @@ export function migrateSave(s) {
   s.skills = s.skills || {}; for (const id of Object.keys(s.skills)) if (!SKILL_BY_ID[id]) delete s.skills[id];
   s.skillSet = (s.skillSet || []).map((id) => (id && SKILL_BY_ID[id] ? id : null)); while (s.skillSet.length < 4) s.skillSet.push(null);
   s.uniques = s.uniques || {}; s.equipped = s.equipped || {}; if (s.equipped.weapon2 === undefined) s.equipped.weapon2 = null;
+  // v0.15.1: one unique skill a player, the one unlocked first -> any later one goes, its points come back
+  { const H = uniquesHeld(s).sort((a, b) => (s.uniques[a.id].at || 0) - (s.uniques[b.id].at || 0)); if (H.length > 1) { const gone = H.slice(1).map((u) => u.id); s.flags.uniqueOne = { keep: H[0].id, gone, n: gone.reduce((n, id) => n + forgetUnique(s, id), 0) }; } }
   s.kingdom = s.kingdom || { renown: 0, codex: {} }; s.kingdom.codex = s.kingdom.codex || {};
   // v0.5.1: the item belt (Q used to drink the best potion) -> the recovery and buff items the player has, potions first
   if (!Array.isArray(s.belt)) { const inv = s.inv || {}; s.belt = ['potion_s', 'potion_m', 'potion_l', 'tonic_atk', 'tonic_spd'].filter((id) => inv[id] > 0); if (!s.belt.length) s.belt = ['potion_s']; s.beltI = 0; }
@@ -134,11 +136,11 @@ export const SHEATH_POS = { sword: [['hip', '横の腰'], ['back', '背中（斜
 // the carry set a weapon goes by: 二刀流 has its own, 神聖剣 goes by the one-handed sword's
 export function sheathKey(save, w = equippedItem(save, 'weapon')) { if (!w) return ''; if (dualOff(save, w)) return 'dual'; return w.wtype === 'holy' ? 'sword' : w.wtype; }
 export function sheathPosOf(save, key = sheathKey(save)) { const l = SHEATH_POS[key]; if (!l) return ''; const v = save.sheathPos && save.sheathPos[key]; return l.some((e) => e[0] === v) ? v : l[0][0]; }
-// unique skills (v0.6): which locked ones the player now meets the condition of
+// unique skills (v0.6): which ones the player now meets the condition of; none any more once there is one (v0.15.1)
 export function uniquesMet(save) {
-  const out = [];
+  const out = []; if (uniquesHeld(save).length) return out;
   for (const u of UNIQUES) {
-    if (uniqueOn(save, u.id)) continue; const c = u.cond || {};
+    const c = u.cond || {};
     if (c.lv && save.level < c.lv) continue;
     if (c.prof && !(save.gear || []).some((g) => g.slot === 'weapon' && g.wtype === c.prof.wtype && ((g.prof && g.prof.lv) || 1) >= c.prof.lv)) continue;
     if (c.shieldParry && (save.shieldParries || 0) < c.shieldParry) continue;
@@ -230,6 +232,19 @@ export function learnMartial(save, floor) { if (martialOn(save)) return false; s
 export function forgetMartial(save) {
   let n = 0; const S = save.skills || {}; for (const id of Object.keys(S)) { const k = SKILL_BY_ID[id]; if (k && k.tree === MARTIAL) { n += (S[id] || 0) * (k.cost || 0); delete S[id]; } }
   save.skillPoints = (save.skillPoints || 0) + n; save.skillSet = (save.skillSet || []).map((id) => (id && SKILL_BY_ID[id] && SKILL_BY_ID[id].tree === MARTIAL ? null : id)); save.martial = null; return n;
+}
+// a unique skill taken away (v0.15.1: an old save that holds two; developer mode), with the points spent on its tree given back
+// (returns how many). 二刀流: the left hand is empty again. 神聖剣: the set goes with it, and another weapon is taken in hand
+export function forgetUnique(save, id) {
+  if (!uniqueOn(save, id)) return 0; const u = UNIQUES.find((q) => q.id === id), of = (k) => !!(SKILL_BY_ID[k] && SKILL_BY_ID[k].tree === u.tree), S = save.skills || {}, E = save.equipped; let n = 0;
+  for (const k of Object.keys(S)) if (of(k)) { if (SKILL_BY_ID[k].type !== 'root') n += (S[k] || 0) * (SKILL_BY_ID[k].cost || 0); delete S[k]; }
+  save.skillPoints = (save.skillPoints || 0) + n; save.skillSet = (save.skillSet || []).map((k) => (k && of(k) ? null : k)); delete save.uniques[id];
+  if (id === 'dual') E.weapon2 = null;
+  if (id === 'holy') {
+    const W = save.gear.filter((g) => g.wtype === 'holy').map((g) => g.uid), inHand = W.includes(E.weapon); save.gear = save.gear.filter((g) => !W.includes(g.uid));
+    if (inHand) { let o = save.gear.filter((g) => g.slot === 'weapon').sort((a, b) => b.atk - a.atk)[0]; if (!o) { o = genEquipment(Math.max(1, save.floor || 1), 'weapon', 50, undefined, 'sword'); save.gear.push(o); } E.weapon = o.uid; }
+  }
+  return n;
 }
 export function skillUnlocked(save, id) { return rankOf(save, id) > 0; }
 export function canLearn(save, s) {
