@@ -14,14 +14,17 @@
 export const WEAPON_TREES = [
   ['sword', '片手直剣'], ['dagger', '短剣'], ['great', '両手剣'], ['katana', '刀剣'], ['rapier', '細剣'], ['mace', '片手棍'], ['spear', '槍'],
 ];
-// unique skills (v0.6). cond: what unlocks it (checked by the game; never shown before it is met).
+// unique skills (v0.6). cond: what unlocks it (checked by the game; never shown before it is met): lv = the player's level,
+// prof = n weapons of a kind at a proficiency, shieldParry / bossParry = parries with a shield (all / of guardians and area
+// bosses; not in duels), solo = n guardians from that floor up beaten alone, each floor's once: 'sword' = by the blows of a 片手直剣
+// alone, 'shield' = with a shield on all through the fight (game.js: bossFight). v0.16.1: much harder than before
 // v0.15.1: a player has one of them at the most, the one unlocked first; after that no other can be had, whatever is met
 export const UNIQUES = [
   { id: 'dual', name: '二刀流', tree: 'dual', desc: '片手直剣を左右の手に1本ずつ持って戦える。二刀流専用の攻撃モーションとソードスキルを使う。',
-    cond: { lv: 30, prof: { wtype: 'sword', lv: 30 } }, condText: 'Lv30以上で、熟練度Lv30以上の片手直剣を持っている' },
+    cond: { lv: 60, prof: { wtype: 'sword', lv: 70, n: 2 }, solo: { by: 'sword', floor: 15, n: 3 } }, condText: 'Lv60以上で、熟練度Lv70以上の片手直剣を2本持ち、仲間なし・片手直剣だけで第15層以降の守護者を3体倒している' },
   // v0.6.1: a sword and a shield made as one (one item in the weapon slot; never breaks, mends itself on the foes' life)
   { id: 'holy', name: '神聖剣', tree: 'holy', desc: '剣と盾が一対になった神聖剣を装備できる。盾での突きを含む神聖剣専用のソードスキルを使う。盾で受け止めた攻撃のダメージは完全に無効になる。神聖剣は壊れず、斬った敵の命を吸って耐久力が戻る。',
-    cond: { lv: 40, shieldParry: 100 }, condText: 'Lv40以上で、盾を装備した状態でパリィを100回成功させる' },
+    cond: { lv: 60, shieldParry: 1000, bossParry: 200, solo: { by: 'shield', floor: 15, n: 3 } }, condText: 'Lv60以上で、盾を装備した状態でパリィを1,000回（うち守護者とエリアボスの攻撃を200回）成功させ、仲間なし・盾装備で第15層以降の守護者を3体倒している' },
 ];
 export const UNIQUE_BY_ID = Object.fromEntries(UNIQUES.map((u) => [u.id, u]));
 const UNIQUE_TREES = [['dual', '二刀流'], ['holy', '神聖剣']];

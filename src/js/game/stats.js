@@ -31,7 +31,7 @@ export function newSave(name, app) {
     v: 13, name: name || 'カイ', app, level: 1, exp: 0, cr: 120,
     statPoints: 0, stats: { str: 0, agi: 0, dex: 0, vit: 0, luk: 0 }, skillPoints: 1, skills: baseSkills(), skillSet: [null, null, null, null],
     inv: { potion_s: 5, feather: 1 }, belt: ['potion_s'], beltI: 0, gear, equipped: { weapon: gear[0].uid, weapon2: null, body: gear[1].uid, lower: gear[2].uid, feet: gear[3].uid, shield: null, head: null, hands: null }, uniques: {}, martial: null,
-    floor: 1, unlocked: 1, cleared: [], quests: {}, flags: {}, kills: {}, playTime: 0, chests: {}, beacons: {}, explored: {}, towers: {}, party: [], duelWins: 0, messages: [], kingdom: { renown: 0, codex: {}, open: [] }, place: null,
+    floor: 1, unlocked: 1, cleared: [], quests: {}, flags: {}, kills: {}, playTime: 0, chests: {}, beacons: {}, explored: {}, towers: {}, party: [], duelWins: 0, messages: [], kingdom: { renown: 0, codex: {}, open: [] }, place: null, shieldParries: 0, bossParries: 0, solo: { sword: [], shield: [] },
     settings: null, created: Date.now(),
   };
 }
@@ -65,6 +65,7 @@ export function migrateSave(s) {
   // the field map changed in v2.3 and again in v2.4, so the old explored grids ('f' / 'w' + floor) are dropped (now 'r' + floor)
   s.explored = s.explored || {}; for (const k of Object.keys(s.explored)) if (/^[fw]\d+$/.test(k) || /^v3t\d+_\d+$/.test(k)) delete s.explored[k]; // v0.5.3: the towers' mazes changed too ('v3t' -> 'v53t')
   s.towers = s.towers || {}; s.party = s.party || []; s.messages = s.messages || []; s.skillSet = s.skillSet || [null, null, null, null]; s.duelWins = s.duelWins || 0;
+  s.shieldParries = s.shieldParries || 0; s.bossParries = s.bossParries || 0; s.solo = { sword: [], shield: [], ...s.solo }; // what the unique skills ask for (v0.16.1)
   // v2.9: stamina became an allocatable stat; the kingdom keeps a record of the player's renown
   s.stats = s.stats || {};
   // v3 -> v4 (v4.0): five new attributes replace the old stats -> every allocated point comes back; gear gets weight,
@@ -151,8 +152,10 @@ export function uniquesMet(save) {
   for (const u of UNIQUES) {
     const c = u.cond || {};
     if (c.lv && save.level < c.lv) continue;
-    if (c.prof && !(save.gear || []).some((g) => g.slot === 'weapon' && g.wtype === c.prof.wtype && ((g.prof && g.prof.lv) || 1) >= c.prof.lv)) continue;
+    if (c.prof && (save.gear || []).filter((g) => g.slot === 'weapon' && g.wtype === c.prof.wtype && ((g.prof && g.prof.lv) || 1) >= c.prof.lv).length < c.prof.n) continue;
     if (c.shieldParry && (save.shieldParries || 0) < c.shieldParry) continue;
+    if (c.bossParry && (save.bossParries || 0) < c.bossParry) continue;
+    if (c.solo && ((save.solo && save.solo[c.solo.by]) || []).filter((n) => n >= c.solo.floor).length < c.solo.n) continue;
     out.push(u);
   }
   return out;

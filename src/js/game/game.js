@@ -777,7 +777,7 @@ export class Game {
   // ======================================================================= boss flow
   startBossFight() {
     const b = this.boss; if (!b || b.dead || this.bossFight) return;
-    this.bossFight = { boss: b, t: 0 };
+    this.bossFight = { boss: b, t: 0, alone: true, sword: true, shield: true }; // (how it is fought: soloWatch)
     // the doors of the arena swing shut behind the challengers (party members and allies are brought in first)
     const lab = this.area.lab, a = lab.arena, p = this.player; lab.setDoor(lab.bossDoor, false); lab.bossDoor.barrier.material.opacity = 0.55;
     this.audio.play('slam', { vol: 0.6, rate: 0.42 });
@@ -794,6 +794,19 @@ export class Game {
       for (const a of d.game.allies) a.fighting = true;
     });
   }
+  // the unique skills ask for guardians beaten alone (v0.16.1): nobody beside the player and a shield on at every moment of the
+  // fight (its opening scene aside), and for 二刀流 no blow but those of a 片手直剣 (another weapon or 体術 spoils it)
+  soloWatch() {
+    const F = this.bossFight, S = this.player.stats; if (!F || this.cutscene) return;
+    if (this.party.length || this.allies.length) F.alone = false;
+    if (!S.hasShield || S.holy) F.shield = false;
+  }
+  soloBlow(art) { const S = this.player.stats; if (this.bossFight && (art || !S.weapon || S.wtype !== 'sword')) this.bossFight.sword = false; }
+  soloWon(F) {
+    if (!F || !F.alone) return; const n = this.floorN;
+    for (const by of ['sword', 'shield']) if (F[by] && !this.save.solo[by].includes(n)) this.save.solo[by].push(n);
+    setTimeout(() => this.checkUniques(), 4200); // (after the victory pose)
+  }
   onBossPhase(b, text) { this.ui.toast(text || `${b.name}が怒り狂っている！`, 'warn'); this.audio.music('boss2'); }
   bossGear(first, set, rng, luck = 0) {
     const L = this.player.stats.drop || 0; if (!first && Math.random() >= DROP_RATE.again * (1 + L)) return [];
@@ -802,6 +815,7 @@ export class Game {
   }
   onBossDefeated(b) {
     const s = this.save, n = this.floorN, first = !s.cleared.includes(n);
+    this.soloWatch(); this.soloWon(this.bossFight);
     this.bossFight = null; // the fight is over: the light pillar can be used, the objective points to it
     this.slowmo(1.4, 0.3); this.audio.music(null); this.audio.play('victory');
     this.ui.bossBar(null); for (const S of this.stampedes || []) S.end();
@@ -1193,6 +1207,7 @@ export class Game {
     }
     this.R.followShadow(follow);
     this.animateArea(dt);
+    this.soloWatch();
     // autosave: everywhere (v0.16; it used to be the towns only), but not in the middle of a fight or a scene
     this.autosaveT += dt; if (this.autosaveT > 45 && this.entered && !p.dead && !this.cutscene && !this.bossFight && !this.duel && p.combatT > 4 && !this.areaBosses.some((q) => q.fight)) { this.autosaveT = 0; this.saveGame(); }
     if (I.hitAny('escape') && !this.cutscene) this.ui.toggleMenu();

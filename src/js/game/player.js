@@ -313,7 +313,7 @@ export class Player extends Actor {
       for (const u of ups) if (u.gained) { const a = AFFIXES.find((x) => x.id === u.gained.id); const t = `${w.name} に新しい効果「${a.label} ${a.fmt(u.gained.v)}」が付いた（熟練度Lv${u.lv}）`; g.ui.toast(t, 'good'); if (g.msg) g.msg('system', t); }
       if (profStage(w) !== st0) { this.lookDirty = true; this.refreshTrail(); } // the blade's glow follows the proficiency
     }
-    if (any && g.checkUniques) g.checkUniques(); // a unique skill may unlock with the proficiency (二刀流: a sword at Lv30)
+    if (any && g.checkUniques) g.checkUniques(); // a unique skill may unlock with the proficiency (二刀流: the second sword at Lv70)
   }
   startDodge() {
     if (this.dodgeCd > 0) return false;
@@ -448,6 +448,7 @@ export class Player extends Actor {
     dmg = this.pastHabit(e, Math.max(1, Math.round(mitigate(dmg, eDef, S.level))), o.art); if (dmg === null) { this.combatT = 0; return; }
     const dir = [e.x - this.x, e.z - this.z]; const l = Math.hypot(dir[0], dir[1]) || 1;
     e.takeDamage(dmg, { crit, knock: o.knock || 0.5, dir: [dir[0] / l, dir[1] / l], poise: (o.poise || 1) * S.poise, src: this });
+    if (g.bossFight && e === g.bossFight.boss) g.soloBlow(o.art);
     if (!shut && !o.art) this.gainProf(e);
     if (o.stun && !e.isBoss && !e.dead) { e.staggerT = Math.max(e.staggerT, o.stun); e.state = 'stagger'; }
     if (S.leech > 0) this.heal(dmg * S.leech);
@@ -609,7 +610,7 @@ export class Player extends Actor {
     if (info.projectile) info.projectile.reflect(this);
     else if (src && src.onParried) { src.onParried(); if (S.parryDmg) this.dealDamage(src, { mul: 1.5, knock: 1.5, poise: 4, stop: 0.08 }); }
     g.stats.parries = (g.stats.parries || 0) + 1;
-    if (S.hasShield && !S.holy) { const sv = this.save; sv.shieldParries = (sv.shieldParries || 0) + 1; if (sv.shieldParries >= 100 && g.checkUniques) g.checkUniques(); } // (神聖剣's condition, v0.6.1)
+    if (S.hasShield && !S.holy && !g.duel) { const sv = this.save; sv.shieldParries = (sv.shieldParries || 0) + 1; if (src && (src.isBoss || src.isAreaBoss)) sv.bossParries = (sv.bossParries || 0) + 1; if (g.checkUniques) g.checkUniques(); } // (神聖剣's condition; v0.16.1: duels do not count)
   }
   die() { this.dead = true; this.state = 'dead'; this.anim.die(); this.game.audio.play('down'); this.game.onPlayerDeath(); }
   revive() { this.dead = false; this.openFoes.clear(); this.state = 'move'; this.hp = this.stats.maxHp; this.sta = this.stats.maxSta; this.exhausted = false; this.model.resetPose(); this.anim = new (this.anim.constructor)(this.model); this.cd = {}; this.invuln = 2; this.lift = 0; this.vy = 0; }
