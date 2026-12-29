@@ -21,10 +21,20 @@ vec3 getGradientIrradiance( vec3 normal, vec3 lightDirection ) {
 `;
   C.lights_fragment_begin = C.lights_fragment_begin.replace(/directLight\.color \*= (\( directLight\.visible && receiveShadow \) \? getShadow\( directionalShadowMap[^;]*);/, (_, s) => `
     #ifdef TOON
-      agSh = ${s};
+      agSh = dot( geometryNormal, directLight.direction ) > agBand.x ? ( ${s} ) : 1.0; // (what faces away from the sun is in the shade as it is)
     #else
       directLight.color *= ${s};
     #endif`);
+  // a lamp that is out, or too far away to reach this point, is not worked out at all (v0.17.1)
+  C.lights_fragment_begin = C.lights_fragment_begin.replace(/(pointLight = pointLights\[ i \];)([\s\S]*?RE_Direct\([^;]*;)/, (_, a, b) => `${a}
+		if ( pointLight.color.r + pointLight.color.g + pointLight.color.b > 0.0 && ( pointLight.distance == 0.0 || distance( pointLight.position, geometryPosition ) < pointLight.distance ) ) {${b}
+		}`);
+  // the soft edge of a cast shadow takes 16 looks at the shadow map; six of them tell whether there is an edge at all (v0.17.1: a line across the 4 x 4 points always crosses one of the six)
+  C.shadowmap_pars_fragment = C.shadowmap_pars_fragment.replace('return step( compare, unpackRGBAToDepth( texture2D( depths, uv ) ) );', 'return step( compare, unpackRGBAToDepth( textureLod( depths, uv, 0.0 ) ) );')
+    .replace(/(uv -= f \* texelSize;\s*)(shadow = \(\s*texture2DCompare\( shadowMap, uv, shadowCoord\.z \) \+[\s\S]*?\) \* \( 1\.0 \/ 9\.0 \);)(\s*#elif defined\( SHADOWMAP_TYPE_VSM \))/, (_, a, b, c) => `${a}
+      float agSix = texture2DCompare( shadowMap, uv, shadowCoord.z ) + texture2DCompare( shadowMap, uv + texelSize, shadowCoord.z ) + texture2DCompare( shadowMap, uv - texelSize, shadowCoord.z )
+        + texture2DCompare( shadowMap, uv + 2.0 * texelSize, shadowCoord.z ) + texture2DCompare( shadowMap, uv + vec2( 2.0 * dx, -dy ), shadowCoord.z ) + texture2DCompare( shadowMap, uv + vec2( -dx, 2.0 * dy ), shadowCoord.z );
+      if ( agSix > 5.5 ) shadow = 1.0; else if ( agSix < 0.5 ) shadow = 0.0; else { ${b} }${c}`);
   C.tonemapping_pars_fragment = C.tonemapping_pars_fragment.replace('vec3 CustomToneMapping( vec3 color ) { return color; }', /* glsl */`
 vec3 CustomToneMapping( vec3 c ) {
   c *= toneMappingExposure; float l = dot( c, vec3( 0.25, 0.65, 0.10 ) );

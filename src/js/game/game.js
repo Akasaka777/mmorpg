@@ -1,5 +1,6 @@
 // Game orchestrator: areas, actors, spawning, interactions, quests, boss flow, results, story director, saving.
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CameraRig } from './camera.js';
 import { FX } from '../render/fx.js';
 import { Player } from './player.js';
@@ -611,12 +612,7 @@ export class Game {
     spots.forEach((s, i) => {
       const key = `${this.floorN}:${this.area.chestNS || this.area.kind}:${i}`;
       if (this.save.chests[key]) return;
-      const g = new THREE.Group();
-      const wood = new THREE.MeshToonMaterial({ color: 0xa0683a }), gold = new THREE.MeshToonMaterial({ color: 0xe0b040 });
-      const base = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.6, 0.75), wood); base.position.y = 0.3; g.add(base);
-      const lid = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.28, 0.8), gold); lid.position.y = 0.72; g.add(lid);
-      const lock = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.22, 0.05), gold); lock.position.set(0, 0.5, 0.4); g.add(lock);
-      for (const m of [base, lid]) { const o = new THREE.Mesh(m.geometry, new THREE.MeshBasicMaterial({ color: m === lid ? 0x8a5a1c : 0x54281e, side: THREE.BackSide })); o.scale.setScalar(1.06); m.add(o); }
+      const g = new THREE.Group(), K = chestParts(), base = new THREE.Mesh(K.base, K.mat), lid = new THREE.Mesh(K.lid, K.mat); lid.position.y = 0.72; base.add(new THREE.Mesh(K.baseHull, K.ink)); lid.add(new THREE.Mesh(K.lidHull, K.ink)); g.add(base, lid);
       const y = this.area.heightAt(s[0], s[1], s[2]); g.position.set(s[0], y, s[1]); g.rotation.y = rand(0, 6);
       this.world.add(g);
       this.chests.push({ key, pos: [s[0], s[1]], y, mesh: g, lid, opened: false, lab: s[2] !== undefined }); // (the labyrinth's spots carry their storey's height)
@@ -1194,16 +1190,16 @@ export class Game {
     this.fx.beginShadows();
     this.fx.shadow(p.x, p.y + p.pave, p.z, 0.55);
     for (const e of this.enemies) if ((!e.dead || e.deathT < 0.8) && !e.hidden) this.fx.shadow(e.x, e.y + e.pave, e.z, e.shadowR() * (e.kind.fly ? 0.7 : 1));
-    for (const n of this.npcs) this.fx.shadow(n.x, n.y + n.pave, n.z, 0.5);
+    for (const n of this.npcs) if (n.root.visible) this.fx.shadow(n.x, n.y + n.pave, n.z, 0.5);
     for (const a of this.allies) this.fx.shadow(a.x, a.y + a.pave, a.z, 0.5);
     for (const c of this.party) this.fx.shadow(c.x, c.y + c.pave, c.z, 0.5);
     for (const k in this.storyActors) { const a = this.storyActors[k]; if (!a.giant) this.fx.shadow(a.x, a.y + a.pave, a.z, 0.5); }
     this.fx.endShadows();
     const follow = new THREE.Vector3(p.x, p.y, p.z);
     this.cam.update(dt, follow, this.area.col, this.inTower ? null : this.area.heightAt);
-    const cp = this.R.camera.position;
+    const cp = this.R.camera.position, me = this.R.camera.matrixWorld.elements;
     for (const a of [...this.npcs, ...this.enemies, ...this.allies, ...this.party, ...Object.values(this.storyActors)]) {
-      if (a.giant) continue; const d = Math.hypot(a.x - cp.x, a.z - cp.z); a.puppet.u.uFade.value = d < 3.2 ? Math.min(0.85, (3.2 - d) / 2.2) : 0;
+      if (a.giant) continue; const d = Math.hypot(a.x - cp.x, a.z - cp.z); a.camD = d; a.behind = -(a.x - cp.x) * me[8] - (a.y + 1 - cp.y) * me[9] - (a.z - cp.z) * me[10] < -4; a.puppet.u.uFade.value = d < 3.2 ? Math.min(0.85, (3.2 - d) / 2.2) : 0;
       // distance LOD: drop the outline hull far away (and right before the camera, where the body turns to dots: its far side would show through), hide actors beyond the readable range
       const big = a.isBoss || a.scale > 1.6; if (a.model.setDetail) { const q = this.settings.quality, k = (q === 'low' ? 0.5 : q === 'mid' ? 0.75 : 1) * (big ? 2 : 1), l = a.model.detail, at = (r, n) => d < r * k * (l >= n ? 1.1 : 1); a.model.setDetail(at(10, 2) ? 2 : at(24, 1) ? 1 : 0); } // (a step needs a little more distance to go back: no flicker)
       if (a.model.outline) a.model.outline.visible = d > 2.9 && d < (big ? 90 : 42); a.root.visible = !a.hidden && d < (big ? 400 : a.role === 'spectator' ? 85 : 130); // the crowd is only drawn near the colosseum
@@ -1216,7 +1212,7 @@ export class Game {
     if (I.hitAny('escape') && !this.cutscene) this.ui.toggleMenu();
     else if (I.actAny('map') && !this.cutscene) { const M = this.ui.menus; if (M.pop === 'map' && this.ui.modal.classList.contains('on')) M.close(); else if (!this.ui.modalOpen()) M.openPopup('map', true); }
     this.ui.updateHud(this);
-    if (this.devFlag('info')) { this._fpsN = (this._fpsN || 0) + 1; this._fpsT = (this._fpsT || 0) + dt; if (this._fpsT > 0.5) { this._fps = Math.round(this._fpsN / this._fpsT); this._fpsN = 0; this._fpsT = 0; } const ri = this.R.renderer.info.render; this.ui.devInfo(`FPS ${this._fps || '-'}　draw ${ri.calls}　tri ${Math.round(ri.triangles / 1000)}k\nx ${p.x.toFixed(1)}　z ${p.z.toFixed(1)}　y ${p.y.toFixed(1)}${this.inTower ? '　迷宮楼 ' + (this.towerK + 1) + '階' : ''}\n敵 ${this.enemies.filter((e) => !e.dead).length}　ゾーン稼働 ${(this.zones || []).filter((z) => z.active).length}/${(this.zones || []).length}`); } else this.ui.devInfo(null);
+    if (this.devFlag('info')) { this._fpsN = (this._fpsN || 0) + 1; this._fpsT = (this._fpsT || 0) + dt; if (this._fpsT > 0.5) { this._fps = Math.round(this._fpsN / this._fpsT); this._fpsN = 0; this._fpsT = 0; } const ri = this.R.renderer.info.render, card = this.R.timeCard(true), cv = this.R.canvas; if (this._fpsT === 0 || !this._devMs) this._devMs = `計算 ${(this.R.workMs || 0).toFixed(1)}ms　GPU ${card === null ? '-' : card.toFixed(1) + 'ms'}　${cv.width}×${cv.height}\n${this.R.cardName()}`; this.ui.devInfo(`FPS ${this._fps || '-'}　${this._devMs}\ndraw ${ri.calls}　tri ${Math.round(ri.triangles / 1000)}k\nx ${p.x.toFixed(1)}　z ${p.z.toFixed(1)}　y ${p.y.toFixed(1)}${this.inTower ? '　迷宮楼 ' + (this.towerK + 1) + '階' : ''}\n敵 ${this.enemies.filter((e) => !e.dead).length}　ゾーン稼働 ${(this.zones || []).filter((z) => z.active).length}/${(this.zones || []).length}`); } else { if (this.R.clock) this.R.timeCard(false); this.ui.devInfo(null); }
   }
   // current objective position for minimap guidance ({ area } = a search circle instead of a precise point)
   objective() {
@@ -1259,8 +1255,11 @@ export class Game {
       if (!this.towerFound() && td < 140) this.discoverTower();
       if (A.lab) this.updateTower(dt);
       if (A.rooms) this.updateRooms(dt);
-      if (A.lod) {
-        const q = this.settings.quality, vis = q === 'low' ? 210 : q === 'mid' ? 270 : 340, kd = q === 'low' ? 0.55 : q === 'mid' ? 0.8 : 1, e = this.R.camera.position, up = this.inTower && this.towerK >= 1; // (from the upper levels of the tower nothing of the land can be seen)
+      const e = this.R.camera.position, S = this.lodSeen || (this.lodSeen = {}), up0 = this.inTower ? this.towerK : -1; // (which parts are near enough to be drawn: worked out anew once the player or the eye has moved half a metre, v0.17.1)
+      if (A.lod && (S.A !== A || S.up !== up0 || S.q !== this.settings.quality || Math.abs(S.x - p.x) + Math.abs(S.z - p.z) > 0.5 || Math.abs(S.ex - e.x) + Math.abs(S.ez - e.z) > 0.5)) {
+        S.A = A; S.up = up0; S.q = this.settings.quality; S.x = p.x; S.z = p.z; S.ex = e.x; S.ez = e.z;
+        for (const c of this.chests) c.mesh.visible = c.lab ? Math.abs(c.y - p.y) < 12 && Math.hypot(c.pos[0] - p.x, c.pos[1] - p.z) < 100 : up0 < 1 && Math.hypot(c.pos[0] - p.x, c.pos[1] - p.z) < 150;
+        const q = this.settings.quality, vis = q === 'low' ? 210 : q === 'mid' ? 270 : 340, kd = q === 'low' ? 0.55 : q === 'mid' ? 0.8 : 1, up = this.inTower && this.towerK >= 1; // (from the upper levels of the tower nothing of the land can be seen)
         for (const c of A.lod) {
           let dx = Math.max(c.x0 - p.x, 0, p.x - c.x1), dz = Math.max(c.z0 - p.z, 0, p.z - c.z1), d = Math.hypot(dx, dz);
           if (c.detail && d) { dx = Math.max(c.x0 - e.x, 0, e.x - c.x1); dz = Math.max(c.z0 - e.z, 0, e.z - c.z1); d = Math.min(d, Math.hypot(dx, dz)); } // (small parts also show where a cutscene looks)
@@ -1376,6 +1375,13 @@ const KNIGHT_ELITE = [
   { anim: 'e_stab', range: 9, minRange: 4, windup: 0.8, active: 0.45, recover: 0.8, dmg: 1.2, shape: 'line', charge: 16, cd: 5 },
 ];
 
+// the parts all chests share (v0.17.1: they were made anew for each)
+let chestKit = null;
+function chestParts() {
+  if (chestKit) return chestKit; const paint = (g, hex) => { const c = new THREE.Color(hex), n = g.attributes.position.count, A = new Float32Array(n * 3); for (let i = 0; i < n; i++) c.toArray(A, i * 3); g.setAttribute('color', new THREE.BufferAttribute(A, 3)); return g; };
+  const base = () => new THREE.BoxGeometry(1.1, 0.6, 0.75), lid = () => new THREE.BoxGeometry(1.15, 0.28, 0.8);
+  return (chestKit = { base: mergeGeometries([paint(base().translate(0, 0.3, 0), 0xa0683a), paint(new THREE.BoxGeometry(0.2, 0.22, 0.05).translate(0, 0.5, 0.4), 0xe0b040)]), lid: paint(lid(), 0xe0b040), baseHull: paint(base().scale(1.06, 1.06, 1.06).translate(0, 0.3, 0), 0x54281e), lidHull: paint(lid().scale(1.06, 1.06, 1.06), 0x8a5a1c), mat: new THREE.MeshToonMaterial({ vertexColors: true }), ink: new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide }) });
+}
 function disposeTree(o) { o.traverse((c) => { if (c.geometry) c.geometry.dispose(); }); }
 
 // --------------------------------------------------------------------------- Director (story API)
