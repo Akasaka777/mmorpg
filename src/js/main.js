@@ -169,10 +169,10 @@ function fieldTest(R) {
   const cam = R.camera; const view = params.get('view') || 'town'; const tc = area.townCenter;
   if (view === 'town') { cam.position.set(tc[0] + 18, 14, tc[1] + 30); cam.lookAt(tc[0], 2, tc[1]); }
   else if (view === 'spire') { const T = area.tower; cam.position.set(T[0] + 40, 20, T[1] + 90); cam.lookAt(T[0], 30, T[1]); }
-  else if (view === 'city') { cam.position.set(150, 70, -40); cam.lookAt(0, 0, 90); }
-  else if (view === 'castle') { cam.position.set(50, 28, 225); cam.lookAt(0, 18, 322); }
+  else if (view === 'city') { const k = area.lay.R / 400; cam.position.set(150 * k, 70, -40); cam.lookAt(0, 0, 90 * k); }
+  else if (view === 'castle') { const z = area.lay.castle[1]; cam.position.set(50, 28, z - 97); cam.lookAt(0, 18, z); }
   else if (view === 'wall') { cam.position.set(35, 16, area.wallZ - 55); cam.lookAt(0, 5, area.wallZ); }
-  else if (view === 'street') { cam.position.set(58, 2.2, 10); cam.lookAt(58, 3, 100); }
+  else if (view === 'street') { const h = area.shops[0], x = Math.sin(h.ry), z = Math.cos(h.ry); cam.position.set(h.door[0] + x * 6 + z * 7, 2.2, h.door[1] + z * 6 - x * 7); cam.lookAt(h.door[0], 3, h.door[1]); }
   else if (view === 'top') { cam.position.set(0, 380, 60); cam.lookAt(0, 0, 0); }
   else if (view === 'field') { const p = area.path[2]; cam.position.set(p[0] + 20, area.heightAt(p[0], p[1]) + 9, p[1] + 25); cam.lookAt(p[0], area.heightAt(p[0], p[1]) + 1, p[1]); }
   else if (view === 'gate') { cam.position.set(tc[0], 8, tc[1] - 60); cam.lookAt(tc[0], 3, tc[1] - 20); }
