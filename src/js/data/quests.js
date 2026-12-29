@@ -1,7 +1,7 @@
 // Guild quests. Main quests drive the story; side quests (掲示板 / NPC) give extra rewards.
 import { killExp } from './levels.js';
 export const QUESTS = {
-  m1_1: { floor: 1, main: true, title: '剣の徒、最初の一歩', desc: '北門を出た先「風見の丘」でスラリムを3体倒そう。', obj: { type: 'kill', targets: ['slalim'], n: 3 }, reward: { exp: 45, cr: 100, items: { potion_s: 3 } }, next: 'm1_2', hint: '左クリックで攻撃。連打でコンボになる。' },
+  m1_1: { floor: 1, main: true, title: '剣の徒、最初の一歩', desc: '正門を出た先「風見の丘」でスラリムを3体倒そう。', obj: { type: 'kill', targets: ['slalim'], n: 3 }, reward: { exp: 45, cr: 100, items: { potion_s: 3 } }, next: 'm1_2', hint: '左クリックで攻撃。連打でコンボになる。' },
   m1_2: { floor: 1, main: true, title: '草むらに潜む牙', desc: '「狼伏せの草むら」に潜み、旅人を襲うバイト・ウルフを4体討伐する。', obj: { type: 'kill', targets: ['bite_wolf'], n: 4 }, reward: { exp: 140, cr: 220, items: { potion_s: 2, tonic_atk: 1 } }, next: 'm1_3', hint: '背の高い草むらには狼が潜んでいる。草が揺れたら身構えよう。右クリック長押しでガード。敵の攻撃が当たる瞬間、ガード中に左クリックでパリィ！' },
   m1_3: { floor: 1, main: true, title: '草原の守護者', desc: '草原のどこかに隠された迷宮楼を探し出し、階段で最上階へ登って守護者《ガルヴォルグ・ザ・ファング》を討て。', obj: { type: 'boss', floor: 1 }, reward: { exp: 300, cr: 600 }, next: 'm2_1', hint: '迷宮楼は霧に覆われた島のどこかにある。ミニマップの点線の円（捜索範囲）を目指そう。塔の中は階段で上の階へ。' },
   s1_1: { floor: 1, title: '畑を荒らす草兎', giver: 'board', desc: '畑を荒らすグラス・ラビットを5体狩ってほしい。', obj: { type: 'kill', targets: ['grass_rabbit'], n: 5 }, reward: { exp: 70, cr: 160, items: { fang: 2 } } },
@@ -34,7 +34,7 @@ export function genQuests(floor, f) {
   const ex = (lv, k) => Math.round(killExp(lv) * k), cr = (lv, k) => Math.round((4 + 2.2 * lv) * k);
   out['g' + floor + '_boss'] = { floor, main: true, title: `${f.name}の守護者`, desc: `島に隠れた迷宮楼を探し出し、最上階に待つ《${f.boss.name}》を討て。`, obj: { type: 'boss', floor }, reward: { exp: ex(bl, 10), cr: cr(bl, 12) }, next: floor < 100 ? 'g' + (floor + 1) + '_scout' : null };
   // scouting the wild quarter comes first: reporting it to the guild unseals the tower (v2.2)
-  out['g' + floor + '_scout'] = { floor, main: true, title: `${f.name}の調査`, desc: `北門の外に広がる島の魔物を12体討伐し、ギルドに報告して迷宮楼の封印を解く許可を得よう。`, obj: { type: 'kill', targets: f.zones.flatMap((z) => z.enemies), n: 12 }, reward: { exp: ex(zl, 5), cr: cr(zl, 8), items: { potion_m: 1 } }, next: 'g' + floor + '_boss' };
+  out['g' + floor + '_scout'] = { floor, main: true, title: `${f.name}の調査`, desc: `正門の外に広がる島の魔物を12体討伐し、ギルドに報告して迷宮楼の封印を解く許可を得よう。`, obj: { type: 'kill', targets: f.zones.flatMap((z) => z.enemies), n: 12 }, reward: { exp: ex(zl, 5), cr: cr(zl, 8), items: { potion_m: 1 } }, next: 'g' + floor + '_boss' };
   const t = f.zones[1].enemies[0];
   out['g' + floor + '_hunt'] = { floor, title: '討伐依頼：' + f.zones[1].name, giver: 'board', desc: `周辺の魔物を10体討伐する。`, obj: { type: 'kill', targets: f.zones.flatMap((z) => z.enemies), n: 10 }, reward: { exp: ex(zl, 4), cr: cr(zl, 6), items: { potion_m: 2 } } };
   out['g' + floor + '_elite'] = { floor, title: '強敵出現：' + (f.zones[4].elite ? f.zones[4].elite.name : f.zones[4].areaBoss ? f.zones[4].areaBoss.name : ''), giver: 'board', desc: `${(f.zones[4].areaBoss && f.zones[4].areaBoss.lair) || f.zones[4].name}に現れた強敵を倒せ。`, obj: { type: 'elite', floor }, reward: { exp: ex(el, 6), cr: cr(el, 10), items: { gem: 1 } } };

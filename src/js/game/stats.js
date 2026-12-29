@@ -28,7 +28,7 @@ export const PER_POINT = { strAtk: 2, strStr: 2, agiMove: 10, vitHp: 15, vitDef:
 export function newSave(name, app) {
   const gear = starterGear(app.weapon || 'sword');
   return {
-    v: 13, name: name || 'カイ', app, level: 1, exp: 0, cr: 120,
+    v: 14, name: name || 'カイ', app, level: 1, exp: 0, cr: 120,
     statPoints: 0, stats: { str: 0, agi: 0, dex: 0, vit: 0, luk: 0 }, skillPoints: 1, skills: baseSkills(), skillSet: [null, null, null, null],
     inv: { potion_s: 5, feather: 1 }, belt: ['potion_s'], beltI: 0, gear, equipped: { weapon: gear[0].uid, weapon2: null, body: gear[1].uid, lower: gear[2].uid, feet: gear[3].uid, shield: null, head: null, hands: null }, uniques: {}, martial: null,
     floor: 1, unlocked: 1, cleared: [], quests: {}, flags: {}, kills: {}, playTime: 0, chests: {}, beacons: {}, explored: {}, towers: {}, party: [], duelWins: 0, messages: [], kingdom: { renown: 0, codex: {}, open: [] }, place: null, shieldParries: 0, bossParries: 0, solo: { sword: [], shield: [] },
@@ -120,6 +120,8 @@ export function migrateSave(s) {
     s.kingdom = s.kingdom || { renown: 0, codex: {} }; s.kingdom.open = [...new Set([s.floor || 1, ...Object.keys(s.explored).map((k) => /^(?:v3)?r(\d+)$/.exec(k)).filter(Boolean).map((m) => Number(m[1]))])].sort((a, b) => a - b);
     s.v = 13;
   }
+  // v13 -> v14 (v0.17): the kingdoms, roads and towers of every floor stand elsewhere -> the explored maps start afresh (which kingdoms, towers and guardians were found stays)
+  if (s.v === 13) { let n = 0; for (const k of Object.keys(s.explored)) if (/^(?:r|v3r|v53t)\d/.test(k)) { delete s.explored[k]; n++; } s.place = null; if (n) s.flags.newLands = true; s.v = 14; }
   s.skills = s.skills || {}; for (const id of Object.keys(s.skills)) if (!SKILL_BY_ID[id]) delete s.skills[id];
   s.skillSet = fitSlots(s);
   s.uniques = s.uniques || {}; s.equipped = s.equipped || {}; if (s.equipped.weapon2 === undefined) s.equipped.weapon2 = null;

@@ -1,8 +1,9 @@
 // One floor's outdoor area: a round floating island about 2.4 km across (v2.4, enlarged in v3.0), one storey of the
 // floating castle (v3.0: the underside of the floor above hangs over it, see castle.js).
-// - The walled country (v2.2) lies in the south: a disc of r 400 around the origin, cut off in the north by the north
-//   wall (z = WALL_Z): a city of streets and blocks around the old town (guild, smithy, shops), a market square and the
-//   royal castle. A curtain wall runs all round it; the north gate is the only way in or out.
+// - The walled country (v2.2) is a disc around the origin, cut off on one side by a straight wall (z = WALL_Z) with the main
+//   gate, the only way in or out: a city of streets and blocks around the central square, a market and the royal castle.
+//   Where it lies on the island, which way its gate looks and how large it is differs from floor to floor (v0.17, layout.js);
+//   the guild, the smithy, the store, the inn and the chapel stand somewhere in its streets.
 // - Everything else is the wild: the hunting grounds, the landmarks, the villages (v3.0) and the hidden labyrinth tower that
 //   climbs to the floor above (labyrinth.js). Where the tower of the floor below comes up stands its exit.
 import * as THREE from 'three';
@@ -11,6 +12,7 @@ import { RNG, clamp, smoothstep, lerp } from '../core/util.js';
 import { THEMES } from '../data/themes.js';
 import { styleOf } from './styles.js';
 import { Terrain, islandUnderside, Scatter, distToPath } from './nature.js';
+import { layoutOf, planCity, padOf, planWild, towerSpot, exitSpot, PathField, dirName, ISLAND_R, GRID } from './layout.js';
 import { GroundCover } from './flora.js';
 import { TallGrass } from './tallgrass.js';
 import { planRanch, lairWalls } from './ranch.js';
@@ -23,99 +25,34 @@ import { planTerraces } from './terraces.js';
 import { toonMat } from '../render/toon.js';
 import { buildLabyrinth, buildExit, LAB_R } from './labyrinth.js';
 import { buildCastle, CEIL_H } from './castle.js';
-import { buildColosseum, coloExtent } from './colosseum.js';
+import { buildColosseum } from './colosseum.js';
 import { placeLair, buildLair, LAIR_R } from './lair.js';
-import { getFloor, MAX_FLOOR } from '../data/floors.js';
+import { MAX_FLOOR } from '../data/floors.js';
 import * as T from '../render/textures.js';
 
-export const COUNTRY_R = 400; // the country disc (centred on the origin)
-export const WALL_Z = -162; // the north wall with the north gate
-export const WALL_R = 398; // radius of the curved part of the outer wall
-export const ISLAND_R = 1200; // the island (diameter 2.4 km)
-export const ISLAND_Z = -785; // its centre (x = 0): the south coast is 15 m beyond the country disc
-// distance outside the coastline (negative inside)
-export const islandEdge = (x, z) => Math.hypot(x, z - ISLAND_Z) - ISLAND_R;
-// distance outside the country's outer wall (negative inside)
-export const countryEdge = (x, z) => Math.max(Math.hypot(x, z) - WALL_R, WALL_Z - z);
-const BOX = { x0: -ISLAND_R - 24, x1: ISLAND_R + 24, z0: ISLAND_Z - ISLAND_R - 24, z1: ISLAND_Z + ISLAND_R + 24 }; // terrain square
-const MAP = { w: BOX.x1 - BOX.x0, ox: 0, oz: ISLAND_Z }; // square world of the map / fog
-const MID = [0, ISLAND_Z];
-// coastline as a closed path (canvas coordinates through tx / tz, s = pixels per metre)
-export function islandPath(g, tx, tz, s, grow = 0) { g.beginPath(); g.arc(tx(0), tz(ISLAND_Z), (ISLAND_R + grow) * s, 0, Math.PI * 2); g.closePath(); }
-const GRID = 58; // city street grid (m)
 const VNAMES = ['ハルナ村', 'ミルトの里', 'カロ村', 'セレン村', 'トゥーリ村', 'フェンネル村', 'オルガ村', 'リンデ村', 'ソラの里', 'ポルカ村', 'エルム村', 'ノーラ村', 'ヴェスタ村', 'キール村', 'アッシュ村', 'ルピナの里', 'マロウ村', 'ティモ村'];
+const HALL_NAMES = { shop: ['よろず屋', '店'], smithy: ['鍛冶屋', '鍛'], inn: ['宿屋', '宿'], guild: ['冒険者ギルド', 'ギ'], chapel: ['聖堂', '聖'] }; // on the map: name and sign
 const smooth = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
-// the wild of a floor without building anything: landmarks and roads (stretched out from the north gate, v3.0)
-function planWild(floor) {
-  const mx = floor.mirror ? -1 : 1, P = (x, z) => [x * mx, z], W = (x, z) => P(x * 1.2, WALL_Z + (z - WALL_Z) * 1.2);
-  const L = { camp: W(-260, -330), stones: W(170, -360), ruins: W(520, -600), bigtree: W(-560, -720), rocks: W(330, -1060), spring: W(-260, -1150), watch: P(-640, -20), hunters: P(640, 30), stonegate: W(60, -1420), lake: P(-175, 120) };
-  const hub = [0, WALL_Z - 40], X1 = W(0, -560), X2 = W(-20, -980);
-  const roads = [[[0, WALL_Z + 2], hub], [hub, W(-110, -250), L.camp], [hub, W(80, -260), L.stones], [hub, W(-8, -380), X1],
-    [X1, W(260, -560), L.ruins], [X1, W(-280, -640), L.bigtree], [X1, W(-10, -780), X2],
-    [X2, W(160, -1010), L.rocks], [X2, W(-140, -1070), L.spring], [X2, W(30, -1200), L.stonegate],
-    [L.camp, W(-470, -230), L.watch], [L.stones, W(440, -300), L.hunters]];
-  const trails = [[L.ruins, W(450, -840), L.rocks], [L.bigtree, W(-430, -960), L.spring], [L.watch, W(-650, -330), L.bigtree], [L.hunters, W(650, -270), L.ruins]];
-  const wildMarks = [L.camp, L.stones, L.ruins, L.bigtree, L.rocks, L.spring, L.watch, L.hunters, L.stonegate];
-  return { mx, P, L, hub, X1, X2, roads, trails, allPaths: [...roads, ...trails], wildMarks };
-}
-// where a floor's labyrinth tower stands (v3.0): random in the wild, never where the tower of the floor below comes up (its
-// exit), and clear of the next floor's landmarks and roads so that this tower's exit up there has room too
-const towerMemo = new Map();
-export function towerSpot(n) {
-  if (towerMemo.has(n)) return towerMemo.get(n);
-  const f = getFloor(n), w = planWild(f), up = n < MAX_FLOOR ? planWild(getFloor(n + 1)) : null, below = n > 1 ? towerSpot(n - 1) : null;
-  const rng = new RNG(f.seed * 13 + 77); let best = null;
-  for (let k = 0; k < 4000 && !best; k++) {
-    const x = rng.range(-ISLAND_R, ISLAND_R), z = rng.range(ISLAND_Z - ISLAND_R, ISLAND_Z + ISLAND_R), slack = k > 2500 ? 0.6 : 1;
-    if (islandEdge(x, z) > -150 || countryEdge(x, z) < 260 * slack || Math.hypot(x, z - WALL_Z) < 420 * slack) continue;
-    if (below && Math.hypot(x - below[0], z - below[1]) < 360 * slack) continue;
-    if (w.wildMarks.some((q) => Math.hypot(x - q[0], z - q[1]) < 150 * slack) || w.allPaths.some((pth) => distToPath(pth, x, z) < 75 * slack)) continue;
-    if (up && (up.wildMarks.some((q) => Math.hypot(x - q[0], z - q[1]) < 90 * slack) || up.allPaths.some((pth) => distToPath(pth, x, z) < 34 * slack))) continue;
-    best = [x, z];
-  }
-  if (!best) best = [w.mx * -260, -1560];
-  towerMemo.set(n, best); return best;
-}
 export function countryName(f) { const t = f.town.includes(' ') ? f.town.split(' ').pop() : f.town; return t + '王国'; }
 
 export function buildField(floor, quality = 'high') {
   const theme = { ...THEMES[floor.theme], style: styleOf(floor) }; // v2.11: each floor builds its towns in its own style
   const rng = new RNG(floor.seed);
+  const LAY = layoutOf(floor.id), { R, islandEdge, countryEdge, wallZ: WALL_Z, wallR: WALL_R } = LAY, [ICX, ICZ] = LAY.isle, MID = LAY.isle;
+  const BOX = { x0: ICX - ISLAND_R - 24, x1: ICX + ISLAND_R + 24, z0: ICZ - ISLAND_R - 24, z1: ICZ + ISLAND_R + 24 }; // terrain square
+  const MAP = { w: BOX.x1 - BOX.x0, ox: ICX, oz: ICZ }; // square world of the map / fog
   const mx = floor.mirror ? -1 : 1;
   const P = (x, z) => [x * mx, z];
-  const R = COUNTRY_R;
   const inIsland = (x, z, pad = 0) => islandEdge(x, z) < -pad;
   const inCountry = (x, z, pad = 0) => Math.hypot(x, z) < R - pad;
   const country = countryName(floor);
-  // ---------------- the country: old town just inside the north gate, market square, castle, lake park
-  const TC = P(0, -62), townR = 46;
-  const GATE = [0, WALL_Z];
-  const MK = [0, 40], mkR = 20;
-  const CASTLE = [0, 322];
-  const castleRect = { x0: -62, x1: 62, z0: 270, z1: 384 };
+  // ---------------- the country: the central square just inside the main gate, market, castle, lake park
+  const { TC, townR, gate: GATE, MK, mkR, castle: CASTLE, castleRect } = LAY;
   const inCastle = (x, z, pad = 0) => x > castleRect.x0 - pad && x < castleRect.x1 + pad && z > castleRect.z0 - pad && z < castleRect.z1 + pad;
-  const WP = planWild(floor), L = WP.L;
-  const lakeR = 34, springR = 26;
+  const WP = planWild(floor.id), L = WP.L;
+  const lakeR = LAY.lakeR, springR = 26;
   // ---------------- city layout (planned before the terrain so parks keep their grass)
-  const xs = []; for (let k = -6; k <= 6; k++) xs.push(k * GRID);
-  const zs = [WALL_Z]; for (let z = WALL_Z + 44; z < R; z += GRID) zs.push(z); zs.push(zs[zs.length - 1] + GRID);
-  const rectDist = (c, px, pz) => Math.hypot(Math.max(c.xa - px, 0, px - c.xb), Math.max(c.za - pz, 0, pz - c.zb));
-  const cells = []; const cellMap = new Map();
-  // v3.0: the colosseum fills the four blocks east of the market (west on mirrored floors)
-  const COLC = [174 * mx, 114], CEX = coloExtent();
-  const inColo = (x, z, pad = 0) => Math.abs(x - COLC[0]) < CEX[0] + pad && Math.abs(z - COLC[1]) < CEX[1] + pad;
-  for (let j = 0; j < zs.length - 1; j++) for (let i = 0; i < xs.length - 1; i++) {
-    const c = { i, j, xa: xs[i], xb: xs[i + 1], za: zs[j], zb: zs[j + 1] }; c.cx = (c.xa + c.xb) / 2; c.cz = (c.za + c.zb) / 2;
-    if (!inCountry(c.cx, c.cz, 12)) continue;
-    if (rectDist(c, TC[0], TC[1]) < townR + 6) continue;
-    if (c.xb > castleRect.x0 && c.xa < castleRect.x1 && c.zb > castleRect.z0 && c.za < castleRect.z1) continue;
-    if (rectDist(c, L.lake[0], L.lake[1]) < lakeR + 8) c.type = 'lakepark';
-    else if (c.xb > COLC[0] - CEX[0] - 1 && c.xa < COLC[0] + CEX[0] + 1 && c.zb > COLC[1] - CEX[1] - 1 && c.za < COLC[1] + CEX[1] + 1) c.type = 'colo';
-    else if (j === 0 && Math.abs(c.cx) < GRID) c.type = 'square';
-    else c.type = rng.chance(0.13) ? 'park' : 'houses';
-    cells.push(c); cellMap.set(i + ',' + j, c);
-  }
-  const cellAt = (x, z) => { const i = Math.floor((x - xs[0]) / GRID); let j = -1; for (let k = 0; k < zs.length - 1; k++) if (z >= zs[k] && z < zs[k + 1]) j = k; return cellMap.get(i + ',' + j); };
+  const { xs, zs, cells, cellMap, cellAt, inColo, colo: COLC, halls: hallAt } = planCity(floor.id);
   const flatK = (x, z) => 1 - smooth(6, 30, countryEdge(x, z)); // level inside the wall, easing out over ~25 m
   const cityK = (x, z) => {
     const k = 1 - smooth(-2, 6, countryEdge(x, z)); if (k <= 0) return 0;
@@ -124,32 +61,33 @@ export function buildField(floor, quality = 'high') {
     if (c && (c.type === 'park' || c.type === 'lakepark') && x > c.xa + 6 && x < c.xb - 6 && z > c.za + 6 && z < c.zb - 6) return 0;
     return k;
   };
-  // ---------------- the wild: roads from the north gate, the hidden tower, hunting zones
-  const { roads, trails, wildMarks } = WP; const allPaths = [...roads, ...trails];
+  // ---------------- the wild: roads from the main gate, the hidden tower, hunting zones
+  const { roads } = WP, trails = [...WP.trails], wildMarks = WP.wildMarks, allPaths = [...roads, ...trails], net = new PathField(allPaths), roadNet = new PathField(roads), addPath = (p) => { trails.push(p); allPaths.push(p); net.add(p); };
   // the hidden labyrinth tower, and the exit of the tower of the floor below
   const tower = towerSpot(floor.id);
-  const exitAt = floor.id > 1 ? towerSpot(floor.id - 1) : null;
+  const exitAt = exitSpot(floor.id);
   // ---------------- villages (v3.0): two to four hamlets out in the wild, each joined to the roads by a trail
   const vrng = new RNG(floor.seed * 17 + 5);
   const villages = []; const nVill = vrng.int(2, 4), vn0 = vrng.int(0, VNAMES.length - 1);
   const roadPts = roads.flat();
   for (let k = 0; k < 4000 && villages.length < nVill; k++) {
-    const c = [vrng.range(-ISLAND_R, ISLAND_R), vrng.range(ISLAND_Z - ISLAND_R, ISLAND_Z + ISLAND_R)], r = vrng.range(34, 42);
-    if (!inIsland(c[0], c[1], r + 90) || countryEdge(c[0], c[1]) < r + 150) continue;
+    const c = LAY.fromIsle(vrng.range(-ISLAND_R, ISLAND_R), vrng.range(-ISLAND_R, ISLAND_R)), r = vrng.range(34, 42);
+    if (!inIsland(c[0], c[1], r + 90) || countryEdge(c[0], c[1]) < r + 130) continue;
     if (Math.hypot(c[0] - tower[0], c[1] - tower[1]) < LAB_R + r + 120 || (exitAt && Math.hypot(c[0] - exitAt[0], c[1] - exitAt[1]) < r + 90)) continue;
     if (wildMarks.some((q) => Math.hypot(c[0] - q[0], c[1] - q[1]) < r + 90) || villages.some((v) => Math.hypot(c[0] - v.c[0], c[1] - v.c[1]) < 420)) continue;
-    if (allPaths.some((pth) => distToPath(pth, c[0], c[1]) < r + 12)) continue;
+    if (net.dist(c[0], c[1]) < r + 12) continue;
     let best = null, bd = 1e9; for (const q of roadPts) { const d = Math.hypot(q[0] - c[0], q[1] - c[1]); if (d < bd && d > 60) { bd = d; best = q; } }
     if (!best || bd > 560) continue;
     const mid = [(c[0] + best[0]) / 2 + vrng.range(-30, 30), (c[1] + best[1]) / 2 + vrng.range(-30, 30)], trail = [best, mid, c];
-    if (distToPath(trail, tower[0], tower[1]) < LAB_R + 24 || wildMarks.some((q) => distToPath(trail, q[0], q[1]) < 26)) continue;
+    if (distToPath(trail, tower[0], tower[1]) < LAB_R + 24 || wildMarks.some((q) => distToPath(trail, q[0], q[1]) < 26 && Math.hypot(q[0] - best[0], q[1] - best[1]) > 1)) continue;
+    if ((exitAt && distToPath(trail, exitAt[0], exitAt[1]) < 30) || [0.2, 0.4, 0.6, 0.8].some((t) => countryEdge(lerp(best[0], c[0], t), lerp(best[1], c[1], t)) < 40 || !inIsland(lerp(best[0], c[0], t), lerp(best[1], c[1], t), 40)) || villages.some((v) => distToPath(trail, v.c[0], v.c[1]) < v.r + 14)) continue;
     villages.push({ c, r, name: VNAMES[(vn0 + villages.length * 5) % VNAMES.length], trail, seed: floor.seed + villages.length * 97 + 13 });
   }
-  for (const v of villages) { trails.push(v.trail); allPaths.push(v.trail); }
+  for (const v of villages) addPath(v.trail);
   const villageAt = (x, z, pad = 0) => villages.find((v) => Math.hypot(x - v.c[0], z - v.c[1]) < v.r + pad) || null;
   const zones = [];
   const nearAny = (c, list, r) => list.some((q) => Math.hypot(c[0] - q[0], c[1] - q[1]) < r);
-  zones.push({ c: P(-30, WALL_Z - 48), r: 28, def: 0 }); // starter meadow just outside the north gate
+  zones.push({ c: P(-30, WALL_Z - 48), r: 28, def: 0 }); // starter meadow just outside the main gate
   { // guardians around the tower
     let best = null, bs = -1;
     for (let k = 0; k < 16; k++) {
@@ -169,22 +107,24 @@ export function buildField(floor, quality = 'high') {
     const at = placeLair(zl,
       (c) => inIsland(c[0], c[1], LAIR_R + 45) && countryEdge(c[0], c[1]) > LAIR_R + 160 && Math.hypot(c[0] - tower[0], c[1] - tower[1]) > LAB_R + LAIR_R + 60 && !(exitAt && Math.hypot(c[0] - exitAt[0], c[1] - exitAt[1]) < LAIR_R + 50)
         && !villages.some((v) => Math.hypot(c[0] - v.c[0], c[1] - v.c[1]) < v.r + LAIR_R + 50) && !wildMarks.some((q) => Math.hypot(c[0] - q[0], c[1] - q[1]) < LAIR_R + 45) && !nearAny(c, [L.lake], 34 + LAIR_R + 20)
-        && !allPaths.some((pth) => distToPath(pth, c[0], c[1]) < LAIR_R + 16) && !zones.some((zn) => Math.hypot(c[0] - zn.c[0], c[1] - zn.c[1]) < zn.r + LAIR_R + 25) && !lairsAt.some((q) => Math.hypot(c[0] - q.c[0], c[1] - q.c[1]) < LAIR_R * 2 + 60),
+        && net.dist(c[0], c[1]) >= LAIR_R + 16 && !zones.some((zn) => Math.hypot(c[0] - zn.c[0], c[1] - zn.c[1]) < zn.r + LAIR_R + 25) && !lairsAt.some((q) => Math.hypot(c[0] - q.c[0], c[1] - q.c[1]) < LAIR_R * 2 + 60),
       (tr) => distToPath(tr, tower[0], tower[1]) > LAB_R + 24 && !villages.some((v) => distToPath(tr, v.c[0], v.c[1]) < v.r + 12) && !(exitAt && distToPath(tr, exitAt[0], exitAt[1]) < 30) && !lairsAt.some((q) => distToPath(tr, q.c[0], q.c[1]) < LAIR_R + 16),
       (c) => Math.hypot(c[0] - GATE[0], c[1] - GATE[1]));
-    if (at) { lairsAt.push({ ...at, def: zl.def }); trails.push(at.trail); allPaths.push(at.trail); }
+    if (at) { lairsAt.push({ ...at, def: zl.def }); addPath(at.trail); }
   }
   const nearLair = (x, z, pad = 0) => lairsAt.some((q) => Math.hypot(x - q.c[0], z - q.c[1]) < LAIR_R + 11 + pad); // the floor and its cliffs
+  // how far from the gate each kind of ground begins: a quarter of the way to the far end of the island (v0.17: at most as before)
+  const tierD = Math.min(360, (Math.hypot(ICX - GATE[0], ICZ - GATE[1]) + ISLAND_R - 60) / 4.6);
   for (let i = 0; i < 2200 && zones.length < 44; i++) {
-    const c = [rng.range(-ISLAND_R + 40, ISLAND_R - 40), rng.range(ISLAND_Z - ISLAND_R + 40, ISLAND_Z + ISLAND_R - 40)]; const r = rng.range(26, 34);
+    const c = LAY.fromIsle(rng.range(-ISLAND_R + 40, ISLAND_R - 40), rng.range(-ISLAND_R + 40, ISLAND_R - 40)); const r = rng.range(26, 34);
     if (!inIsland(c[0], c[1], r + 20) || countryEdge(c[0], c[1]) < r + 45 || Math.hypot(c[0] - tower[0], c[1] - tower[1]) < LAB_R + 50 || (exitAt && Math.hypot(c[0] - exitAt[0], c[1] - exitAt[1]) < 70)) continue;
     if (villages.some((v) => Math.hypot(c[0] - v.c[0], c[1] - v.c[1]) < v.r + r + 40) || nearLair(c[0], c[1], r + 20)) continue;
     if (zones.some((z) => Math.hypot(z.c[0] - c[0], z.c[1] - c[1]) < 105) || nearAny(c, [L.camp, L.stones, L.spring, L.watch, L.hunters, L.stonegate], 42)) continue;
-    zones.push({ c, r, def: clamp(Math.floor((Math.hypot(c[0] - GATE[0], c[1] - GATE[1]) - 60) / 360), 0, 3) });
+    zones.push({ c, r, def: clamp(Math.floor((Math.hypot(c[0] - GATE[0], c[1] - GATE[1]) - 60) / tierD), 0, 3) });
   }
   // ---------------- relief (v2.8): random hills, valleys and terraces in the wild; none on meadow (草原) floors
   const relief = makeRelief(floor.relief || floor.theme, floor.seed);
-  const pathD = (x, z) => { let d = 1e9; for (const p of allPaths) d = Math.min(d, distToPath(p, x, z)); return d; };
+  const pathD = (x, z) => net.dist(x, z);
   const wildRel = !relief ? null : (x, z, pd) => {
     const fade = smoothstep(30, 170, countryEdge(x, z)); if (fade <= 0) return 0; // level ground along the outer wall
     const coast = 1 - 0.6 * smoothstep(-160, -10, islandEdge(x, z)); // lower towards the coast
@@ -198,53 +138,49 @@ export function buildField(floor, quality = 'high') {
   };
   const relAt = (x, z) => (wildRel ? wildRel(x, z, pathD(x, z)) : 0);
   // the country: on some floors its blocks stand on terraces of their own (retaining walls, sloping streets, stairs)
-  let rel0 = 0; // the relief around the north gate, the old town and the market (they stay at level 0)
+  let rel0 = 0; // the relief around the main gate, the central square and the market (they stay at level 0)
   if (relief) { let n = 0; for (let x = -120; x <= 120; x += 20) for (let z = WALL_Z + 10; z <= MK[1] + 20; z += 20) { rel0 += relief.smooth(x, z); n++; } rel0 /= n; }
-  const plan3 = relief && relief.cityAmp > 0 ? planTerraces({ xs, zs, cellMap, inCountry, countryEdge, rel: (x, z) => (relief.smooth(x, z) - rel0) * 0.45 * relief.cityAmp, seed: floor.seed, TC, townR, MK, mkR, castleRect, lake: L.lake, lakeR, wallZ: WALL_Z, wallR: WALL_R }) : null;
+  const plan3 = relief && relief.cityAmp > 0 ? planTerraces({ xs, zs, cellMap, inCountry, countryEdge, rel: (x, z) => (relief.smooth(x, z) - rel0) * 0.45 * relief.cityAmp, seed: floor.seed, TC, townR, MK, mkR, castleRect, lake: L.lake, lakeR, wallZ: WALL_Z, wallR: WALL_R, flatCastle: LAY.size !== 'L' }) : null;
   const terr3 = plan3 && plan3.any ? plan3 : null;
   // ---------------- terrain
   const flatten = [{ x: tower[0], z: tower[1], r: LAB_R + 9, h: 0, soft: 24 }, ...(exitAt ? [{ x: exitAt[0], z: exitAt[1], r: 26, h: 0, soft: 16 }] : []), ...villages.map((v) => ({ x: v.c[0], z: v.c[1], r: v.r + 6, h: 0.1, soft: 22 })), { x: L.lake[0], z: L.lake[1], r: lakeR - 6, h: -3.6, soft: 14 }, { x: L.spring[0], z: L.spring[1], r: springR - 6, h: -3.6, soft: 14 }, { x: L.camp[0], z: L.camp[1], r: 18, h: 0.4, soft: 12 }, { x: L.ruins[0], z: L.ruins[1], r: 26, h: 0.2, soft: 12 }, { x: L.watch[0], z: L.watch[1], r: 18, h: 0.5, soft: 12 }, { x: L.hunters[0], z: L.hunters[1], r: 18, h: 0.4, soft: 12 }, { x: L.stonegate[0], z: L.stonegate[1], r: 22, h: 0.3, soft: 14 }, ...lairsAt.map((q) => ({ x: q.c[0], z: q.c[1], r: LAIR_R + 4, h: 0, soft: 22 }))];
   if (relief) for (const f of flatten) f.h += relAt(f.x, f.z); // landmarks sit level at the height of their hill
   const cityCol = new THREE.Color(theme.path).lerp(new THREE.Color(theme.stone), 0.3);
   const tres = quality === 'low' ? 4.6 : quality === 'mid' ? 4 : 3.6;
-  const terrain = new Terrain({ box: BOX, edge: islandEdge, res: tres, tile: Math.round(256 / tres), seed: floor.seed, amp: floor.theme === 'canyon' ? 8 : floor.theme === 'snow' ? 6.5 : 5, theme, flatten, paths: allPaths, pathW: 3.2, paint: [], flatK, cityK, cityCol,
+  const terrain = new Terrain({ box: BOX, edge: islandEdge, res: tres, tile: Math.round(256 / tres), seed: floor.seed, amp: floor.theme === 'canyon' ? 8 : floor.theme === 'snow' ? 6.5 : 5, theme, flatten, paths: allPaths, pathD, pathW: 3.2, paint: [], flatK, cityK, cityCol,
     relief: wildRel, rockSlope: !!relief, ...(terr3 ? { sink: (x, z) => smoothstep(0.2, 1.2, -countryEdge(x, z)), sinkH: -0.3, hide: (x, z) => countryEdge(x, z) < -4 } : {}) });
   // ground height: the terraced country has a ground of its own
   const H = terr3 ? (x, z) => (countryEdge(x, z) < -0.05 ? terr3.G(x, z) : terrain.heightAt(x, z)) : (x, z) => terrain.heightAt(x, z);
   const cy = terr3 ? H : () => 0; // height for things placed in the country
   const group = new THREE.Group(); group.name = 'field';
   group.add(terrain.mesh);
-  group.add(islandUnderside(ISLAND_R, theme, floor.seed, 0, ISLAND_Z));
-  const col = new CollisionWorld(); col.bounds = { type: 'circle', x: 0, z: ISLAND_Z, r: ISLAND_R - 4 };
+  group.add(islandUnderside(ISLAND_R, theme, floor.seed, ICX, ICZ));
+  const col = new CollisionWorld(); col.bounds = { type: 'circle', x: ICX, z: ICZ, r: ISLAND_R - 4 };
   const B = new Builder(theme, rng);
   const S = new Scatter(group, theme);
   const tree = (x, z, s = 1) => { S.tree(x, H(x, z), z, s, rng.range(0, 6.28)); col.addCircle(x, z, 0.55 * s); };
-  // lake (a park in the west of the city)
+  // lake (a park of the city)
   const wt = T.waterTex().clone(); wt.needsUpdate = true; wt.repeat.set(8, 8);
   const water = new THREE.Mesh(new THREE.CircleGeometry(lakeR + 2, 48), new THREE.MeshToonMaterial({ map: wt, color: floor.theme === 'volcano' ? 0xff7a3a : floor.theme === 'snow' ? 0xcfeaff : 0xffffff, transparent: true, opacity: 0.92 }));
   water.rotation.x = -Math.PI / 2; water.position.set(L.lake[0], terr3 ? terr3.Lk * terr3.STEP - 1.3 : -1.3, L.lake[1]); group.add(water);
   col.addCircle(L.lake[0], L.lake[1], lakeR - 4);
   { const w2 = water.clone(); w2.geometry = new THREE.CircleGeometry(springR + 2, 40); w2.position.set(L.spring[0], relAt(L.spring[0], L.spring[1]) - 1.3, L.spring[1]); group.add(w2); col.addCircle(L.spring[0], L.spring[1], springR - 4); }
-  // ---------------- old town (services)
+  // ---------------- the central square
   const cobT = (rep) => { const t = T.cobble(theme.stone).clone(); t.needsUpdate = true; t.repeat.set(rep, rep); return t; };
   const plaza = new THREE.Mesh(new THREE.CircleGeometry(16, 48), toonMat({ map: cobT(6), noCache: true })); plaza.rotation.x = -Math.PI / 2; plaza.position.set(TC[0], 0.08, TC[1]); plaza.receiveShadow = true; group.add(plaza);
   B.fountain(TC[0], 0, TC[1]);
   const T2 = (dx, dz) => [TC[0] + dx * mx, TC[1] + dz];
   const ang = (a) => (mx < 0 ? -a : a);
-  const tgPos = T2(0, 10), chPos = T2(-24, -27), arPos = T2(27, -24);
-  // v2.10: the guild, the smithy, the general store and the inn are walk-in buildings (front facing the plaza)
+  const tgPos = T2(0, 10), arPos = T2(27, -24);
+  // v2.10: the guild, the smithy, the general store and the inn are walk-in buildings; v0.17: in the streets of the city (hallAt)
   const halls = new Halls(theme, rng);
-  const backOff = (p, a, k) => [p[0] - Math.sin(a) * k, p[1] - Math.cos(a) * k];
-  { const a = ang(Math.PI / 2), p = T2(-20.5, -4); halls.guild(p[0], p[1], a); }
-  { const a = ang(-Math.PI / 2), p = T2(20, -5); halls.smithy(p[0], p[1], a); }
-  { const a = ang(-Math.PI * 0.78), p = backOff(T2(14, 15), a, 1.25); halls.shop(p[0], p[1], a); }
-  { const a = ang(Math.PI * 0.78), p = backOff(T2(-15, 16), a, 1.5); halls.inn(p[0], p[1], a); }
+  for (const h of hallAt) if (h.kind !== 'chapel') halls[h.kind](h.x, h.z, h.ry);
+  const chapel = hallAt.find((h) => h.kind === 'chapel'); B.chapel(chapel.x, 0, chapel.z, chapel.ry);
   B.teleportGate(tgPos[0], 0, tgPos[1], 0);
-  B.chapel(chPos[0], 0, chPos[1], ang(Math.PI / 2));
   B.arena(arPos[0], 0, arPos[1], 15, 13);
   for (const [dx, dz, c] of [[-6, -20, 0xe8505a], [6, -20, 0x5aa0e8], [-6, -12, 0x7ad06a], [6, -12, 0xf0c050]]) { const p = T2(dx, dz); B.stall(p[0], 0, p[1], ang(dx < 0 ? Math.PI / 2 : -Math.PI / 2), c); }
-  const houses = [[-36, 6, 1.57], [36, 8, -1.57], [-30, 20, 2.0], [30, 22, -2.0], [-12, 33, 3.14], [12, 34, 3.14], [-25, 33, 2.6], [25, 34, -2.6], [-38, -10, 1.3], [38, -10, -1.3], [-12, -38, 0.2], [14, -38, -0.2], [-35, -26, 0.9], [37, 22, -1.9]];
-  for (const [dx, dz, a] of houses) { const p = T2(dx, dz); B.house(p[0], 0, p[1], ang(a), { w: rng.range(6, 7.5), d: rng.range(5.5, 6.5), floors: rng.chance(0.45) ? 2 : 1 }); }
+  const houses = [[-22, -5, 1.45, 9, 7.5], [22.5, -3, -1.6, 8.5, 7.5], [17, 15.5, -2.4, 7.5, 6.5], [-17.5, 16, 2.3, 7.5, 6.5], [-25, -24, 0.8, 8, 7], [-36, 6, 1.57], [36, 8, -1.57], [-30, 20, 2.0], [30, 22, -2.0], [-12, 33, 3.14], [12, 34, 3.14], [-25, 33, 2.6], [25, 34, -2.6], [-38, -10, 1.3], [38, -10, -1.3], [-12, -38, 0.2], [14, -38, -0.2], [-35, -26, 0.9], [37, 22, -1.9]];
+  for (const [dx, dz, a, w, d] of houses) { const p = T2(dx, dz); B.house(p[0], 0, p[1], ang(a), { w: w || rng.range(6, 7.5), d: d || rng.range(5.5, 6.5), floors: w || rng.chance(0.45) ? 2 : 1 }); }
   B.wallRing(TC[0], TC[1], townR, [[-Math.PI / 2, 0.12], [0, 0.11], [Math.PI, 0.11], [Math.PI / 2, 0.12]], 0, H);
   for (const [dx, dz] of [[-4, -16], [4, -16], [-4, -28], [4, -28], [-10, 6], [10, 6], [12.6, -9.8], [-12.6, -9.8], [12.6, -0.2], [-12.6, 1.8], [4.5, 24]]) { const p = T2(dx, dz); B.lamp(p[0], 0, p[1]); }
   for (const [dx, dz] of [[-11, -10.5], [13, 9], [16.4, 3.4], [-26, 12], [26, 14]]) { const p = T2(dx, dz); B.barrel(p[0], 0, p[1]); }
@@ -283,9 +219,9 @@ export function buildField(floor, quality = 'high') {
     const tex = T.cobble(theme.stone).clone(); tex.needsUpdate = true; tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.repeat.set(1, 1);
     const m = new THREE.Mesh(mergeGeometries(geos), toonMat({ map: tex, noCache: true })); m.receiveShadow = true; m.name = 'streets'; group.add(m);
   }
-  // ---------------- outer wall with the north gate (the only way out to the wild quarter)
+  // ---------------- outer wall with the main gate (the only way out to the wild)
   const BW = new Builder(theme, rng);
-  const wa = Math.asin(WALL_Z / WALL_R), wlim = WALL_R * Math.cos(wa); // where the north wall meets the curved wall
+  const wa = Math.asin(WALL_Z / WALL_R), wlim = WALL_R * Math.cos(wa); // where the straight wall meets the curved wall
   BW.wallLine(-wlim - 1, wlim + 1, WALL_Z, [[0, 6]], H);
   BW.wallArc(0, 0, WALL_R, wa, Math.PI - wa, H); // round the east, the south (behind the castle) and the west
   // ---------------- royal castle, market square, avenue
@@ -298,6 +234,7 @@ export function buildField(floor, quality = 'high') {
     if (Math.abs(z - MK[1]) < mkR + 5) continue;
     for (const sx of [-1, 1]) { tree(sx * 10.5, z, rng.range(0.9, 1.15)); if ((z | 0) % 36 < 18) B.lamp(sx * 7.2, cy(sx * 7.2, z + 9), z + 9); }
   }
+  if (LAY.size === 'S') for (const sx of [-1, 1]) for (const [dx, dz] of [[33, -9], [46, -7], [39, 0], [50, 3], [34, 9], [45, 12], [22, 17]]) tree(sx * (dx + rng.range(-1, 1)), MK[1] + dz + rng.range(-1, 1), rng.range(0.9, 1.2)); // (a grove either side of the market, before the castle)
   for (const sx of [-1, 1]) for (const dz of [10, 26]) B.lamp(sx * 7.5, 0, WALL_Z + dz);
   for (const [x, z, a] of [[-18, WALL_Z + 14, 0], [18, WALL_Z + 14, Math.PI], [-26, WALL_Z + 30, 0.4], [26, WALL_Z + 30, -0.4]]) B.bench(x, 0, z, a);
   for (const [x, z] of [[-30, WALL_Z + 8], [-33, WALL_Z + 9.5], [31, WALL_Z + 8]]) B.barrel(x, 0, z);
@@ -307,7 +244,7 @@ export function buildField(floor, quality = 'high') {
   const walls = theme.style.walls.slice(0, 2);
   const blocks = [];
   for (const c of cells) {
-    const hw = 5; const xa = c.xa + (c.xa === 0 ? 14 : hw), xb = c.xb - (c.xb === 0 ? 14 : hw), za = c.za + (c.j === 0 ? 7 : hw), zb = c.zb - hw;
+    const [xa, xb, za, zb] = padOf(c);
     if (c.type === 'park' || c.type === 'lakepark') {
       const n = c.type === 'park' ? rng.int(7, 11) : rng.int(5, 8);
       for (let k = 0; k < n * 3 && n > 0; k++) { const x = rng.range(xa + 3, xb - 3), z = rng.range(za + 3, zb - 3); if (!inCountry(x, z, 10) || Math.hypot(x - L.lake[0], z - L.lake[1]) < lakeR + 4 || (terr3 && terr3.inNotch(x, z, 2))) continue; tree(x, z, rng.range(0.9, 1.35)); if (rng.chance(0.4)) k += 2; }
@@ -323,12 +260,16 @@ export function buildField(floor, quality = 'high') {
       const hh = Bk.rowHouse(x, cy(x, z), z, ry, { w, d, floors: fl, wall: walls[rng.int(0, 1)], chimney: rng.chance(0.3) }); any = true;
       Bk.collideBox(x, z, w / 2 + 0.1, d / 2 + 0.1, ry, { h: hh + 5 }); // boxes start at y = -5: the camera stops up to the ridge
     };
-    const row = (from, to, cb) => { let a = from; while (to - a > 7) { let w = rng.range(8, 13); if (to - a - w < 7) w = to - a; cb(a + w / 2, w - 0.15); a += w; } };
+    const line = (from, to, cb, min = 7) => { let a = from; while (to - a > min) { let w = rng.range(8, 13); if (to - a - w < min) w = to - a; cb(a + w / 2, w - 0.15); a += w; } };
+    const row = (side, from, to, cb) => { // (v0.17: a hall stands in the middle of one of the rows)
+      const h = c.hall; if (!h || h.side !== side) return line(from, to, cb);
+      const m = side === 'N' || side === 'S' ? h.x : h.z; line(from, m - h.w / 2 - 0.6, cb, 5.5); line(m + h.w / 2 + 0.6, to, cb, 5.5); any = true;
+    };
     const dN = rng.range(7.5, 9.5), dS = rng.range(7.5, 9.5), dW = rng.range(7.5, 9.5), dE = rng.range(7.5, 9.5);
-    row(xa, xb, (x, w) => put(x, za + dN / 2, Math.PI, w, dN));
-    row(xa, xb, (x, w) => put(x, zb - dS / 2, 0, w, dS));
-    row(za + dN, zb - dS, (z, w) => put(xa + dW / 2, z, -Math.PI / 2, w, dW));
-    row(za + dN, zb - dS, (z, w) => put(xb - dE / 2, z, Math.PI / 2, w, dE));
+    row('N', xa, xb, (x, w) => put(x, za + dN / 2, Math.PI, w, dN));
+    row('S', xa, xb, (x, w) => put(x, zb - dS / 2, 0, w, dS));
+    row('W', za + dN, zb - dS, (z, w) => put(xa + dW / 2, z, -Math.PI / 2, w, dW));
+    row('E', za + dN, zb - dS, (z, w) => put(xb - dE / 2, z, Math.PI / 2, w, dE));
     if (!any) continue;
     blocks.push({ ...c, bx0: xa, bx1: xb, bz0: za, bz1: zb, built: true });
   }
@@ -345,7 +286,7 @@ export function buildField(floor, quality = 'high') {
   const exit = exitAt ? buildExit({ theme, col, x: exitAt[0], z: exitAt[1], y: H(exitAt[0], exitAt[1]), ang: Math.atan2(GATE[0] - exitAt[0], GATE[1] - exitAt[1]), seed: floor.seed + 31 }) : null;
   if (exit) group.add(exit.group);
   // the floating castle around this floor: the floor above as the ceiling, colossal pillars, the rim colonnade
-  const castleShell = buildCastle({ theme, seed: floor.seed, R: ISLAND_R, cx: 0, cz: ISLAND_Z, ceilY, H,
+  const castleShell = buildCastle({ theme, seed: floor.seed, R: ISLAND_R, cx: ICX, cz: ICZ, ceilY, H,
     free: (x, z, r) => inIsland(x, z, r + 60) && countryEdge(x, z) > r + 70 && pathD(x, z) > r + 26 && !wildMarks.some((q) => Math.hypot(x - q[0], z - q[1]) < r + 70) && Math.hypot(x - tower[0], z - tower[1]) > LAB_R + r + 70 && !(exitAt && Math.hypot(x - exitAt[0], z - exitAt[1]) < r + 60) && !zones.some((zn) => Math.hypot(x - zn.c[0], z - zn.c[1]) < zn.r + r + 12) && !villages.some((v) => Math.hypot(x - v.c[0], z - v.c[1]) < v.r + r + 50) && !nearLair(x, z, r + 30),
     rimFree: (x, z) => countryEdge(x, z) > 9 && pathD(x, z) > 12 });
   group.add(castleShell.group);
@@ -361,15 +302,15 @@ export function buildField(floor, quality = 'high') {
   for (let i = 0; i < 6; i++) { const a = (i / 6) * Math.PI * 2 + 0.3; const x = L.watch[0] + Math.cos(a) * 11, z = L.watch[1] + Math.sin(a) * 11; B.pillarRuin(x, H(x, z), z, rng.range(4.5, 8), 1.6); }
   for (let i = 0; i < 2; i++) { const a = i * Math.PI + 0.3; const x = L.watch[0] + Math.cos(a) * 11, z = L.watch[1] + Math.sin(a) * 11; B.arch(x, H(x, z), z, a); }
   { const hy = H(L.hunters[0], L.hunters[1]); for (let i = 0; i < 3; i++) { const a = (i / 3) * Math.PI * 2 + 0.7; B.tent(L.hunters[0] + Math.cos(a) * 9, hy, L.hunters[1] + Math.sin(a) * 9, a, [0x8a6a4a, 0xa08060, 0x7a6a50][i]); } B.campfire(L.hunters[0], hy, L.hunters[1]); for (let i = 0; i < 5; i++) B.barrel(L.hunters[0] + rng.range(-13, 13), hy, L.hunters[1] + rng.range(-13, 13)); for (let i = 0; i < 3; i++) B.crate(L.hunters[0] + rng.range(-12, 12), hy, L.hunters[1] + rng.range(-12, 12), rng.range(0, 3)); }
-  { // the stone gate: a row of arches across the road deep in the north, with fallen pillars
-    const wp = roads[9][1], ra = Math.atan2(L.stonegate[1] - wp[1], L.stonegate[0] - wp[0]), ga = ra + Math.PI / 2; // road direction, and across it
+  { // the stone gate: a row of arches across the road deep in the wild, with fallen pillars
+    const rd = WP.deepRoad, wp = rd[rd.length - 2], ra = Math.atan2(L.stonegate[1] - wp[1], L.stonegate[0] - wp[0]), ga = ra + Math.PI / 2; // road direction, and across it
     for (let i = -1; i <= 1; i++) { const x = L.stonegate[0] + Math.cos(ga) * i * 9, z = L.stonegate[1] + Math.sin(ga) * i * 9; B.arch(x, H(x, z), z, Math.PI / 2 - ra); }
-    for (let i = 0; i < 9; i++) { const a = rng.range(0, Math.PI * 2), r = rng.range(10, 24); const x = L.stonegate[0] + Math.cos(a) * r, z = L.stonegate[1] + Math.sin(a) * r; if (distToPath(roads[9], x, z) < 5) continue; B.pillarRuin(x, H(x, z), z, rng.range(2, 6.5), rng.chance(0.4) ? 1.4 : 1); }
+    for (let i = 0; i < 9; i++) { const a = rng.range(0, Math.PI * 2), r = rng.range(10, 24); const x = L.stonegate[0] + Math.cos(a) * r, z = L.stonegate[1] + Math.sin(a) * r; if (distToPath(rd, x, z) < 5) continue; B.pillarRuin(x, H(x, z), z, rng.range(2, 6.5), rng.chance(0.4) ? 1.4 : 1); }
   }
   // the area boss's ground (v0.5.3): cliffs, the gate, crystals; its name comes with the boss (floors.js)
   const lairs = lairsAt.map((q) => ({ ...buildLair({ theme, col, S, c: q.c, ga: q.ga, H, seed: floor.seed + 61 + (q.def - 4) * 40, name: floor.zones[q.def].areaBoss.lair || floor.zones[q.def].name }), def: q.def })), lair = lairs[0] || null;
   for (const q of lairs) { group.add(q.group); if (floor.zones[q.def].areaBoss.walls) { q.walls = lairWalls({ c: q.c, H, col, at: [1, 2, 3, 4, 5].map((k) => [q.ga + k * Math.PI / 3 + (k % 2 ? 0.12 : -0.12), k % 2 ? 23 : 18, k === 3 ? 2 : 1.5]) }); group.add(q.walls.group); } } // (v0.15: pieces of the pasture's walls stand inside)
-  for (let i = 0; i < 240; i++) { const x = rng.range(BOX.x0, BOX.x1), z = rng.range(BOX.z0, BOX.z1); if (!inIsland(x, z, 20) || countryEdge(x, z) < 30 || allPaths.some((pth) => distToPath(pth, x, z) < 6) || Math.hypot(x - tower[0], z - tower[1]) < LAB_R + 16 || (exitAt && Math.hypot(x - exitAt[0], z - exitAt[1]) < 30) || nearAny([x, z], [L.spring], springR + 6) || nearLair(x, z, 6)) continue; B.pillarRuin(x, H(x, z), z, rng.range(1.5, 5)); }
+  for (let i = 0; i < 240; i++) { const x = rng.range(BOX.x0, BOX.x1), z = rng.range(BOX.z0, BOX.z1); if (!inIsland(x, z, 20) || countryEdge(x, z) < 30 || net.dist(x, z) < 6 || Math.hypot(x - tower[0], z - tower[1]) < LAB_R + 16 || (exitAt && Math.hypot(x - exitAt[0], z - exitAt[1]) < 30) || nearAny([x, z], [L.spring], springR + 6) || nearLair(x, z, 6)) continue; B.pillarRuin(x, H(x, z), z, rng.range(1.5, 5)); }
   // ---------------- villages: houses round a plaza with a well, a fence with a gap towards the trail, a merchant's stall
   for (const v of villages) {
     const [vx, vz] = v.c, vy = H(vx, vz), vr = new RNG(v.seed);
@@ -400,7 +341,7 @@ export function buildField(floor, quality = 'high') {
   const addCols = (list) => { for (const c of list) { const gy = relief ? H(c.x, c.z) : 0; if (c.t === 'b') { const o = c.opts || {}; col.addBox(c.x, c.z, c.hx, c.hz, c.a, gy ? { ...o, y0: (o.y0 ?? -5) + gy } : o); } else col.addCircle(c.x, c.z, c.r, null, c.h && gy ? Math.max(0.1, c.h + gy) : c.h || 0, c.ly); } };
   const addBatch = (Bx, box) => { const g = Bx.batch(); group.add(g); addCols(Bx.colliders); if (box) lod.push({ g, ...box }); return g; };
   addCols(B.colliders);
-  addBatch(BW); addBatch(BC, { x0: -70, x1: 70, z0: 260, z1: 400, far: true });
+  addBatch(BW); addBatch(BC, { x0: castleRect.x0 - 8, x1: castleRect.x1 + 8, z0: castleRect.z0 - 10, z1: castleRect.z1 + 16, far: true });
   // walk-in buildings: each shell on its own (hidden while the camera is inside it), each room on its own (from outside only
   // what is big enough to be seen through the doorway is drawn)
   halls.inner.root.updateMatrixWorld(true);
@@ -408,8 +349,11 @@ export function buildField(floor, quality = 'high') {
     hb.room.shell = addBatch(hb.BS); const g = batchPieces(hb.gi), r = Math.hypot(hb.w, hb.d) / 2; hb.gi.traverse((o) => { o.userData.noBatch = true; }); group.add(g);
     for (const c of g.userData.lod) if (c.d <= 135) Object.assign(c, { x0: hb.x - r, x1: hb.x + r, z0: hb.z - r, z1: hb.z + r, d: c.d <= 38 ? 11 : c.d <= 70 ? 15 : 32 });
     lod.push({ g, x0: hb.x - r, x1: hb.x + r, z0: hb.z - r, z1: hb.z + r, d: 100 });
+    // what stands loose in this hall (barrels, crates)
+    const loose = new THREE.Group(); for (const o of [...halls.inner.root.children]) if (!o.userData.noBatch && Math.hypot(o.position.x - hb.x, o.position.z - hb.z) < r) loose.add(o);
+    const lg = batchPieces(loose); group.add(lg); lod.push({ g: lg, x0: hb.x - r, x1: hb.x + r, z0: hb.z - r, z1: hb.z + r, d: 60 });
   }
-  addBatch(halls.inner, { x0: TC[0] - 50, x1: TC[0] + 50, z0: TC[1] - 50, z1: TC[1] + 50, d: 110 });
+  addBatch(halls.inner);
   const inLight = new THREE.PointLight(0xffc890, 0, 15, 1.2); inLight.position.set(TC[0], 3.5, TC[1]); group.add(inLight);
   for (const ch of chunkB.values()) addBatch(ch.B, { x0: ch.x0, x1: ch.x1, z0: ch.z0, z1: ch.z1 });
   const towerGroup = lab.group; group.add(towerGroup);
@@ -425,7 +369,7 @@ export function buildField(floor, quality = 'high') {
   const okSpot = (x, z, pad = 0) => {
     if (!inIsland(x, z, 8) || countryEdge(x, z) < 10 + pad) return false;
     if (near(tower, x, z, LAB_R + 14 + pad) || (exitAt && near(exitAt, x, z, 30 + pad)) || near(L.camp, x, z, 18) || near(L.ruins, x, z, 24) || near(L.stones, x, z, 13) || near(L.spring, x, z, springR + 3) || near(L.watch, x, z, 16) || near(L.hunters, x, z, 18) || near(L.stonegate, x, z, 20)) return false;
-    for (const p of allPaths) if (distToPath(p, x, z) < 6 + pad) return false;
+    if (net.dist(x, z) < 6 + pad) return false;
     if (near(entrance, x, z, 22)) return false;
     for (const pl of pillars) if (near([pl.x, pl.z], x, z, pl.r * 1.6 + pad)) return false;
     if (villageAt(x, z, 10 + pad) || nearLair(x, z, 4 + pad)) return false;
@@ -453,7 +397,7 @@ export function buildField(floor, quality = 'high') {
     tree(x, z, rng.range(0.85, 1.4)); trees++;
   }
   S.tree(L.bigtree[0], H(L.bigtree[0], L.bigtree[1]), L.bigtree[1], 4.2, 0.4); col.addCircle(L.bigtree[0], L.bigtree[1], 2.4);
-  for (let i = 0; i < 18; i++) { const a = rng.range(0, Math.PI * 2), r = springR + rng.range(5, 16); const x = L.spring[0] + Math.cos(a) * r, z = L.spring[1] + Math.sin(a) * r; if (!inIsland(x, z, 10) || allPaths.some((pth) => distToPath(pth, x, z) < 5)) continue; tree(x, z, rng.range(0.9, 1.3)); }
+  for (let i = 0; i < 18; i++) { const a = rng.range(0, Math.PI * 2), r = springR + rng.range(5, 16); const x = L.spring[0] + Math.cos(a) * r, z = L.spring[1] + Math.sin(a) * r; if (!inIsland(x, z, 10) || net.dist(x, z) < 5) continue; tree(x, z, rng.range(0.9, 1.3)); }
   for (let i = 0; i < 26; i++) { const a = rng.range(0, Math.PI * 2), r = lakeR + rng.range(6, 18); const x = L.lake[0] + Math.cos(a) * r, z = L.lake[1] + Math.sin(a) * r; const c = cellAt(x, z); if (!c || c.type !== 'lakepark' || !inCountry(x, z, 10)) continue; tree(x, z, rng.range(0.9, 1.3)); }
   for (let i = 0; i < 1800; i++) { const x = rng.range(BOX.x0, BOX.x1), z = rng.range(BOX.z0, BOX.z1); if (!okSpot(x, z, 0) || inTall(x, z)) continue; const big = near(L.rocks, x, z, 45); const s = big ? rng.range(2.5, 5.5) : rng.range(0.6, 2.2); S.rock(x, H(x, z), z, s, rng.range(0, 6), i); col.addCircle(x, z, 0.8 * s); }
   for (let i = 0; i < 14; i++) { const a = rng.range(0, Math.PI * 2), r = rng.range(0, 30); const x = L.rocks[0] + Math.cos(a) * r, z = L.rocks[1] + Math.sin(a) * r; S.rock(x, H(x, z), z, rng.range(3, 6), rng.range(0, 6), i); col.addCircle(x, z, 2.5); }
@@ -461,7 +405,7 @@ export function buildField(floor, quality = 'high') {
   const grassN = quality === 'low' ? 18000 : quality === 'mid' ? 30000 : 43000;
   for (let i = 0; i < grassN * 4 && S.grass.length < grassN; i++) {
     const x = rng.range(BOX.x0, BOX.x1), z = rng.range(BOX.z0, BOX.z1); if (!inIsland(x, z, 4)) continue;
-    if (countryEdge(x, z) < 8) { if (!parkSpot(x, z) || (terr3 && terr3.inNotch(x, z, 0.5))) continue; } else { if (near(tower, x, z, LAB_R + 4) || (exitAt && near(exitAt, x, z, 24)) || near(L.spring, x, z, springR)) continue; let onRoad = false; for (const p of roads) if (distToPath(p, x, z) < 3.5) onRoad = true; if (onRoad || nz.noise(x * 0.05, z * 0.05) < -0.1 || (relief && terrain.slopeAt(x, z) > 0.65)) continue; }
+    if (countryEdge(x, z) < 8) { if (!parkSpot(x, z) || (terr3 && terr3.inNotch(x, z, 0.5))) continue; } else { if (near(tower, x, z, LAB_R + 4) || (exitAt && near(exitAt, x, z, 24)) || near(L.spring, x, z, springR)) continue; if (roadNet.dist(x, z) < 3.5 || nz.noise(x * 0.05, z * 0.05) < -0.1 || (relief && terrain.slopeAt(x, z) > 0.65)) continue; }
     S.grassAt(x, H(x, z), z, rng.range(0.6, 1.1));
   }
   for (let i = 0; i < 48000 && S.flowers.length < 8400; i++) { const x = rng.range(BOX.x0, BOX.x1), z = rng.range(BOX.z0, BOX.z1); if (!inIsland(x, z, 6) || near(L.spring, x, z, springR) || near(tower, x, z, LAB_R + 4) || (exitAt && near(exitAt, x, z, 24))) continue; if (countryEdge(x, z) < 8 ? (!parkSpot(x, z) || (terr3 && terr3.inNotch(x, z, 0.5))) : (nz.noise(x * 0.025 + 9, z * 0.025) < 0.15 || (relief && terrain.slopeAt(x, z) > 0.6))) continue; S.flowerAt(x, H(x, z), z, rng.range(0.6, 1.0)); }
@@ -497,20 +441,22 @@ export function buildField(floor, quality = 'high') {
   const BS = new Builder(theme, rng);
   // the wagon runs north-south; the horse faces `dir` (+1 south / -1 north). The driver stands on the open side.
   const stationDefs = [
-    { name: '北門広場', cands: [[16 * mx, WALL_Z + 26, 1], [-16 * mx, WALL_Z + 26, 1], [26 * mx, WALL_Z + 30, 1], [-26 * mx, WALL_Z + 30, 1]] },
+    { name: '正門広場', cands: [[16 * mx, WALL_Z + 26, 1], [-16 * mx, WALL_Z + 26, 1], [26 * mx, WALL_Z + 30, 1], [-26 * mx, WALL_Z + 30, 1]] },
     { name: '中央市場', cands: [[MK[0] + 27, MK[1] - 6, 1], [MK[0] - 27, MK[1] - 6, 1], [MK[0] + 27, MK[1] + 12, -1], [MK[0] - 27, MK[1] + 12, -1], [MK[0] + 12, MK[1] - 30, 1], [MK[0] - 12, MK[1] - 30, 1]] },
     { name: '王城前', cands: [[castle.gate[0] + 22, castle.gate[1] - 10, -1], [castle.gate[0] - 22, castle.gate[1] - 10, -1], [castle.gate[0] + 22, castle.gate[1] - 24, -1], [castle.gate[0] - 22, castle.gate[1] - 24, -1]] },
     { name: '鏡の湖公園', cands: [-0.5, -0.25, -0.75, 0, 1, 0.25, 0.75, 0.5].map((k) => [L.lake[0] + Math.cos(k * Math.PI) * (lakeR + 12), L.lake[1] + Math.sin(k * Math.PI) * (lakeR + 12), 1]) },
   ];
   const stations = [];
+  const nearDoor = (x, z, r) => hallAt.some((h) => Math.hypot(h.door[0] - x, h.door[1] - z) < r);
   for (const st of stationDefs) {
+    if (LAY.size === 'S' && st.name === '王城前') continue; // (the market of a small kingdom lies right before the castle)
     const side = (x) => (x >= 0 ? -1 : 1); // the driver stands on the side nearer the middle
-    const c = st.cands.find(([x, z, d]) => flatFree(x, z + 1.3 * d, 3.6) && flatFree(x + side(x) * 2.6, z - 0.4 * d, 1.0)) || st.cands.find(([x, z, d]) => flatFree(x, z + 1.3 * d, 3.2)) || st.cands[0];
+    const c = st.cands.find(([x, z, d]) => !nearDoor(x, z, 11) && flatFree(x, z + 1.3 * d, 3.6) && flatFree(x + side(x) * 2.6, z - 0.4 * d, 1.0)) || st.cands.find(([x, z, d]) => flatFree(x, z + 1.3 * d, 3.2)) || st.cands[0];
     const [x, z, dir] = c; const ry = dir > 0 ? 0 : Math.PI; const sd = side(x);
     BS.coach(x, cy(x, z), z, ry, [0xf2e6c8, 0xd8e4f0, 0xf0d8c8, 0xd8f0d8][stations.length % 4]);
     stations.push({ name: st.name, cart: [x, z + 1.3 * dir], pos: [x + sd * 2.6, z - 0.4 * dir], drop: [x + sd * 2.6, z - 3.2 * dir], face: [x + sd * 12, z] });
   }
-  // royal notice board and clerk beside the castle gate (east side)
+  // royal notice board and clerk beside the castle gate
   const royalBoard = [castle.gate[0] + 12, castle.gate[1] + 1.5]; const clerkPos = [castle.gate[0] + 15.5, castle.gate[1] - 0.5];
   BS.board(royalBoard[0], cy(royalBoard[0], royalBoard[1]), royalBoard[1], Math.PI);
   for (const c of BS.colliders) { const gy = relief ? H(c.x, c.z) : 0; if (c.t === 'b') { const o = c.opts || {}; col.addBox(c.x, c.z, c.hx, c.hz, c.a, gy ? { ...o, y0: (o.y0 ?? -5) + gy } : o); } else col.addCircle(c.x, c.z, c.r, null, c.h && gy ? Math.max(0.1, c.h + gy) : c.h || 0); }
@@ -520,7 +466,7 @@ export function buildField(floor, quality = 'high') {
   // ---------------- interactables, NPC spots, chests
   const npcSpots = {
     mira: halls.spots.mira, garrd: halls.spots.garrd, elna: halls.spots.elna,
-    inn: halls.spots.inn, priest: { pos: T2(-24, -19.5), face: T2(-24, -5) }, trainer: { pos: T2(18.4, -15.6), face: T2(27, -24) }, master: { pos: T2(13.2, -19.4), face: T2(4, -14) },
+    inn: halls.spots.inn, priest: { pos: B.lw(chapel.x, chapel.z, chapel.ry, 2.9, 8.4), face: B.lw(chapel.x, chapel.z, chapel.ry, 2.9, 20) }, trainer: { pos: T2(18.4, -15.6), face: T2(27, -24) }, master: { pos: T2(13.2, -19.4), face: T2(4, -14) },
     guardN: { pos: [-4.8, WALL_Z + 7], face: [0, WALL_Z - 40] }, guardN2: { pos: [4.8, WALL_Z + 7], face: [0, WALL_Z - 40] },
     guardE: { pos: [TC[0] + 50 * mx, TC[1] - 4], face: [TC[0] + 80 * mx, TC[1]] }, guardW: { pos: [TC[0] - 50 * mx, TC[1] + 4], face: [TC[0] - 80 * mx, TC[1]] },
     castleL: { pos: [castle.gate[0] - 7, castle.gate[1]], face: [castle.gate[0] - 7, castle.gate[1] - 30] }, castleR: { pos: [castle.gate[0] + 7, castle.gate[1]], face: [castle.gate[0] + 7, castle.gate[1] - 30] },
@@ -541,25 +487,32 @@ export function buildField(floor, quality = 'high') {
   for (let i = 0; i < 22; i++) { const a = rng.range(0, Math.PI * 2), r = rng.range(6, 14); wanderSets[0].push(T2(Math.cos(a) * r, Math.sin(a) * r)); }
   for (let i = 0; i < 12; i++) wanderSets[1].push([rng.range(-34, 34), rng.range(WALL_Z + 10, WALL_Z + 36)]);
   for (let i = 0; i < 12; i++) wanderSets[2].push([rng.range(-4.5, 4.5), rng.range(TC[1] + townR + 6, CASTLE[1] - 48)]);
+  for (const h of hallAt) { const s = [], [ex, ez] = [Math.sin(h.ry), Math.cos(h.ry)]; for (let i = 0; i < 8; i++) { const a = rng.range(-15, 15), o = rng.range(3, 7); s.push([h.edge[0] + ex * o + ez * a, h.edge[1] + ez * o + ex * a]); } wanderSets.push(s); } // up and down the street before each of the shops
   const wander = wanderSets[0];
   const chestSpots = [];
   for (const zn of zones) { const a = rng.range(0, Math.PI * 2); const [rx, rz] = col.resolve(zn.c[0] + Math.cos(a) * zn.r * 0.7, zn.c[1] + Math.sin(a) * zn.r * 0.7, 1.2); chestSpots.push([rx, rz]); }
   for (const lm of [L.camp, L.ruins, L.bigtree, L.rocks, L.watch, L.hunters, L.stonegate, [L.spring[0], L.spring[1] - springR - 8]]) { const [rx, rz] = col.resolve(lm[0] + 5, lm[1] + 5, 1.2); chestSpots.push([rx, rz]); }
   for (const c of lab.chests) chestSpots.push(c);
-  const landmarks = [{ name: '旅人の野営地', pos: L.camp }, { name: '古代の遺跡', pos: L.ruins }, { name: '鏡の湖', pos: L.lake }, { name: '巨岩群', pos: L.rocks }, { name: '千年樹', pos: L.bigtree }, { name: '環状列石', pos: L.stones }, { name: '翠の泉', pos: L.spring, r: springR + 36 }, { name: '見張り台の跡', pos: L.watch }, { name: '狩人の宿営地', pos: L.hunters }, { name: '北の石門', pos: L.stonegate }];
-  const city = { streets, blocks, castle: castleRect, lake: L.lake, lakeR, MK, mkR, TC, townR, foot: halls.foot };
-  const minimap = drawMap(theme, terrain, allPaths, B, S, L, lakeR, city, springR, { H: relief ? H : null, walls: wallLines, lvAt: terr3 ? (x, z) => Math.round(terr3.levelAt(x, z) / terr3.STEP) : null, villages, pillars, exit, colo, lairs, tall, ranch });
+  const landmarks = [{ name: '旅人の野営地', pos: L.camp }, { name: '古代の遺跡', pos: L.ruins }, { name: '鏡の湖', pos: L.lake, city: true }, { name: '巨岩群', pos: L.rocks }, { name: '千年樹', pos: L.bigtree }, { name: '環状列石', pos: L.stones }, { name: '翠の泉', pos: L.spring, r: springR + 36 }, { name: '見張り台の跡', pos: L.watch }, { name: '狩人の宿営地', pos: L.hunters }, { name: '古の石門', pos: L.stonegate }];
+  const city = { streets, blocks, castle: castleRect, lake: L.lake, lakeR, MK, mkR, TC, townR, foot: halls.foot, halls: hallAt };
+  const minimap = drawMap(LAY, MAP, theme, terrain, allPaths, B, S, L, lakeR, city, springR, { H: relief ? H : null, walls: wallLines, lvAt: terr3 ? (x, z) => Math.round(terr3.levelAt(x, z) / terr3.STEP) : null, villages, pillars, exit, colo, lairs, tall, ranch });
   const mapLabels = [
     // (v0.16) v: a village's name, shown once its ground is on the map; everything else belongs to the kingdom and waits until that is opened
-    { x: 0, z: 196, t: country, col: '#ffe7a6', size: 30 },
-    { x: CASTLE[0], z: CASTLE[1] + 4, t: '王城', col: '#fff6dc', size: 22 },
-    { x: MK[0], z: MK[1] + 4, t: '中央市場', col: '#fff6dc', size: 18 },
-    { x: 0, z: WALL_Z + 26, t: '北門', col: '#fff6dc', size: 18 },
-    ...stations.map((st) => ({ x: st.cart[0], z: st.cart[1] + 9, t: '乗合馬車', col: '#ffd9a0', size: 14 })),
-    ...villages.map((v) => ({ x: v.c[0], z: v.c[1] - v.r - 10, t: v.name, col: '#ffe7a6', size: 22, v: v.c })),
-    { x: royalBoard[0] + 4, z: royalBoard[1] - 9, t: '王国の手配書', col: '#ffd9a0', size: 14 },
-    { x: COLC[0], z: COLC[1] + 4, t: 'コロシアム', col: '#fff6dc', size: 20 },
+    // (v0.17) in order of importance: a name that would lie over one before it waits until the map is zoomed in; dz: metres further
+    // down on the map (whichever way the kingdom is turned); k: the sign of a shop, kept in sight without its name
+    { x: 0, z: (MK[1] + CASTLE[1]) / 2 + (LAY.size === 'S' ? 4 : 0), t: country, col: '#ffe7a6', size: LAY.size === 'S' ? 24 : 30, c: true },
+    { x: TC[0], z: TC[1], t: floor.town, col: '#ffe7a6', size: 24 },
+    ...hallAt.map((h) => ({ x: h.x, z: h.z, t: HALL_NAMES[h.kind][0], k: HALL_NAMES[h.kind][1], col: '#ffe08a', size: 16 })),
+    { x: CASTLE[0], z: CASTLE[1], t: '王城', col: '#fff6dc', size: 22 },
+    { x: COLC[0], z: COLC[1], t: 'コロシアム', col: '#fff6dc', size: 20 },
+    { x: 0, z: WALL_Z + 10, t: '正門', col: '#fff6dc', size: 18 },
+    { x: MK[0], z: MK[1], t: '中央市場', col: '#fff6dc', size: 18 },
+    ...stations.map((st) => ({ x: st.cart[0], z: st.cart[1], dz: 9, t: '乗合馬車', col: '#ffd9a0', size: 14 })),
+    { x: royalBoard[0] + 4, z: royalBoard[1], dz: -9, t: '王国の手配書', col: '#ffd9a0', size: 14 },
+    ...villages.map((v) => ({ x: v.c[0], z: v.c[1], dz: -v.r - 10, t: v.name, col: '#ffe7a6', size: 22, v: v.c })),
   ];
+  // the quarters by the map's north, whichever way the kingdom is turned
+  const quarter = (x, z) => { const [u, v] = LAY.toMap(x, z - (R + WALL_Z) / 2); return Math.hypot(u, v) < R * 0.36 ? '中央街区' : Math.abs(u) > Math.abs(v) ? (u < 0 ? '西街区' : '東街区') : v < 0 ? '北街区' : '南街区'; };
   const isTown = (x, z) => (z > WALL_Z + 1 && x * x + z * z < R * R) || !!villageAt(x, z, 4); // the villages are safe too (v3.0)
   // rooms of the walk-in buildings: lookup, a doorway waypoint for anyone walking in or out, and clamping into a room
   const toLocal = (r, x, z) => { const dx = x - r.x, dz = z - r.z; return [dx * r.c - dz * r.s, dx * r.s + dz * r.c]; };
@@ -652,15 +605,15 @@ export function buildField(floor, quality = 'high') {
   group.updateMatrixWorld(true); const bx = new THREE.Box3();
   group.traverse((o) => { for (const c of o.userData.lod || []) { bx.min.set(c.x0, 0, c.z0); bx.max.set(c.x1, 0, c.z1); bx.applyMatrix4(o.matrixWorld); lod.push({ ...c, x0: bx.min.x, x1: bx.max.x, z0: bx.min.z, z1: bx.max.z }); } });
   return {
-    kind: 'field', floor, theme, group, terrain, col, cover, nearTrees: S.near, heightAt, paveAt, lair, lairs, tall, ranch, spawn: T2(0, -9), spawnFace: Math.PI, townCenter: TC, townR, entrance, tower, path: roads[1], zones, npcSpots, interact, wander, wanderSets, chestSpots, landmarks,
-    minimap, anims: [...B.anims, ...BC.anims, ...halls.inner.anims, ...lab.anims], flames: [...halls.flames, ...lab.flames], rooms: halls.rooms, patrons: halls.patrons, inLight, roomAt, route: routeVia, mazeRoute: lab.route, clampIn, sea, fogKey: 'v3r' + floor.id, fogWorld: MAP.w, fogOrigin: [MAP.ox, MAP.oz], fogN: 320, beaconSpots: [L.camp, L.ruins, L.stones],
+    kind: 'field', floor, theme, group, terrain, col, cover, nearTrees: S.near, heightAt, paveAt, lair, lairs, tall, ranch, spawn: T2(0, -9), spawnFace: Math.PI, townCenter: TC, townR, entrance, tower, path: roads.reduce((a, b) => (b.length > a.length ? b : a)), lay: LAY, shops: hallAt.map((h) => ({ ...h, name: HALL_NAMES[h.kind][0], where: quarter(h.x, h.z) })), zones, npcSpots, interact, wander, wanderSets, chestSpots, landmarks,
+    minimap, anims: [...B.anims, ...BC.anims, ...halls.inner.anims, ...lab.anims], flames: [...halls.flames, ...lab.flames], rooms: halls.rooms, patrons: halls.patrons, inLight, roomAt, route: routeVia, mazeRoute: lab.route, clampIn, sea, fogKey: 'v17r' + floor.id, fogWorld: MAP.w, fogOrigin: [MAP.ox, MAP.oz], fogN: 320, beaconSpots: [L.camp, L.ruins, L.stones],
     countryName: country, wallZ: WALL_Z, gate: GATE, stations, lod, towerGroup, towerY, mapLabels, lab, exit, exitAt, pillars, ceilY, chestNS: 'v3', relief: !!relief, terraces: terr3 ? { STEP: terr3.STEP, Lc: terr3.Lc, Lk: terr3.Lk, notches: terr3.notches.length, stairs: terr3.stairs.length, walls: wallLines.length, plan: terr3 } : null,
-    villages, villageAt, colo, isTown, onIsland: (x, z) => islandEdge(x, z) < 0, drawOutline: islandPath, islandCenter: MID, islandR: ISLAND_R, countryEdge,
+    villages, villageAt, colo, isTown, onIsland: (x, z) => islandEdge(x, z) < 0, islandCenter: MID, islandR: ISLAND_R, countryEdge,
     // keep monsters out of the country (they stop at the outer wall)
     townClamp: (x, z, pad = 3) => {
       const v = villageAt(x, z, 8 + pad); if (v) { const dx = x - v.c[0], dz = z - v.c[1], d = Math.hypot(dx, dz) || 1, rr = v.r + 8 + pad; return [v.c[0] + dx / d * rr, v.c[1] + dz / d * rr]; }
       const r = Math.hypot(x, z); if (r >= WALL_R + pad || z <= WALL_Z - pad) return null;
-      const dN = z - (WALL_Z - pad), dR = WALL_R + pad - r; // out through the north wall or out through the curved wall
+      const dN = z - (WALL_Z - pad), dR = WALL_R + pad - r; // out through the straight wall or out through the curved wall
       return dN <= dR || r < 1e-3 ? [x, WALL_Z - pad] : [x / r * (WALL_R + pad), z / r * (WALL_R + pad)];
     },
     revealCountry: (fog) => fog.revealWhere((x, z) => countryEdge(x, z) < 12),
@@ -672,8 +625,8 @@ export function buildField(floor, quality = 'high') {
         if (Math.hypot(x - MK[0], z - MK[1]) < mkR + 10) return `${country}　中央市場`;
         if (inColo(x, z, 6)) return `${country}　コロシアム`;
         if (Math.hypot(x - L.lake[0], z - L.lake[1]) < lakeR + 25) return `${country}　鏡の湖公園`;
-        if (z < TC[1] - townR + 4 && Math.abs(x) < GRID + 4) return `${country}　北門広場`;
-        return `${country}　` + (z > 200 ? '南街区' : x < -GRID * 1.5 ? '西街区' : x > GRID * 1.5 ? '東街区' : '中央街区');
+        if (z < TC[1] - townR + 4 && Math.abs(x) < GRID + 4) return `${country}　正門広場`;
+        return `${country}　${quarter(x, z)}`;
       }
       const ln = lab.areaName(x, z, y); if (ln) return ln;
       const vl = villageAt(x, z, 10); if (vl) return vl.name;
@@ -688,11 +641,12 @@ export function buildField(floor, quality = 'high') {
   };
 }
 
-function drawMap(theme, terrain, paths, B, S, L, lakeR, city, springR, ex = {}) {
+function drawMap(LAY, MAP, theme, terrain, paths, B, S, L, lakeR, city, springR, ex = {}) {
   const N = 2048, W = MAP.w; const c = document.createElement('canvas'); c.width = c.height = N; const g = c.getContext('2d');
   const t = (v) => (v - MAP.ox + W / 2) / W * N, tz = (v) => (v - MAP.oz + W / 2) / W * N; const u = (m) => m / W * N;
-  g.fillStyle = theme.cliff; islandPath(g, t, tz, N / W, 3 * W / N); g.fill();
-  g.fillStyle = theme.ground[0]; islandPath(g, t, tz, N / W, -1 * W / N); g.fill();
+  const { wallR: WALL_R, wallZ: WALL_Z, islandEdge } = LAY, isle = (px) => { g.beginPath(); g.arc(N / 2, N / 2, u(ISLAND_R) + px, 0, 7); };
+  g.fillStyle = theme.cliff; isle(3); g.fill();
+  g.fillStyle = theme.ground[0]; isle(-1); g.fill();
   // country ground
   g.save(); g.beginPath(); g.arc(t(0), tz(0), u(WALL_R), 0, 7); g.clip();
   g.fillStyle = 'rgba(214,204,186,0.55)'; g.fillRect(0, tz(WALL_Z), N, N);
@@ -705,7 +659,7 @@ function drawMap(theme, terrain, paths, B, S, L, lakeR, city, springR, ex = {}) 
     for (let j = 1; j < M - 1; j++) for (let i = 1; i < M - 1; i++) {
       const k = j * M + i, h = hs[k]; if (Number.isNaN(h)) continue;
       const hl = hs[k - 1], hr = hs[k + 1], hu = hs[k - M], hd = hs[k + M]; if ([hl, hr, hu, hd].some(Number.isNaN)) continue;
-      const dx = (hr - hl) / (2 * px), dz = (hd - hu) / (2 * px); const nl = Math.hypot(dx, 1, dz); const sh = ((dx + dz) * 0.7 + 1) / nl - 1; // light from the north-west
+      const dx = (hr - hl) / (2 * px), dz = (hd - hu) / (2 * px); const nl = Math.hypot(dx, 1, dz), [du, dv] = LAY.toMap(dx, dz), sh = ((du + dv) * 0.7 + 1) / nl - 1; // light from the map's north-west
       let r = 0, gg = 0, b = 0, a = 0;
       if (sh < 0) { a = Math.min(0.55, -sh * 1.6); } else { r = gg = b = 255; a = Math.min(0.3, sh * 1.2); }
       if (Math.floor(h / 8) !== Math.floor(hl / 8) || Math.floor(h / 8) !== Math.floor(hu / 8)) { r = 70; gg = 55; b = 40; a = Math.max(a, 0.28); }
@@ -735,6 +689,8 @@ function drawMap(theme, terrain, paths, B, S, L, lakeR, city, springR, ex = {}) 
   g.fillStyle = theme.stone; g.beginPath(); g.arc(t(city.TC[0]), tz(city.TC[1]), u(city.townR), 0, 7); g.fill(); g.strokeStyle = '#5a5060'; g.lineWidth = 3; g.stroke();
   g.fillStyle = '#7a6a60';
   for (const c2 of [...B.colliders, ...(city.foot || [])]) if ((c2.t === 'b' || !c2.t) && Math.hypot(c2.x - city.TC[0], c2.z - city.TC[1]) < city.townR - 2) { g.save(); g.translate(t(c2.x), tz(c2.z)); g.rotate(c2.a); g.fillRect(-u(c2.hx), -u(c2.hz), u(c2.hx * 2), u(c2.hz * 2)); g.restore(); }
+  // the shops, the guild, the chapel (v0.17): a roof of a colour of its own, bordered in gold
+  for (const h of city.halls || []) { g.save(); g.translate(t(h.x), tz(h.z)); g.rotate(-h.ry); g.fillStyle = h.kind === 'chapel' ? '#4a5a8a' : '#c0503a'; g.strokeStyle = '#ffe08a'; g.lineWidth = 2; g.fillRect(-u(h.w / 2), -u(h.d / 2), u(h.w), u(h.d)); g.strokeRect(-u(h.w / 2), -u(h.d / 2), u(h.w), u(h.d)); g.restore(); }
   // villages (v3.0): the ground, the houses; the castle's pillars; the exit from the floor below
   for (const v of ex.villages || []) {
     g.fillStyle = 'rgba(214,204,186,0.7)'; g.beginPath(); g.arc(t(v.c[0]), tz(v.c[1]), u(v.r + 3), 0, 7); g.fill(); g.strokeStyle = '#8a6a4a'; g.lineWidth = 2; g.stroke();
@@ -751,7 +707,7 @@ function drawMap(theme, terrain, paths, B, S, L, lakeR, city, springR, ex = {}) 
   for (const q of ex.lairs || []) q.draw(g, t, tz, u, theme);
   if (ex.exit) { g.fillStyle = '#e8ecf4'; g.beginPath(); g.arc(t(ex.exit.x), tz(ex.exit.z), u(15), 0, 7); g.fill(); g.strokeStyle = '#7fb6ff'; g.lineWidth = 3; g.stroke(); }
   // castle
-  const K = city.castle; g.fillStyle = '#b8b0c4'; g.fillRect(t(-46), tz(286), u(92), u(72)); g.strokeStyle = '#5a5060'; g.lineWidth = 4; g.strokeRect(t(-46), tz(286), u(92), u(72)); g.fillStyle = '#8a7f96'; g.fillRect(t(-20), tz(317), u(40), u(26)); void K;
+  const kz = LAY.castle[1]; g.fillStyle = '#b8b0c4'; g.fillRect(t(-46), tz(kz - 36), u(92), u(72)); g.strokeStyle = '#5a5060'; g.lineWidth = 4; g.strokeRect(t(-46), tz(kz - 36), u(92), u(72)); g.fillStyle = '#8a7f96'; g.fillRect(t(-20), tz(kz - 5), u(40), u(26));
   // outer wall + gate
   const wa = Math.asin(WALL_Z / WALL_R), wl = WALL_R * Math.cos(wa);
   g.strokeStyle = '#4a4050'; g.lineWidth = 6; g.lineCap = 'round';

@@ -12,6 +12,7 @@ import { Actor } from './actor.js';
 import { buildField } from '../world/field.js';
 import { flameTex, towerLevels, LAB_R } from '../world/labyrinth.js';
 import { Fog } from '../world/fog.js';
+import { dirName } from '../world/layout.js';
 import { getFloor, LAST_STORY_FLOOR, MAX_FLOOR } from '../data/floors.js';
 import { THEMES } from '../data/themes.js';
 import { ENEMIES, eliteOf } from '../data/enemies.js';
@@ -59,8 +60,6 @@ function blendTheme(a, b, k) {
   }
   return o;
 }
-const DIRS = ['北', '北東', '東', '南東', '南', '南西', '西', '北西'];
-export const dirName = (dx, dz) => DIRS[((Math.round(Math.atan2(dx, -dz) / (Math.PI / 4)) % 8) + 8) % 8];
 export function hasSave() { return !!loadSave(); }
 export function deleteSave() { localStorage.removeItem(SAVE_KEY); }
 // save export / import (System -> データ): carry progress between separately extracted versions
@@ -122,6 +121,10 @@ export class Game {
       const n = save.flags.martPlain; delete save.flags.martPlain;
       this.msg('system', `体術は、頭突き・左右のパンチ・左右の蹴りの5つの基本技だけになった。なくなった技とパッシブスキルに使っていたスキルポイント${n}を返還した。体術専用のスキルスロットが2つ増えている。`);
       setTimeout(() => this.ui.toast(`体術が基本技だけになりました。スキルポイント${n}を返還しました（Esc → STATUS → Skills）`, 'good'), 2400);
+    }
+    if (save.flags.newLands) { // v0.17
+      delete save.flags.newLands; this.msg('system', '全100層の王国が、層ごとに違う場所・向き・大きさ（大規模・中規模・小規模）で建つようになった。よろず屋・鍛冶屋・宿屋・冒険者ギルド・聖堂も街のあちこちに移っている（マップの印で場所が分かる）。土地が変わったため、探索済みの地図は最初から記録し直しになる。発見した迷宮楼や進み具合はそのまま残っている。');
+      setTimeout(() => this.ui.toast('王国の場所と大きさが層ごとに変わりました。お店の場所はマップで確かめられます', 'good'), 2400);
     }
     if (save.flags.martMoved) { delete save.flags.martMoved; this.msg('system', '師範ハクエンは第3層の街に移った。クエスト「奪われた型の書」の進み具合はそのまま引き継がれている。盗賊は第3層の「霧の湖畔」に現れ、報告も第3層の師範へ。'); }
     setTimeout(() => this.checkUniques(), 3200); // a unique skill whose condition is already met (an older save)
@@ -934,8 +937,8 @@ export class Game {
         case 'smith': if (!s.flags.garrdIntro) { s.flags.garrdIntro = true; return this.runScene('garrdIntro').then(() => this.ui.openSmith()); } return this.ui.openSmith();
         case 'shop': if (!s.flags.elnaIntro) { s.flags.elnaIntro = true; return this.runScene('elnaIntro').then(() => this.ui.openShop()); } return this.ui.openShop();
         case 'inn': return this.ui.openInn();
-        case 'guard': { const A = this.area; const dir = dirName(A.tower[0] - A.townCenter[0], A.tower[1] - A.townCenter[1]); return o.say(this.towerFound() && this.towerLocked() ? '迷宮楼は封印されているそうだ。ギルドのメインクエストを進めれば、封印は解けるだろう。' : this.towerFound() ? pick(['ここは安全だ。ゆっくり休むといい。', '街から離れるほど魔物は強くなる。気をつけろ。', '迷宮楼の中は入り組んだ迷路で、階段で上へ登っていく造りだそうだ。', '迷宮楼には屋根がない。てっぺんは上の層の大地まで届いているらしい。']) : `迷宮楼は街の${dir}の方角にあるという噂だ。近づかないと姿が見えないらしい。`, 3.8); }
-        case 'castle': return o.say(pick([`ここは${this.area.countryName || '王国'}の王城だ。許可なき者は通せない。`, '北門の外は魔物の領域だ。国の中にいる限りは安全だぞ。', '陛下は塔を登る冒険者たちに期待しておられる。']), 3.8);
+        case 'guard': { const A = this.area; const dir = dirName(A.lay, A.tower[0] - A.townCenter[0], A.tower[1] - A.townCenter[1]); return o.say(this.towerFound() && this.towerLocked() ? '迷宮楼は封印されているそうだ。ギルドのメインクエストを進めれば、封印は解けるだろう。' : this.towerFound() ? pick(['ここは安全だ。ゆっくり休むといい。', '街から離れるほど魔物は強くなる。気をつけろ。', '迷宮楼の中は入り組んだ迷路で、階段で上へ登っていく造りだそうだ。', '迷宮楼には屋根がない。てっぺんは上の層の大地まで届いているらしい。']) : `迷宮楼は街の${dir}の方角にあるという噂だ。近づかないと姿が見えないらしい。`, 3.8); }
+        case 'castle': return o.say(pick([`ここは${this.area.countryName || '王国'}の王城だ。許可なき者は通せない。`, '正門の外は魔物の領域だ。国の中にいる限りは安全だぞ。', '陛下は塔を登る冒険者たちに期待しておられる。']), 3.8);
         case 'priest': return this.bless(o);
         case 'trainer': this.duelVenue = 'train'; return this.ui.openDuel();
         case 'master': return this.talkMaster(o);
@@ -1226,7 +1229,7 @@ export class Game {
     const leave = () => { const d = lab.downAt(this.towerK); return d ? { x: d[0], z: d[1], label: '下り階段' } : { x: lab.gatePos[0], z: lab.gatePos[1], label: '出口' }; };
     if (q.state === 'ready') { if (D) return leave(); const m = this.npcs.find((n) => n.role === (q.def.giver === 'garrd' ? 'smith' : q.def.giver === 'elna' ? 'shop' : q.def.giver === 'royal' ? 'royal' : q.def.giver === 'haku' ? 'master' : 'guild')); return m ? { x: m.x, z: m.z, label: '報告' } : null; }
     if (o.type === 'boss') {
-      if (!D) { if (this.towerFound()) return { x: A.entrance[0], z: A.entrance[1], label: '迷宮楼' }; const c = this.towerSearch(); return { x: c[0], z: c[1], label: `迷宮楼を探す（${dirName(A.tower[0] - A.townCenter[0], A.tower[1] - A.townCenter[1])}）`, area: 80 }; }
+      if (!D) { if (this.towerFound()) return { x: A.entrance[0], z: A.entrance[1], label: '迷宮楼' }; const c = this.towerSearch(); return { x: c[0], z: c[1], label: `迷宮楼を探す（${dirName(A.lay, A.tower[0] - A.townCenter[0], A.tower[1] - A.townCenter[1])}）`, area: 80 }; }
       const k = this.towerK; if (k < lab.top) { const u = lab.upAt(k); return { x: u[0], z: u[1], label: `上り階段（${k + 2}階へ）` }; }
       return { x: lab.arena.x, z: lab.arena.z, label: '守護者の間' };
     }
@@ -1409,7 +1412,7 @@ class Director {
   }
   ordoVoice() { this.game.audio.play('ordo_appear', { vol: 0.6 }); this.game.ui.flash('#fff6d8', 0.5); }
   npc(id) { return this.game.npcs.find((n) => n.id === id); }
-  npcTo(id, pos) { const n = this.npc(id); if (n) { n.wander = [pos]; n.target = pos; n.waitT = 999; n.talking = false; } }
+  npcTo(id, pos) { const n = this.npc(id); if (n) { const p = this.game.player; if (Math.hypot(n.x - pos[0], n.z - pos[1]) > 12) { const a = Math.atan2(pos[0] - p.x, pos[1] - p.z) + 0.7; [n.x, n.z] = this.game.area.col.resolve(pos[0] + Math.sin(a) * 6, pos[1] + Math.cos(a) * 6, n.radius); } /* (their shop may be at the other end of the city, v0.17) */ n.wander = [pos]; n.target = pos; n.waitT = 999; n.talking = false; } }
   npcHome(id) { const n = this.npc(id); if (n) { n.x = n.home[0]; n.z = n.home[1]; n.wander = null; n.target = null; } }
   spawnActor(key, cast, pos) { const g = this.game; if (g.storyActors[key]) return g.storyActors[key]; const n = new NPC(g, { id: key, cast, pos, interactable: false }); const p = g.player; n.y = g.area.heightAt(pos[0], pos[1], p.y); n.face = Math.atan2(p.x - pos[0], p.z - pos[1]); n.baseFace = n.face; g.storyActors[key] = n; g.fx.deathMotes(new THREE.Vector3(pos[0], n.y, pos[1]), '#bfefff', 10); return n; }
   actorTo(key, pos) { const a = this.game.storyActors[key]; if (a) { a.wander = [pos]; a.target = pos; a.waitT = 999; } }

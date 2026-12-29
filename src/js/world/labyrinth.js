@@ -534,7 +534,7 @@ export function buildLabyrinth(o) {
     gate, bossDoor, setDoor, animDoor, gatePos, sealPos: toWorld(0, 46.9), sealY: base(0) + 4.6, sealRot: th, bdPos,
     arena: { x: arenaC[0], z: arenaC[1], y: yT, r: ARENA_R }, arenaAt, tall, sanctAt, sanct: (() => { const [x, z] = toWorld(ai * SANCT_C, aj * SANCT_C); return { x, z, y: yT }; })(),
     spawns, chests, interact, arrivals, maps, light, flames, anims, areaName, upAt, downAt, update,
-    fogKey: (k) => 'v53t' + floor.id + '_' + k, // v0.5.3: new mazes (the wider arena), so the explored maps start afresh
+    fogKey: (k) => 'v17t' + floor.id + '_' + k, // v0.17: the towers stand elsewhere, so the explored maps start afresh
   };
 }
 

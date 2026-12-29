@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { Actor } from './actor.js';
 import { getType } from '../data/cast.js';
 import { clamp, rand } from '../core/util.js';
+import { dirName } from '../world/layout.js';
 
 const SPEED = 13.5, V = (x, y, z) => new THREE.Vector3(x, y, z);
 
@@ -81,7 +82,7 @@ export class Herd {
   }
   start(o = {}) {
     const g = this.game, L = o.x !== undefined ? o : this.plan(); if (!L) return null; const lv = Math.round((g.floorDef.lv[0] + g.floorDef.lv[1]) / 2), S = new Stampede(g, { ...L, lv, dmg: 34 + lv * 3, n: 8, warn: 4.4, ...o }); g.stampedes.push(S); this.passed++;
-    const d = ((Math.atan2(S.o.x - g.player.x, -(S.o.z - g.player.z)) / (Math.PI / 4)) + 8.5) % 8 | 0; g.ui.toast(`地鳴りが近づいてくる……${['北', '北東', '東', '南東', '南', '南西', '西', '北西'][d]}から猛牛の群れだ！`, 'warn');
+    g.ui.toast(`地鳴りが近づいてくる……${dirName(g.area.lay, S.o.x - g.player.x, S.o.z - g.player.z)}から猛牛の群れだ！`, 'warn');
     if (!g.save.flags.herdSeen) { g.save.flags.herdSeen = true; g.msg('system', '荒角の牧草地では、猛牛の群れが定期的に大地を横切る。地面の赤い帯が群れの通り道だ。巻き込まれる前に離れよう。魔物も踏みつぶされるので、うまく誘い込めば味方になる。'); }
     return S;
   }

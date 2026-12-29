@@ -14,7 +14,7 @@ export const STEP = 3.5; // height of one terrace step (m)
 const EPS = 0.02;
 const RISE = 0.2; // stair riser height (m)
 
-// o: { xs, zs, cellMap, inCountry, countryEdge, rel(x, z) (metres), seed, TC, townR, MK, mkR, castleRect, lake, lakeR, wallZ, wallR }
+// o: { xs, zs, cellMap, inCountry, countryEdge, rel(x, z) (metres), seed, TC, townR, MK, mkR, castleRect, lake, lakeR, wallZ, wallR, flatCastle }
 export function planTerraces(o) {
   const { xs, zs, cellMap, rel, countryEdge, TC, townR, MK, mkR, castleRect, lake, lakeR } = o;
   const NX = xs.length - 1, NZ = zs.length - 1, GRID = xs[1] - xs[0];
@@ -26,7 +26,7 @@ export function planTerraces(o) {
   const W = NX + 2, cid = (i, j) => (i + 1) * NZ + j;
   const lv = new Int8Array(W * NZ), kind = new Array(W * NZ).fill('out'), fixed = new Uint8Array(W * NZ).fill(1);
   const lo = new Int8Array(W * NZ).fill(-1), hi = new Int8Array(W * NZ).fill(3);
-  const castleCells = [], lakeCells = []; let castleRel = 0;
+  let lakeLo = -1; const castleCells = [], lakeCells = []; let castleRel = 0;
   for (let i = 0; i < NX; i++) for (let j = 0; j < NZ; j++) {
     const k = cid(i, j), xa = xs[i], xb = xs[i + 1], za = zs[j], zb = zs[j + 1], cx = (xa + xb) / 2, cz = (za + zb) / 2;
     const c = cellMap.get(i + ',' + j);
@@ -38,9 +38,9 @@ export function planTerraces(o) {
     }
     kind[k] = c.type;
     if (c.type === 'lakepark') { lakeCells.push(k); continue; }
-    // the gate square, the old town and the market square stay level with the north gate
+    // the gate square, the old town and the market square stay level with the main gate
     // (v3.0: and the colosseum's blocks, which stand on one level ground)
-    if (j === 0 || c.type === 'colo' || rectDist(xa, xb, za, zb, TC[0], TC[1]) < townR + 40 || rectDist(xa, xb, za, zb, MK[0], MK[1]) < mkR + 12) continue;
+    if (j === 0 || c.type === 'colo' || c.hall || rectDist(xa, xb, za, zb, TC[0], TC[1]) < townR + 40 || rectDist(xa, xb, za, zb, MK[0], MK[1]) < mkR + 12) continue;
     fixed[k] = 0;
     lv[k] = clamp(Math.round(relAvg(xa, xb, za, zb) / STEP), -1, 3);
     // next to the outer wall: at most one step up (the curtain wall must still stand above the blocks)
@@ -51,15 +51,20 @@ export function planTerraces(o) {
     if (kind[cid(i, j)] !== 'colo') continue;
     for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const a = i + di, b = j + dj; if (a < 0 || a >= NX || b < 0 || b >= NZ) continue; const k = cid(a, b); if (fixed[k]) continue; lo[k] = Math.max(lo[k], 0); if (lv[k] < 0) lv[k] = 0; }
   }
+  // v0.17: the same all round a block with a shop in it, and round the castle of the smaller kingdoms (it stands level there)
+  for (let i = 0; i < NX; i++) for (let j = 0; j < NZ; j++) {
+    const c = cellMap.get(i + ',' + j); if (!(c && c.hall) && !(o.flatCastle && kind[cid(i, j)] === 'castle')) continue;
+    for (let a = i - 1; a <= i + 1; a++) for (let b = j - 1; b <= j + 1; b++) { if (a < 0 || a >= NX || b < 0 || b >= NZ) continue; const k = cid(a, b); if (kind[k] === 'lakepark') lakeLo = 0; if (fixed[k]) continue; lo[k] = Math.max(lo[k], 0); if (lv[k] < 0) lv[k] = 0; }
+  }
   // next to the strips outside the country (level 0, no retaining walls): never below them
   for (let i = 0; i < NX; i++) for (let j = 0; j < NZ; j++) {
-    const k = cid(i, j); if (fixed[k]) continue; let nearOut = false;
+    const k = cid(i, j); if (fixed[k] && kind[k] !== 'lakepark') continue; let nearOut = false;
     for (let a = i - 1; a <= i + 1; a++) for (let b = j - 1; b <= j + 1; b++) if (b >= NZ || (b >= 0 && kind[cid(a, b)] === 'out')) nearOut = true;
-    if (nearOut) { lo[k] = 0; if (lv[k] < 0) lv[k] = 0; }
+    if (nearOut && kind[k] === 'lakepark') lakeLo = 0; else if (nearOut) { lo[k] = 0; if (lv[k] < 0) lv[k] = 0; }
   }
-  const Lc = castleCells.length ? clamp(Math.round(castleRel / castleCells.length / STEP), 0, 2) : 0;
+  const Lc = castleCells.length && !o.flatCastle ? clamp(Math.round(castleRel / castleCells.length / STEP), 0, 2) : 0;
   for (const k of castleCells) lv[k] = Lc;
-  const Lk = clamp(Math.round(rel(lake[0], lake[1]) / STEP), -1, 1);
+  const Lk = clamp(Math.round(rel(lake[0], lake[1]) / STEP), lakeLo, 1);
   for (const k of lakeCells) lv[k] = Lk;
   // neighbouring blocks differ by one step at most
   const nb = [[1, 0], [-1, 0], [0, 1], [0, -1]];

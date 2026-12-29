@@ -9,6 +9,7 @@ import { renderPortrait } from '../art/portrait.js';
 import { portraitType, playerPortraitType } from '../data/cast.js';
 import { portalTex } from '../render/textures.js';
 import { fmt, clamp } from '../core/util.js';
+import { rotQ } from '../world/layout.js';
 import { Menus } from './menus.js';
 
 const $ = (sel, el = document) => el.querySelector(sel);
@@ -187,6 +188,7 @@ export class UI {
     for (const e of game.enemies) if (!e.dead && e.state !== 'dormant' && e.state !== 'lurk' && same(e.y) && Math.hypot(e.x - p.x, e.z - p.z) < R * 1.2) dot(e.x, e.z, e.isBoss ? '#ff3030' : e.elite || e.duelist ? '#ff9a3a' : '#ff5a6a', (e.isBoss ? 3.5 : e.elite ? 2.4 : 1.4) * R / 60);
     const kin = game.kingdomOpen(); // (v0.16: nothing of the kingdom shows before it is reached)
     if (!inT) for (const n of game.npcs) if (n.role !== 'spectator' && (kin || A.countryEdge(n.x, n.z) > 0)) dot(n.x, n.z, n.isPlayer ? '#8fd8ff' : '#ffe08a', 1.3 * R / 60);
+    if (!inT && kin) for (const l of A.mapLabels || []) if (l.k && Math.hypot(l.x - p.x, l.z - p.z) < R * 1.1) icon(l.x, l.z, () => this.shopGlyph(g, l.k, 1.15)); // the shops, wherever they are in this kingdom (v0.17)
     for (const m of game.party || []) if (same(m.y)) dot(m.x, m.z, '#8fffc0', 1.6 * R / 60);
     for (const b of game.beacons) if (!b.lit) icon(b.pos[0], b.pos[1], () => { g.fillStyle = '#ffb040'; g.rotate(Math.PI / 4); g.fillRect(-7, -7, 14, 14); });
     for (const ch of game.chests) if (!ch.opened && same(ch.y) && seen(ch.pos[0], ch.pos[1])) dot(ch.pos[0], ch.pos[1], '#ffd36b', 1.8 * R / 60);
@@ -209,45 +211,53 @@ export class UI {
     g.save(); g.translate(W / 2, W / 2); g.rotate(Math.PI - p.face + yaw);
     g.fillStyle = '#ffffff'; g.strokeStyle = '#1b1424'; g.lineWidth = 3; g.beginPath(); g.moveTo(0, -14); g.lineTo(9, 10); g.lineTo(0, 5); g.lineTo(-9, 10); g.closePath(); g.stroke(); g.fill(); g.restore();
     const n = this.mmN || (this.mmN = document.querySelector('.mm .n'));
-    if (n) { n.style.left = (50 + Math.sin(yaw) * 42) + '%'; n.style.top = (50 - Math.cos(yaw) * 42) + '%'; }
+    if (n) { const a = yaw - (A.lay ? A.lay.turn * Math.PI / 2 : 0); n.style.left = (50 + Math.sin(a) * 42) + '%'; n.style.top = (50 - Math.cos(a) * 42) + '%'; } // (the map's north: a kingdom looks out on any of the four sides, v0.17)
   }
+  shopGlyph(g, t, s = 1) { g.scale(s, s); g.fillStyle = '#8a4a2c'; g.strokeStyle = '#1b1424'; g.lineWidth = 4; g.beginPath(); g.arc(0, 0, 10, 0, 7); g.stroke(); g.fill(); g.strokeStyle = '#ffe08a'; g.lineWidth = 1.6; g.stroke(); g.fillStyle = '#fff6dc'; g.font = '800 12px AGRound, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(t, 0, 0.8); g.textBaseline = 'alphabetic'; }
   towerGlyph(g, s) { g.scale(s, s); g.fillStyle = '#9fd8ff'; g.strokeStyle = '#1b1424'; g.lineWidth = 3; g.beginPath(); g.moveTo(-6, 10); g.lineTo(-4, -8); g.lineTo(0, -15); g.lineTo(4, -8); g.lineTo(6, 10); g.closePath(); g.stroke(); g.fill(); }
   stairGlyph(g, up) { g.fillStyle = up ? '#9fd8ff' : '#c8b0ff'; g.strokeStyle = '#1b1424'; g.lineWidth = 3; g.beginPath(); if (up) { g.moveTo(0, -11); g.lineTo(10, 7); g.lineTo(-10, 7); } else { g.moveTo(0, 11); g.lineTo(10, -7); g.lineTo(-10, -7); } g.closePath(); g.stroke(); g.fill(); }
   // full map (Map popup): north-up, whole floor / tower level, with fog of war
-  // the full map; view = { z: zoom (1 = whole map), cx, cz: world point at the centre } (mouse-wheel zoom, v0.5.1).
+  // the full map; view = { z: zoom (1 = whole map), cx, cz: the point at the centre, in metres east and south of the middle of the map } (mouse-wheel zoom, v0.5.1).
+  // The world is kept in the kingdom's own directions; on the map it is turned so that north is up (area.lay.turn quarter turns, v0.17).
   // Ground, fog and areas scale with the zoom; marks and names keep their size and sit at the same pixel offsets.
   mapClamp(view, data) {
-    const W = data.world, ox = data.ox || 0, oz = data.oz || 0, h = W / 2 - W / (2 * view.z);
-    view.cx = clamp(view.cx ?? ox, ox - h, ox + h); view.cz = clamp(view.cz ?? oz, oz - h, oz + h); return view;
+    const W = data.world, h = W / 2 - W / (2 * view.z);
+    view.cx = clamp(view.cx ?? 0, -h, h); view.cz = clamp(view.cz ?? 0, -h, h); return view;
   }
   drawBigMap(cv, game, view = { z: 1 }) {
     if (!cv) return;
     const A = game.area, data = game.mapData(), g = cv.getContext('2d'), N = cv.width, p = game.player, fog = data.fog, lab = A.lab, inT = game.inTower && lab, k = game.towerK;
     const W = data.world, ox = data.ox || 0, oz = data.oz || 0, s0 = N / W, Z = view.z || 1, s = s0 * Z;
     this.mapClamp(view, data); const cx = view.cx, cz = view.cz;
-    const tx = (x) => N / 2 + (x - cx) * s, tz = (z) => N / 2 + (z - cz) * s;
+    const turn = A.lay ? A.lay.turn : 0, at = (x, z) => { const [u, v] = rotQ(turn, x - ox, z - oz); return [N / 2 + (u - cx) * s, N / 2 + (v - cz) * s]; }; // a point of the world on the canvas
     const seen = (x, z) => !fog || fog.explored(x, z);
     g.fillStyle = '#141a2e'; g.fillRect(0, 0, N, N); g.imageSmoothingEnabled = true;
-    g.save(); g.translate(N / 2 - (cx - ox + W / 2) * s, N / 2 - (cz - oz + W / 2) * s); g.scale(Z, Z);
+    g.save(); g.translate(N / 2 - cx * s, N / 2 - cz * s); g.rotate(turn * Math.PI / 2); g.scale(Z, Z); g.translate(-N / 2, -N / 2);
     g.drawImage(data.canvas, 0, 0, N, N);
     if (fog) g.drawImage(fog.canvas, 0, 0, N, N);
     g.restore();
-    if (!inT) { g.strokeStyle = 'rgba(232,196,106,0.35)'; g.lineWidth = 3; g.setLineDash([6, 8]); if (A.drawOutline) A.drawOutline(g, tx, tz, s, -2); else { g.beginPath(); g.arc(tx(0), tz(0), 398 * s, 0, 7); } g.stroke(); g.setLineDash([]); }
+    if (!inT) { g.strokeStyle = 'rgba(232,196,106,0.35)'; g.lineWidth = 3; g.setLineDash([6, 8]); g.beginPath(); g.arc(N / 2 - cx * s, N / 2 - cz * s, (A.islandR - 2) * s, 0, 7); g.stroke(); g.setLineDash([]); }
     // grid every tenth of the map (in world space, so it moves with the zoom)
-    g.strokeStyle = 'rgba(255,255,255,0.05)'; g.lineWidth = 1; for (let i = 1; i < 10; i++) { const wx = ox - W / 2 + i * W / 10, wz = oz - W / 2 + i * W / 10; g.beginPath(); g.moveTo(tx(wx), 0); g.lineTo(tx(wx), N); g.moveTo(0, tz(wz)); g.lineTo(N, tz(wz)); g.stroke(); }
-    // dy: a pixel offset (at the unzoomed scale) so names keep their place beside their marks at any zoom
-    const label = (x, z, t, col = '#fff6dc', size = 22, dy = 0) => { const X = tx(x), Y = tz(z) + dy * s0; g.font = `800 ${size}px AGRound, sans-serif`; g.textAlign = 'center'; g.lineWidth = 6; g.strokeStyle = 'rgba(20,14,26,0.9)'; g.strokeText(t, X, Y); g.fillStyle = col; g.fillText(t, X, Y); };
-    const glyph = (x, z, fn, sc = 1.4) => { g.save(); g.translate(tx(x), tz(z)); g.scale(sc, sc); fn(); g.restore(); };
+    g.strokeStyle = 'rgba(255,255,255,0.05)'; g.lineWidth = 1; for (let i = 1; i < 10; i++) { const q = i * W / 10 - W / 2, X = N / 2 + (q - cx) * s, Y = N / 2 + (q - cz) * s; g.beginPath(); g.moveTo(X, 0); g.lineTo(X, N); g.moveTo(0, Y); g.lineTo(N, Y); g.stroke(); }
+    // dy: a pixel offset (at the unzoomed scale) so names keep their place beside their marks at any zoom; dz: metres further down the map
+    const label = (x, z, t, col = '#fff6dc', size = 22, dy = 0, dz = 0) => { const q = at(x, z), X = q[0], Y = q[1] + dy * s0 + dz * s; g.font = `800 ${size}px AGRound, sans-serif`; g.textAlign = 'center'; g.lineWidth = 6; g.strokeStyle = 'rgba(20,14,26,0.9)'; g.strokeText(t, X, Y); g.fillStyle = col; g.fillText(t, X, Y); };
+    const glyph = (x, z, fn, sc = 1.4) => { g.save(); g.translate(...at(x, z)); g.scale(sc, sc); fn(); g.restore(); };
     if (!inT) {
       const kin = game.kingdomOpen(); // v0.16: the kingdom's names stay off the map until it is reached, a village's until its ground is explored
-      for (const l of A.mapLabels || []) if (l.v ? seen(l.v[0], l.v[1]) : kin) label(l.x, l.z, l.t, l.col, l.size);
-      if (kin) label(A.townCenter[0], A.townCenter[1], A.floor.town, '#ffe7a6', 24, 4);
-      for (const lm of A.landmarks || []) if (seen(lm.pos[0], lm.pos[1])) label(lm.pos[0], lm.pos[1], lm.name, '#e8f0ff', 19);
-      for (const z of game.zones || []) if (z.tier === 4 && (z.elite || z.areaBoss) && seen(z.c[0], z.c[1])) { g.strokeStyle = 'rgba(255,154,58,0.85)'; g.lineWidth = 3; g.setLineDash([8, 6]); g.beginPath(); g.arc(tx(z.c[0]), tz(z.c[1]), z.r * s, 0, 7); g.stroke(); g.setLineDash([]); }
-      for (const z of game.zones || []) if (z.ground && seen(z.c[0], z.c[1])) { g.strokeStyle = 'rgba(255,90,90,0.9)'; g.lineWidth = 3; g.setLineDash([10, 6]); g.beginPath(); g.arc(tx(z.c[0]), tz(z.c[1]), (z.r + 6) * s, 0, 7); g.stroke(); g.setLineDash([]); label(z.c[0], z.c[1], z.ground.label, '#ffb3a6', 20, 4); } // v0.5.3: an area boss's own ground
+      const taken = [], room = (x, z, t, size, dy = 0, dz = 0) => { // is there room for this name among those already written?
+        const [X, Y0] = at(x, z), Y = Y0 + dy * s0 + dz * s, w = [...t].reduce((q, c) => q + (c.charCodeAt(0) > 255 ? 1 : 0.6), 0) * size / 2 + 3, b = [X - w, X + w, Y - size * 0.95, Y + size * 0.3];
+        if (taken.some((q) => b[0] < q[1] && b[1] > q[0] && b[2] < q[3] && b[3] > q[2])) return false; taken.push(b); return true;
+      };
+      const whole = kin && A.lay && A.lay.R * s <= 260 ? (A.mapLabels || []).find((l) => l.c) : null; if (whole) room(whole.x, whole.z, whole.t, whole.size, 4); // from afar the kingdom's own name comes first, close by last
+      if (kin) for (const l of A.mapLabels || []) if (l.k) { glyph(l.x, l.z, () => this.shopGlyph(g, l.k), Z < 1.5 ? 0.85 : 1.1); const [X, Y] = at(l.x, l.z), r = Z < 1.5 ? 9 : 12; taken.push([X - r, X + r, Y - r, Y + r]); }
+      if (whole) label(whole.x, whole.z, whole.t, whole.col, whole.size, 4);
+      for (const l of [...(A.mapLabels || [])].sort((a, b) => (a.c ? 1 : 0) - (b.c ? 1 : 0))) { if (l === whole) continue; if (l.v ? !seen(l.v[0], l.v[1]) : !kin) continue; const dy = l.k ? 30 / s0 : l.dz ? 0 : 4; if (l.v || room(l.x, l.z, l.t, l.size, dy, l.dz)) label(l.x, l.z, l.t, l.col, l.size, dy, l.dz); }
+      for (const lm of A.landmarks || []) if (seen(lm.pos[0], lm.pos[1]) && (!lm.city || room(lm.pos[0], lm.pos[1], lm.name, 19))) label(lm.pos[0], lm.pos[1], lm.name, '#e8f0ff', 19);
+      for (const z of game.zones || []) if (z.tier === 4 && (z.elite || z.areaBoss) && seen(z.c[0], z.c[1])) { g.strokeStyle = 'rgba(255,154,58,0.85)'; g.lineWidth = 3; g.setLineDash([8, 6]); g.beginPath(); g.arc(...at(z.c[0], z.c[1]), z.r * s, 0, 7); g.stroke(); g.setLineDash([]); }
+      for (const z of game.zones || []) if (z.ground && seen(z.c[0], z.c[1])) { g.strokeStyle = 'rgba(255,90,90,0.9)'; g.lineWidth = 3; g.setLineDash([10, 6]); g.beginPath(); g.arc(...at(z.c[0], z.c[1]), (z.r + 6) * s, 0, 7); g.stroke(); g.setLineDash([]); label(z.c[0], z.c[1], z.ground.label, '#ffb3a6', 20, 4); } // v0.5.3: an area boss's own ground
       if (game.towerFound()) { glyph(A.tower[0], A.tower[1], () => this.towerGlyph(g, 1.3)); label(A.tower[0], A.tower[1], '迷宮楼', '#9fd8ff', 22, 26); }
       // (its name goes above the mark where the ground of an area boss lies right below it)
-      if (A.exitAt) { const [ex, ez] = A.exitAt, below = (game.zones || []).some((z) => z.ground && Math.abs(tx(z.c[0]) - tx(ex)) < 210 && Math.abs(tz(z.c[1]) - tz(ez) - 20 * s0) < 26); label(ex, ez, '迷宮楼の出口（下の層へ）', '#e8ecf4', 18, below ? 4 - 26 / s0 : 24); }
+      if (A.exitAt) { const [ex, ez] = A.exitAt, [X, Y] = at(ex, ez), below = (game.zones || []).some((z) => { if (!z.ground) return false; const q = at(z.c[0], z.c[1]); return Math.abs(q[0] - X) < 210 && Math.abs(q[1] - Y - 20 * s0) < 26; }); label(ex, ez, '迷宮楼の出口（下の層へ）', '#e8ecf4', 18, below ? 4 - 26 / s0 : 24); }
       for (const b of game.beacons) glyph(b.pos[0], b.pos[1], () => { g.fillStyle = b.lit ? '#ffb040' : '#7a6a5a'; g.rotate(Math.PI / 4); g.fillRect(-6, -6, 12, 12); });
     } else {
       const u = lab.upAt(k), dn = lab.downAt(k);
@@ -255,16 +265,16 @@ export class UI {
       if (dn) glyph(dn[0], dn[1], () => this.stairGlyph(g, false));
       if (k === 0) label(lab.gatePos[0], lab.gatePos[1], '大扉', '#9fd8ff', 20);
       if (k === lab.top) { if (seen(lab.arena.x, lab.arena.z)) label(lab.arena.x, lab.arena.z, '守護者の間', '#ff9a8a', 22); if (seen(lab.sanct.x, lab.sanct.z)) label(lab.sanct.x, lab.sanct.z, '安息の間', '#2a8a5a', 20); }
-      label(lab.x, lab.z - 50, `迷宮楼 ${k + 1}階 / 全${lab.levels}階`, '#e8c46a', 22); // (above the walls: scales with the zoom)
+      label(lab.x, lab.z, `迷宮楼 ${k + 1}階 / 全${lab.levels}階`, '#e8c46a', 22, 0, -50); // (above the walls: scales with the zoom)
     }
-    for (const ch of game.chests) if (!ch.opened && (!inT || Math.abs(ch.y - p.y) < 3.5) && seen(ch.pos[0], ch.pos[1])) { g.fillStyle = '#ffd36b'; g.strokeStyle = '#1b1424'; g.lineWidth = 3; g.fillRect(tx(ch.pos[0]) - 6, tz(ch.pos[1]) - 5, 12, 10); g.strokeRect(tx(ch.pos[0]) - 6, tz(ch.pos[1]) - 5, 12, 10); }
+    for (const ch of game.chests) if (!ch.opened && (!inT || Math.abs(ch.y - p.y) < 3.5) && seen(ch.pos[0], ch.pos[1])) { const [X, Y] = at(ch.pos[0], ch.pos[1]); g.fillStyle = '#ffd36b'; g.strokeStyle = '#1b1424'; g.lineWidth = 3; g.fillRect(X - 6, Y - 5, 12, 10); g.strokeRect(X - 6, Y - 5, 12, 10); }
     const ob = game.objective();
     if (ob) {
-      if (ob.area) { g.setLineDash([10, 7]); g.strokeStyle = '#ffd84a'; g.lineWidth = 3; g.beginPath(); g.arc(tx(ob.x), tz(ob.z), ob.area * s, 0, 7); g.stroke(); g.setLineDash([]); g.fillStyle = 'rgba(255,216,74,0.12)'; g.fill(); }
+      if (ob.area) { g.setLineDash([10, 7]); g.strokeStyle = '#ffd84a'; g.lineWidth = 3; g.beginPath(); g.arc(...at(ob.x, ob.z), ob.area * s, 0, 7); g.stroke(); g.setLineDash([]); g.fillStyle = 'rgba(255,216,74,0.12)'; g.fill(); }
       else glyph(ob.x, ob.z, () => { g.rotate(Math.PI / 4); g.fillStyle = '#ffd84a'; g.strokeStyle = '#1b1424'; g.lineWidth = 3; g.fillRect(-7, -7, 14, 14); g.strokeRect(-7, -7, 14, 14); });
-      label(ob.x, ob.z - (ob.area || 0), ob.label, '#ffd84a', 20, -(ob.area ? 4 : 10));
+      label(ob.x, ob.z, ob.label, '#ffd84a', 20, -(ob.area ? 4 : 10), -(ob.area || 0));
     }
-    glyph(p.x, p.z, () => { g.rotate(Math.PI - p.face); g.fillStyle = '#ffffff'; g.strokeStyle = '#1b1424'; g.lineWidth = 3; g.beginPath(); g.moveTo(0, -12); g.lineTo(8, 9); g.lineTo(0, 4); g.lineTo(-8, 9); g.closePath(); g.stroke(); g.fill(); }, 1.5);
+    glyph(p.x, p.z, () => { g.rotate(Math.PI - p.face + turn * Math.PI / 2); g.fillStyle = '#ffffff'; g.strokeStyle = '#1b1424'; g.lineWidth = 3; g.beginPath(); g.moveTo(0, -12); g.lineTo(8, 9); g.lineTo(0, 4); g.lineTo(-8, 9); g.closePath(); g.stroke(); g.fill(); }, 1.5);
     g.font = '900 30px AGTitle, serif'; g.textAlign = 'center'; g.fillStyle = '#e8c46a'; g.strokeStyle = '#1b1424'; g.lineWidth = 6; g.strokeText('N', N / 2, 40); g.fillText('N', N / 2, 40);
   }
   devInfo(t) { const el = this.devEl || (this.devEl = document.getElementById('hDev')); if (!el) return; if (t === this._dev) return; this._dev = t; el.textContent = t || ''; el.style.display = t ? 'block' : 'none'; }
