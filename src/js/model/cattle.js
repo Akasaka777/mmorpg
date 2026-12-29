@@ -14,7 +14,7 @@ export function chain(B, bone, pts, r, col, op = {}) {
 }
 const ring = (B, bone, p, d, r, th, col, op) => B.add(bone, aim(torus(r, th, 6, 18), p, d), col, { m: 'metal', ot: 0.6, ...op });
 
-function frame(name, sp, o = {}) {
+export function frame(name, sp, o = {}) {
   const B = new ModelBuilder(name, 'fur'), L = sp.bodyL, H = sp.bodyH, up = sp.legUp, lo = sp.legLo, hipY = up + lo + H * (o.hip ?? 0.12), Wd = sp.width || H * 0.8;
   B.bone('root', null, [0, 0, 0]); B.bone('body', 'root', [0, hipY, 0]); B.bone('neck', 'body', o.neck || [0, H * 0.22, L * 0.4]); B.bone('head', 'neck', o.head || [0, H * 0.06, L * 0.16]); B.bone('jaw', 'head', o.jaw || [0, -H * 0.12, L * 0.05]);
   B.bone('earR', 'head', [-(o.ear || [0.1, 0.06, -0.02])[0], (o.ear || [0, 0.06])[1], (o.ear || [0, 0, -0.02])[2]]); B.bone('earL', 'head', [(o.ear || [0.1])[0], (o.ear || [0, 0.06])[1], (o.ear || [0, 0, -0.02])[2]]);
@@ -155,11 +155,17 @@ export function buildBeetle(name, sp) {
   for (const s of [-1, 1]) {
     B.add('body', sheet((u, v) => P(s * (0.012 + v * (PI * 0.8)), 0.02 + u * 1.56, 0), 14, 16, 0.02), c, G);
     for (let i = 0; i < 5; i++) { const a = s * (0.3 + i * 0.46); B.add('body', tube([0.3, 0.7, 1.1, 1.45].map((e) => P(a, e, 0.0085)), (t) => 0.0065 * Math.sin(PI * (0.1 + t * 0.8)), 5, { n: 12 }), dk, { ...G, outline: false }); }
-    for (const [a, e, r] of [[0.52, 0.62, 0.07], [1.15, 0.95, 0.06], [0.45, 1.15, 0.052], [1.85, 0.7, 0.058], [2.0, 1.2, 0.045]]) { const p = P(s * a, e, 0.004), n = V(p.x / (rx * rx), (p.y + H * 0.06) / (ry * ry), p.z / (rz * rz)).normalize(); B.add('body', aim(ellipsoid(r, r * 0.85, 0.012, 14, 8), p, n), sp.spot || lt, { ...G, outline: false }); }
+    if (!sp.rings) for (const [a, e, r] of [[0.52, 0.62, 0.07], [1.15, 0.95, 0.06], [0.45, 1.15, 0.052], [1.85, 0.7, 0.058], [2.0, 1.2, 0.045]]) { const p = P(s * a, e, 0.004), n = V(p.x / (rx * rx), (p.y + H * 0.06) / (ry * ry), p.z / (rz * rz)).normalize(); B.add('body', aim(ellipsoid(r, r * 0.85, 0.012, 14, 8), p, n), sp.spot || lt, { ...G, outline: false }); }
     B.add('body', tube(Array.from({ length: 12 }, (_, k) => P(s * k / 11 * PI * 0.82, 1.56, 0.004)), () => 0.021, 7, { n: 30, flat: 0.7 }), sp.rim || lt, { ...G, ot: 0.7 });
     { const p = P(s * 0.75, 0.55, 0.013); B.add('body', at(ellipsoid(0.07, 0.012, 0.035, 12, 7), p.x, p.y, p.z, -0.35, s * 0.6, s * -0.5), sheen, { glow: 0.28, outline: false }); }
   }
   B.add('body', tube([0.05, 0.5, 1.0, 1.5].map((e) => P(0, e, 0.004)), () => 0.008, 6, { n: 16 }), dk, { ...G, ot: 0.4 });
+  if (sp.rings) { // (floor 3) the shell is a slice of a tree: a pale face of wood with its year rings, a crack to the edge, bark round it
+    const face = sp.rings, rg = sp.ringC || '#a8763f'; B.add('body', sheet((u, v) => P(-v * PI * 2, 0.02 + u * 1.02, 0.006), 16, 56, 0.012), face, { m: 'wood', outline: false });
+    for (let i = 0; i < 8; i++) { const e = 0.08 + i * 0.128, w = i % 3 === 1 ? 0.0085 : 0.0058; B.add('body', tube(Array.from({ length: 25 }, (_, k) => P(-k / 24 * PI * 2, e * (1 + 0.05 * Math.sin(k / 24 * PI * 6 + i * 0.4)), 0.0085)), () => w, 6, { n: 72 }), i % 2 ? rg : mixHex(rg, '#5a3a20', 0.4), { m: 'wood', outline: false }); }
+    for (const [a, e0, e1] of [[0.5, 0.1, 1.04], [2.4, 0.5, 1.05], [-1.7, 0.62, 1.05]]) B.add('body', tube(Array.from({ length: 6 }, (_, k) => P(a + 0.06 * Math.sin(k * 2.3), e0 + (e1 - e0) * k / 5, 0.009)), (t) => 0.003 + 0.008 * t, 5, { n: 12, flat: 0.7 }), '#5a3a22', { m: 'wood', outline: false });
+    B.add('body', tube(Array.from({ length: 33 }, (_, k) => P(-k / 32 * PI * 2, 1.07 + 0.02 * Math.sin(k * 2.1), 0.006)), (t) => 0.019 + 0.005 * Math.sin(t * 90), 7, { n: 64 }), dk, { m: 'wood', ot: 0.5 }); for (let i = 0; i < 26; i++) { const a = i / 26 * PI * 2 + 0.1, p = P(a, 1.3, 0.006), n = P(a, 1.3, 0.1).sub(p), h = 0.05 + 0.02 * rnd(i, 5); B.add('body', aim(at(rbox(0.05 + 0.02 * rnd(i, 6), h * 1.9, 0.016, 0.005, 2), 0, 0, 0), p, n), [c, lt, shadeOf(c, 0.09)][i % 3], { m: 'wood', ot: 0.45 }); }
+    for (let i = 0; i < 9; i++) { const a = 2.0 + i * 0.27, p = P(a, 1.12 + 0.12 * rnd(i, 8), 0.016), r = 0.022 + 0.014 * rnd(i, 9); B.add('body', at(ellipsoid(r, r * 0.55, r, 9, 7), p.x, p.y, p.z), ['#7da23c', '#94b84e', '#628a34'][i % 3], { m: 'fur', ot: 0.4 }); } }
   // the shield over its neck, the head, the horn like a scoop, clubbed feelers
   B.add('neck', at(warp(ellipsoid(rx * 0.86, H * 0.5, L * 0.21, 20, 13), (x, y, z) => [x, y + (y < 0 ? -y * 0.4 : 0), z - Math.abs(x) * 0.28]), 0, H * 0.16, -L * 0.04), lt, G); for (const s of [-1, 1]) { B.add('neck', at(ellipsoid(0.045, 0.02, 0.03, 10, 7), s * rx * 0.42, H * 0.56, 0.0, 0, 0, s * -0.4), sp.spot || dk, { ...G, outline: false }); B.add('neck', spike(V(s * rx * 0.7, H * 0.16, 0.02), V(s * rx * 0.98, H * 0.22, L * 0.13), 0.026, 7), dk, { m: 'bone', ot: 0.6 }); }
   B.add('head', at(warp(ellipsoid(0.115, 0.075, 0.1, 16, 11), (x, y, z) => [x * (1 + z * 1.2), y, z]), 0, 0, 0.03), dk, G); B.add('head', at(warp(ellipsoid(0.13, 0.022, 0.085, 18, 8), (x, y, z) => [x, y + z * 0.3 + x * x * 1.6, z + 0.02 * Math.cos(x * 60)]), 0, -0.012, 0.115), c, { ...G, ot: 0.8 }); // the shovel

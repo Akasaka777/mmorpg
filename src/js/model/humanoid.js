@@ -4,11 +4,12 @@ import * as THREE from 'three';
 import { ModelBuilder } from './builder.js';
 import { limb, limbP, ellipsoid, sphere, rbox, cyl, cone, torus, lathe, at, warp, cut, slab, tube, shell } from './shapes.js';
 import { buildWeapon } from './weapons3d.js';
-import { KEEPERS } from './keepers.js';
+import { KEEPERS as KEEP } from './keepers.js';
+import { WOODKEEPERS } from './treefolk.js';
 import { buildShield } from './shield.js';
 import { shadeOf, lightOf, mixHex } from '../core/util.js';
 
-const PI = Math.PI, H = Math.PI / 2;
+const KEEPERS = { ...KEEP, ...WOODKEEPERS }, PI = Math.PI, H = Math.PI / 2;
 const dim = (c, k) => mixHex(c, '#2a2230', k * 1.15); // darker metal, without the warm hue shift of shadeOf
 const M = { m: 'metal', ot: 0.75 }, MF = { m: 'metal', fine: true };
 const stud = (r = 0.0055) => new THREE.OctahedronGeometry(r, 1);

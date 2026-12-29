@@ -5,9 +5,10 @@ import * as THREE from 'three';
 import { clamp, lerp, damp, smoothstep, TAU } from '../core/util.js';
 import { evalTrack } from '../puppet/puppet.js';
 import { BIPED_ACTIONS, QUAD_ACTIONS, BLOB_ACTIONS, FLYER_ACTIONS } from '../puppet/anim.js';
+import { SnakeAnimator3D, TreeAnimator3D, VineAnimator3D } from './anim_wood.js';
 
-class Spring { constructor(k = 70, d = 9) { this.k = k; this.d = d; this.x = 0; this.v = 0; } step(t, dt) { const a = (t - this.x) * this.k - this.v * this.d; this.v += a * dt; this.x += this.v * dt; return this.x; } }
-class Runner {
+export class Spring { constructor(k = 70, d = 9) { this.k = k; this.d = d; this.x = 0; this.v = 0; } step(t, dt) { const a = (t - this.x) * this.k - this.v * this.d; this.v += a * dt; this.x += this.v * dt; return this.x; } }
+export class Runner {
   constructor() { this.cur = null; }
   start(def, o = {}) {
     let dur = def.dur, map = null;
@@ -790,12 +791,12 @@ HumanoidAnimator.prototype.measureSwing = function () {
   }
 };
 
-const QUAD_LEGS = [['FR', 0, 1], ['BL', 0.0, -1], ['FL', 0.5, 1], ['BR', 0.5, -1]], BEETLE_LEGS = [['FR', 0, 1], ['ML', 0, 1], ['BR', 0, -1], ['FL', 0.5, 1], ['MR', 0.5, 1], ['BL', 0.5, -1]]; // (a beetle walks on three legs at a time)
+const QUAD_LEGS = [['FR', 0, 1], ['BL', 0.0, -1], ['FL', 0.5, 1], ['BR', 0.5, -1]], BEETLE_LEGS = [['FR', 0, 1], ['ML', 0, 1], ['BR', 0, -1], ['FL', 0.5, 1], ['MR', 0.5, 1], ['BL', 0.5, -1]], SPIDER_LEGS = [['FR', 0, 1], ['ML', 0.05, 1], ['NR', 0.1, -1], ['BL', 0.15, -1], ['FL', 0.5, 1], ['MR', 0.55, 1], ['NL', 0.6, -1], ['BR', 0.65, -1]]; // (a beetle walks on three legs at a time)
 export class QuadAnimator3D {
   constructor(model) {
     this.m = model; this.meta = model.type.meta; this.b = model.b; this.t = Math.random() * 10; this.phase = 0; this.walkW = 0; this.act = new Runner(); this.hurtT = 0; this.deadT = -1; this.sT1 = new Spring(40, 6); this.sT2 = new Spring(30, 5); this.yaw = 0; this.spinFlip = 1;
     // v4.2: reptiles (lizard, dragons) carry their tails low and swing them slowly; dragons also have a second neck part, two more tail parts and wings
-    const k = this.meta.spec.kind; this.reptile = k === 'lizard' || k === 'dragon'; this.dragon = k === 'dragon'; this.beetle = k === 'beetle'; this.ballA = 0;
+    const k = this.meta.spec.kind; this.reptile = k === 'lizard' || k === 'dragon'; this.dragon = k === 'dragon'; this.spider = k === 'spider'; this.beetle = k === 'beetle' || this.spider; this.ballA = 0; this.nk = this.meta.spec.neckK || 1; this.legs = this.spider ? SPIDER_LEGS : this.beetle ? BEETLE_LEGS : QUAD_LEGS; // (neckK: a long neck bends further)
     if (this.dragon) { this.sT3 = new Spring(24, 4.5); this.sT4 = new Spring(20, 4); this.fp = Math.random() * 6; for (const n of ['wingR', 'wingL', 'wtipR', 'wtipL']) this.b[n].rotation.order = 'YZX'; }
   }
   play(name, o = {}) { const d = QUAD_ACTIONS[name]; if (!d) return null; const c = this.act.start(d, o); c.name = name; return c; }
@@ -816,26 +817,27 @@ export class QuadAnimator3D {
     if (this.hurtT > 0) { const k = Math.pow(this.hurtT, 1.4); ch.body += 0.18 * k; ch.head += 0.3 * k; ch.rootX -= 0.08 * k; this.hurtT = Math.max(0, this.hurtT - dt / 0.3); }
     let dead = 0; if (this.deadT >= 0) { this.deadT = Math.min(1, this.deadT + dt / 0.6); dead = 1 - Math.pow(1 - this.deadT, 3); }
     const cr = this.cr = damp(this.cr || 0, st.crouch ? 1 : 0, st.crouch ? 4 : 14, dt); if (cr > 0.01) { ch.rootY -= m.hipY * 0.44 * cr; ch.head -= 0.3 * cr; } // (v0.11: lying in wait in the grass)
-    b.root.rotation.set(0, 0, 1.4 * dead + 1.32 * dn * (1 - dead)); b.root.position.y = 0;
+    const cl = this.cl = damp(this.cl || 0, st.cling ? 1 : 0, 10, dt); // (v0.18: flat against a trunk, head down)
+    b.root.rotation.set(1.5 * cl, 0, 1.4 * dead + 1.32 * dn * (1 - dead)); b.root.position.y = 0;
     b.body.position.set(0, b.body.userData.rest.y + ch.rootY - Math.max(dead, dn) * m.hipY * 0.3, ch.rootX);
     b.body.rotation.set(-ch.body, Math.sin(ph) * 0.04 * ww + Math.sin(this.t * 17) * 0.1 * gn, Math.sin(ph * 2) * 0.03 * ww + (extra.roll || 0));
     if (this.beetle) { // (v0.15) thrown on its back it rocks on its shell, all six legs in the air; rolled up it is a ball
       const over = Math.max(dn, dead), bl = clamp(extra.ball || 0, 0, 1), R = m.H * 0.86; this.ball = bl; b.root.rotation.z = (over > 0 ? Math.PI * over + Math.sin(this.t * 7) * 0.13 * dn : 0); b.root.position.y = over * (m.hipY + m.H * 0.8); if (over > 0) b.body.position.y = b.body.userData.rest.y;
       this.ballA = bl > 0.02 ? this.ballA + dt * (c ? lerp(5, 17, clamp(this.act.pt(c, c.u), 0, 1)) : 10) * bl : 0;
       if (bl > 0.02) { const A = this.ballA, k = m.shellY * bl; b.body.rotation.set(A * 1, 0, 0); b.body.position.set(0, lerp(b.body.position.y, R, bl) - Math.cos(A) * k, ch.rootX * (1 - bl) - Math.sin(A) * k); }
-      const q = 1 - 0.94 * bl; for (const n of ['neck', 'legFR', 'legFL', 'legMR', 'legML', 'legBR', 'legBL']) b[n].scale.setScalar(q);
+      const q = 1 - 0.94 * bl; if (!this.spider) for (const n of ['neck', 'legFR', 'legFL', 'legMR', 'legML', 'legBR', 'legBL']) b[n].scale.setScalar(q);
     }
     this.yaw = spin === null ? damp(this.yaw, 0, 16, dt) : ((spin + Math.PI) % TAU + TAU) % TAU - Math.PI; // a whole-body spin (tail sweep) turns the model, not the actor
     if (b.neck2) { const sw = (1 - ww) * (1 - dead); b.neck.rotation.set(-ch.head * 0.32, Math.sin(this.t * 0.45) * 0.08 * sw, 0); b.neck2.rotation.set(-ch.head * 0.36, Math.sin(this.t * 0.45 - 0.8) * 0.1 * sw, 0); b.head.rotation.set(-ch.head * 0.42, Math.sin(this.t * 0.6 - 1.4) * 0.1 * sw, 0); }
-    else { b.neck.rotation.set(-ch.head * 0.5, lk * 0.5, 0); b.head.rotation.set(-ch.head * 0.6, Math.sin(this.t * 0.6) * 0.12 * (1 - ww) + lk * 0.4 + Math.sin(this.t * 19 + 0.6) * 0.3 * gn, 0); }
+    else { b.neck.rotation.set(-ch.head * 0.5 * this.nk, lk * 0.5, 0); b.head.rotation.set(-ch.head * 0.6, Math.sin(this.t * 0.6) * 0.12 * (1 - ww) + lk * 0.4 + Math.sin(this.t * 19 + 0.6) * 0.3 * gn, 0); }
     b.jaw.rotation.set(ch.jaw, 0, 0);
     b.earR.rotation.set(0, 0, -0.1 - Math.max(0, Math.sin(this.t * 3.1)) * 0.15); b.earL.rotation.set(0, 0, 0.1 + Math.max(0, Math.sin(this.t * 2.7 + 1)) * 0.15);
     const amp = 0.55 + 0.25 * fast;
-    const legs = this.beetle ? BEETLE_LEGS : QUAD_LEGS;
+    const legs = this.legs;
     for (const [k, off, fr] of legs) {
       const q = (this.phase + off + (fr < 0 ? fast * 0.15 : 0)) * TAU;
       let u = Math.sin(q) * amp * ww, l = (fr > 0 ? -1 : 1) * Math.max(0, Math.sin(q + 1.3)) * 0.7 * ww;
-      u += ch.legs * fr * 0.8; const nm = k[0] === 'M' ? 'legMU' : k[0] === 'F' ? (k[1] === 'R' ? 'legFNU' : 'legFFU') : (k[1] === 'R' ? 'legBNU' : 'legBFU'); if (this.beetle) { u *= 0.62; l *= 0.25; }
+      u += ch.legs * fr * 0.8; const nm = k[0] === 'M' ? 'legMU' : k[0] === 'N' ? 'legNU' : k[0] === 'F' ? (k[1] === 'R' ? 'legFNU' : 'legFFU') : (k[1] === 'R' ? 'legBNU' : 'legBFU'); if (this.beetle) { u *= 0.62; l *= 0.25; }
       if (cr > 0.01) { u += (fr > 0 ? 0.95 : 0.95) * cr; l -= 1.75 * cr; }
       if (dn > 0.01) { u += Math.sin(this.t * 13 + off * 7 + fr) * 0.55 * dn; l += (0.3 + 0.3 * Math.sin(this.t * 13 + off * 7)) * -dn; } // the legs thrash
       b['leg' + k].rotation.set(-(u - ch.body * 0.9 + (extra[nm] || 0)), 0, 0); b['low' + k].rotation.set(-(l + (extra[nm.replace('U', 'L')] || 0)), 0, 0);
@@ -883,7 +885,7 @@ export class BlobAnimator3D {
 }
 
 export class FlyerAnimator3D {
-  constructor(model) { this.m = model; this.meta = model.type.meta; this.b = model.b; this.t = Math.random() * 10; this.act = new Runner(); this.hurtT = 0; this.deadT = -1; this.fp = Math.random() * 6; const k = this.meta.spec.kind; this.ghost = k === 'wisp'; this.owl = k === 'owl'; this.crystal = k === 'crystal'; this.wasp = k === 'wasp'; this.duck = k === 'duck'; this.sT = new Spring(30, 5); this.yaw = 0; this.spinFlip = 1; }
+  constructor(model) { this.m = model; this.meta = model.type.meta; this.b = model.b; this.t = Math.random() * 10; this.act = new Runner(); this.hurtT = 0; this.deadT = -1; this.fp = Math.random() * 6; const k = this.meta.spec.kind; this.ghost = k === 'wisp'; this.owl = k === 'owl'; this.crystal = k === 'crystal'; this.wasp = k === 'wasp'; this.duck = k === 'duck'; this.pixie = k === 'pixie'; this.sT = new Spring(30, 5); this.yaw = 0; this.spinFlip = 1; }
   play(name, o = {}) { const d = FLYER_ACTIONS[name]; if (!d) return null; const c = this.act.start(d, o); c.name = name; return c; }
   stop() { this.act.cur = null; } get acting() { return !!this.act.cur; }
   hurt(k = 1) { this.hurtT = Math.min(1, k); } die() { this.deadT = 0; this.act.cur = null; } trailActive() { return false; }
@@ -896,6 +898,11 @@ export class FlyerAnimator3D {
     let dead = 0; if (this.deadT >= 0) { this.deadT = Math.min(1, this.deadT + dt / 0.6); dead = this.deadT; ry -= this.meta.hover * 0.85 * dead * dead; flap = 0.2; }
     b.body.position.set(0, b.body.userData.rest.y + ry, rz); b.body.rotation.set(tilt + dead * 1.0, 0, Math.sin(this.t * 1.9) * 0.08);
     b.head.rotation.set(-tilt * 0.4 + Math.sin(this.t * 2.1 - 0.6) * 0.08, Math.sin(this.t * 0.9) * 0.2, 0);
+    if (this.pixie) { // (v0.18) wings that whir, legs that dangle, the staff raised and pointed (track arm)
+      this.fp += dt * 26 * Math.min(1.5, 0.6 + flap * 0.4) * (1 - dead); const w = Math.sin(this.fp) * 0.55 * (1 - dead) - dead * 0.6; b.wingR.rotation.set(0, 0.5 + w * 0.3, -w - 0.1); b.wingL.rotation.set(0, -0.5 - w * 0.3, w + 0.1); b.wtipR.rotation.set(0, 0, 0); b.wtipL.rotation.set(0, 0, 0);
+      const T = c && c.def.tracks, aw = c ? this.act.weight(c) : 0, idle = Math.sin(this.t * 2.3) * 0.1; b.armR.rotation.set(-lerp(0.1 + idle, T && T.arm ? this.act.sample(c, T.arm) : 0.1, aw), 0, 0); b.armL.rotation.set(-lerp(-0.1 - idle, T && T.armL ? this.act.sample(c, T.armL) : 0.2, aw), 0, 0);
+      b.tail1.rotation.set(this.sT.step(tilt * 0.6 + Math.sin(this.t * 2.6) * 0.12, dt), 0, 0); b.tail2.rotation.set(0.2 + Math.sin(this.t * 2.6 - 0.8) * 0.2, 0, 0); return;
+    }
     if (this.crystal) { // the silver elemental's shards circle its core (faster while it attacks)
       this.fp += dt * (1.4 + flap * 1.2); b.orbit.rotation.set(0.15, this.fp, 0); b.orbit2.rotation.set(-0.2, -this.fp * 0.7, 0);
       b.tail1.rotation.set(0, 0, 0); b.tail2.rotation.set(0, 0, 0); return;
@@ -915,5 +922,5 @@ export class FlyerAnimator3D {
 }
 
 export function makeAnimator3D(model) {
-  switch (model.type.meta.rig) { case 'quad': return new QuadAnimator3D(model); case 'blob': return new BlobAnimator3D(model); case 'flyer': return new FlyerAnimator3D(model); default: return new HumanoidAnimator(model); }
+  switch (model.type.meta.rig) { case 'quad': return new QuadAnimator3D(model); case 'blob': return new BlobAnimator3D(model); case 'flyer': return new FlyerAnimator3D(model); case 'snake': return new SnakeAnimator3D(model); case 'tree': return new TreeAnimator3D(model); case 'vine': return new VineAnimator3D(model); default: return new HumanoidAnimator(model); }
 }

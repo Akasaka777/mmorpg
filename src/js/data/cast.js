@@ -4,10 +4,12 @@ import { buildHumanoid } from '../model/humanoid.js';
 import { buildAvatar } from '../model/avatar/index.js';
 import { buildQuad, buildBlob, buildFlyer, buildDragon } from '../model/creatures3d.js';
 import { buildBull, buildGoat, buildBeetle, buildDuck } from '../model/cattle.js';
+import { buildDeer, buildSquirrel, buildSpider, buildSnake, buildPixie } from '../model/woodland.js';
+import { buildTree, buildVine } from '../model/treefolk.js';
 const bipedDef = (name, sp) => (sp.parts ? buildAvatar(name, sp) : buildHumanoid(name, sp)); // (people: avatars of nine parts; bone men and golems: the old builder)
-const quadDef = (name, sp) => ({ bull: buildBull, goat: buildGoat, beetle: buildBeetle }[sp.kind] || buildQuad)(name, sp);
+const quadDef = (name, sp) => ({ bull: buildBull, goat: buildGoat, beetle: buildBeetle, deer: buildDeer, squirrel: buildSquirrel, spider: buildSpider, snake: buildSnake, tree: buildTree, vine: buildVine }[sp.kind] || buildQuad)(name, sp);
 const blobDef = (name, sp) => buildBlob(name, sp);
-const flyerDef = (name, sp) => (sp.kind === 'duck' ? buildDuck : buildFlyer)(name, sp);
+const flyerDef = (name, sp) => ({ duck: buildDuck, pixie: buildPixie }[sp.kind] || buildFlyer)(name, sp);
 const dragonDef = (name, sp) => buildDragon(name, sp);
 const PuppetType = function (t) { return t; };
 import { hueShift, shadeOf, lightOf, mixHex } from '../core/util.js';
@@ -101,6 +103,9 @@ const SPECS = {
   // floor 2 (v0.15)
   hay_golem: () => ({ body: BODY.hay, headType: 'none', outfit: { type: 'hay' }, straw: '#d8b255', rope: '#8a5530', eyeGlow: '#ff9a3a' }),
   taurgan: () => ({ body: BODY.taur, headType: 'none', outfit: { type: 'taur' }, main: '#4a3230', belly: '#7a5648', dark: '#1f1518', hide: '#8a5a46', eyeGlow: '#ff4a2a', snout: '#5a3a3c', horn: '#efe0bc', hornTip: '#8a2a20', horns: [0.34, 0.27, 0.2, 0.045], noseRing: '#c79a3e', iron: '#5f6672', gold: '#c79a3e', cloth: '#7a2a28', weapon: { type: 'greataxe', len: 1.1, metal: '#9aa2ae', hilt: '#c79a3e', shaft: '#4e3426', glow: '#ff6a3a', grip: '#5a2a22' } }),
+  // floor 3 (v0.18)
+  trentis: () => ({ body: BODY.stump, headType: 'none', outfit: { type: 'stump' }, main: '#9a7148', dark: '#6b4a30', cut: '#ecd29a', leaf: '#7fc04a', eyeGlow: '#ffe07a' }),
+  heart_treant: () => ({ body: BODY.treant, headType: 'none', outfit: { type: 'treant' }, main: '#7d5a3c', dark: '#573b28', heart: '#cfa062', gold: '#ffc83a', eyeGlow: '#ffd24a' }),
   golem_boss: () => ({ body: BODY.golem, headType: 'golem', rock: '#a08a72', moss: '#6d9a4a', eyeGlow: '#ff9a3a', outfit: { type: 'rock' }, legs: { pants: '#000', boots: '#000' } }),
 };
 
@@ -137,6 +142,16 @@ const QUADS = {
   horn_crusher: () => ({ kind: 'bull', bodyL: 1.26, bodyH: 0.7, legUp: 0.23, legLo: 0.23, legR: 0.08, tailL: 0.6, headS: 1.2, main: '#5a5c66', belly: '#84858c', dark: '#2a2c36', eyeGlow: '#ff4a3a', snout: '#6a5a60', horn: '#d8cbb0', horns: [0.4, 0.06, 0.32, 0.05], hornRings: [0.22, 0.44], iron: '#474d58', brow: '#6a717e', collar: '#8a919e', shag: 0.9, scar: true, stones: '#8f8a80', shod: true, hoofK: 1.1 }),
   herd_bull: () => ({ kind: 'bull', bodyL: 1.2, bodyH: 0.62, legUp: 0.24, legLo: 0.24, legR: 0.068, tailL: 0.6, headS: 1.1, main: '#5a3a30', belly: '#8a6650', dark: '#2a1c1e', eyeGlow: '#ff6a3a', horns: [0.28, 0.17, 0.2, 0.035], shag: 0.9 }),
   taurgan_beast: () => ({ kind: 'bull', bodyL: 1.28, bodyH: 0.72, legUp: 0.26, legLo: 0.26, legR: 0.082, tailL: 0.7, headS: 1.2, main: '#4a3230', belly: '#7a5648', dark: '#1f1518', eyeGlow: '#ff3a2a', snout: '#5a3a3c', horn: '#efe0bc', hornTip: '#8a2a20', horns: [0.4, 0.3, 0.3, 0.05], shag: 1.5, scar: true, crack: '#ff4a2a', chains: true, iron: '#5f6672', shod: true, noseRing: '#c79a3e', collar: '#7d8490' }),
+  // floor 3 (v0.18): the beasts of 樹王の森, and those that are rooted there
+  moss_deer: () => ({ kind: 'deer', bodyL: 0.84, bodyH: 0.36, legUp: 0.33, legLo: 0.34, legR: 0.027, width: 0.25, headS: 1.1, neckH: 0.36, neckK: 1.7, main: '#b08a5e', belly: '#efe2c4', dark: '#7a5a3e', moss: ['#7da23c', '#98ba50', '#628a34'], antler: '#c0a878', eyeGlow: '#c8f07a' }),
+  nuts_squirrel: () => ({ kind: 'squirrel', bodyL: 0.28, bodyH: 0.19, width: 0.17, legUp: 0.06, legLo: 0.065, legR: 0.02, headS: 1.12, tailL: 0.34, tailW: 0.062, main: '#c4552e', belly: '#fff1da', dark: '#8f3a22', eyeGlow: '#ffb03a' }),
+  bark_spider: () => ({ kind: 'spider', bodyL: 0.84, bodyH: 0.3, width: 0.44, legUp: 0.27, legLo: 0.25, legR: 0.02, main: '#8a6a4c', dark: '#5a4232', belly: '#d8c496', eyeGlow: '#ffa83a' }),
+  ring_beetle: () => ({ kind: 'beetle', bodyL: 0.68, bodyH: 0.32, width: 0.5, legUp: 0.15, legLo: 0.13, legR: 0.028, tailL: 0.1, main: '#8a5f3c', dark: '#4a3224', rim: '#6d4a30', rings: '#e2bd80', horn: '#d8b878', sheen: '#ffe2a8', eyeGlow: '#ffb84a', belly: '#6a4c34' }),
+  thorn_viper: () => ({ kind: 'snake', len: 1.7, r: 0.052, headS: 1.18, main: '#3f7040', belly: '#d2d99a', dark: '#24492e', thorn: '#d9c98a', eyeGlow: '#ffd23a' }),
+  root_snake: () => ({ kind: 'snake', root: true, len: 1.6, r: 0.052, headS: 1.18, main: '#8a6546', belly: '#c4a37a', dark: '#5f4330', eyeGlow: '#a8f07a' }),
+  elder_treant: () => ({ kind: 'tree', main: '#86705a', dark: '#594838', leaves: ['#a8b84a', '#c9b04a', '#7f9a3a'], eyeGlow: '#ffc84a' }),
+  treant_guardian: () => ({ kind: 'tree', king: true, main: '#7a5a3e', dark: '#513a28', wood: '#6a4a34', gold: '#ffc23a', leaves: ['#7fbf4c', '#a4d860', '#559038'], eyeGlow: '#ffd24a' }),
+  bind_vine: () => ({ kind: 'vine', len: 2.4, r: 0.085, main: '#5f8a3c', thorn: '#e8d9a8', bud: '#d8582e' }),
   // floor 50 (v4.2)
   mist_bear: () => ({ kind: 'bear', bodyL: 1.05, bodyH: 0.62, legUp: 0.24, legLo: 0.2, legR: 0.075, tailL: 0.1, headS: 1.25, main: '#e2e8ee', belly: '#f7f9fb', dark: '#a9b5c2', mist: '#ffffff', paw: '#8e9aa8', eyeGlow: '#8fdcff', claws: true }),
   frost_lizard: () => ({ kind: 'lizard', bodyL: 1.0, bodyH: 0.3, legUp: 0.14, legLo: 0.12, legR: 0.045, tailL: 0.9, tailW: 0.09, main: '#6fa6c8', belly: '#d6ecf6', dark: '#3f6f8f', spikes: '#e6f8ff', eyeGlow: '#ffe46b', paw: '#5a8aa8', claws: true }),
@@ -152,6 +167,7 @@ const BLOBS = {
   slime_red: () => ({ main: '#f07a6a', leaf: '#9a4a3a', r: 0.36, angry: true }),
   slime_king: () => ({ main: '#ffcf5a', crown: '#f5d36b', r: 0.4, core: '#ff9a3a', angry: true }),
   slalim: () => ({ main: '#7fdcc0', leaf: '#6fbb48', r: 0.33, flower: '#ffffff', sprigs: true }), // floor 1 (v0.11)
+  sap_slime: () => ({ main: '#f0a838', sap: '#7a5232', r: 0.35 }), // floor 3 (v0.18): amber resin
   snow_slime: () => ({ main: '#cfe6f6', crystal: '#9fe0ff', r: 0.36 }),
 };
 const FLYERS = {
@@ -159,6 +175,7 @@ const FLYERS = {
   fire_bat: () => ({ kind: 'bat', main: '#9a3a3a', belly: '#d07a5a', wingColor: '#5a2222', membrane: '#c05a3a', r: 0.2, wing: 0.42, hover: 1.4, eyeGlow: '#fff06b' }),
   wisp: () => ({ kind: 'wisp', main: '#9fe0ff', glow: 'rgba(120,210,255,0.55)', r: 0.24, hover: 1.25 }),
   wisp_dark: () => ({ kind: 'wisp', main: '#c49aff', glow: 'rgba(190,120,255,0.55)', r: 0.24, hover: 1.25 }),
+  seed_pixie: () => ({ kind: 'pixie', size: 0.36, hover: 1.05, main: '#8fbe50', cap: '#7f5a34', hair: '#d9913e', skin: '#ffe4cc', eyeGlow: '#7ad860' }), // floor 3 (v0.18)
   frost_owl: () => ({ kind: 'owl', main: '#dbe6ef', belly: '#f6f9fc', wingColor: '#aebfd2', tuft: '#c4d2e0', beak: '#d8b25a', eyeGlow: '#8fe8ff', r: 0.24, wing: 0.52, hover: 1.5 }),
   feather_duck: () => ({ kind: 'duck', main: '#b89a78', belly: '#fff6e6', wingColor: '#7a5f4e', headC: '#2f8a62', chest: '#8a4f38', beak: '#f2a431', spec: '#4a86e0', eyeGlow: '#ffd24a', r: 0.23, wing: 0.6, hover: 1.4 }), // floor 2 (v0.15)
   stall_bat: () => ({ kind: 'bat', main: '#5a4238', belly: '#a8866a', wingColor: '#35262a', membrane: '#8a5a48', r: 0.24, wing: 0.54, hover: 1.5, eyeGlow: '#ff5a3a', hooks: '#d8cfc0', bell: '#d8a83a' }),
