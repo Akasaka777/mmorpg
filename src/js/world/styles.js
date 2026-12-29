@@ -24,7 +24,7 @@ export const STYLES = {
     key: 'grove', label: '根組みの木の家',
     walls: ['#ead9b2', '#d8b888', '#f0e4c6'], beam: '#6e4e36', roofs: ['#7a9c54', '#8d7a4c', '#64885a'], roofK: 1.25, trim: '#6e4e36', winGlow: 0x2a2000,
     wallTex: (c) => T.logTex(c), roofTex: (c) => T.shingleTex(c), hallRoof: same, extras: ['flowers', 'vigas'], shut: ['#7a9c54', '#c08a4a', '#8a6a9c'], shutKind: 'plank',
-    in: { wallTex: (s) => T.boardTex(lightOf(mixHex(s.walls[0], '#d8b684', 0.35), 0.03)), wain: '#8a6442', floor: () => T.woodPlanks('#c8a06a'), ceil: '#b48e5e', beams: '#6e4e36', light: 0xffd898, flame: [0xffeeb0, 0xffcc60], lamp: 'antler', rugs: [0x6f9450, 0xe0cf9a, 0xa86a3c, 0x7a6aa4], wood: (c) => mixHex(c, '#9a6e42', 0.2), decor: 'stump' },
+    in: { wallTex: (s) => T.boardTex(lightOf(mixHex(s.walls[0], '#d8b684', 0.35), 0.03)), wain: '#8a6442', floor: () => T.woodPlanks('#c8a06a'), ceil: '#b48e5e', beams: '#6e4e36', light: 0xffd898, flame: [0xffeeb0, 0xffcc60], lamp: 'wreath', rugs: [0x6f9450, 0xe0cf9a, 0xa86a3c, 0x7a6aa4], wood: (c) => mixHex(c, '#9a6e42', 0.2), decor: 'stump' },
     chronicle: (town) => `${town}の家は、倒れた大樹の幹を割って組み、生きた根を柱に借りて建てられている。柿板の屋根には苔が生え、夏は涼しく冬は温かい。木こりたちは、森の木を一本切るたびに苗を二本植える。森の王がそれを数えている、と信じているからだ。`,
   },
   canyon: {

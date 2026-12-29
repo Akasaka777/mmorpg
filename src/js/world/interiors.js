@@ -212,7 +212,7 @@ export class Halls {
     return g;
   }
   // hanging light over a table; its make follows the style: an iron ring of candles (timber), a tin ring with little lanterns
-  // (adobe), an iron crown of tall pale candles (boards), an antler ring (log), a paper lantern (lacquer), a hanging fire bowl (basalt)
+  // (adobe), an iron crown of tall pale candles (boards), a wreath of living roots with glowing acorns (grove), an antler ring (log), a paper lantern (lacquer), a hanging fire bowl (basalt)
   chandelier(hb, lx, lz, y, r = 0.7) {
     const g = this.sub(hb, lx, y, lz), kind = this.st.in.lamp, lm = this.lampM(), wax = toonMat({ color: 0xf6efdc });
     const top = this.top ?? hb.ceil, rod = (m, h = top - y, x = 0, z = 0) => this.Q(g, new THREE.CylinderGeometry(0.025, 0.025, h, 4), m, x, h / 2 + (top - y - h), z, 0, { outline: false });
@@ -234,9 +234,16 @@ export class Halls {
       for (let i = 0; i < 3; i++) { const a = i / 3 * Math.PI * 2, cx = Math.cos(a) * R * 0.9, cz = Math.sin(a) * R * 0.9, h = top - y - 0.15, c = this.Q(g, new THREE.CylinderGeometry(0.018, 0.018, Math.hypot(h, R * 0.9), 4), iron, cx / 2, 0.15 + h / 2, cz / 2, 0, { outline: false }); c.rotation.set(Math.atan2(cz, h) * 1, 0, -Math.atan2(cx, h)); }
       return;
     }
-    const iron = toonMat({ color: kind === 'tin' ? 0xa8987a : kind === 'antler' ? 0x6a4a32 : 0x3a3440 }); rod(iron);
+    const iron = toonMat({ color: kind === 'tin' ? 0xa8987a : kind === 'antler' ? 0x6a4a32 : kind === 'wreath' ? 0x6e4e36 : 0x3a3440 }); rod(iron);
     if (kind === 'tin') { chains(iron, r); ring(iron, r, 0.045); for (let i = 0; i < 4; i++) { const a = i / 4 * Math.PI * 2 + 0.4, x = Math.cos(a) * r, z = Math.sin(a) * r; this.Q(g, new THREE.CylinderGeometry(0.012, 0.012, 0.2, 3), iron, x, -0.1, z, 0, { outline: false }); this.Q(g, cyl(0.09, 0.09, 0.2, 6, 1), lm, x, -0.3, z, 0, { ot: 0.01 }); this.Q(g, new THREE.ConeGeometry(0.11, 0.1, 6), iron, x, -0.16, z, 0, { outline: false }); } candlesOn(r * 0.4, 3); return; }
     if (kind === 'candle') { chains(iron, r); ring(iron, r, 0.04); ring(iron, r * 0.55, 0.035, 0.32); candlesOn(r, 6, 0.3); candlesOn(r * 0.55, 4, 0.24, 0.32); return; }
+    if (kind === 'wreath') { // three roots wound into one another, acorns that glow, a few leaves
+      const P = this.put(g), pale = toonMat({ color: 0x8c6644 }), leaf = toonMat({ color: 0x7fae4e, side: THREE.DoubleSide }); chains(iron, r);
+      for (let k = 0; k < 3; k++) { const pts = []; for (let i = 0; i < 18; i++) { const a = i / 18 * Math.PI * 2, u = a * 3 + k * 2.094; pts.push(new THREE.Vector3(Math.cos(a) * (r + Math.cos(u) * 0.05), Math.sin(u) * 0.055, Math.sin(a) * (r + Math.cos(u) * 0.05))); } P(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, true), 54, 0.032 - k * 0.004, 6, true), k === 1 ? pale : iron, 0, 0, 0, { ot: 0.008 }); }
+      for (let i = 0; i < 5; i++) { const a = i / 5 * Math.PI * 2 + 0.3, x = Math.cos(a) * r, z = Math.sin(a) * r; P(new THREE.CylinderGeometry(0.01, 0.014, 0.18, 4), iron, x, -0.12, z, { outline: false }); P(lathe([[0.001, -0.17], [0.045, -0.13], [0.078, -0.05], [0.08, 0.01], [0.001, 0.02]], 10), lm, x, -0.27, z, { ot: 0.006 }); P(lathe([[0.092, -0.01], [0.094, 0.03], [0.06, 0.075], [0.016, 0.09]], 10), pale, x, -0.27, z, { ot: 0.007 }); }
+      for (let i = 0; i < 10; i++) { const a = i / 10 * Math.PI * 2 + 0.1, s = i % 2 ? 1 : 0.8; P(new THREE.CircleGeometry(0.075 * s, 6).scale(0.62, 1.4, 1), leaf, Math.cos(a) * (r + 0.05), 0.09, Math.sin(a) * (r + 0.05), { ry: -a + i, rx: -0.7, outline: false }); }
+      candlesOn(r * 0.42, 3); return;
+    }
     if (kind === 'antler') {
       const bone = toonMat({ color: 0xe8dcc4 }); ring(bone, r, 0.05); chains(iron, r);
       for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2 + 0.26, x = Math.cos(a) * r, z = Math.sin(a) * r; const t = this.Q(g, new THREE.ConeGeometry(0.04, 0.34, 5), bone, x * 1.12, 0.12, z * 1.12, 0, { ot: 0.01 }); t.rotation.set(Math.sin(a) * 0.7, 0, -Math.cos(a) * 0.7); }
