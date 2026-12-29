@@ -588,7 +588,7 @@ export class Menus {
     }
     return {
       title: 'Duel　決闘',
-      body: `${live}<div class="card"><h3>${g.duelVenueNow() === 'colo' ? 'コロシアムの決闘' : '訓練場の決闘'}</h3><p style="color:var(--sub)">相手のHPを0にすれば勝利。あなたのHPが尽きても倒れることはなく、敗北になるだけ。勝利するとクラウンと経験値を得られる。<br>通算 <b style="color:var(--gold)">${s.duelWins || 0}勝</b></p>${inTown ? '' : '<div class="warn">決闘は国の中（旧市街の訓練場か、コロシアム）でのみ行えます。</div>'}</div><div class="card">${rows}</div>`,
+      body: `${live}<div class="card"><h3>${g.duelVenueNow() === 'colo' ? 'コロシアムの決闘' : '訓練場の決闘'}</h3><p style="color:var(--sub)">相手のHPを0にすれば勝利。あなたのHPが尽きても倒れることはなく、敗北になるだけ。勝利するとクラウンと経験値を得られる。<br>通算 <b style="color:var(--gold)">${s.duelWins || 0}勝</b></p>${inTown ? '' : '<div class="warn">決闘は国の中（中央広場の訓練場か、コロシアム）でのみ行えます。</div>'}</div><div class="card">${rows}</div>`,
     };
   }
   duelType(d) { return getType(d.cast); }
