@@ -155,7 +155,7 @@ export class FX {
   setAmbient(kind) { this.ambient = kind; }
   ambientTick(dt, center) {
     if (!this.ambient) return; this.ambT += dt;
-    const rate = { pollen: 0.05, dust: 0.04, firefly: 0.06, snow: 0.012, petal: 0.03, ember: 0.04, breeze: 0.045 }[this.ambient] || 0.05;
+    const rate = { pollen: 0.05, dust: 0.04, firefly: 0.06, snow: 0.012, petal: 0.03, ember: 0.04, breeze: 0.045, komorebi: 0.05 }[this.ambient] || 0.05;
     while (this.ambT > rate) {
       this.ambT -= rate;
       const x = center.x + rand(-26, 26), z = center.z + rand(-26, 26), y = center.y + rand(0.5, 9);
@@ -164,6 +164,9 @@ export class FX {
         case 'breeze': // v0.11: a light wind from the west carries pollen and now and then a leaf
           if (Math.random() < 0.22) this.alpha.spawn({ x: x - 6, y: center.y + rand(1.2, 6), z, vx: rand(1.8, 3.2), vy: rand(-0.5, 0.15), vz: rand(-0.5, 0.7), life: rand(4, 6.5), size: rand(0.12, 0.2), size1: 0.14, color: hex3(['#9ad45c', '#c2e27c', '#e8dc84'][(Math.random() * 3) | 0]), alpha: 0.95, frame: 3, vr: rand(-2.6, 2.6), drag: 0, fadeIn: 0.6 });
           else this.add.spawn({ x, y, z, vx: rand(0.7, 1.5), vy: rand(-0.1, 0.2), vz: rand(-0.2, 0.4), life: rand(3, 5), size: 0.08, size1: 0.08, color: hex3('#fff6c0'), alpha: 0.7, frame: 0, drag: 0, fadeIn: 1 }); break;
+        case 'komorebi': // v0.18: motes of light hanging between the trees, and a leaf that sails down
+          if (Math.random() < 0.16) this.alpha.spawn({ x, y: center.y + rand(4, 9), z, vx: rand(-0.5, 0.8), vy: -rand(0.5, 0.95), vz: rand(-0.4, 0.4), life: rand(6, 9), size: rand(0.13, 0.2), size1: 0.15, color: hex3(['#a9d85e', '#e2c95e', '#d9a24e'][(Math.random() * 3) | 0]), alpha: 0.95, frame: 3, vr: rand(-2.2, 2.2), drag: 0, fadeIn: 0.6 });
+          else this.add.spawn({ x, y: center.y + rand(0.4, 6), z, vx: rand(-0.2, 0.3), vy: rand(-0.08, 0.14), vz: rand(-0.2, 0.2), life: rand(3, 5.5), size: 0.09, size1: 0.07, color: hex3('#fff2a8'), alpha: 0.75, frame: 0, drag: 0, fadeIn: 1.2 }); break;
         case 'dust': this.alpha.spawn({ x, y: y * 0.4, z, vx: rand(0.8, 1.6), vy: rand(-0.05, 0.1), vz: rand(-0.3, 0.3), life: rand(3, 5), size: 0.6, size1: 1.4, color: hex3('#e8d2b0'), alpha: 0.18, frame: 6, drag: 0, fadeIn: 1 }); break;
         case 'firefly': this.add.spawn({ x, y: center.y + rand(0.4, 3), z, vx: rand(-0.4, 0.4), vy: rand(-0.2, 0.3), vz: rand(-0.4, 0.4), life: rand(2.5, 4.5), size: 0.16, size1: 0.12, color: hex3(Math.random() < 0.5 ? '#c8ff8a' : '#9fe8ff'), alpha: 1, frame: 0, drag: 0, fadeIn: 0.8 }); break;
         case 'snow': for (let k = 0; k < 3; k++) this.alpha.spawn({ x: x + rand(-8, 8), y: center.y + rand(6, 14), z: z + rand(-8, 8), vx: rand(-0.5, 0.5), vy: -rand(1, 1.8), vz: rand(-0.3, 0.3), life: 7, size: 0.12, size1: 0.12, color: hex3('#ffffff'), alpha: 0.9, frame: 0, drag: 0, fadeIn: 0.5 }); break;

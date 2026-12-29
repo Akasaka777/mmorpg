@@ -16,6 +16,7 @@ import { layoutOf, planCity, padOf, planWild, towerSpot, exitSpot, PathField, di
 import { GroundCover } from './flora.js';
 import { TallGrass } from './tallgrass.js';
 import { planRanch, lairWalls } from './ranch.js';
+import { planGrove, planWalkers, Walkers, Shafts } from './grove.js';
 import { Builder } from './buildings.js';
 import { Halls } from './interiors.js';
 import { batchPieces } from './batch.js';
@@ -387,13 +388,24 @@ export function buildField(floor, quality = 'high') {
   // v0.15: the old paddocks of the pastures, their fences and stone walls, hay and barns; nothing grows into them
   const ranch = floor.ranch ? planRanch({ seed: floor.seed, zones, area: BOX, free: (x, z) => okSpot(x, z, 0.5) && terrain.pathAt(x, z) > 5 && terrain.slopeAt(x, z) < 0.7 && !col.covers(x, z, 0.9) }) : null;
   if (ranch) { const bs = [], r = ranch.build({ H, col, quality, seed: floor.seed, barnB: (b) => { const q = new Builder(theme, rng); bs.push([q, b]); return q; } }); group.add(r.group); lod.push(...r.lod); for (const [q, b] of bs) addBatch(q, { x0: b.x - 7, x1: b.x + 7, z0: b.z - 7, z1: b.z + 7, k: 1.2 }); }
-  const inTall = (x, z) => (!!tall && tall.at(x, z) > 0.05) || (!!ranch && ranch.near(x, z, 1.6)), treeK = floor.trees || 1; // trees: how wooded the floor is (the plains are open)
+  // v0.18: the forest of the tree king: roots across the ways and trees that wake the further in they stand (world/grove.js)
+  let grove = null, walkers = null, shafts = null;
+  if (floor.grove) {
+    const clear = (x, z, pad = 0) => inIsland(x, z, 10 + pad) && countryEdge(x, z) > 34 + pad && !near(tower, x, z, LAB_R + 16 + pad) && !(exitAt && near(exitAt, x, z, 32 + pad)) && !near(L.camp, x, z, 17 + pad) && !near(L.ruins, x, z, 14 + pad) && !near(L.stones, x, z, 13 + pad) && !near(L.spring, x, z, springR + 5 + pad) && !near(L.watch, x, z, 15 + pad) && !near(L.hunters, x, z, 17 + pad) && !near(L.stonegate, x, z, 20 + pad) && !near(L.bigtree, x, z, 9 + pad) && !near(entrance, x, z, 26 + pad)
+      && !villageAt(x, z, 14 + pad) && !nearLair(x, z, 8 + pad) && !lairsAt.some((q) => near(q.gate, x, z, 12 + pad)) && !pillars.some((q) => near([q.x, q.z], x, z, q.r * 1.7 + pad)) && !col.covers(x, z, pad);
+    grove = planGrove({ seed: floor.seed, paths: allPaths, zones, at: (x, z) => net.dist(x, z), free: (x, z, pad) => clear(x, z, pad) && terrain.slopeAt(x, z) < 0.75, area: BOX });
+    const gb = grove.build({ H, col, theme, quality }); group.add(gb.group); lod.push(...gb.lod);
+    const spots = planWalkers({ seed: floor.seed, paths: allPaths, gate: GATE, far: Math.hypot(ICX - GATE[0], ICZ - GATE[1]) + ISLAND_R - 330, at: (x, z) => net.dist(x, z), free: (x, z, pad) => clear(x, z, pad), grove });
+    walkers = new Walkers(spots, { H, col, theme }); group.add(walkers.group); lod.push(...walkers.lod);
+    shafts = new Shafts(theme, H, (x, z) => countryEdge(x, z) > 24 && inIsland(x, z, 12) && !nearLair(x, z, 0) && !near(tower, x, z, LAB_R + 6) && !villageAt(x, z, 2)); group.add(shafts.group);
+  }
+  const inTall = (x, z) => (!!tall && tall.at(x, z) > 0.05) || (!!ranch && ranch.near(x, z, 1.6)) || (!!grove && (grove.near(x, z, 1.3) || walkers.list.some((w) => Math.hypot(w.hx - x, w.hz - z) < 5 || Math.hypot(w.wx - x, w.wz - z) < 4))), treeK = floor.trees || 1; // trees: how wooded the floor is (the plains are open)
   const maxTrees = quality === 'low' ? 3100 : quality === 'mid' ? 4300 : 5800;
   let trees = 0;
   for (let i = 0; i < 170000 && trees < maxTrees * treeK; i++) {
     const x = rng.range(BOX.x0, BOX.x1), z = rng.range(BOX.z0, BOX.z1); if (!okSpot(x, z, 2) || (relief && terrain.slopeAt(x, z) > 0.8) || inTall(x, z)) continue;
     const dens = nz.fbm(x * 0.012 + 30, z * 0.012, 3); const inZone = zones.some((zn) => near(zn.c, x, z, zn.r * 0.7));
-    if (dens < (inZone ? 0.22 : treeK < 1 ? 0.14 : -0.04)) continue;
+    if (dens < (inZone ? (grove ? 0.06 : 0.22) : treeK < 1 ? 0.14 : grove ? -0.3 : -0.04)) continue;
     tree(x, z, rng.range(0.85, 1.4)); trees++;
   }
   S.tree(L.bigtree[0], H(L.bigtree[0], L.bigtree[1]), L.bigtree[1], 4.2, 0.4); col.addCircle(L.bigtree[0], L.bigtree[1], 2.4);
@@ -409,7 +421,7 @@ export function buildField(floor, quality = 'high') {
     S.grassAt(x, H(x, z), z, rng.range(0.6, 1.1));
   }
   for (let i = 0; i < 48000 && S.flowers.length < 8400; i++) { const x = rng.range(BOX.x0, BOX.x1), z = rng.range(BOX.z0, BOX.z1); if (!inIsland(x, z, 6) || near(L.spring, x, z, springR) || near(tower, x, z, LAB_R + 4) || (exitAt && near(exitAt, x, z, 24))) continue; if (countryEdge(x, z) < 8 ? (!parkSpot(x, z) || (terr3 && terr3.inNotch(x, z, 0.5))) : (nz.noise(x * 0.025 + 9, z * 0.025) < 0.15 || (relief && terrain.slopeAt(x, z) > 0.6))) continue; S.flowerAt(x, H(x, z), z, rng.range(0.6, 1.0)); }
-  for (const t of S.build({ tile: 240, near: quality === 'low' ? 18 : quality === 'mid' ? 30 : 42, nearMax: quality === 'low' ? 24 : quality === 'mid' ? 60 : 110 })) lod.push({ ...t, k: t.small ? 0.45 : 1.25 });
+  for (const t of S.build({ tile: grove ? 120 : 240, near: quality === 'low' ? 18 : quality === 'mid' ? 30 : 42, nearMax: quality === 'low' ? 24 : quality === 'mid' ? 60 : 110 })) lod.push({ ...t, k: t.small ? 0.45 : grove ? 0.78 : 1.25 }); // (between so many trees one does not see far)
   // v0.7: blades of grass, stones and small plants on the ground around the player (not on roads, floors, water or in the streets)
   const cover = new GroundCover({
     theme, seed: floor.seed, N: quality === 'low' ? 34 : quality === 'mid' ? 54 : 74, height: H,
@@ -495,7 +507,7 @@ export function buildField(floor, quality = 'high') {
   for (const c of lab.chests) chestSpots.push(c);
   const landmarks = [{ name: '旅人の野営地', pos: L.camp }, { name: '古代の遺跡', pos: L.ruins }, { name: '鏡の湖', pos: L.lake, city: true }, { name: '巨岩群', pos: L.rocks }, { name: '千年樹', pos: L.bigtree }, { name: '環状列石', pos: L.stones }, { name: '翠の泉', pos: L.spring, r: springR + 36 }, { name: '見張り台の跡', pos: L.watch }, { name: '狩人の宿営地', pos: L.hunters }, { name: '古の石門', pos: L.stonegate }];
   const city = { streets, blocks, castle: castleRect, lake: L.lake, lakeR, MK, mkR, TC, townR, foot: halls.foot, halls: hallAt };
-  const minimap = drawMap(LAY, MAP, theme, terrain, allPaths, B, S, L, lakeR, city, springR, { H: relief ? H : null, walls: wallLines, lvAt: terr3 ? (x, z) => Math.round(terr3.levelAt(x, z) / terr3.STEP) : null, villages, pillars, exit, colo, lairs, tall, ranch });
+  const minimap = drawMap(LAY, MAP, theme, terrain, allPaths, B, S, L, lakeR, city, springR, { H: relief ? H : null, walls: wallLines, lvAt: terr3 ? (x, z) => Math.round(terr3.levelAt(x, z) / terr3.STEP) : null, villages, pillars, exit, colo, lairs, tall, ranch, grove, walkers });
   const mapLabels = [
     // (v0.16) v: a village's name, shown once its ground is on the map; everything else belongs to the kingdom and waits until that is opened
     // (v0.17) in order of importance: a name that would lie over one before it waits until the map is zoomed in; dz: metres further
@@ -605,7 +617,7 @@ export function buildField(floor, quality = 'high') {
   group.updateMatrixWorld(true); const bx = new THREE.Box3();
   group.traverse((o) => { for (const c of o.userData.lod || []) { bx.min.set(c.x0, 0, c.z0); bx.max.set(c.x1, 0, c.z1); bx.applyMatrix4(o.matrixWorld); lod.push({ ...c, x0: bx.min.x, x1: bx.max.x, z0: bx.min.z, z1: bx.max.z }); } });
   return {
-    kind: 'field', floor, theme, group, terrain, col, cover, nearTrees: S.near, heightAt, paveAt, lair, lairs, tall, ranch, spawn: T2(0, -9), spawnFace: Math.PI, townCenter: TC, townR, entrance, tower, path: roads.reduce((a, b) => (b.length > a.length ? b : a)), lay: LAY, shops: hallAt.map((h) => ({ ...h, name: HALL_NAMES[h.kind][0], where: quarter(h.x, h.z) })), zones, npcSpots, interact, wander, wanderSets: wanderSets.map((s) => s.map(([x, z]) => col.resolve(...col.resolve(x, z, 0.6), 0.6))), // (nobody heads for a spot inside a lamp or a cart)
+    kind: 'field', floor, theme, group, terrain, col, cover, nearTrees: S.near, heightAt, paveAt, lair, lairs, tall, ranch, grove, walkers, shafts, spawn: T2(0, -9), spawnFace: Math.PI, townCenter: TC, townR, entrance, tower, path: roads.reduce((a, b) => (b.length > a.length ? b : a)), lay: LAY, shops: hallAt.map((h) => ({ ...h, name: HALL_NAMES[h.kind][0], where: quarter(h.x, h.z) })), zones, npcSpots, interact, wander, wanderSets: wanderSets.map((s) => s.map(([x, z]) => col.resolve(...col.resolve(x, z, 0.6), 0.6))), // (nobody heads for a spot inside a lamp or a cart)
     chestSpots, landmarks,
     minimap, anims: [...B.anims, ...BC.anims, ...halls.inner.anims, ...lab.anims], flames: [...halls.flames, ...lab.flames], rooms: halls.rooms, patrons: halls.patrons, inLight, roomAt, route: routeVia, mazeRoute: lab.route, clampIn, sea, fogKey: 'v17r' + floor.id, fogWorld: MAP.w, fogOrigin: [MAP.ox, MAP.oz], fogN: 320, beaconSpots: [L.camp, L.ruins, L.stones],
     countryName: country, wallZ: WALL_Z, gate: GATE, stations, lod, towerGroup, towerY, mapLabels, lab, exit, exitAt, pillars, ceilY, chestNS: 'v3', relief: !!relief, terraces: terr3 ? { STEP: terr3.STEP, Lc: terr3.Lc, Lk: terr3.Lk, notches: terr3.notches.length, stairs: terr3.stairs.length, walls: wallLines.length, plan: terr3 } : null,
@@ -705,6 +717,7 @@ function drawMap(LAY, MAP, theme, terrain, paths, B, S, L, lakeR, city, springR,
   for (const p of ex.pillars || []) { g.fillStyle = '#5a5262'; g.beginPath(); g.arc(t(p.x), tz(p.z), u(p.r * 1.45), 0, 7); g.fill(); g.strokeStyle = '#2a2230'; g.lineWidth = 3; g.stroke(); }
   if (ex.tall) ex.tall.draw(g, t, tz, u);
   if (ex.ranch) ex.ranch.draw(g, t, tz, u);
+  if (ex.grove) { ex.grove.draw(g, t, tz, u); ex.walkers.draw(g, t, tz, u); }
   for (const q of ex.lairs || []) q.draw(g, t, tz, u, theme);
   if (ex.exit) { g.fillStyle = '#e8ecf4'; g.beginPath(); g.arc(t(ex.exit.x), tz(ex.exit.z), u(15), 0, 7); g.fill(); g.strokeStyle = '#7fb6ff'; g.lineWidth = 3; g.stroke(); }
   // castle

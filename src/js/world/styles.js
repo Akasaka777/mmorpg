@@ -20,6 +20,13 @@ export const STYLES = {
     in: { wallTex: (s) => T.boardTex(lightOf(mixHex(s.walls[1], '#e2c497', 0.45), 0.02)), wain: '#a4563e', floor: () => T.woodPlanks('#c89c68'), ceil: '#c09462', beams: '#8a5c3c', light: 0xffc888, flame: [0xffe7a8, 0xffbe58], lamp: 'tin', rugs: [0xa8483a, 0xe8d8b4, 0x5f8a5c, 0x6a86ac], wood: same, decor: 'hay' },
     chronicle: (town) => `${town}の家は、牛小屋と同じ造りをしている。赤く塗った板を縦に張り、窓と角だけを白く縁取る。赤い塗料は、錆びた鉄と牛の乳を混ぜて作ったものだ。乾くと石のように固くなり、にわか雨を何度浴びても色が落ちない。`,
   },
+  grove: { // (v0.18) floor 3
+    key: 'grove', label: '根組みの木の家',
+    walls: ['#ead9b2', '#d8b888', '#f0e4c6'], beam: '#6e4e36', roofs: ['#7a9c54', '#8d7a4c', '#64885a'], roofK: 1.25, trim: '#6e4e36', winGlow: 0x2a2000,
+    wallTex: (c) => T.logTex(c), roofTex: (c) => T.shingleTex(c), hallRoof: same, extras: ['flowers', 'vigas'], shut: ['#7a9c54', '#c08a4a', '#8a6a9c'], shutKind: 'plank',
+    in: { wallTex: (s) => T.boardTex(lightOf(mixHex(s.walls[0], '#d8b684', 0.35), 0.03)), wain: '#8a6442', floor: () => T.woodPlanks('#c8a06a'), ceil: '#b48e5e', beams: '#6e4e36', light: 0xffd898, flame: [0xffeeb0, 0xffcc60], lamp: 'antler', rugs: [0x6f9450, 0xe0cf9a, 0xa86a3c, 0x7a6aa4], wood: (c) => mixHex(c, '#9a6e42', 0.2), decor: 'stump' },
+    chronicle: (town) => `${town}の家は、倒れた大樹の幹を割って組み、生きた根を柱に借りて建てられている。柿板の屋根には苔が生え、夏は涼しく冬は温かい。木こりたちは、森の木を一本切るたびに苗を二本植える。森の王がそれを数えている、と信じているからだ。`,
+  },
   canyon: {
     key: 'adobe', label: '日干し煉瓦',
     walls: ['#eecb9c', '#f4d8b0', '#e4b888'], beam: '#8a6040', roofs: ['#d8744c', '#e48c54', '#c8643e'], roofK: 0.55, trim: '#986846', winGlow: 0x3a2000,

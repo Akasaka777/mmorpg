@@ -6,13 +6,14 @@
 // is a set of cells: walkable (maze), stair (a flight climbing to the next level), hole (the stairwell of the flight below)
 // or void (solid). Walls stand on the edges between cells and only stop actors on their own level (height bands).
 import * as THREE from 'three';
-import { RNG } from '../core/util.js';
+import { RNG, mixHex } from '../core/util.js';
 import { Builder, box, cyl } from './buildings.js';
 import { STEP_UP } from './collision.js';
 import { toonMat, addOutline } from '../render/toon.js';
 import * as T from '../render/textures.js';
 import { stoneKit, dressWall, sconce, pillar, pedestal, crystalCluster, rubble, wallPiece, WALL_KINDS, lancetAt } from './labdeco.js';
 import { TallGrass } from './tallgrass.js';
+import { hallOfRoots } from './grove.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 export const LAB_R = 46; // outer radius of the tower wall
@@ -232,6 +233,9 @@ export function buildLabyrinth(o) {
     const gr = new RNG(floor.seed * 11 + 5), beds = [], door = Math.atan2(ai, aj); for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2; if (Math.cos(a - door) > 0.88) continue; const r = gr.range(3.3, 4.0), [x, z] = toWorld(Math.sin(a) * ARENA_R * 0.72, Math.cos(a) * ARENA_R * 0.72); beds.push({ c: [x, z], r, zone: -3 }); }
     tall = new TallGrass(beds, floor.seed + 7);
   }
+  // v0.18: the hall of the tree king (floor.boss.stumps): roots over the floor, three broad stumps one can step onto, bowls of fire
+  const stumps = !floor.boss.stumps ? null : [Math.PI / 3, Math.PI, -Math.PI / 3].map((q) => { const a = Math.atan2(ai, aj) + q, [x, z] = toWorld(Math.sin(a) * 12.2, Math.cos(a) * 12.2); return { x, z, r: 2.5, h: 0.56 }; });
+  const bowls = !floor.boss.stumps ? [] : [0.25, 0.75, 1.25, 1.75].map((q) => { const a = Math.atan2(ai, aj) + q * Math.PI, [x, z] = toWorld(Math.sin(a) * 20.6, Math.cos(a) * 20.6); return { x, z, y: yT, r: 0.72 }; });
   const sanctEdge = new Set(); for (let q = -1; q <= 1; q++) sanctEdge.add(EK(idxOf(MID + ai * SANCT_M + ali * q, MID + aj * SANCT_M + alj * q), idxOf(MID + ai * (SANCT_M - 1) + ali * q, MID + aj * (SANCT_M - 1) + alj * q)));
   const hallEdge = new Set(); for (let q = -1; q <= 1; q++) hallEdge.add(EK(idxOf(MID + q, MID + 6), idxOf(MID + q, MID + 7)));
   const stairTop = new Set(stairs.map((S) => EK(S.s[3], S.s[4])));
@@ -388,24 +392,34 @@ export function buildLabyrinth(o) {
   const aAng = Math.atan2(ai, aj); // the sanctuary axis as a cylinder angle (from +z towards +x)
   const ringH = LH + 6;
   const ringUV = (geo, w, h) => { const uv = geo.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * Math.round(w / 4), uv.getY(i) * h / 4); return geo; }; // stones of the same size as in the maze
-  for (const [rr, side] of [[ARENA_R + 1, THREE.FrontSide], [ARENA_R, THREE.BackSide]]) BA.piece(ag, ringUV(new THREE.CylinderGeometry(rr, rr, ringH, 72, 1, true, aAng + gapA, Math.PI * 2 - gapA * 2), (Math.PI * 2 - gapA * 2) * rr, ringH), toonMat({ map: T.stoneBlocks(D.wall, 'labwall'), side }), 0, yT + ringH / 2, 0, 0, { ot: 0.05, outline: side === THREE.FrontSide });
+  for (const [rr, side] of [[ARENA_R + 1, THREE.FrontSide], [ARENA_R, THREE.BackSide]]) BA.piece(ag, ringUV(new THREE.CylinderGeometry(rr, rr, ringH, 72, 1, true, aAng + gapA, Math.PI * 2 - gapA * 2), (Math.PI * 2 - gapA * 2) * rr, ringH), toonMat({ map: stumps ? T.barkTex('#a07c54') : T.stoneBlocks(D.wall, 'labwall'), side }), 0, yT + ringH / 2, 0, 0, { ot: 0.05, outline: side === THREE.FrontSide });
   BA.piece(ag, new THREE.RingGeometry(ARENA_R, ARENA_R + 1, 72, 1, aAng + gapA - Math.PI / 2, Math.PI * 2 - gapA * 2), trimM, 0, yT + ringH, 0, 0, { rx: -Math.PI / 2, outline: false });
   for (let i = 0; i < 24; i++) { const a = (i + 0.5) / 24 * Math.PI * 2; const d2 = Math.atan2(Math.sin(a - aAng), Math.cos(a - aAng)); if (Math.abs(d2) < gapA + 0.1) continue; BA.piece(ag, box(1.6, 1.4, 1.3, 2), trimM, Math.sin(a) * (ARENA_R + 0.5), yT + ringH + 0.7, Math.cos(a) * (ARENA_R + 0.5), a, { ot: 0.03 }); }
   for (let i = 0; i < 8; i++) { const a = (i / 8) * Math.PI * 2 + Math.PI / 8; const px = Math.sin(a) * ARENA_R * 0.8, pz = Math.cos(a) * ARENA_R * 0.8; pillar(BA, ag, K, px, yT, pz, 0.84, WH + 2.2, { ry: a }); const [x, z] = toWorld(px, pz); col.addCircle(x, z, 1.1, null, 0, [yT - 0.5, yT + LH - 1]); const [fx, fz] = toWorld(px * 0.9, pz * 0.9); lv[top].add(sprite(fx, yT + 4.6, fz, 1.3)); }
-  inlay(BA, ag, 0, yT, 0, ARENA_R * 0.5);
+  if (!stumps) inlay(BA, ag, 0, yT, 0, ARENA_R * 0.5);
   { const P = (a, r) => [Math.sin(a) * r, Math.cos(a) * r], open2 = (a, w) => Math.abs(Math.atan2(Math.sin(a - aAng), Math.cos(a - aAng))) < gapA + w; // the ring wall: skirting, string courses, buttresses, banners and shields
     for (const [yy, hh, t, m] of [[0.3, 0.6, 0.36, K.trim], [5.2, 0.26, 0.24, K.pale], [ringH - 0.3, 0.5, 0.36, K.trim]]) for (let i = 0; i < 72; i++) { const a = (i + 0.5) / 72 * Math.PI * 2; if (open2(a, 0.03)) continue; const [x, z] = P(a, ARENA_R - t / 2 + 0.04); BA.piece(ag, box(2 * Math.PI * ARENA_R / 72 + 0.02, hh, t, 2), m, x, yT + yy, z, a, { ot: 0.02 }); }
-    for (let i = 0; i < 24; i++) { const a = i / 24 * Math.PI * 2, b = (i + 0.5) / 24 * Math.PI * 2; if (!open2(a, 0.07)) { const [x, z] = P(a, ARENA_R - 0.18); BA.piece(ag, box(1.0, ringH - 0.4, 0.5, 2), K.trim, x, yT + (ringH - 0.4) / 2, z, a, { ot: 0.03 }); BA.piece(ag, box(1.3, 0.4, 0.8, 2), K.pale, x, yT + 5.2, z, a, { ot: 0.02 }); BA.piece(ag, box(1.3, 0.8, 0.8, 2), K.pale, x, yT + 0.4, z, a, { ot: 0.02 }); } if (!open2(b, 0.12)) { const [x, z] = P(b, ARENA_R - 0.02); wallPiece(BA, ag, K, i % 3 === 0 ? 'arms' : i % 3 === 1 ? 'banner' : 'niche', x, yT + (i % 3 === 1 ? 1.4 : 0.6), z, b + Math.PI, rnd); } }
+    for (let i = 0; i < 24; i++) { const a = i / 24 * Math.PI * 2, b = (i + 0.5) / 24 * Math.PI * 2; if (!open2(a, 0.07)) { const [x, z] = P(a, ARENA_R - 0.18); BA.piece(ag, box(1.0, ringH - 0.4, 0.5, 2), K.trim, x, yT + (ringH - 0.4) / 2, z, a, { ot: 0.03 }); BA.piece(ag, box(1.3, 0.4, 0.8, 2), K.pale, x, yT + 5.2, z, a, { ot: 0.02 }); BA.piece(ag, box(1.3, 0.8, 0.8, 2), K.pale, x, yT + 0.4, z, a, { ot: 0.02 }); } if (!open2(b, 0.12)) { const [x, z] = P(b, ARENA_R - 0.02); wallPiece(BA, ag, K, stumps ? (i % 3 === 2 ? 'niche' : 'ivy') : i % 3 === 0 ? 'arms' : i % 3 === 1 ? 'banner' : 'niche', x, yT + (i % 3 === 1 ? 1.4 : 0.6), z, b + Math.PI, rnd); } }
   }
   BA.place(ag, tx, 0, tz, th);
   const arenaG = BA.batch(); lv[top].add(arenaG);
-  { const sig = new THREE.Mesh(new THREE.RingGeometry(ARENA_R * 0.52, ARENA_R * 0.52 + 0.6, 72), new THREE.MeshBasicMaterial({ color: D.crystal, transparent: true, opacity: 0.45, depthWrite: false })); sig.rotation.x = -Math.PI / 2; sig.position.set(arenaC[0], yT + 0.05, arenaC[1]); lv[top].add(sig); }
+  if (!stumps) { const sig = new THREE.Mesh(new THREE.RingGeometry(ARENA_R * 0.52, ARENA_R * 0.52 + 0.6, 72), new THREE.MeshBasicMaterial({ color: D.crystal, transparent: true, opacity: 0.45, depthWrite: false })); sig.rotation.x = -Math.PI / 2; sig.position.set(arenaC[0], yT + 0.05, arenaC[1]); lv[top].add(sig); }
   for (let i = 0; i < 60; i++) { const a = (i + 0.5) / 60 * Math.PI * 2; const d2 = Math.atan2(Math.sin(a - aAng), Math.cos(a - aAng)); if (Math.abs(d2) < gapA + 0.06) continue; const rr = ARENA_R + 0.5; const [x, z] = toWorld(Math.sin(a) * rr, Math.cos(a) * rr); col.addBox(x, z, (2 * Math.PI * rr / 60) / 2 + 0.1, 0.5, -(th + a), { h: ringH, y0: yT, ly: [yT - 0.5, yT + LH - 1] }); }
   // the tall grass of the hall, on beds of earth between the pillars
   if (tall) {
     const beds = tall.patches, soil = toonMat({ color: '#6d6a3c' }), turf = toonMat({ color: '#7fa64a' }), up = yT + 0.02;
     for (const b of beds) [[1.06, soil, 0], [0.92, turf, 0.02]].forEach(([k, m, y]) => { const sh = new THREE.Shape(); for (let q = 0; q <= 40; q++) { const a = q / 40 * Math.PI * 2, r = b.r * k * (1 + 0.05 * Math.sin(a * 5 + b.c[0]) + 0.035 * Math.sin(a * 9 + b.c[1])); sh[q ? 'lineTo' : 'moveTo'](Math.cos(a) * r, Math.sin(a) * r); } const d = new THREE.Mesh(new THREE.ShapeGeometry(sh), m); d.rotation.x = -Math.PI / 2; d.position.set(b.c[0], up + y, b.c[1]); d.receiveShadow = true; lv[top].add(d); });
     const g0 = new THREE.Color('#6f9c3a'), g1 = new THREE.Color('#a9c95a'); lv[top].add(tall.build({ H: () => yT + 0.04, quality: o.quality, free: () => true, colour: (x, z, c) => c.copy(g0).lerp(g1, 0.5 + 0.5 * Math.sin(x * 0.7) * Math.cos(z * 0.6)) }));
+  }
+  if (stumps) {
+    { const g = new THREE.CircleGeometry(ARENA_R - 0.05, 64), n = g.attributes.uv; for (let i = 0; i < n.count; i++) n.setXY(i, (n.getX(i) - 0.5) * 8, (n.getY(i) - 0.5) * 8); const m = new THREE.Mesh(g, toonMat({ color: mixHex(theme.ground[2], '#8a7048', 0.42), map: T.groundDetail(), noCache: true })); m.rotation.x = -Math.PI / 2; m.position.set(arenaC[0], yT + 0.03, arenaC[1]); m.receiveShadow = true; lv[top].add(m); } // moss and earth over the stones
+    hallOfRoots({ theme, x: arenaC[0], z: arenaC[1], y: yT, R: ARENA_R, stumps, door: th + aAng, seed: floor.seed, put: (g) => lv[top].add(g) });
+    const iron = toonMat({ color: '#5c5248' }), coal = toonMat({ color: '#3a2c28', emissive: '#a8401a' }), base = toonMat({ map: T.barkTex(theme.trunk) });
+    for (const b of bowls) { // a dish of iron on a stem of wood, coals and a flame
+      const g = new THREE.Group(), P = (geo, m, y, ot) => { const q = new THREE.Mesh(geo, m); q.position.y = y; q.castShadow = q.receiveShadow = true; g.add(q); if (ot) g.add(addOutline(q, ot, 0x2c2420)); };
+      P(new THREE.CylinderGeometry(0.24, 0.42, 0.9, 9), base, 0.45, 0.024); P(new THREE.CylinderGeometry(0.72, 0.34, 0.42, 16, 1, true), iron, 1.08, 0.026); P(new THREE.TorusGeometry(0.72, 0.06, 6, 20).rotateX(Math.PI / 2), iron, 1.29, 0.02); P(new THREE.SphereGeometry(0.64, 14, 6, 0, 6.283, 0, 1.2).scale(1, 0.34, 1), coal, 1.16, 0); g.position.set(b.x, yT, b.z); lv[top].add(g);
+      const f = sprite(b.x, yT + 1.86, b.z, 1.9); lv[top].add(f); b.flame = f; col.addCircle(b.x, b.z, b.r, null, 0, [yT - 0.5, yT + LH - 1]);
+    }
   }
   // boss doors in the arena wall
   const bossRoot = new THREE.Group(); bossRoot.position.set(tx, 0, tz); bossRoot.rotation.y = th + aAng; group.add(bossRoot);
@@ -436,6 +450,7 @@ export function buildLabyrinth(o) {
     const c = cellAt(lx, lz);
     for (let k = 1; k < L; k++) { const yk = base(k); if (yk > lim) break; if (c < 0 || st[k][c] !== 2) h = yk; }
     const fl = flightAt(lx, lz); if (fl) { const ry = rampY(fl[0], fl[1]); if (ry <= lim && ry > h) h = ry; }
+    if (stumps && h === yT) for (const s of stumps) if (yT + s.h <= lim && (x - s.x) * (x - s.x) + (z - s.z) * (z - s.z) < s.r * s.r) return yT + s.h; // (v0.18: up on a stump)
     return h;
   };
   // the node an actor stands on for routes: a level's cell (stairs count as the level they climb from), or -1 outside the
@@ -515,7 +530,7 @@ export function buildLabyrinth(o) {
     for (let c = 0; c < N * N; c++) { const [lx, lz] = cc(c); if (S[c] === 1 || S[c] === 3) rect(lx - CS / 2, lz - CS / 2, lx + CS / 2, lz + CS / 2, S[c] === 3 ? '#e6dcc4' : light2); else if (S[c] === 2) rect(lx - CS / 2, lz - CS / 2, lx + CS / 2, lz + CS / 2, '#0d0b12'); }
     for (const rm of rooms[k]) for (const c of rm.cells) { const [lx, lz] = cc(c); rect(lx - CS / 2, lz - CS / 2, lx + CS / 2, lz + CS / 2, rm.kind === 'hall' ? '#d8e6f0' : rm.kind === 'sanct' ? '#cdeedb' : rm.kind === 'treasure' ? '#efe0b0' : '#d6cbb6'); }
     if (k === 0) rect(-5, 39, 5, 46, light2);
-    if (k === top) { rect(ali * -4 + ai * (ARENA_R + 0.5), alj * -4 + aj * (ARENA_R + 0.5), ali * 4 + ai * SANCT_IN, alj * 4 + aj * SANCT_IN, light2); g.fillStyle = '#e8c0b0'; g.beginPath(); g.arc(px(arenaC[0]), pz(arenaC[1]), ARENA_R * s, 0, 7); g.fill(); g.strokeStyle = '#3a2a30'; g.lineWidth = 1 * s; g.stroke(); if (tall) tall.draw(g, px, pz, (r) => r * s); }
+    if (k === top) { rect(ali * -4 + ai * (ARENA_R + 0.5), alj * -4 + aj * (ARENA_R + 0.5), ali * 4 + ai * SANCT_IN, alj * 4 + aj * SANCT_IN, light2); g.fillStyle = '#e8c0b0'; g.beginPath(); g.arc(px(arenaC[0]), pz(arenaC[1]), ARENA_R * s, 0, 7); g.fill(); g.strokeStyle = '#3a2a30'; g.lineWidth = 1 * s; g.stroke(); if (tall) tall.draw(g, px, pz, (r) => r * s); if (stumps) for (const q of stumps) { g.fillStyle = '#c9986a'; g.beginPath(); g.arc(px(q.x), pz(q.z), q.r * s, 0, 7); g.fill(); g.lineWidth = 0.5 * s; g.strokeStyle = '#6e4e36'; g.stroke(); } for (const q of bowls) { g.fillStyle = '#ff9a3a'; g.beginPath(); g.arc(px(q.x), pz(q.z), 0.9 * s, 0, 7); g.fill(); } }
     void fl;
     // walls (rails dashed)
     g.strokeStyle = '#2a2230'; g.lineCap = 'square'; g.lineWidth = Math.max(2, WT * s);
@@ -532,7 +547,7 @@ export function buildLabyrinth(o) {
   return {
     group, shell, lv, levels: L, top, x: tx, z: tz, y0, base, LH, R: LAB_R, rin: RIN, topY, th, toWorld, toLocal, levelOf, inside, heightAt, route, nodeOf,
     gate, bossDoor, setDoor, animDoor, gatePos, sealPos: toWorld(0, 46.9), sealY: base(0) + 4.6, sealRot: th, bdPos,
-    arena: { x: arenaC[0], z: arenaC[1], y: yT, r: ARENA_R }, arenaAt, tall, sanctAt, sanct: (() => { const [x, z] = toWorld(ai * SANCT_C, aj * SANCT_C); return { x, z, y: yT }; })(),
+    arena: { x: arenaC[0], z: arenaC[1], y: yT, r: ARENA_R }, arenaAt, tall, stumps, bowls, sanctAt, sanct: (() => { const [x, z] = toWorld(ai * SANCT_C, aj * SANCT_C); return { x, z, y: yT }; })(),
     spawns, chests, interact, arrivals, maps, light, flames, anims, areaName, upAt, downAt, update,
     fogKey: (k) => 'v17t' + floor.id + '_' + k, // v0.17: the towers stand elsewhere, so the explored maps start afresh
   };

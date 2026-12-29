@@ -25,10 +25,17 @@ const HAND = [
         areaBoss: { id: 'horn_crusher', type: 'horn_crusher', name: '〈〈猛牛〉〉ホーン・ザ・クラッシャー', title: '石垣を砕く鉄輪の角', lv: 14, ai: 'crusher', scale: 2.4, hp: 5200, expMul: 0.5, drops: 'zhangjue', respawn: 1800, lair: '荒角の牧草地　猛牛の石垣砦', walls: true } } ],
     lv: [7, 13], dungeon: { enemies: ['hay_golem', 'stall_bat', 'pen_bull', 'chain_goat'], guard: 'horn_keeper', lv: [13, 14] },
     boss: { id: 'taurgan', type: 'taurgan', name: 'タウルガン・ザ・ホーン', title: '荒角の牧草地の覇者', lv: 15, ai: 'taurgan', scale: 2.3, hp: 6700, drops: 'taurgan' } },
-  { id: 3, title: '霧纏う幽玄の森', town: '霧の村 ノクスヴェイル', theme: 'mistwood', seed: 3307, mirror: false,
-    zones: [ { name: '月影の小径', enemies: ['wisp', 'shadow_wolf'] }, { name: '朽ちた墓所', enemies: ['skeleton', 'wisp'] }, { name: '霧の湖畔', enemies: ['shadow_wolf', 'bandit', 'skeleton', 'bandit'] }, { name: '亡霊の回廊', enemies: ['skeleton', 'wisp_dark'] }, { name: '古城の外郭', enemies: ['skeleton', 'shadow_wolf'], elite: { type: 'knight_boss', name: '彷徨う近衛騎士', scale: 1.05 } } ],
-    lv: [14, 20], dungeon: { enemies: ['skeleton', 'wisp_dark', 'shadow_wolf'], lv: [20, 21] },
-    boss: { id: 'knight_boss', type: 'knight_boss', name: '亡霊騎士王ヴァルガ', title: '霧城の守護者', lv: 22, ai: 'knight', scale: 2.2, hp: 10600 } },
+  // floor 3 (v0.18): the broad-leaved forest 樹王の森 in calm light between the leaves. The roots of its great trees lie across the
+  // ways, and the further in one goes the more of the trees are awake (world/grove.js). The guardian's hall is the heart of the
+  // king tree: roots over the floor and three hard stumps to stand on.
+  { id: 3, title: '樹王の森', fieldName: '樹王の森', town: '根張りの町 ヴルツェルハイム', theme: 'grove', seed: 3307, mirror: false, special: true, relief: 'hills', grove: true, trees: 2.4, particles: 'komorebi',
+    zones: [ { name: '木漏れ日の小径', enemies: ['nuts_squirrel', 'moss_deer'] }, { name: '苔むす倒木原', enemies: ['moss_deer', 'trentis', 'nuts_squirrel'] }, { name: '絡み根の谷', enemies: ['thorn_viper', 'bark_spider', 'trentis'] }, { name: '迷宮楼の麓', enemies: ['bark_spider', 'thorn_viper', 'moss_deer'] },
+      { name: '狩人の獣道', enemies: ['moss_deer', 'thorn_viper', 'nuts_squirrel'],
+        areaBoss: { id: 'forest_hunter', type: 'forest_hunter', name: 'ハンター・イン・フォレスト', title: '落ち葉をまとう鹿骨の狩人', lv: 21, ai: 'hunter', scale: 1.15, hp: 7400, expMul: 0.5, drops: 'goemon', respawn: 1800, lair: '樹王の森　狩人の罠場' } },
+      { name: '老木の寝床', enemies: ['trentis', 'bark_spider', 'thorn_viper'],
+        areaBoss: { id: 'elder_treant', type: 'elder_treant', name: 'ジ・エルダー・トレント', title: '微睡むひび割れの老木', lv: 21, ai: 'elder', scale: 3, hp: 8200, expMul: 0.5, drops: 'wani', respawn: 1800, lair: '樹王の森　老木の円座' } } ],
+    lv: [14, 20], dungeon: { enemies: ['ring_beetle', 'seed_pixie', 'sap_slime', 'root_snake'], guard: 'heart_treant', lv: [20, 21] },
+    boss: { id: 'treant_guardian', type: 'treant_guardian', name: '〈〈樹王〉〉トレント・ザ・ガーディアン', title: '樹王の森の覇者', lv: 22, ai: 'treeking', scale: 4.4, hp: 10600, drops: 'pastoralis', stumps: true } },
 ];
 
 const TOWN_NAMES = ['アルデン', 'ベルフォート', 'シルヴァナ', 'ドラグモア', 'エルメス', 'フィオレ', 'グラナート', 'ハーヴェン', 'イリス', 'ヨルムント', 'カナリア', 'ルクスヴィル', 'モルゲン', 'ネーベル', 'オルティア', 'プリム', 'クォーツ', 'ローゼン', 'ソルティア', 'テラノス'];

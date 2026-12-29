@@ -148,6 +148,7 @@ export function islandUnderside(R, theme, seed, cx = 0, cz = 0) {
 // ---------------------------------------------------------------- scatter helpers
 // tufts take the light of the ground they stand on, whichever way their cards face
 function tuftMat(map) { const m = toonMat({ map, alphaTest: 0.5, side: THREE.DoubleSide, noCache: true }); m.onBeforeCompile = (s) => { s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>', 'vec3 normal = normalize( ( viewMatrix * vec4( 0.0, 1.0, 0.0, 0.0 ) ).xyz );\nvec3 nonPerturbedNormal = normal;'); }; m.customProgramCacheKey = () => 'tuft'; m.alphaToCoverage = true; return m; }
+export const leafKind = (tree) => (tree === 'broad' ? 'round' : tree); // which leaves are painted on it
 export class Scatter {
   constructor(group, theme) { this.group = group; this.theme = theme; this.trees = []; this.rocks = []; this.grass = []; this.flowers = []; }
   tree(x, y, z, s = 1, rot = 0, col = null) { this.trees.push({ x, y, z, s, rot, col }); }
@@ -161,8 +162,8 @@ export class Scatter {
     const kit = treeKit(th.tree), rt = rockTex(th.rock);
     const quadGeo = () => { const a = new THREE.PlaneGeometry(1, 1); a.translate(0, 0.5, 0); const b = a.clone(); b.rotateY(Math.PI / 2); const geo = mergeGeometries([a.toNonIndexed(), b.toNonIndexed()]); return geo; };
     const M = {
-      trunk: toonMat({ color: 0xffffff, map: barkTex(th.trunk) }), canopy: kit.canopy ? toonMat({ color: 0xffffff, map: leafTex(th.tree), vertexColors: true, noCache: true }) : null, rock: toonMat({ color: 0xffffff, map: rt, vertexColors: true }),
-      cards: kit.near.cards ? swayMat(toonMat({ color: 0xffffff, map: sprayTex(th.tree), alphaTest: 0.42, vertexColors: true, noCache: true }), 0.022, 'leaf', true) : null, extra: toonMat({ color: 0xffffff, vertexColors: true, side: THREE.DoubleSide, noCache: true }), snow: toonMat({ color: 0xffffff, vertexColors: true }),
+      trunk: toonMat({ color: 0xffffff, map: barkTex(th.trunk) }), canopy: kit.canopy ? toonMat({ color: 0xffffff, map: leafTex(leafKind(th.tree)), vertexColors: true, noCache: true }) : null, rock: toonMat({ color: 0xffffff, map: rt, vertexColors: true }),
+      cards: kit.near.cards ? swayMat(toonMat({ color: 0xffffff, map: sprayTex(leafKind(th.tree)), alphaTest: 0.42, vertexColors: true, noCache: true }), 0.022, 'leaf', true) : null, extra: toonMat({ color: 0xffffff, vertexColors: true, side: THREE.DoubleSide, noCache: true }), snow: toonMat({ color: 0xffffff, vertexColors: true }),
       quad: quadGeo(), grass: tuftMat(grassTuft(th.grass)),
       flower: tuftMat(flowerTex(th.flowers)),
     };

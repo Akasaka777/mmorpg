@@ -525,3 +525,13 @@ export function sprayTex(kind = 'round') {
     return toTex(c, false);
   });
 }
+// (v0.18) the cut face of a stump: rings of growth round a heart a little off the middle, cracks running outwards, a rim of bark
+export function stumpTex(base = '#d9b27c') {
+  return cached('stump' + base, () => {
+    const S = 128, [c, g] = paint(S, S, 3), r = new RNG(17), cx = 67, cy = 61, dark = shadeOf(base, 0.2); g.fillStyle = mixHex(base, '#7a563a', 0.55); g.fillRect(0, 0, S, S);
+    const ring = (q) => { g.beginPath(); for (let i = 0; i <= 60; i++) { const a = i / 60 * 6.2832, k = 1 + 0.035 * Math.sin(a * 3 + 1) + 0.022 * Math.sin(a * 7 + q * 0.2), u = q / 62, x = cx + (64 - cx) * u + Math.cos(a) * q * k, y = cy + (64 - cy) * u + Math.sin(a) * q * k; i ? g.lineTo(x, y) : g.moveTo(x, y); } g.closePath(); };
+    ring(60); g.fillStyle = base; g.fill(); for (let q = 57, i = 0; q > 3; q -= r.range(2.6, 5.2), i++) { ring(q); g.fillStyle = i % 2 ? lightOf(base, 0.1) : mixHex(base, '#c98f52', 0.24); g.fill(); g.lineWidth = r.range(0.7, 1.5); g.strokeStyle = dark; g.globalAlpha = 0.55; g.stroke(); g.globalAlpha = 1; }
+    ring(3.4); g.fillStyle = dark; g.fill(); for (let i = 0; i < 6; i++) { const a = r.range(0, 6.283), l = r.range(24, 52); brush(g, cx, cy, cx + Math.cos(a + 0.1) * l * 0.5, cy + Math.sin(a + 0.1) * l * 0.5, cx + Math.cos(a) * l, cy + Math.sin(a) * l, 1.5, shadeOf(base, 0.36)); }
+    wash(g, r, S, S, 4, 24, 44, 0.12); return toTex(c, false);
+  });
+}

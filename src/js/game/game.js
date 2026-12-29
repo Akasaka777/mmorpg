@@ -478,9 +478,9 @@ export class Game {
       const p = this.player, s = this.area.tall.spot(zone.c, zone.r + 6);
       if (s && !(p && Math.hypot(s[0] - p.x, s[1] - p.z) < 16)) { const e = this.spawnEnemy(kind, rand(zone.lv[0], zone.lv[1] + 0.99) | 0, s[0], s[1], { id, zone, lurk: true }); zone.alive.push(e); return e; }
     }
-    const W = kind.sneak && this.area.ranch ? this.area.ranch.around(zone.c[0], zone.c[1], zone.r + 8) : [];
+    const cover = this.area.ranch || this.area.grove, W = kind.sneak && cover ? cover.around(zone.c[0], zone.c[1], zone.r + 8) : [];
     for (let tries = 0; tries < 8; tries++) {
-      const a = rand(0, Math.PI * 2), r = Math.sqrt(Math.random()) * zone.r, w = W.length ? pick(W) : null, sd = Math.random() < 0.5 ? 1.5 : -1.5; // (v0.15: in the cover of a wall)
+      const a = rand(0, Math.PI * 2), r = Math.sqrt(Math.random()) * zone.r, w = W.length ? pick(W) : null, sd = (Math.random() < 0.5 ? 1 : -1) * (w && w[4] ? w[4] + 0.9 : 1.5); // (v0.15: in the cover of a wall)
       const x = w ? w[0] + w[2] * sd : zone.c[0] + Math.cos(a) * r, z = w ? w[1] + w[3] * sd : zone.c[1] + Math.sin(a) * r;
       if (this.player && Math.hypot(x - this.player.x, z - this.player.z) < 16 && this.zones.length && zone.alive.length) continue;
       const [rx, rz] = this.area.col.resolve(x, z, 0.8);
@@ -655,6 +655,12 @@ export class Game {
     T.update(p.x, p.z, [p, ...near]);
     if (p.speed > 1 && T.at(p.x, p.z) > 0.3) { this.grassT = (this.grassT || 0) - dt * Math.min(1.6, p.speed / 4); if (this.grassT <= 0) { this.grassT = 0.42; this.audio.play('rustle', { vol: 0.22, rate: rand(0.95, 1.25) }); if (Math.random() < 0.5) this.fx.leaves(new THREE.Vector3(p.x, p.y + 0.9, p.z), 2, 0.4); } }
   }
+  // v0.18: the forest of the tree king: the trees that are awake, the shafts of light, the lamps of the wardens that calm the trees
+  updateGrove(dt) {
+    const A = this.area, W = A && A.walkers, p = this.player; if (!W) return; W.group.visible = !this.inTower; if (!this.inTower) W.update(dt, this, this.beacons.filter((b) => b.lit).map((b) => b.pos));
+    if (A.shafts) A.shafts.update(dt, p.x, p.z, this.inTower ? 0 : 1);
+  }
+  onTreeWakes() { if (this.save.flags.treeWoke) return; this.save.flags.treeWoke = true; this.ui.toast('道のわきの大木が、根を引き抜いて動き出した！', 'warn'); this.msg('system', '森の奥の木は、近づく者に気づくと道へ歩み出て枝を振るう。地面の印の外へ出るか、振り終わるのを待って通り抜けよう。樹守の灯籠に火がともれば、そのまわりの木は静かになる。'); }
   // a wolf leaps out of it
   onAmbush(e) { const hop = e && e.kindId === 'grass_rabbit'; this.ui.toast(hop ? '草むらからグラス・ラビットが跳び出してきた！' : '草むらから狼が飛びかかってきた！', 'warn'); if (hop) return; if (!this.save.flags.ambushed) { this.save.flags.ambushed = true; this.msg('system', '背の高い草むらには狼が潜んでいる。草が不自然に揺れたら、身構えよう。'); } }
   onAggro(e) { if (e.elite || e.isElite) this.ui.toast(`強敵《${e.name}》が現れた！`, 'warn'); }
@@ -1175,7 +1181,7 @@ export class Game {
       for (const c of this.party) c.update(adt);
       for (const k in this.storyActors) this.storyActors[k].update(adt);
       this.projectiles = this.projectiles.filter((p) => p.update(adt));
-      this.updateHazards(adt); this.stampedes = this.stampedes.filter((S) => S.update(adt)); if (this.herd) this.herd.update(adt); if (this.showers) this.showers.update(dt);
+      this.updateHazards(adt); this.stampedes = this.stampedes.filter((S) => S.update(adt)); if (this.herd) this.herd.update(adt); if (this.showers) this.showers.update(dt); this.updateGrove(adt);
       this.updateSpawner(dt);
       this.updateAreaBoss(adt);
       this.updateTriggers(dt);

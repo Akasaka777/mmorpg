@@ -167,6 +167,8 @@ const sfx = {
   ui_close: () => add(tone(0.12, 990, 'tri', 0.004, 20, 0.2, 0.66), whoosh(0.12, 4000, 1500, 2, 0.15)),
   deny: () => add(tone(0.09, 160, 'sq', 0.002, 20, 0.15), tone(0.09, 140, 'sq', 0.002, 20, 0.15), 1, Math.floor(0.1 * SR)),
   rustle: () => { const o = add(whoosh(0.34, 3400, 5600, 0.7, 0.55), whoosh(0.26, 5200, 2600, 0.9, 0.45), 1, Math.floor(0.16 * SR)); for (let i = 0; i < o.length; i++) o[i] *= 0.62 + 0.38 * Math.sin(i / SR * 2 * Math.PI * 17 + Math.sin(i / SR * 40)); return o; }, // tall grass (v0.11)
+  creak: () => { const o = buf(0.95), bp = new Biquad('bp', 420, 9), b2 = new Biquad('bp', 980, 7); let ph = 0; for (let i = 0; i < o.length; i++) { const t = i / SR, f = 26 + 34 * Math.sin(t * 3.1) + 9 * Math.sin(t * 23); ph += f / SR; const click = ph >= 1 ? 1 : 0; if (click) ph -= 1; const x = click * (0.7 + 0.3 * Math.sin(t * 61)); if (i % 64 === 0) { bp.set('bp', 380 + 160 * Math.sin(t * 4.2), 9); b2.set('bp', 900 + 340 * Math.sin(t * 3.4), 7); } o[i] = (bp.p(x) * 5 + b2.p(x) * 3.2) * Math.sin(Math.PI * Math.min(1, t / 0.95)); } return revMono(o, 0.22); }, // wood under strain (v0.18)
+  bow: () => add(tone(0.16, 190, 'tri', 0.002, 26, 0.5, 0.7), whoosh(0.2, 2600, 900, 1.2, 0.6)), // a bowstring let go (v0.18)
   step: () => add(noiseBurst(0.08, 'lp', 700, 40, 0.6), thump(0.06, 120, 60, 40, 0.3)),
   blip: () => tone(0.035, 900, 'sq', 0.001, 60, 0.12),
   bell: () => revMono(add(INST.bell(mtof(n2m('G3')), 0.1, 0.6, { ratio: 2.76, index: 4, decay: 0.45, ring: 3.5 }), INST.bell(mtof(n2m('G4')), 0.1, 0.25, { ratio: 2.76, index: 2, decay: 0.7, ring: 3.5 })), 0.45),

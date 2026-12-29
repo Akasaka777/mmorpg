@@ -76,7 +76,7 @@ export function wallPiece(B, g, M, kind, x, y, z, ry, rnd) {
     for (let i = 0; i < 4; i++) { const w = 0.5 + rnd() * 0.6, hh = 0.3 + rnd() * 0.25; P(box(w, hh, 0.02, 1), M.dark, (rnd() - 0.5) * 1.1, 1.7 + i * 0.42, 0.02, NO); } for (let i = 0; i < 5; i++) P(box(0.24 + rnd() * 0.3, 0.2, 0.14, 1), M.trim, (rnd() - 0.5) * 1.7, 1.6 + rnd() * 1.9, 0.05, { rz: (rnd() - 0.5) * 0.35, ot: 0.012 }); return;
   }
   // ivy, roots, frost or glowing cracks, by the look of the floor
-  const tr = M.theme.tree, spray = toonMat({ map: T.sprayTex(tr === 'pine' ? 'round' : tr), color: mixHex(M.theme.leaves[0], M.D.wall, 0.25), side: THREE.DoubleSide, alphaTest: 0.5 }), n = 13;
+  const tr = M.theme.tree, spray = toonMat({ map: T.sprayTex(tr === 'pine' || tr === 'broad' ? 'round' : tr), color: mixHex(M.theme.leaves[0], M.D.wall, 0.25), side: THREE.DoubleSide, alphaTest: 0.5 }), n = 13;
   for (let i = 0; i < n; i++) { const u = (i + 0.5) / n, w = 0.5 + rnd() * 0.45, pl = new THREE.PlaneGeometry(w, w * 1.2); pl.rotateZ(Math.PI + (rnd() - 0.5) * 1.1); P(pl, spray, Math.sin(u * 9 + x) * 0.42 + (rnd() - 0.5) * 0.7, 4.8 - u * 3.6, 0.06 + rnd() * 0.12, { rx: 0.14, outline: false, shadow: false }); }
   for (let i = 0; i < 7; i++) P(cyl(0.03, 0.022, 0.62, 5, 1), M.wood, Math.sin(i * 1.28 + x) * 0.42, 4.6 - i * 0.52, 0.04, { rz: Math.cos(i * 1.28 + x) * 0.6, outline: false });
 }

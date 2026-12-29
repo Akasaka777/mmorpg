@@ -14,6 +14,11 @@ export class CollisionWorld {
       }
   }
   addCircle(x, z, r, tag, camH = 0, ly) { const o = { type: 'c', x, z, r, tag, h: camH }; if (ly) { o.ly0 = ly[0]; o.ly1 = ly[1]; } this.circles.push(o); this._insert(o, x - r, z - r, x + r, z + r); if (camH > 0) this.camCircles.push(o); return o; }
+  // a circle that has moved (v0.18: the trees that walk)
+  moveCircle(o, x, z) {
+    for (let ix = Math.floor((o.x - o.r) / CELL); ix <= Math.floor((o.x + o.r) / CELL); ix++) for (let iz = Math.floor((o.z - o.r) / CELL); iz <= Math.floor((o.z + o.r) / CELL); iz++) { const a = this.grid.get(this._key(ix, iz)), i = a ? a.indexOf(o) : -1; if (i >= 0) a.splice(i, 1); }
+    o.x = x; o.z = z; this._insert(o, x - o.r, z - o.r, x + o.r, z + o.r);
+  }
   // box centred at (x,z) with half extents hx,hz rotated by angle (radians, around Y)
   addBox(x, z, hx, hz, angle = 0, opts = {}) {
     const o = { type: 'b', x, z, hx, hz, c: Math.cos(angle), s: Math.sin(angle), tag: opts.tag, h: opts.h ?? 10, y0: opts.y0 ?? -5, cam: opts.camera !== false };
