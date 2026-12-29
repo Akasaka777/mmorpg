@@ -18,6 +18,7 @@ module.exports = async (floor = 1) => {
     window.E = window.__dbg.f50.ENEMIES; window.wait = (ms) => new Promise((q) => setTimeout(q, ms)); window.frame = () => new Promise((q) => requestAnimationFrame(q)); window.fast = (n) => { window.__dbg.steps = n; };
     window.put = (x, z, y) => { P.x = x; P.z = z; P.y = y === undefined ? g.area.heightAt(x, z) : y; P.vx = P.vz = 0; };
     window.until = async (f, sec) => { const t0 = g.time, w0 = performance.now(); while (g.time - t0 < sec && performance.now() - w0 < 40000) { const v = f(); if (v) return v; await frame(); } return null; }; // (seconds of the game)
+    window.tough = () => { if (P.isTough) return; P.isTough = true; const t = P.takeHit; P.takeHit = function (q) { return t.call(this, { ...q, dmg: Math.min(q.dmg, 5) }); }; }; // (a row of heavy blows within one picture must not end the study: whoever falls wakes up in the town)
     window.clearMobs = () => { for (const e of g.enemies) { e.dead = true; e.remove = true; } };
     window.said = []; const pop = g.popText; g.popText = function (e, s, k, ...a) { if (['art', 'bigart', 'break'].includes(k)) window.said.push([e, s]); return pop.call(this, e, s, k, ...a); };
     // follow one beast (or a few of a kind) until done() or sec seconds have passed: its blows, states, openings
