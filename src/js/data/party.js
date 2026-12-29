@@ -34,7 +34,7 @@ export const MAX_PARTY = 2;
 export const DUELISTS = [
   { id: 'bram', name: '教官ブラム', title: '訓練場の教官', cast: 'guard', lvOff: 0, hpMul: 1.6, atkMul: 0.07, desc: '基本に忠実な槍使い。パリィの練習相手に最適。' },
   { id: 'rio', name: 'リオ', title: '頼れる相棒', cast: 'rio', lvOff: 1, hpMul: 2.1, atkMul: 0.085, speed: 5.2, desc: '素早い踏み込みと突進が得意。手加減はしてくれない。', need: (s) => !!s.flags.introDone, needText: 'プロローグ後' },
-  { id: 'phantom', name: '幻影騎士', title: '訓練用の幻影', cast: 'knight_boss', scale: 0.48, lvOff: 3, hpMul: 2.8, atkMul: 0.11, speed: 4.2, desc: '霧城の騎士王を模した幻影。ガード不能の薙ぎ払いに注意。', need: (s) => s.cleared.includes(2), needText: '第2層 攻略後' },
+  { id: 'phantom', name: '幻影騎士', title: '訓練用の幻影', cast: 'knight_boss', scale: 0.48, lvOff: 3, hpMul: 2.8, atkMul: 0.11, speed: 4.2, desc: '名もなき騎士王を模した幻影。ガード不能の薙ぎ払いに注意。', need: (s) => s.cleared.includes(2), needText: '第2層 攻略後' },
 ];
 
 export const GUILD_RANKS = [

@@ -17,7 +17,7 @@ export const THEMES = {
   grove: { // floor 3 (v0.18); not in the cycle of the generated floors either: a broad-leaved forest in calm, warm light
     label: '広葉樹の森', ground: ['#84b65a', '#98c468', '#6fa24e'], path: '#d8c698', cliff: '#a89880', cliffDark: '#857767', grass: '#8ac65c', tree: 'broad',
     leaves: ['#74b64a', '#90cb58', '#5ea246'], trunk: '#86634a', rock: '#aeb2a2', flowers: ['#ffffff', '#ffe27a', '#b8a4f4'],
-    skyTop: '#3388de', skyHorizon: '#cdebe6', skyBottom: '#f2faea', fog: '#c4e2be', fogNear: 30, fogFar: 270, hemiSky: '#e6f6e4', hemiGround: '#9aa676', hemiInt: 1.2, sunLight: '#fff0c4', sunInt: 1.9,
+    skyTop: '#4a9ad8', skyHorizon: '#cbe8d2', skyBottom: '#dcf0d6', fog: '#c8e6cb', fogNear: 30, fogFar: 290, hemiSky: '#e6f6e4', hemiGround: '#9aa676', hemiInt: 1.2, sunLight: '#fff0c4', sunInt: 1.9,
     roofs: ['#6f9450', '#8a7048', '#5d8a5e'], wall: '#f0e6ca', beam: '#6e4e36', stone: '#c3c0ac', particles: 'pollen', cloud: '#ffffff', sea: '#fbfff6',
     dungeon: { floor: '#94907a', wall: '#b3a888', fog: '#26301f', light: '#ffe6a0', crystal: '#ffcf5a', ambient: '#829070' },
   },

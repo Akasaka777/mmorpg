@@ -133,7 +133,7 @@ export const ENEMIES = {
   // ---- floor 3 (v0.18): the forest 樹王の森 and its labyrinth. Its ways are in game/forest.js.
   // wait: hidden from the start (a heap of leaves, a trunk, a root of the floor), waitP: how many of them; still: hardly leaves its place;
   // cast: a blow breaks it off; tip / tumble: guarded / missed it ends on its back; open: how long the arm (the neck) stays stretched out
-  moss_deer: { name: 'モス・ディア', cast: 'moss_deer', hp: 64, atk: 12, def: 5, speed: 5.2, radius: 0.5, aggro: 13, poise: 3, exp: 1.0, cr: 0.95, prowl: 4.4, miss: 1.2, drops: [['moss_antler', 0.4], ['bark_shell', 0.1]],
+  moss_deer: { name: 'モス・ディア', cast: 'moss_deer', hp: 64, atk: 12, def: 5, speed: 5.2, radius: 0.5, aggro: 13, poise: 3, exp: 1.0, cr: 0.95, prowl: 4.4, miss: 1.2, drops: [['moss_antler', 0.4], ['bone', 0.15], ['bark_shell', 0.1]],
     info: ['苔むした角', '苔の癒やし', '立ち止まって体力を少し治す', PROWL, TURN],
     attacks: [ram(1.05, 2.2), turn(1.1, 1.6), { name: '苔の癒やし', anim: 'q_mend', when: 'hurt', range: 20, minRange: 3, windup: 0.5, active: 2.6, recover: 0.4, mend: 0.16, cast: true, mute: true, cd: 16 }] },
   bark_spider: { name: 'バーク・スパイダー', cast: 'bark_spider', hp: 44, atk: 12, def: 7, speed: 4.6, radius: 0.52, scale: 0.86, aggro: 14, poise: 3, exp: 0.75, cr: 0.8, pack: true, brood: 3, sneak: 3.3, wait: 'bark', waitP: 0.7, drops: [['bark_shell', 0.35], ['viper_fang', 0.08]],

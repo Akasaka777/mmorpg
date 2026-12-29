@@ -113,6 +113,28 @@ function bracket(x, y, z, a, r) { const g = new THREE.SphereGeometry(r, 10, 4, 0
 function fern(x, y, z, s, rng) { const l = []; for (let i = 0; i < 6; i++) { const a = i * 1.05 + rng.range(-0.2, 0.2), L = s * rng.range(0.8, 1.2); for (let k = 0; k < 5; k++) { const u = (k + 0.6) / 5, q = new THREE.OctahedronGeometry(0.15 * s * (1 - u * 0.7), 0); q.scale(1.6, 0.1, 0.5); q.translate(0, Math.sin(u * 2.3) * 0.34 * L, u * 0.6 * L); q.rotateY(a); l.push(painted(q, () => (k % 2 ? '#74b04c' : '#8cc85c'))); } } return mergeGeometries(l).translate(x, y - 0.04, z); }
 function beard(x, y, z, L, a) { const g = new THREE.BufferGeometry(), w = 0.07, s = Math.sin(a) * w, c = Math.cos(a) * w, P = [[-s, 0, -c], [s, 0, c], [s * 0.7, -L * 0.6, c * 0.7], [-s * 0.7, -L * 0.6, -c * 0.7], [0, -L, 0]], v = []; for (const k of [0, 1, 2, 0, 2, 3, 3, 2, 4]) v.push(...P[k]); g.setAttribute('position', new THREE.Float32BufferAttribute(v, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(v.map((_, i) => (i % 3 === 1 ? 0.4 : i % 3 ? Math.cos(a + 1.57) : Math.sin(a + 1.57))), 3)); return painted(g, (px, py) => (py < -L * 0.5 ? '#6f9a52' : '#a2c874')).translate(x, y, z); }
 
+// ------------------------------------------------------------------ a lamp of the forest wardens (v0.18): mossy stone held by roots
+let _lamp = null, _halo = null;
+export function wardenLamp(i = 0) {
+  const g = new THREE.Group(); g.name = 'wardenLamp';
+  if (!_lamp) {
+    const nz = new Noise2D(77), st = (q, y0 = 0, y1 = 2.6) => painted(q, (x, y, z) => { const m = nz.noise(x * 2.6 + 3, z * 2.6 + y * 1.3); return '#' + new THREE.Color('#77766f').lerp(new THREE.Color('#c3beab'), clamp((y - y0) / (y1 - y0), 0, 1) * 0.7 + 0.3 + m * 0.2).getHexString(); }), put = (q, x, y, z) => q.translate(x, y, z), of = (c) => (q) => painted(q, () => c), wood = of('#7a5638'), moss = (q) => painted(q, (x, y, z) => (nz.noise(x * 4, z * 4 + y) > 0 ? '#8fbb55' : '#74a044')), iron = of('#4a4650');
+    const box = (w, h, d) => new THREE.BoxGeometry(w, h, d), cyl = (a, b, h, n) => new THREE.CylinderGeometry(a, b, h, n), L = [];
+    L.push(st(put(cyl(0.72, 0.9, 0.3, 8), 0, 0.12, 0)), st(put(cyl(0.5, 0.64, 0.18, 8), 0, 0.36, 0)), st(put(cyl(0.25, 0.36, 0.95, 8), 0, 0.92, 0)), st(put(cyl(0.29, 0.29, 0.09, 8), 0, 0.98, 0)), st(put(cyl(0.6, 0.3, 0.22, 6), 0, 1.5, 0)), st(put(cyl(0.6, 0.6, 0.07, 6), 0, 1.64, 0)));
+    for (let k = 0; k < 6; k++) { const a = (k + 0.5) * Math.PI / 3; L.push(wood(put(box(0.075, 0.62, 0.075).rotateY(a), Math.sin(a) * 0.43, 1.97, Math.cos(a) * 0.43))); L.push(iron(put(box(0.44, 0.03, 0.03).rotateY(k * Math.PI / 3), Math.sin(k * Math.PI / 3) * 0.38, 1.78, Math.cos(k * Math.PI / 3) * 0.38))); }
+    L.push(st(put(cyl(0.34, 0.84, 0.3, 6), 0, 2.42, 0), 2, 2.7), st(put(cyl(0.12, 0.36, 0.2, 6), 0, 2.66, 0), 2, 2.8), wood(put(new THREE.SphereGeometry(0.115, 10, 8), 0, 2.83, 0)), wood(put(new THREE.ConeGeometry(0.045, 0.16, 6), 0, 2.98, 0)));
+    for (let k = 0; k < 11; k++) { const a = k * 2.4, r = 0.3 + 0.36 * ((k * 0.618) % 1); L.push(moss(put(new THREE.SphereGeometry(0.13 + 0.05 * Math.sin(k * 3), 8, 6).scale(1.3, 0.42, 1.3), Math.sin(a) * r, 2.67 - r * 0.42, Math.cos(a) * r))); } for (let k = 0; k < 8; k++) { const a = k * 2.1 + 0.6; L.push(moss(put(new THREE.SphereGeometry(0.15, 8, 6).scale(1.5, 0.4, 1.2), Math.sin(a) * 0.7, 0.24, Math.cos(a) * 0.7))); }
+    const plain = (q) => { q = q.index ? q.toNonIndexed() : q; for (const n of Object.keys(q.attributes)) if (!['position', 'normal', 'color'].includes(n)) q.deleteAttribute(n); return q; }, root = (q) => plain(painted(q, (x, y, z) => (nz.noise(x * 3, y * 3 + z) > 0.15 ? '#9a744c' : '#7f5c3c')));
+    for (let k = 0; k < 5; k++) { const a = k * Math.PI * 2 / 5 + 0.3, P = [[1.5, -0.12, 0], [0.98, 0.2, 0.25], [0.6, 0.5, 0.55], [0.4, 0.9, 1.0], [0.34, 1.28, 1.6], [0.44, 1.46, 2.0]].map(([r, y, t]) => [Math.sin(a + t) * r, y, Math.cos(a + t) * r]); L.push(root(limb(P, [0.13, 0.12, 0.095, 0.075, 0.055, 0.025], 7, 1, 0.12, k + 3))); }
+    _lamp = mergeGeometries(L.map(plain));
+  }
+  const m = new THREE.Mesh(_lamp, toonMat({ color: 0xffffff, vertexColors: true })); m.castShadow = m.receiveShadow = true; g.add(m, addOutline(m, 0.022, 0x3c3230)); g.rotation.y = i * 1.3;
+  // the light in it: panes that glow and a wide soft shine around it
+  const pane = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.36, 0.6, 6, 1, true), new THREE.MeshBasicMaterial({ color: 0xffd27a, transparent: true, opacity: 0.55, depthWrite: false, side: THREE.DoubleSide })); pane.position.y = 1.97; pane.visible = false; g.add(pane);
+  if (!_halo) { const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'), r = x.createRadialGradient(32, 32, 0, 32, 32, 32); r.addColorStop(0, 'rgba(255,214,130,0.85)'); r.addColorStop(0.35, 'rgba(255,196,96,0.28)'); r.addColorStop(1, 'rgba(255,190,90,0)'); x.fillStyle = r; x.fillRect(0, 0, 64, 64); _halo = new THREE.CanvasTexture(c); _halo.colorSpace = THREE.SRGBColorSpace; }
+  const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: _halo, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })); halo.position.y = 1.95; halo.scale.setScalar(5.2); halo.visible = false; g.add(halo); g.userData.lit = (on) => { pane.visible = halo.visible = on; }; return g;
+}
+
 // ------------------------------------------------------------------ the trees that are awake
 let _kit = null;
 function walkerKit(theme) {

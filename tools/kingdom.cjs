@@ -86,7 +86,7 @@ const { chromium } = require('playwright'); const [part = 'plan', a0 = 1, a1 = 1
       ok(`floor ${n}, turned ${r.turn}/4: map, names, directions and N agree`, r.e1 < 1 && r.e2 < r.size.length * 400 && r.lake && !r.names.length && r.off.join() === '北,東,南,西' && Math.abs(r.top[0] - 50) < 1 && r.top[1] < 12 && r.qs.every((q, i) => q === null || !q.endsWith('街区') || q === '央街区' || q === ['北街区', '東街区', '南街区', '西街区'][i]), r);
     }
     const old = await ev(() => { const D = window.__dbg.lvl, s = D.newSave('t', { weapon: 'sword' }); Object.assign(s, { v: 13, floor: 3, unlocked: 3, cleared: [1, 2], explored: { v3r1: 'x', v3r2: 'x', v53t1_0: 'x' }, towers: { 1: { found: true, max: 3 } }, place: { f: 3, m: 'v3r3', x: 1, z: 2, y: 0, face: 0 } }); s.kingdom.open = [1, 2, 3]; const m = D.migrateSave(s); return { v: m.v, ex: Object.keys(m.explored).length, place: m.place, news: !!m.flags.newLands, open: m.kingdom.open.join(), tw: m.towers[1].found, cl: m.cleared.join() }; });
-    ok('an older save: the explored maps start afresh, kingdoms, towers and guardians stay found', old.v === 14 && old.ex === 0 && old.place === null && old.news && old.open === '1,2,3' && old.tw && old.cl === '1,2', old);
+    ok('an older save: the explored maps start afresh, kingdoms, towers and guardians stay found', old.v === 15 && old.ex === 0 && old.place === null && old.news && old.open === '1,2,3' && old.tw && old.cl === '1,2', old);
   }
   console.log(errs.slice(0, 8).join('\n') || 'no errors'); console.log(fails || errs.length ? `${fails} FAILED` : 'ALL PASSED'); await b.close(); process.exit(fails || errs.length ? 1 : 0);
 })();

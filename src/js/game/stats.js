@@ -28,7 +28,7 @@ export const PER_POINT = { strAtk: 2, strStr: 2, agiMove: 10, vitHp: 15, vitDef:
 export function newSave(name, app) {
   const gear = starterGear(app.weapon || 'sword');
   return {
-    v: 14, name: name || 'カイ', app, level: 1, exp: 0, cr: 120,
+    v: 15, name: name || 'カイ', app, level: 1, exp: 0, cr: 120,
     statPoints: 0, stats: { str: 0, agi: 0, dex: 0, vit: 0, luk: 0 }, skillPoints: 1, skills: baseSkills(), skillSet: [null, null, null, null],
     inv: { potion_s: 5, feather: 1 }, belt: ['potion_s'], beltI: 0, gear, equipped: { weapon: gear[0].uid, weapon2: null, body: gear[1].uid, lower: gear[2].uid, feet: gear[3].uid, shield: null, head: null, hands: null }, uniques: {}, martial: null,
     floor: 1, unlocked: 1, cleared: [], quests: {}, flags: {}, kills: {}, playTime: 0, chests: {}, beacons: {}, explored: {}, towers: {}, party: [], duelWins: 0, messages: [], kingdom: { renown: 0, codex: {}, open: [] }, place: null, shieldParries: 0, bossParries: 0, solo: { sword: [], shield: [] },
@@ -122,6 +122,8 @@ export function migrateSave(s) {
   }
   // v13 -> v14 (v0.17): the kingdoms, roads and towers of every floor stand elsewhere -> the explored maps start afresh (which kingdoms, towers and guardians were found stays)
   if (s.v === 13) { let n = 0; for (const k of Object.keys(s.explored)) if (/^(?:r|v3r|v53t)\d/.test(k)) { delete s.explored[k]; n++; } s.place = null; if (n) s.flags.newLands = true; s.v = 14; }
+  // v14 -> v15 (v0.18): floor 3 became the forest 樹王の森: its map is explored anew, a delivery that asked for other goods starts over (hunts keep their count)
+  if (s.v === 14) { for (const k of Object.keys(s.explored)) if (k === 'v17r3' || k.startsWith('v17t3_')) delete s.explored[k]; if (s.place && s.place.f === 3) s.place = null; for (const id of ['s3_3', 'k3_c']) { const q = s.quests && s.quests[id]; if (q && q.state !== 'done') { q.state = 'active'; q.n = 0; } } s.v = 15; }
   s.skills = s.skills || {}; for (const id of Object.keys(s.skills)) if (!SKILL_BY_ID[id]) delete s.skills[id];
   s.skillSet = fitSlots(s);
   s.uniques = s.uniques || {}; s.equipped = s.equipped || {}; if (s.equipped.weapon2 === undefined) s.equipped.weapon2 = null;

@@ -42,9 +42,9 @@ export const ITEMS = {
   mole_claw: { name: '掘り爪', type: 'mat', tier: 2, price: 18, icon: 'fang', color: '#c4ccd8', desc: 'クロー・モールの爪。石をも削る。' },
   down: { name: '水鴨の羽毛', type: 'mat', tier: 2, price: 14, icon: 'feather', color: '#d8c4a4', desc: '水をはじく、ふかふかの羽毛。' },
   gold_hay: { name: '黄金の干し草', type: 'mat', tier: 2, price: 16, icon: 'fur', color: '#e4be5a', desc: '固く編まれた干し草。ほのかに魔力を帯びる。' },
-  bone: { name: '古びた骨片', type: 'mat', tier: 3, price: 24, icon: 'bone', color: '#e9e2cc', desc: '霧の森に眠る兵の骨。' },
+  bone: { name: '古びた骨片', type: 'mat', tier: 3, price: 24, icon: 'bone', color: '#e9e2cc', desc: '長い年月に洗われた、軽くて硬い骨。' },
   ecto: { name: '霊光の欠片', type: 'mat', tier: 3, price: 30, icon: 'gem', color: '#9fe0ff', desc: '淡く光る不思議な結晶。' },
-  steel: { name: '黒鋼片', type: 'mat', tier: 3, price: 36, icon: 'ore', color: '#5a5470', desc: '亡霊騎士の鎧の欠片。' },
+  steel: { name: '黒鋼片', type: 'mat', tier: 3, price: 36, icon: 'ore', color: '#5a5470', desc: '黒くにぶく光る、鍛え抜かれた鋼の欠片。' },
   // floor 3 (v0.18): what the folk of the tree king's forest leave
   moss_antler: { name: '苔むした枝角', type: 'mat', tier: 3, price: 25, icon: 'bone', color: '#a3b56a', desc: 'モス・ディアの角。苔がしっとりと息づいている。' },
   bark_shell: { name: '樹皮の殻', type: 'mat', tier: 3, price: 26, icon: 'fur', color: '#8a6546', desc: '樹皮そっくりの硬い殻。鎧の裏打ちによい。' },
@@ -190,7 +190,7 @@ export function addProf(it, n, rnd = Math.random) {
   if (P.lv >= PROF_MAX) P.xp = 0;
   return ups;
 }
-const NAME_PREFIX = { 1: ['牙鳴りの', '若草の', '草原の'], 2: ['荒角の', '牧野の', '石垣の'], 3: ['霧影の', '亡霊王の', '月下の'], 4: ['天空の', '星屑の', '蒼穹の'], 5: ['竜鱗の', '覇者の', '紅蓮の'], 6: ['神域の', '天頂の', '終焉の'] };
+const NAME_PREFIX = { 1: ['牙鳴りの', '若草の', '草原の'], 2: ['荒角の', '牧野の', '石垣の'], 3: ['樹王の', '苔むした', '木漏れ日の'], 4: ['天空の', '星屑の', '蒼穹の'], 5: ['竜鱗の', '覇者の', '紅蓮の'], 6: ['神域の', '天頂の', '終焉の'] };
 const NAME_BASE = {
   sword: ['ブレード', 'ソード', 'エッジ'], dagger: ['ダガー', 'スティレット', 'ファング'], great: ['クレイモア', 'グレートソード', 'バスター'], katana: ['太刀', '打刀', '月影'], rapier: ['レイピア', 'エストック', 'フルーレ'], mace: ['メイス', 'モーニングスター', 'ウォーハンマー'], spear: ['スピア', 'ランス', 'パイク'],
   head: ['サークレット', '兜'], body: ['外套', '軽鎧', '胸当て'], lower: ['ズボン', '革脚衣', '腿当て'], hands: ['手袋', '籠手', 'グローブ'], feet: ['脚絆', 'グリーヴ', 'ブーツ'], shield: ['バックラー', 'カイトシールド', 'タワーシールド'],

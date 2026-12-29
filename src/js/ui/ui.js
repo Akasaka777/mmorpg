@@ -261,7 +261,7 @@ export class UI {
       if (game.towerFound()) { glyph(A.tower[0], A.tower[1], () => this.towerGlyph(g, 1.3)); label(A.tower[0], A.tower[1], '迷宮楼', '#9fd8ff', 22, 26); }
       // (its name goes above the mark where the ground of an area boss lies right below it)
       if (A.exitAt) { const [ex, ez] = A.exitAt, [X, Y] = at(ex, ez), below = (game.zones || []).some((z) => { if (!z.ground) return false; const q = at(z.c[0], z.c[1]); return Math.abs(q[0] - X) < 210 && Math.abs(q[1] - Y - 20 * s0) < 26; }); label(ex, ez, '迷宮楼の出口（下の層へ）', '#e8ecf4', 18, below ? 4 - 26 / s0 : 24); }
-      for (const b of game.beacons) glyph(b.pos[0], b.pos[1], () => { g.fillStyle = b.lit ? '#ffb040' : '#7a6a5a'; g.rotate(Math.PI / 4); g.fillRect(-6, -6, 12, 12); });
+      for (const b of game.beacons) glyph(b.pos[0], b.pos[1], () => { g.fillStyle = b.lit ? '#ffb040' : '#4a4252'; g.rotate(Math.PI / 4); g.fillRect(-6, -6, 12, 12); g.strokeStyle = b.lit ? '#fff2c8' : '#ffb040'; g.lineWidth = 2; g.strokeRect(-6, -6, 12, 12); });
     } else {
       const u = lab.upAt(k), dn = lab.downAt(k);
       if (u && seen(u[0], u[1])) { glyph(u[0], u[1], () => this.stairGlyph(g, true)); label(u[0], u[1], '上り階段', '#9fd8ff', 20, -3); }

@@ -11,6 +11,7 @@ import { NPC } from './npc.js';
 import { Actor } from './actor.js';
 import { buildField } from '../world/field.js';
 import { flameTex, towerLevels, LAB_R } from '../world/labyrinth.js';
+import { wardenLamp } from '../world/grove.js';
 import { Fog } from '../world/fog.js';
 import { dirName } from '../world/layout.js';
 import { getFloor, LAST_STORY_FLOOR, MAX_FLOOR } from '../data/floors.js';
@@ -126,7 +127,7 @@ export class Game {
       delete save.flags.newLands; this.msg('system', '全100層の王国が、層ごとに違う場所・向き・大きさ（大規模・中規模・小規模）で建つようになった。よろず屋・鍛冶屋・宿屋・冒険者ギルド・聖堂も街のあちこちに移っている（マップの印で場所が分かる）。土地が変わったため、探索済みの地図は最初から記録し直しになる。発見した迷宮楼や進み具合はそのまま残っている。');
       setTimeout(() => this.ui.toast('王国の場所と大きさが層ごとに変わりました。お店の場所はマップで確かめられます', 'good'), 2400);
     }
-    if (save.flags.martMoved) { delete save.flags.martMoved; this.msg('system', '師範ハクエンは第3層の街に移った。クエスト「奪われた型の書」の進み具合はそのまま引き継がれている。盗賊は第3層の「霧の湖畔」に現れ、報告も第3層の師範へ。'); }
+    if (save.flags.martMoved) { delete save.flags.martMoved; this.msg('system', '師範ハクエンは第3層の街に移った。クエスト「奪われた型の書」の進み具合はそのまま引き継がれている。書は、第3層の森にいるナッツ・スクワレルが持ち去っている。報告も第3層の師範へ。'); }
     setTimeout(() => this.checkUniques(), 3200); // a unique skill whose condition is already met (an older save)
     if (save.flags.uniqueOne) { // one unique skill a player, the one unlocked first (v0.15.1): a save that held more
       const U = save.flags.uniqueOne, nm = (l) => l.map((id) => `《${UNIQUE_BY_ID[id].name}》`).join('と'); delete save.flags.uniqueOne;
@@ -629,10 +630,8 @@ export class Game {
     const spots = this.area.beaconSpots;
     [0, 1, 2].forEach((i) => {
       const zc = spots[i]; const [x, z] = this.area.col.resolve(zc[0] + 6, zc[1] - 6, 1.5); const key = '3:' + i;
-      const g = new THREE.Group(); const stone = new THREE.MeshToonMaterial({ color: 0x8a8a9a });
-      const b = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 0.9, 1.2, 8), stone); b.position.y = 0.6; g.add(b);
-      const bowl = new THREE.Mesh(new THREE.CylinderGeometry(1.0, 0.6, 0.4, 10), new THREE.MeshToonMaterial({ color: 0x5a4a4a })); bowl.position.y = 1.4; g.add(bowl);
-      const fire = new THREE.Sprite(new THREE.SpriteMaterial({ map: flameTex(), color: 0xffa040, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })); fire.position.y = 2.1; fire.scale.setScalar(1.8); fire.visible = !!this.save.beacons[key]; g.add(fire);
+      const g = wardenLamp(i); // (v0.18: a lamp of the forest wardens)
+      const fire = new THREE.Sprite(new THREE.SpriteMaterial({ map: flameTex(), color: 0xffa040, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })); fire.position.y = 1.98; fire.scale.setScalar(0.95); fire.visible = !!this.save.beacons[key]; g.add(fire); if (fire.visible) g.userData.lit(true);
       g.position.set(x, this.area.heightAt(x, z), z); this.world.add(g);
       this.area.col.addCircle(x, z, 0.9);
       this.beacons.push({ key, pos: [x, z], mesh: g, fire, lit: !!this.save.beacons[key] });
@@ -741,8 +740,8 @@ export class Game {
     if (q && q.state === 'ready') return this.completeQuest('s3_4');
     if (q && q.state === 'done') { if (!martialOn(s)) { await this.runScene('hakuTeach'); this.learnMartialArts(); return; } return o.say(pick(['型は身体で覚えるものよ。武器を納めて、一から打ってみい。', '得物を握った手では殴れぬ。空いた手と足、それに額を使え。', '大物ほど、同じ武器の太刀筋に慣れてくるもの。そこへ拳や蹴りを混ぜてやるのよ。']), 4.5); }
     if (!s.flags.hakuIntro) { s.flags.hakuIntro = true; await this.runScene('hakuIntro'); }
-    if (q) return o.say(`盗賊どもは「霧の湖畔」のあたりにおる。書はまだ見つからぬか。（${q.n || 0}/${this.questDef('s3_4').obj.n}）`, 4.5);
-    const k = await this.ui.choice('師範ハクエンの頼み', '「盗賊を8人倒し、奪われた《型の書》を取り返してくれぬか。礼に、わしの体術を教えよう」　― 達成すると体術を習得できる', ['引き受ける', 'やめておく']);
+    if (q) return o.say(`リスどもは「木漏れ日の小径」のあたりにおる。書はまだ見つからぬか。（${q.n || 0}/${this.questDef('s3_4').obj.n}）`, 4.5);
+    const k = await this.ui.choice('師範ハクエンの頼み', '「ナッツ・スクワレルを8匹こらしめ、さらわれた《型の書》を取り返してくれぬか。礼に、わしの体術を教えよう」　― 達成すると体術を習得できる', ['引き受ける', 'やめておく']);
     if (k === 0) { this.startQuest('s3_4'); o.say('頼んだぞ。無理はするでない。', 3.5); }
   }
   // ======================================================================= quests
@@ -936,7 +935,7 @@ export class Game {
       cand(it, it.pos, it.r, it.label, verb[it.type] || '調べる', 0, it.y);
     }
     for (const c of this.chests) if (!c.opened) cand(c, c.pos, 2.2, '宝箱', '開ける', 0, c.y);
-    for (const b of this.beacons) if (!b.lit) cand(b, b.pos, 2.8, '古い篝火', '火を灯す');
+    for (const b of this.beacons) if (!b.lit) cand(b, b.pos, 2.8, '樹守の灯籠', '火を灯す');
     if (this.stairs && !this.bossFight) cand({ type: 'stairs' }, this.stairs.pos, 3, this.floorN < MAX_FLOOR ? `第${this.floorN + 1}層へ続く光` : '頂の光', '昇る', 0, this.stairs.y);
     return best;
   }
@@ -1125,12 +1124,12 @@ export class Game {
     this.questCheckCollect(); this.saveGame();
   }
   lightBeacon(b) {
-    b.lit = true; b.fire.visible = true; this.save.beacons[b.key] = true;
+    b.lit = true; b.fire.visible = true; b.mesh.userData.lit(true); this.save.beacons[b.key] = true;
     this.fx.burst(new THREE.Vector3(b.pos[0], b.mesh.position.y + 2, b.pos[1]), { n: 30, color: '#ffb040', speed: 5, frame: 0, size: 0.3, gravity: -2 });
     this.audio.play('fire');
     const n = Object.keys(this.save.beacons).filter((k) => k.startsWith('3:')).length;
     const q = this.save.quests.m3_2;
-    this.ui.toast(`篝火に火が灯った（${n}/3）`, 'good');
+    this.ui.toast(`樹守の灯籠に火が灯った（${n}/3）　あたりの木々が静まっていく`, 'good');
     if (q && q.state === 'active') { q.n = n; if (n >= 3) { this.questReady('m3_2'); this.runScene('beaconsDone'); } }
     this.ui.refreshQuest(); this.saveGame();
   }
@@ -1247,7 +1246,7 @@ export class Game {
       return { x: lab.arena.x, z: lab.arena.z, label: '守護者の間' };
     }
     if (D) return leave();
-    if (o.type === 'beacon') { const b = this.beacons.filter((b) => !b.lit).sort((a, c) => Math.hypot(a.pos[0] - p.x, a.pos[1] - p.z) - Math.hypot(c.pos[0] - p.x, c.pos[1] - p.z))[0]; return b ? { x: b.pos[0], z: b.pos[1], label: '篝火' } : null; }
+    if (o.type === 'beacon') { const b = this.beacons.filter((b) => !b.lit).sort((a, c) => Math.hypot(a.pos[0] - p.x, a.pos[1] - p.z) - Math.hypot(c.pos[0] - p.x, c.pos[1] - p.z))[0]; return b ? { x: b.pos[0], z: b.pos[1], label: '樹守の灯籠' } : null; }
     if (o.type === 'elite') { const Z = this.zones || [], z = (o.boss && (Z.find((z) => z.ground && z.areaBoss.id === o.boss) || Z.find((z) => z.areaBoss && z.areaBoss.id === o.boss))) || Z.find((z) => z.ground) || Z.find((z) => z.tier === 4); return z ? { x: z.c[0], z: z.c[1], label: z.ground ? z.ground.label : '強敵' } : null; }
     if (o.type === 'kill') { const zs = (this.zones || []).filter((z) => z.def.enemies.some((e) => o.targets.includes(e))); const z = zs.sort((a, c) => Math.hypot(a.c[0] - p.x, a.c[1] - p.z) - Math.hypot(c.c[0] - p.x, c.c[1] - p.z))[0]; return z ? { x: z.c[0], z: z.c[1], label: '討伐' } : null; }
     if (o.type === 'collect') { const z = (this.zones || []).sort((a, c) => Math.hypot(a.c[0] - p.x, a.c[1] - p.z) - Math.hypot(c.c[0] - p.x, c.c[1] - p.z)).find((z) => z.tier <= 2); return z ? { x: z.c[0], z: z.c[1], label: '採集' } : null; }
@@ -1372,7 +1371,7 @@ export class Game {
       S.rotation.z = t * 0.35; S.material.opacity = (0.75 + Math.sin(t * 2.2) * 0.2) * (1 - behind);
     }
     if (this.stairs) { this.stairs.portal.rotation.z = t * 0.8; this.stairs.beam.material.opacity = 0.22 + Math.sin(t * 2.2) * 0.06; }
-    for (const b of this.beacons) if (b.lit) b.fire.scale.setScalar(1.7 + Math.sin(t * 11 + b.pos[0]) * 0.2);
+    for (const b of this.beacons) if (b.lit) b.fire.scale.setScalar(0.95 + Math.sin(t * 11 + b.pos[0]) * 0.1);
   }
   areaAnims() { const a = this.area.anims || []; this.area.group.userData.anims = a; return a; }
 }
