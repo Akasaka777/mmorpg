@@ -113,15 +113,21 @@ export class Game {
       this.msg('system', `スキルツリーの「共通」がなくなったため、共通スキルに使っていたスキルポイント${n}を返還した。スキルメニューには、装備している武器のツリーだけが表示される。`);
       setTimeout(() => this.ui.toast(`「共通」スキルツリーがなくなりました。スキルポイント${n}を返還しました（Esc → STATUS → Skills）`, 'good'), 2200);
     }
-    if (save.flags.martRefund) { // 体術 is taught on floor 5 now (v0.13)
+    if (save.flags.martRefund) { // 体術 is taught by a master now (v0.13)
       const n = save.flags.martRefund; delete save.flags.martRefund;
-      this.msg('system', `体術は、第5層の街にいる師範ハクエンのクエスト「奪われた型の書」を達成すると習得できるようになった。体術に使っていたスキルポイント${n}を返還した。`);
-      setTimeout(() => this.ui.toast(`体術は第5層のクエストで習得するようになりました。スキルポイント${n}を返還しました`, 'good'), 2400);
+      this.msg('system', `体術は、第3層の街にいる師範ハクエンのクエスト「奪われた型の書」を達成すると習得できるようになった。体術に使っていたスキルポイント${n}を返還した。`);
+      setTimeout(() => this.ui.toast(`体術は第3層のクエストで習得するようになりました。スキルポイント${n}を返還しました`, 'good'), 2400);
     }
+    if (save.flags.martPlain) { // 体術 is the five plain blows now (v0.16)
+      const n = save.flags.martPlain; delete save.flags.martPlain;
+      this.msg('system', `体術は、頭突き・左右のパンチ・左右の蹴りの5つの基本技だけになった。なくなった技とパッシブスキルに使っていたスキルポイント${n}を返還した。体術専用のスキルスロットが2つ増えている。`);
+      setTimeout(() => this.ui.toast(`体術が基本技だけになりました。スキルポイント${n}を返還しました（Esc → STATUS → Skills）`, 'good'), 2400);
+    }
+    if (save.flags.martMoved) { delete save.flags.martMoved; this.msg('system', '師範ハクエンは第3層の街に移った。クエスト「奪われた型の書」の進み具合はそのまま引き継がれている。盗賊は第3層の「霧の湖畔」に現れ、報告も第3層の師範へ。'); }
     setTimeout(() => this.checkUniques(), 3200); // a unique skill whose condition is already met (an older save)
     if (save.flags.uniqueOne) { // one unique skill a player, the one unlocked first (v0.15.1): a save that held more
       const U = save.flags.uniqueOne, nm = (l) => l.map((id) => `《${UNIQUE_BY_ID[id].name}》`).join('と'); delete save.flags.uniqueOne;
-      this.msg('system', `ユニークスキルは、最初に解放した1つだけを持てるようになった。先に解放した${nm([U.keep])}が残り、${nm(U.gone)}は失われた。${U.gone.includes('holy') ? '神聖剣《セイクリッド・オース》も手元を離れた。' : ''}${U.n ? `使っていたスキルポイント${U.n}は返還した。` : ''}`);
+      this.msg('system', `ユニークスキルは、最初に解放した1つだけを持てるようになった。先に解放した${nm([U.keep])}が残り、${nm(U.gone)}は失われた。${U.gone.includes('holy') ? '〈〈神聖剣〉〉セイクリッド・オースも手元を離れた。' : ''}${U.n ? `使っていたスキルポイント${U.n}は返還した。` : ''}`);
       setTimeout(() => this.ui.toast(`ユニークスキルは最初に解放した1つだけになりました。${nm([U.keep])}が残り、${nm(U.gone)}は失われました${U.n ? `（スキルポイント${U.n}を返還）` : ''}`, 'good'), 2600);
     }
     if (save.flags.skillRefund) {
@@ -378,7 +384,7 @@ export class Game {
     mk({ id: 'inn', cast: 'folk', seed: 777, staff: true, name: '宿屋のマーサ', role: 'inn', pos: S.inn.pos, face: S.inn.face });
     mk({ id: 'priest', cast: 'folk', seed: 4242, staff: true, name: '修道士セオ', role: 'priest', pos: S.priest.pos, face: S.priest.face });
     mk({ id: 'trainer', cast: 'guard', name: '教官ブラム', role: 'trainer', pos: S.trainer.pos, face: S.trainer.face });
-    if (this.floorN === 5 && S.master) mk({ id: 'haku', cast: 'haku', name: '師範ハクエン', role: 'master', pos: S.master.pos, face: S.master.face, talkR: 2.8 }); // (v0.13) teaches 体術
+    if (this.floorN === 3 && S.master) mk({ id: 'haku', cast: 'haku', name: '師範ハクエン', role: 'master', pos: S.master.pos, face: S.master.face, talkR: 2.8 }); // teaches 体術 (v0.13; floor 3 since v0.16)
     for (const k of ['guardN', 'guardN2', 'guardE', 'guardW']) mk({ id: k, cast: 'guard', name: '門番', role: 'guard', pos: S[k].pos, face: S[k].face });
     for (const k of ['castleL', 'castleR']) if (S[k]) mk({ id: k, cast: 'guard', name: '王城の衛兵', role: 'castle', pos: S[k].pos, face: S[k].face });
     // kingdom services (v2.9): the royal clerk, two food stalls in the market, a driver at every coach station
@@ -655,27 +661,28 @@ export class Game {
     this.audio.play('quest'); this.audio.play('levelup', { vol: 0.6, rate: 0.8 }); this.ui.flash('#fff2c8', 0.5);
     if (p) this.fx.levelUp(new THREE.Vector3(p.x, p.y, p.z));
     this.ui.uniqueBanner(u.name);
-    this.msg('system', `ユニークスキル《${u.name}》が解放された。${u.desc}${id === 'dual' ? '（装備画面で片手直剣を2本選ぶと、選んだ順に右手・左手に持つ。二刀流のスキルツリーはスキルメニューに表示される）' : id === 'holy' ? '（神聖剣《セイクリッド・オース》を手に入れた。装備画面の武器から装備できる。剣と盾が一対のため、盾の枠は使わない。強さは到達した最も高い層に合わせて上がる）' : ''}ユニークスキルは1人に1つだけで、ほかのユニークスキルはもう解放されない。`);
+    this.msg('system', `ユニークスキル《${u.name}》が解放された。${u.desc}${id === 'dual' ? '（装備画面で片手直剣を2本選ぶと、選んだ順に右手・左手に持つ。二刀流のスキルツリーはスキルメニューに表示される）' : id === 'holy' ? '（〈〈神聖剣〉〉セイクリッド・オースを手に入れた。装備画面の武器から装備できる。剣と盾が一対のため、盾の枠は使わない。強さは到達した最も高い層に合わせて上がる）' : ''}ユニークスキルは1人に1つだけで、ほかのユニークスキルはもう解放されない。`);
     setTimeout(() => this.ui.toast(`ユニークスキル《${u.name}》を習得！ スキルメニューに${u.name}のツリーが追加されました`, 'good'), 900);
     this.saveGame(); return true;
   }
-  // 体術 (v0.13): taught by the master on floor 5 once the quest is done; its tree then stands in the skill menu
+  // 体術 (v0.13): taught by the master on floor 3 once the quest is done; its tree then stands in the skill menu, and two skill
+  // slots of its own beside the four (v0.16)
   learnMartialArts() {
     const s = this.save, p = this.player; if (!learnMartial(s, this.floorN)) return false;
     p.recompute(); this.ui.skillEls = null; this.audio.play('quest'); this.audio.play('levelup', { vol: 0.6, rate: 0.85 }); this.ui.flash('#d8fff0', 0.45);
     this.fx.levelUp(new THREE.Vector3(p.x, p.y, p.z)); this.ui.uniqueBanner('体術', 'NEW SKILL', '― 新しいスキルを習得 ―');
-    this.msg('system', '体術を習得した。頭突き、左右の拳、左右の蹴りの5つの基本技が使える。Esc → STATUS → Skills の「体術」でスキルセットに入れて使おう。武器を納めたままでも使えるが、武器を構えている手では殴れない。');
-    setTimeout(() => this.ui.toast('体術を習得！ スキルメニューに体術のツリーが追加されました', 'good'), 900);
+    this.msg('system', '体術を習得した。頭突き、左右の拳、左右の蹴りの5つの基本技が使える。体術専用のスキルスロットが2つ増えたので、Esc → STATUS → Skills の「体術」で技をセットして使おう（初期設定では5・6キー）。武器を納めたままでも使えるが、武器を構えている手では殴れない。');
+    setTimeout(() => this.ui.toast('体術を習得！ 体術のツリーと、専用のスキルスロット2つが追加されました', 'good'), 900);
     this.saveGame(); return true;
   }
   async talkMaster(o) {
-    const s = this.save, q = s.quests.s5_1;
-    if (q && q.state === 'ready') return this.completeQuest('s5_1');
-    if (q && q.state === 'done') { if (!martialOn(s)) { await this.runScene('hakuTeach'); this.learnMartialArts(); return; } return o.say(pick(['型は身体で覚えるものよ。武器を納めて、一から打ってみい。', '得物を握った手では殴れぬ。空いた手と足、それに額を使え。', '大物ほど、同じ武器の太刀筋に慣れてくるもの。そこへ蹴りを混ぜてやるのよ。']), 4.5); }
+    const s = this.save, q = s.quests.s3_4;
+    if (q && q.state === 'ready') return this.completeQuest('s3_4');
+    if (q && q.state === 'done') { if (!martialOn(s)) { await this.runScene('hakuTeach'); this.learnMartialArts(); return; } return o.say(pick(['型は身体で覚えるものよ。武器を納めて、一から打ってみい。', '得物を握った手では殴れぬ。空いた手と足、それに額を使え。', '大物ほど、同じ武器の太刀筋に慣れてくるもの。そこへ拳や蹴りを混ぜてやるのよ。']), 4.5); }
     if (!s.flags.hakuIntro) { s.flags.hakuIntro = true; await this.runScene('hakuIntro'); }
-    if (q) return o.say(`盗賊どもは北門の外の野におる。書はまだ見つからぬか。（${q.n || 0}/${this.questDef('s5_1').obj.n}）`, 4.5);
+    if (q) return o.say(`盗賊どもは「霧の湖畔」のあたりにおる。書はまだ見つからぬか。（${q.n || 0}/${this.questDef('s3_4').obj.n}）`, 4.5);
     const k = await this.ui.choice('師範ハクエンの頼み', '「盗賊を8人倒し、奪われた《型の書》を取り返してくれぬか。礼に、わしの体術を教えよう」　― 達成すると体術を習得できる', ['引き受ける', 'やめておく']);
-    if (k === 0) { this.startQuest('s5_1'); o.say('頼んだぞ。無理はするでない。', 3.5); }
+    if (k === 0) { this.startQuest('s3_4'); o.say('頼んだぞ。無理はするでない。', 3.5); }
   }
   // ======================================================================= quests
   ensureQuests() {
@@ -720,7 +727,7 @@ export class Game {
     if (q.next) this.startQuest(q.next);
     this.ui.refreshQuest(); this.saveGame();
     const after = { m1_1: 'afterM1_1', m1_2: 'afterM1_2', m2_1: 'afterM2_1', m2_2: 'afterM2_2' }[id]; if (after) setTimeout(() => this.runScene(after), 400);
-    if (id === 's5_1') { s.flags.hakuIntro = true; return this.runScene('hakuTeach').then(() => this.learnMartialArts()); }
+    if (id === 's3_4') { s.flags.hakuIntro = true; return this.runScene('hakuTeach').then(() => this.learnMartialArts()); }
   }
   // ======================================================================= boss flow
   startBossFight() {

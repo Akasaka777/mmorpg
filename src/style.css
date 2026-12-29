@@ -395,7 +395,7 @@ body:has(#modal.on) #hud:not(.hide) { opacity: 0.12; transition: opacity 0.2s; }
 .aslot { position: relative; display: flex; align-items: center; gap: calc(var(--u) * 6); padding: calc(var(--u) * 5); border-radius: calc(var(--u) * 9); background: rgba(255, 255, 255, 0.06); border: calc(var(--u) * 2) solid rgba(232, 196, 106, 0.4); cursor: pointer; min-height: calc(var(--u) * 40); }
 .aslot.empty { border-style: dashed; color: var(--sub); }
 .aslot.ng { border-color: #e8505a; background: rgba(232, 80, 90, 0.12); }
-.aslot em { font-style: normal; font-weight: 900; color: var(--gold); width: calc(var(--u) * 14); text-align: center; }
+.aslot em { font-style: normal; font-weight: 900; color: var(--gold); min-width: calc(var(--u) * 14); text-align: center; }
 .aslot img { width: calc(var(--u) * 30); height: calc(var(--u) * 30); border-radius: calc(var(--u) * 7); }
 .aslot b { font-size: calc(var(--u) * 11.4); letter-spacing: -0.02em; line-height: 1.2; flex: 1; white-space: nowrap; }
 .aslot span { position: absolute; right: calc(var(--u) * 4); top: calc(var(--u) * 1); color: var(--sub); font-weight: 900; padding: 0 calc(var(--u) * 3); }
@@ -472,6 +472,8 @@ body:has(#modal.on) #hud:not(.hide) { opacity: 0.12; transition: opacity 0.2s; }
 .logout .acts { display: flex; gap: calc(var(--u) * 10); justify-content: center; margin: calc(var(--u) * 20) 0 calc(var(--u) * 10); }
 .devinfo { position: absolute; left: calc(var(--u) * 360); top: calc(var(--u) * 16); margin: 0; display: none; padding: calc(var(--u) * 6) calc(var(--u) * 10); font: 700 calc(var(--u) * 12) / 1.5 monospace; color: #9fffb0; background: rgba(0, 0, 0, 0.55); border-radius: calc(var(--u) * 8); }
 .slot.empty { opacity: 0.55; border-style: dashed; }
+.slot.mart { box-shadow: 0 0 0 calc(var(--u) * 2) #5fc8b0; } .slot.m1 { margin-left: calc(var(--u) * 8); }
+.aset.mart { margin-top: calc(var(--u) * 6); } .aset.mart .aslot { border-color: rgba(95, 200, 176, 0.6); } .aset.mart .aslot em { color: #9ff0d8; }
 .mm .n { transform: translate(-50%, -50%); top: 8%; }
 .mm .ring { position: relative; }
 .create .pv img { width: calc(var(--u) * 364); height: calc(var(--u) * 520); object-fit: contain; }

@@ -1,7 +1,7 @@
 // DOM user interface: HUD, dialog/narration, toasts, result popup, banners, credits, death screen + menu host.
 import { Overlay } from './overlay.js';
 import { ITEMS, SLOTS, SLOT_LABEL, maxDurOf, gradeOf } from '../data/items.js';
-import { SKILLS, SKILL_BY_ID, MARTIAL, WT_LABEL } from '../data/skills.js';
+import { SKILLS, SKILL_BY_ID, MARTIAL, ART_SLOTS, martialOn, WT_LABEL } from '../data/skills.js';
 import { styleOfBlow, levelOf, dmgMul, evadeP } from '../game/habit.js';
 import { expToNext, MAX_LEVEL, equippedItem } from '../game/stats.js';
 import { itemIcon, gearIcon, skillIcon } from '../art/icons.js';
@@ -270,9 +270,10 @@ export class UI {
   buildSkills(game) {
     const el = $('#hSkills'); el.innerHTML = '';
     const set = game.save.skillSet || [null, null, null, null];
-    this.skillEls = set.map((id, i) => { const sk = id && SKILL_BY_ID[id]; const d = h(`<div class="slot ${sk ? '' : 'empty'}">${sk ? `<img src="${skillIcon(id)}">` : ''}<div class="cd"></div><div class="k">${i + 1}</div><div class="t"></div></div>`); if (sk) d.title = sk.name; el.appendChild(d); return { s: sk, d, cd: d.querySelector('.cd'), t: d.querySelector('.t') }; });
+    // (体術's own two slots stand a little apart, v0.16)
+    this.skillEls = set.map((id, i) => { const sk = id && SKILL_BY_ID[id]; const d = h(`<div class="slot ${sk ? '' : 'empty'} ${i >= ART_SLOTS ? 'mart' : ''} ${i === ART_SLOTS ? 'm1' : ''}">${sk ? `<img src="${skillIcon(id)}">` : ''}<div class="cd"></div><div class="k">${i + 1}</div><div class="t"></div></div>`); if (sk) d.title = sk.name; el.appendChild(d); return { s: sk, d, cd: d.querySelector('.cd'), t: d.querySelector('.t') }; });
     const I = game.input;
-    for (let i = 0; i < 4; i++) this.skillEls[i].d.querySelector('.k').textContent = I.label('skill' + (i + 1));
+    this.skillEls.forEach((e, i) => { e.d.querySelector('.k').textContent = I.label('skill' + (i + 1)); });
     // the item belt: the item in hand (use key), switched with next / prev
     const pot = h(`<div class="slot big belt" style="margin-left:calc(var(--u)*10)"><img alt=""><div class="k"></div><div class="c">0</div><div class="sw"><i></i><i></i></div><div class="bn"></div><div class="dots"></div></div>`); el.appendChild(pot);
     this.beltEl = { d: pot, img: pot.querySelector('img'), k: pot.querySelector('.k'), c: pot.querySelector('.c'), sw: pot.querySelectorAll('.sw i'), bn: pot.querySelector('.bn'), dots: pot.querySelector('.dots') };
@@ -299,9 +300,10 @@ export class UI {
   // the key hints under the skills follow the key config
   updateKeys(I) {
     const L = (a) => I.label(a); const mv = [L('up'), L('left'), L('down'), L('right')];
+    const mart = this.game && martialOn(this.game.save) ? ` 体術<b>${L('skill5')} ${L('skill6')}</b>` : '';
     const sk = [1, 2, 3, 4].map((i) => L('skill' + i)), mvs = mv.join('') === 'WASD' ? 'WASD' : mv.join(' '), sks = sk.join('') === '1234' ? '1〜4' : sk.join(' ');
-    const html = `<div>移動<b>${mvs}</b> 攻撃<b>左クリック</b> 突き<b>長押し</b> ガード<b>右長押し</b> スキル<b>${sks}</b></div><div>ジャンプ<b>${L('jump')}</b> 回避<b>${L('dodge')}</b> ダッシュ<b>${L('dash')}長押し</b> 調べる<b>${L('interact')}</b></div><div>アイテム<b>${L('itemUse')}</b> 切替<b>${L('itemNext')}/${L('itemPrev')}</b> マップ<b>${L('map')}</b> メニュー<b>Esc</b></div>`;
-    if (html !== this._keysHtml) { this._keysHtml = html; $('#hKeys').innerHTML = html; if (this.skillEls) for (let i = 0; i < 4; i++) this.skillEls[i].d.querySelector('.k').textContent = L('skill' + (i + 1)); }
+    const html = `<div>移動<b>${mvs}</b> 攻撃<b>左クリック</b> 突き<b>長押し</b> ガード<b>右長押し</b> スキル<b>${sks}</b>${mart}</div><div>ジャンプ<b>${L('jump')}</b> 回避<b>${L('dodge')}</b> ダッシュ<b>${L('dash')}長押し</b> 調べる<b>${L('interact')}</b></div><div>アイテム<b>${L('itemUse')}</b> 切替<b>${L('itemNext')}/${L('itemPrev')}</b> マップ<b>${L('map')}</b> メニュー<b>Esc</b></div>`;
+    if (html !== this._keysHtml) { this._keysHtml = html; $('#hKeys').innerHTML = html; if (this.skillEls) this.skillEls.forEach((e, i) => { e.d.querySelector('.k').textContent = L('skill' + (i + 1)); }); }
   }
   updateHud(game) {
     const p = game.player, s = game.save; if (!p) return;

@@ -13,6 +13,14 @@ function mk(key, fn, size = 96) {
 function fs(g, col, lw = 5) { g.fillStyle = col; g.strokeStyle = INK; g.lineWidth = lw; g.stroke(); g.fill(); }
 function shine(g, x, y, w, h, r = 0) { g.fillStyle = 'rgba(255,255,255,0.65)'; g.beginPath(); g.ellipse(x, y, w, h, r, 0, 7); g.fill(); }
 
+// what draw paints, moved so that it sits in the very middle of the 96 x 96 picture (v0.16: a weapon is longer to one side of its hilt)
+function centred(g, draw) {
+  const N = 160, o = (N - 96) / 2, c = document.createElement('canvas'); c.width = c.height = N; const q = c.getContext('2d', { willReadFrequently: true });
+  q.lineJoin = 'round'; q.lineCap = 'round'; q.translate(o, o); draw(q);
+  const d = q.getImageData(0, 0, N, N).data; let x0 = N, x1 = -1, y0 = N, y1 = -1; for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) if (d[(y * N + x) * 4 + 3] > 40) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  g.drawImage(c, x1 < 0 ? -o : Math.round(48 - (x0 + x1 + 1) / 2), y1 < 0 ? -o : Math.round(48 - (y0 + y1 + 1) / 2));
+}
+
 export function itemIcon(id, def) {
   const col = (def && def.color) || '#cccccc';
   return mk('item:' + id, (g) => {
@@ -43,14 +51,14 @@ export function gearIcon(it) {
     const glow = g.createRadialGradient(48, 48, 6, 48, 48, 46); glow.addColorStop(0, rc + '88'); glow.addColorStop(1, rc + '00'); g.fillStyle = glow; g.fillRect(0, 0, 96, 96);
     const P = (pts) => { g.beginPath(); pts.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.closePath(); };
     switch (it.slot) {
-      case 'weapon': {
-        const wt = it.wtype || 'sword';
+      case 'weapon': centred(g, (g) => {
+        const wt = it.wtype || 'sword', P = (pts) => { g.beginPath(); pts.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.closePath(); };
         if (wt === 'holy') { // 神聖剣 (v0.6.1): the white sword behind its white-and-gold shield with the sun
           g.save(); g.translate(58, 50); g.rotate(0.62); P([[-5, -6], [-5, -42], [0, -50], [5, -42], [5, -6]]); fs(g, '#f6f1e2', 4); g.beginPath(); g.roundRect(-14, -9, 28, 6, 3); fs(g, '#e0b040', 3.5); g.beginPath(); g.roundRect(-3, -3, 6, 16, 2); fs(g, '#f4ecd8', 3.5); g.restore();
           g.beginPath(); g.moveTo(16, 34); g.lineTo(37, 27); g.lineTo(58, 34); g.lineTo(56, 60); g.quadraticCurveTo(50, 78, 37, 88); g.quadraticCurveTo(24, 78, 18, 60); g.closePath(); fs(g, '#f2efe6', 5);
           g.strokeStyle = '#e0b040'; g.lineWidth = 3; g.beginPath(); g.moveTo(20, 37); g.lineTo(37, 31); g.lineTo(54, 37); g.lineTo(52, 59); g.quadraticCurveTo(47, 74, 37, 82); g.quadraticCurveTo(27, 74, 22, 59); g.closePath(); g.stroke();
           g.beginPath(); g.arc(37, 54, 7, 0, 7); fs(g, '#ffd36b', 3); g.strokeStyle = '#e0a830'; g.lineWidth = 2.5; for (let k = 0; k < 8; k++) { const a = k * Math.PI / 4; g.beginPath(); g.moveTo(37 + Math.cos(a) * 10, 54 + Math.sin(a) * 10); g.lineTo(37 + Math.cos(a) * 14, 54 + Math.sin(a) * 14); g.stroke(); }
-          break;
+          return;
         }
         g.save(); g.translate(48, 50); g.rotate(-0.78);
         if (wt === 'spear') { g.beginPath(); g.roundRect(-3, -30, 6, 76, 3); fs(g, '#8a5a3a', 4); P([[0, -50], [9, -30], [0, -24], [-9, -30]]); fs(g, metal, 4); g.beginPath(); g.roundRect(-7, -27, 14, 5, 2); fs(g, rc, 3); }
@@ -59,8 +67,8 @@ export function gearIcon(it) {
         else if (wt === 'katana') { g.beginPath(); g.moveTo(-3, -8); g.quadraticCurveTo(8, -34, 4, -58); g.lineTo(-1, -50); g.quadraticCurveTo(2, -30, -6, -8); g.closePath(); fs(g, metal, 4); g.beginPath(); g.ellipse(0, -5, 10, 4, 0, 0, 7); fs(g, rc, 4); g.beginPath(); g.roundRect(-3.5, -2, 7, 26, 2); fs(g, '#3a2a3a', 4); }
         else if (wt === 'rapier') { P([[-2.5, -8], [-2.5, -54], [0, -62], [2.5, -54], [2.5, -8]]); fs(g, metal, 3.5); g.beginPath(); g.arc(0, -6, 11, Math.PI * 0.1, Math.PI * 0.9, true); g.lineWidth = 9; g.strokeStyle = INK; g.stroke(); g.lineWidth = 4.5; g.strokeStyle = rc; g.stroke(); g.beginPath(); g.roundRect(-3, -4, 6, 20, 2); fs(g, '#6a4a3a', 4); }
         else { const blade = () => { const L = wt === 'great' ? 64 : 58, W = wt === 'great' ? 9.5 : 6; P([[-W, -8], [-W, -L + 10], [0, -L], [W, -L + 10], [W, -8]]); fs(g, metal, 4.5); g.strokeStyle = 'rgba(150,170,200,0.7)'; g.lineWidth = 2; g.beginPath(); g.moveTo(0, -12); g.lineTo(0, -L + 8); g.stroke(); g.beginPath(); g.roundRect(-16 - (wt === 'great' ? 4 : 0), -9, 32 + (wt === 'great' ? 8 : 0), 7, 3); fs(g, rc, 4); g.beginPath(); g.roundRect(-3.5, -2, 7, wt === 'great' ? 28 : 20, 2); fs(g, '#6a4a3a', 4); }; blade(); if (wt === 'dual') { g.restore(); g.save(); g.translate(48, 50); g.rotate(0.78); blade(); } } // (二刀流: two swords crossed)
-        g.restore(); break;
-      }
+        g.restore();
+      }); break;
       case 'head':
         if (it.look === 'flower' || it.look === 'acorn') { // wreaths (v0.11)
           g.beginPath(); g.ellipse(48, 54, 32, 14, 0, 0, 7); g.lineWidth = 11; g.strokeStyle = INK; g.stroke(); g.lineWidth = 6; g.strokeStyle = it.look === 'flower' ? '#6d9a45' : '#c98a3c'; g.stroke();
@@ -117,11 +125,6 @@ export function skillIcon(skillId) {
       case 'm_fist_r': fistGlyph(g, 1); break;
       case 'm_fist_l': fistGlyph(g, -1); break;
       case 'm_foot_r': case 'm_foot_l': g.save(); if (id === 'm_foot_l') { g.translate(96, 0); g.scale(-1, 1); } swoosh(g, 40, 62, 38, -2.2, -0.35, '#9ff0d8'); kickBoot(g, 50, 50, -1.0, 0.8); g.restore(); break;
-      case 'm_kick': swoosh(g, 48, 52, 34, -2.6, 0.5, '#9ff0d8'); kickBoot(g, 60, 58, -1.1); break;
-      case 'm_break': g.strokeStyle = '#ffd36b'; g.lineWidth = 6; for (const a of [-0.7, -0.25, 0.25, 0.7]) { g.beginPath(); g.moveTo(66 + Math.cos(a) * 6, 48 + Math.sin(a) * 20); g.lineTo(70 + Math.cos(a) * 18, 48 + Math.sin(a) * 42); g.stroke(); } kickBoot(g, 40, 48, -Math.PI / 2); break;
-      case 'm_rise': swoosh(g, 48, 40, 26, -2.9, 0.1, '#9ff0d8'); swoosh(g, 48, 58, 32, 0.4, 3.0, '#5fc8b0'); kickBoot(g, 54, 46, -1.9); break;
-      case 'm_sweep': g.strokeStyle = '#9ff0d8'; g.lineWidth = 7; g.beginPath(); g.ellipse(48, 70, 36, 13, 0, -0.4, Math.PI * 1.5); g.stroke(); kickBoot(g, 58, 56, -0.35); break;
-      case 'm_ult': for (let k = 0; k < 5; k++) swoosh(g, 48, 48, 14 + k * 6.5, k * 1.25, k * 1.25 + 2.3, k % 2 ? '#5fc8b0' : '#c8fff0'); kickBoot(g, 48, 50, -1.2, 0.85); break;
       case 'aspd_up': bolt(g); break;
       case 'combo4': sword(30, 54, -0.4, 0.75); sword(48, 50, 0, 0.75); sword(66, 54, 0.4, 0.75); break;
       case 'dodge_up': g.globalAlpha = 0.35; boot(g, -14); g.globalAlpha = 0.65; boot(g, -7); g.globalAlpha = 1; boot(g, 0); break;

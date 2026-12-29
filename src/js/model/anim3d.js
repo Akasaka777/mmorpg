@@ -103,6 +103,9 @@ const GUARD = {
   // shield raised in front of the chest, the sword cocked by the right ear with its tip forward over the rim
   shield: { h: [0.24, 0.1, 0.44], d: [-0.2, 0.9, 0.38], e: [0, 0.3, -1], p: [0.9, -0.3, -0.3], off: [0.08, 0.32, 0.3], offP: [-0.9, -0.2, -0.4],
     body: { torso: -0.12, head: 0.05, twist: -0.32, hipTurn: -0.18, rootY: -0.08, footF: -0.12, footB: 0.17, pitchF: -0.2, toeF: 0.2, upperArmF: 0.9, foreArmF: 1.6, armZ: -0.3, upperArmB: 1.3, foreArmB: 1.4, armLZ: -0.4 } },
+  // 神聖剣 (v0.16): behind a shield as large as the body, the sword held back beside it, its point past the rim
+  holy: { h: [0.4, 0.05, 0.08], d: [0.34, 0.42, 0.84], e: [0.1, -0.9, 0.42], p: [0.9, -0.3, -0.5], off: [0.02, 0.27, 0.3], offP: [-0.9, -0.2, -0.4],
+    body: { torso: -0.12, head: 0.05, twist: -0.3, hipTurn: -0.18, rootY: -0.1, footF: -0.14, footB: 0.18, pitchF: -0.2, toeF: 0.2, upperArmF: 0.3, foreArmF: 1.2, armZ: 0.3, upperArmB: 1.3, foreArmB: 1.4, armLZ: -0.4 } },
   // rapier: side-on fencing guard, sword arm forward with the point at the foe's eyes, the left hand raised behind
   rapier: { h: [0.13, 0.36, 0.25], d: [-0.12, 0.92, 0.37], e: [1, 0, 0.2], p: [0.6, -0.2, -0.75],
     body: { torso: -0.04, head: 0.04, twist: 0.5, hipTurn: 0.32, rootY: -0.085, footF: 0.21, footB: -0.17, pitchB: -0.15, toeB: 0.15, upperArmF: 1.2, foreArmF: 0.5, armZ: 0, upperArmB: -0.35, foreArmB: 1.7, armLZ: 1.0 } },
@@ -212,7 +215,8 @@ export class HumanoidAnimator {
     this.oneGrip = !!this.meta.hasWeapon && this.twoGrip === undefined; this.hold = this.oneGrip ? holdOf(this.meta.weaponType) : null; if (this.hold && this.hold.flip && this.sh) this.sh.q.multiply(FLIP_Y); this.fitW = 0; this.wr = [0, 0, 0]; this.slip = 0; this.slipB = 0; this.spinW = 0; this.spinY = 0; // one hand on the grip: the wrist fits it (fitWrist)
     this.stance = STANCE[this.twoGrip !== undefined ? this.motionSet : 'default'] || STANCE.default;
     this.altSet = this.twoGrip !== undefined ? this.motionSet : null; // two-handed weapons may have their own swings (def.alt[set])
-    this.guard = GUARD[this.shield && this.twoGrip === undefined ? 'shield' : GUARD_SET[this.meta.weaponType] || 'sword'];
+    { const sp = this.meta.spec, sh2 = sp && (sp.shield || (sp.equip && sp.equip.shield)); this.wall = !!(sh2 && sh2.type === 'holy'); } // 神聖剣's shield: a guard and parries of its own
+    this.guard = GUARD[this.shield && this.twoGrip === undefined ? this.wall ? 'holy' : 'shield' : GUARD_SET[this.meta.weaponType] || 'sword'];
     this.blockT = 0; this.blockK = 0; this.offW = 0; this.offAdd = new THREE.Vector3(); this.gH = new THREE.Vector3(); this.gQ = new THREE.Quaternion(); this.gEnd = { h: new THREE.Vector3(), q: new THREE.Quaternion() };
     const b = this.b; if (b.weapon && b.handR && b.weapon.parent !== b.handR) { b.handR.add(b.weapon); b.weapon.position.copy(b.weapon.userData.rest); b.weapon.scale.set(1, 1, 1); }
     // 二刀流 (v0.6): a second sword in the left hand. The left side keeps its own swing / guard / grip state (L), in the
@@ -227,7 +231,7 @@ export class HumanoidAnimator {
   }
   play(name, o = {}) {
     let d = BIPED_ACTIONS[name]; if (!d) return null;
-    if (this.shield && d.alt && d.alt.shield) d = d.alt.shield; // a shield has its own parry
+    if (this.shield && d.alt && d.alt.shield) d = (this.wall && d.alt.holy) || d.alt.shield; // a shield has its own parry
     else if (this.altSet && d.alt && d.alt[this.altSet]) d = d.alt[this.altSet];
     if (d.bare && !this.armed) d = d.bare; // 体術 with the weapon put away (v0.13): its own arms
     const user = o.onEvent; let c = null;

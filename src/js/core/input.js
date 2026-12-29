@@ -9,6 +9,7 @@ export const ACTIONS = [
   { id: 'itemPrev', label: 'アイテム切り替え（前）', def: 'keyr', grp: 'アイテム' },
   { id: 'skill1', label: 'ソードスキル 1', def: 'digit1', grp: 'ソードスキル' }, { id: 'skill2', label: 'ソードスキル 2', def: 'digit2', grp: 'ソードスキル' },
   { id: 'skill3', label: 'ソードスキル 3', def: 'digit3', grp: 'ソードスキル' }, { id: 'skill4', label: 'ソードスキル 4', def: 'digit4', grp: 'ソードスキル' },
+  { id: 'skill5', label: '体術 1（習得後）', def: 'digit5', grp: 'ソードスキル' }, { id: 'skill6', label: '体術 2（習得後）', def: 'digit6', grp: 'ソードスキル' }, // 体術's own slots (v0.16)
   { id: 'map', label: 'マップを開く', def: 'keym', grp: 'メニュー' },
 ];
 export const DEFAULT_BINDS = Object.fromEntries(ACTIONS.map((a) => [a.id, a.def]));
@@ -89,7 +90,8 @@ export class Input {
     return (e.ctrlKey || e.altKey) && !['f11', 'f12', 'escape'].includes(k) || this._bound(k);
   }
   _bound(k) { for (const a in this.binds) { const b = this.binds[a]; if (b === k || PAIR[b] === k) return true; } return false; }
-  setBinds(b) { this.binds = { ...DEFAULT_BINDS }; for (const a in b || {}) if (a in DEFAULT_BINDS && typeof b[a] === 'string') this.binds[a] = b[a]; }
+  setBinds(b) { this.binds = { ...DEFAULT_BINDS }; for (const a in b || {}) if (a in DEFAULT_BINDS && typeof b[a] === 'string') this.binds[a] = b[a];
+    for (const a of ['skill5', 'skill6']) if (!(b && a in b) && Object.keys(this.binds).some((o) => o !== a && this.binds[o] === this.binds[a])) this.binds[a] = ''; } // (new in v0.16: a key the player had given to something else stays there)
   codes(a) { const k = this.binds[a]; if (!k) return []; return PAIR[k] ? [k, PAIR[k]] : [k]; }
   label(a) { return keyLabel(this.binds[a]); }
   act(a) { return this.hit(...this.codes(a)); }     // action pressed this frame

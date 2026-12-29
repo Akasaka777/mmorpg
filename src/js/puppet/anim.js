@@ -362,46 +362,12 @@ BIPED_ACTIONS.arts_sram = { free: true, dur: 0.8, events: { dash: 0.16, hit: 0.4
   shieldF: [[0, 0], [0.12, 1], [0.72, 1], [0.92, 0]],
   rootY: [[0, 0], [0.14, -0.07], [0.42, -0.1], [0.66, -0.08], [1, 0]], rootX: [[0, 0], [0.26, 0.08], [0.42, 0.2, 4], [0.66, 0.18], [1, 0]],
   footF: [[0, 0.08], [0.14, 0.02], [0.42, 0.42, 4], [0.66, 0.4], [1, 0.08]], footB: [[0, -0.08], [0.42, -0.3], [0.66, -0.3], [1, -0.08]], pitchB: [[0, 0], [0.42, -0.3], [0.66, -0.28], [1, 0]] } };
-// 体術 (v0.12): kicks, the weapon held out of the way for balance. The right leg (F) strikes; lean / lateral feet are in the
-// turned body's own frame, so a leg held out to the side sweeps a full circle while the whole body whirls (spin): it points
-// straight ahead a quarter of a turn after the whirl begins, and there the blow lands
-// straight kick: the sword arm swung back, the blade trailing; round kicks: the sword held high, clear of the leg
+// 体術 (v0.12): the arms at a kick, the weapon held out of the way for balance: the sword arm swung back, the blade trailing,
+// or (high) held up, clear of the leg
 const KICK_ARMS = (u0, u1, high) => ({
   upperArmF: [[0, 0.16], [u0, high ? 0.9 : 0.1], [u1, high ? 2.0 : -0.95], [0.72, high ? 1.7 : -0.8], [1, 0.16]], foreArmF: [[0, 0.55], [u0, high ? 1.0 : 0.6], [u1, high ? 0.8 : 0.3], [0.72, high ? 0.9 : 0.4], [1, 0.55]],
   armZ: [[0, 0.12], [u0, high ? 0.05 : 0.3], [u1, high ? 0.1 : 0.5], [0.72, high ? 0.1 : 0.45], [1, 0.12]], aim: [[0, 2.05], [u0, high ? 1.2 : 2.7], [u1, high ? -0.1 : 4.1], [0.72, high ? 0.3 : 3.9], [1, 2.05]],
   upperArmB: [[0, -0.08], [u0, 0.75], [u1, 0.55], [1, -0.08]], foreArmB: [[0, 0.3], [u0, 1.5], [u1, 1.35], [1, 0.3]], armLZ: [[0, 0.12], [u0, 0.05], [u1, 0.35], [1, 0.12]] });
-// 旋脚: the round kick. The knee comes up, the body whirls once over the left foot and the leg swings round at chest height
-BIPED_ACTIONS.arts_mkick = { free: true, dur: 0.62, events: { hit: 0.41 }, spin: [0.26, 0.82, 2], blendOut: 0.16, tracks: { ...KICK_ARMS(0.16, 0.4, true),
-  torso: [[0, -0.03], [0.16, -0.12], [0.42, 0.02], [0.66, 0.02], [1, -0.03]], lean: [[0, 0], [0.18, 0.05], [0.42, -0.62, 1], [0.62, -0.5], [0.84, 0], [1, 0]], head: [[0, 0], [0.42, 0.05], [1, 0]], twist: [[0, 0], [0.16, -0.35], [0.42, 0.3, 1], [1, 0]],
-  rootY: [[0, 0], [0.14, -0.08], [0.42, 0.02], [0.66, 0], [0.84, -0.05], [1, 0]], rootX: [[0, 0], [0.42, 0.06], [1, 0]], footB: [[0, -0.08], [0.2, 0.04], [0.7, 0.04], [1, -0.08]], pitchB: [[0, 0], [0.3, -0.2], [0.6, -0.2], [0.8, 0], [1, 0]],
-  footF: [[0, 0.08], [0.2, 0.16], [0.42, 0.12, 1], [0.6, 0.1], [0.8, 0.12], [1, 0.08]], liftF: [[0, 0], [0.2, 0.34], [0.4, 0.95, 1], [0.6, 0.86], [0.82, 0.04], [1, 0]], sideF: [[0, 0], [0.2, 0.1], [0.4, 0.78, 1], [0.6, 0.72], [0.82, 0.06], [1, 0]], pitchF: [[0, 0], [0.2, -0.5], [0.4, -0.7], [0.6, -0.6], [0.82, 0], [1, 0]] } };
-// 崩脚: a step in, the knee drawn to the chest, then the sole driven straight through
-BIPED_ACTIONS.arts_mbreak = { free: true, dur: 0.6, events: { dash: 0.1, hit: 0.46 }, blendOut: 0.16, tracks: { ...KICK_ARMS(0.24, 0.46),
-  torso: [[0, -0.03], [0.14, -0.2], [0.3, -0.08], [0.46, 0.42, 1], [0.6, 0.36], [0.84, -0.14], [1, -0.03]], head: [[0, 0], [0.46, -0.24], [0.6, -0.2], [1, 0]], twist: [[0, 0], [0.24, -0.2], [0.46, 0.35, 1], [0.6, 0.3], [1, 0]], hipTurn: [[0, 0], [0.24, -0.1], [0.46, 0.3, 1], [0.6, 0.26], [1, 0]],
-  rootX: [[0, 0], [0.24, 0.06], [0.46, 0.26, 1], [0.6, 0.24], [1, 0]], rootY: [[0, 0], [0.16, -0.09], [0.32, -0.03], [0.46, -0.02], [0.8, -0.09], [1, 0]],
-  footF: [[0, 0.08], [0.14, 0.0], [0.3, 0.36], [0.46, 1.02, 1], [0.58, 1.0], [0.8, 0.34], [1, 0.08]], liftF: [[0, 0], [0.14, 0.06], [0.3, 0.66], [0.46, 0.86, 1], [0.58, 0.82], [0.8, 0], [1, 0]], pitchF: [[0, 0], [0.14, -0.4], [0.3, 0.2], [0.46, 1.15, 1], [0.58, 1.1], [0.8, 0], [1, 0]],
-  footB: [[0, -0.08], [0.2, 0.06], [0.6, 0.06], [1, -0.08]], pitchB: [[0, 0], [0.46, -0.25], [0.6, -0.2], [0.8, 0], [1, 0]] } };
-// 天昇脚: up from a crouch, whirling twice in the air, the leg out at the top of the way and again on the way down
-BIPED_ACTIONS.arts_mrise = { free: true, dur: 0.82, events: { jump: 0.16, hit: [0.32, 0.6] }, spin: [0.24, 0.8, 4], blendOut: 0.16, tracks: { ...KICK_ARMS(0.14, 0.32, true),
-  torso: [[0, -0.03], [0.14, -0.38], [0.34, 0.05], [0.6, 0], [0.8, -0.3], [1, -0.03]], lean: [[0, 0], [0.16, 0], [0.32, -0.5, 1], [0.62, -0.5], [0.78, 0], [1, 0]], twist: [[0, 0], [0.14, -0.4], [0.34, 0.25, 1], [1, 0]],
-  rootY: [[0, 0], [0.14, -0.26], [0.26, 0.5, 1], [0.42, 0.98], [0.6, 0.7], [0.76, -0.12, 3], [0.86, -0.16], [1, 0]],
-  footF: [[0, 0.08], [0.14, 0.12], [0.32, 0.12], [0.62, 0.1], [0.78, 0.18], [1, 0.08]], liftF: [[0, 0], [0.14, 0], [0.32, 1.65, 1], [0.44, 1.9], [0.6, 1.5], [0.76, 0], [1, 0]], sideF: [[0, 0], [0.14, 0.08], [0.32, 0.78, 1], [0.6, 0.76], [0.76, 0.1], [1, 0]], pitchF: [[0, 0], [0.14, -0.2], [0.32, -0.7], [0.62, -0.6], [0.74, 0], [1, 0]],
-  footB: [[0, -0.08], [0.14, -0.14], [0.32, 0.02], [0.62, 0], [0.78, -0.18], [1, -0.08]], liftB: [[0, 0], [0.16, 0], [0.3, 0.72], [0.42, 1.2], [0.6, 0.9], [0.76, 0], [1, 0]], pitchB: [[0, 0], [0.16, -0.5], [0.4, -0.7], [0.7, -0.2], [0.78, 0], [1, 0]] } };
-// 地払い: down on the left leg, the right one swept round flat over the ground
-BIPED_ACTIONS.arts_msweep = { free: true, dur: 0.66, events: { hit: 0.4 }, spin: [0.26, 0.76, 2], blendOut: 0.18, tracks: { ...KICK_ARMS(0.18, 0.4, true),
-  torso: [[0, -0.03], [0.2, -0.5], [0.44, -0.55], [0.66, -0.48], [1, -0.03]], lean: [[0, 0], [0.24, -0.25], [0.62, -0.25], [0.84, 0], [1, 0]], head: [[0, 0], [0.2, 0.3], [0.64, 0.3], [1, 0]], twist: [[0, 0], [0.18, -0.3], [0.44, 0.35, 1], [1, 0]],
-  rootY: [[0, 0], [0.2, -0.44, 1], [0.64, -0.46], [0.86, -0.1], [1, 0]], footB: [[0, -0.08], [0.2, 0.06], [0.64, 0.06], [1, -0.08]], pitchB: [[0, 0], [0.2, -0.55], [0.64, -0.55], [0.86, 0], [1, 0]],
-  footF: [[0, 0.08], [0.2, 0.14], [0.4, 0.14], [0.64, 0.14], [1, 0.08]], sideF: [[0, 0], [0.2, 0.42], [0.38, 0.84, 1], [0.62, 0.82], [0.84, 0.1], [1, 0]], liftF: [[0, 0], [0.12, 0.08], [0.4, 0.05], [0.64, 0.05], [0.8, 0.04], [1, 0]], pitchF: [[0, 0], [0.4, -0.15], [0.62, -0.15], [0.84, 0], [1, 0]] } };
-// 嵐脚乱舞: a stamp kick, a high round kick, a sweep low, a middle one and a last whirl in the air (five blows)
-BIPED_ACTIONS.arts_mult = { free: true, dur: 1.9, events: { hit: [0.13, 0.31, 0.47, 0.62, 0.8], jump: 0.69 }, spin: [0.26, 0.92, 8], blendOut: 0.2, tracks: {
-  upperArmF: [[0, 0.16], [0.07, 0.6], [0.14, 1.7], [0.3, 2.0], [0.46, 1.8], [0.62, 1.9], [0.8, 2.1], [0.9, 1.2], [1, 0.16]], foreArmF: [[0, 0.55], [0.07, 1.1], [0.14, 1.0], [0.3, 0.8], [0.85, 0.8], [1, 0.55]], armZ: [[0, 0.12], [0.14, 0.15], [0.85, 0.1], [1, 0.12]], aim: [[0, 2.05], [0.07, 1.3], [0.14, 0.2], [0.3, -0.1], [0.84, 0], [1, 2.05]],
-  upperArmB: [[0, -0.08], [0.08, 0.75], [0.8, 0.6], [1, -0.08]], foreArmB: [[0, 0.3], [0.08, 1.5], [0.8, 1.3], [1, 0.3]], armLZ: [[0, 0.12], [0.3, 0.35], [0.8, 0.4], [1, 0.12]],
-  torso: [[0, -0.03], [0.07, -0.14], [0.13, 0.4, 1], [0.18, 0.3], [0.3, 0], [0.41, -0.3], [0.47, -0.5], [0.53, -0.4], [0.61, 0], [0.7, -0.3], [0.8, 0.05], [0.9, -0.3], [1, -0.03]], lean: [[0, 0], [0.2, 0], [0.3, -0.62, 1], [0.36, -0.5], [0.46, -0.25], [0.6, -0.5, 1], [0.7, 0], [0.79, -0.5, 1], [0.86, -0.3], [0.92, 0], [1, 0]],
-  head: [[0, 0], [0.13, -0.22], [0.3, 0.05], [0.47, 0.28], [0.61, 0], [1, 0]], twist: [[0, 0], [0.07, -0.2], [0.13, 0.35, 1], [0.24, -0.3], [0.32, 0.3, 1], [0.7, -0.2], [0.8, 0.25], [1, 0]],
-  rootX: [[0, 0], [0.13, 0.22, 1], [0.24, 0.05], [1, 0]], rootY: [[0, 0], [0.06, -0.07], [0.3, 0.02], [0.38, -0.1], [0.45, -0.44, 1], [0.51, -0.42], [0.6, 0], [0.68, -0.24], [0.75, 0.55, 1], [0.8, 0.72], [0.89, -0.14, 3], [0.94, -0.12], [1, 0]],
-  footF: [[0, 0.08], [0.07, 0.34], [0.13, 1.0, 1], [0.17, 0.95], [0.23, 0.2], [0.3, 0.12, 1], [0.47, 0.14], [0.8, 0.1], [0.9, 0.18], [1, 0.08]], liftF: [[0, 0], [0.07, 0.62], [0.13, 0.88, 1], [0.17, 0.82], [0.23, 0.3], [0.3, 1.0, 1], [0.35, 0.95], [0.41, 0.2], [0.46, 0.05], [0.51, 0.05], [0.55, 0.3], [0.6, 0.78, 1], [0.64, 0.7], [0.69, 0], [0.77, 1.6, 1], [0.82, 1.5], [0.89, 0], [1, 0]],
-  sideF: [[0, 0], [0.2, 0], [0.3, 0.78, 1], [0.36, 0.72], [0.41, 0.4], [0.46, 0.84, 1], [0.51, 0.8], [0.55, 0.4], [0.6, 0.8, 1], [0.64, 0.74], [0.69, 0.1], [0.77, 0.78, 1], [0.83, 0.74], [0.9, 0.1], [1, 0]], pitchF: [[0, 0], [0.07, 0.2], [0.13, 1.1, 1], [0.2, 0], [0.3, -0.7], [0.36, -0.6], [0.46, -0.15], [0.6, -0.6], [0.69, 0], [0.77, -0.7], [0.88, 0], [1, 0]],
-  footB: [[0, -0.08], [0.1, 0.06], [0.66, 0.05], [0.8, 0], [0.9, -0.16], [1, -0.08]], liftB: [[0, 0], [0.69, 0], [0.76, 0.75], [0.81, 0.85], [0.89, 0], [1, 0]], pitchB: [[0, 0], [0.13, -0.2], [0.3, -0.2], [0.46, -0.55], [0.6, -0.2], [0.7, -0.5], [0.8, -0.6], [0.89, 0], [1, 0]] } };
 // ---- the plain blows (v0.13), and 体術 with the weapon put away. bare: the clip for empty hands (anim3d play): the arms keep
 // a fighter's guard instead of holding a weapon out of the way. fist: the empty hands are closed
 const NEG = (tr) => tr.map((k) => [k[0], -k[1], ...k.slice(2)]);
@@ -415,7 +381,6 @@ const FISTS = (u0, u1) => ({
   upperArmB: [[0, -0.06], [u0, 0.95], [u1, 0.8], [0.72, 0.8], [1, -0.06]], foreArmB: [[0, 0.28], [u0, 1.8], [u1, 1.7], [0.72, 1.6], [1, 0.28]], armLZ: [[0, 0.12], [u0, 0.0], [u1, 0.15], [0.72, 0.1], [1, 0.12]] });
 const without = (T, ...ks) => Object.fromEntries(Object.entries(T).filter(([k]) => !ks.includes(k)));
 const bareOf = (d, arms) => { d.fist = true; d.bare = { ...d, tracks: { ...without(d.tracks, 'aim'), ...arms }, bare: undefined }; return d; };
-bareOf(BIPED_ACTIONS.arts_mkick, FISTS(0.16, 0.4)); bareOf(BIPED_ACTIONS.arts_mbreak, FISTS(0.24, 0.46)); bareOf(BIPED_ACTIONS.arts_mrise, FISTS(0.14, 0.32)); bareOf(BIPED_ACTIONS.arts_msweep, FISTS(0.18, 0.4)); bareOf(BIPED_ACTIONS.arts_mult, FISTS(0.07, 0.13));
 // the weapon arm out of the way of a blow of the other side: swung back, the blade trailing
 const TRAIL = (u0, u1) => { const { upperArmF, foreArmF, armZ, aim } = KICK_ARMS(u0, u1); return { upperArmF, foreArmF, armZ, aim }; };
 // a punch: the hips and the shoulders turn behind a straight right, the left foot a step ahead, the right heel up
@@ -450,7 +415,7 @@ BIPED_ACTIONS.guard_hold = { dur: 1.6, keep: true, tracks: { torso: [[0, -0.06],
 // parry: a sharp beat that knocks the blow aside (one-handed: inside to outside, the off hand lets go and swings back
 // for balance); parry_ok: the follow-through when it caught a blow (a wide sweep held in the slow motion, then back);
 // guard_break: the guard knocked open by a blow it could not stop (weapon flung up and out, stumbling back two steps).
-const GD = { sword: [[0.2, 0.3, 0.33], [-0.74, 0.24, 0.63]], shield: [[0.24, 0.1, 0.44], [-0.2, 0.9, 0.38]], great: [[0.12, 0.3, 0.2], [-0.42, 0.2, 0.88]], katana: [[0.17, 0.3, 0.32], [-0.62, 0.3, 0.72]], spear: [[0.2, 0.22, 0.12], [-0.55, 0.4, 0.73]] };
+const GD = { sword: [[0.2, 0.3, 0.33], [-0.74, 0.24, 0.63]], shield: [[0.24, 0.1, 0.44], [-0.2, 0.9, 0.38]], holy: [[0.4, 0.05, 0.08], [0.34, 0.42, 0.84]], great: [[0.12, 0.3, 0.2], [-0.42, 0.2, 0.88]], katana: [[0.17, 0.3, 0.32], [-0.62, 0.3, 0.72]], spear: [[0.2, 0.22, 0.12], [-0.55, 0.4, 0.73]] };
 const gk = (set, u) => [u, ...GD[set]];
 // body of a beat (u: gather, strike, hold), added to the guard's stance (add: BEAT_ADD): the shoulders and hips turn into
 // it (tw > 0: to the right), the body dips and a half step goes forward with the leading foot (lead: 'F' right, 'B' left)
@@ -479,6 +444,9 @@ BIPED_ACTIONS.parry.alt.shield = { dur: 0.4, events: { hit: 0.3 }, blendIn: 0.02
   sw: [gk('shield', 0), [0.14, [0.26, 0.05, 0.47], [-0.18, 0.92, 0.35], 1, [0.9, -0.3, -0.3]], [0.32, [0.28, 0.0, 0.49], [-0.12, 0.93, 0.35], 0, [0.9, -0.35, -0.25]], gk('shield', 1)] };
 BIPED_ACTIONS.parry_ok.alt.shield = { dur: 0.52, blendIn: 0.02, toGuard: true, keepOff: true, swOut: 0.7, add: BEAT_ADD, tracks: SH_BEAT(0.02, 0.16, 0.44, 1.5),
   sw: [gk('shield', 0), [0.16, [0.29, -0.04, 0.5], [-0.1, 0.92, 0.38], 4, [0.9, -0.35, -0.25]], [0.44, [0.28, -0.02, 0.49], [-0.12, 0.92, 0.37], 1, [0.9, -0.35, -0.25]], gk('shield', 1)] };
+// 神聖剣 (v0.16): the same beats of the shield; the sword waits beside it, drawn back a little for the counter
+BIPED_ACTIONS.parry.alt.holy = { ...BIPED_ACTIONS.parry.alt.shield, sw: [gk('holy', 0), [0.3, [0.42, 0.06, 0.02], [0.4, 0.44, 0.8], 0, [0.9, -0.35, -0.45]], gk('holy', 1)] };
+BIPED_ACTIONS.parry_ok.alt.holy = { ...BIPED_ACTIONS.parry_ok.alt.shield, sw: [gk('holy', 0), [0.3, [0.44, 0.08, -0.02], [0.45, 0.46, 0.76], 0, [0.9, -0.35, -0.45]], gk('holy', 1)] };
 // two-handed: both hands drive the beat (swAbs: the keys are the right hand's real place); the spear sweeps out to the left
 const TWO_BEAT = (set, dur, gather, beat, hold, tw) => ({ dur, events: { hit: 0.3 }, trail: [0.12, 0.5], blendIn: 0.02, toGuard: true, swAbs: true, swOut: 0.62, swSym: set === 'spear', add: BEAT_ADD,
   tracks: BEAT(0.12, 0.3, 0.5, tw, set === 'katana' ? 'F' : 'B'), sw: [gk(set, 0), [0.12, ...gather, 1], [0.3, ...beat, 4], [0.5, ...hold, 1], gk(set, 1)] });

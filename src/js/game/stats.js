@@ -1,6 +1,6 @@
 // Player progression: save-data shape, level curve, derived stats from level + allocated points + skills + gear + buffs.
-import { MARTIAL, SKILL_BY_ID, martialOn, reqMet, rankOf, baseSkills, OLD_SKILL_COST, COMMON_COST, uniqueOn, uniquesHeld, UNIQUES } from '../data/skills.js';
-import { gearMain, genEquipment, starterGear, WEAPON_TYPES, DUAL_TYPE, HOLY_TYPE, OFF_ATK, SLOTS, gearWeight, upOf, initGearV4, initGearV5, UP_PT, ARM_CAP, ivWeight, ivWeightOld, armorKind, convertSlot, convertHat, starterTrousers } from '../data/items.js';
+import { MARTIAL, SKILL_BY_ID, martialOn, reqMet, rankOf, baseSkills, fitSlots, OLD_SKILL_COST, OLD_MART_COST, COMMON_COST, uniqueOn, uniquesHeld, UNIQUES } from '../data/skills.js';
+import { gearMain, HOLY_NAME, genEquipment, starterGear, WEAPON_TYPES, DUAL_TYPE, HOLY_TYPE, OFF_ATK, SLOTS, gearWeight, upOf, initGearV4, initGearV5, UP_PT, ARM_CAP, ivWeight, ivWeightOld, armorKind, convertSlot, convertHat, starterTrousers } from '../data/items.js';
 import { MAX_LEVEL, expToNext } from '../data/levels.js';
 export { MAX_LEVEL, expToNext };
 
@@ -28,7 +28,7 @@ export const PER_POINT = { strAtk: 2, strStr: 2, agiMove: 10, vitHp: 15, vitDef:
 export function newSave(name, app) {
   const gear = starterGear(app.weapon || 'sword');
   return {
-    v: 12, name: name || 'カイ', app, level: 1, exp: 0, cr: 120,
+    v: 13, name: name || 'カイ', app, level: 1, exp: 0, cr: 120,
     statPoints: 0, stats: { str: 0, agi: 0, dex: 0, vit: 0, luk: 0 }, skillPoints: 1, skills: baseSkills(), skillSet: [null, null, null, null],
     inv: { potion_s: 5, feather: 1 }, belt: ['potion_s'], beltI: 0, gear, equipped: { weapon: gear[0].uid, weapon2: null, body: gear[1].uid, lower: gear[2].uid, feet: gear[3].uid, shield: null, head: null, hands: null }, uniques: {}, martial: null,
     floor: 1, unlocked: 1, cleared: [], quests: {}, flags: {}, kills: {}, playTime: 0, chests: {}, beacons: {}, explored: {}, towers: {}, party: [], duelWins: 0, messages: [], kingdom: { renown: 0, codex: {} },
@@ -106,12 +106,19 @@ export function migrateSave(s) {
     if (!eq.lower && (eq.body || eq.feet)) { const t = starterTrousers(); (s.gear = s.gear || []).push(t); eq.lower = t.uid; }
     s.v = 10;
   }
-  // v10 -> v11 (v0.13): 体術 is learnt from the master on floor 5 -> the points spent on it before that come back
+  // v10 -> v11 (v0.13): 体術 is learnt from a master -> the points spent on it before that come back
   if (s.v === 10) { const n = forgetMartial(s); if (n > 0) s.flags.martRefund = n; s.v = 11; }
   // v11 -> v12 (v0.15): floor 2 became the pastures 荒角の牧草地: its map is explored anew, and a delivery that asked for other goods starts over
   if (s.v === 11) { for (const k of Object.keys(s.explored)) if (k === 'r2' || k.startsWith('v53t2_')) delete s.explored[k]; for (const id of ['s2_2', 's2_3', 'k2_c']) { const q = s.quests && s.quests[id]; if (q && q.state !== 'done') { q.state = 'active'; q.n = 0; } } s.v = 12; }
+  // v12 -> v13 (v0.16): 体術 is the five plain blows and no more -> the points spent beyond them come back; its quest went from floor 5 to floor 3
+  if (s.v === 12) {
+    const n = dropOldMartial(s); if (n > 0) s.flags.martPlain = n;
+    const Q = s.quests || {}; if (Q.s5_1) { Q.s3_4 = Q.s5_1; delete Q.s5_1; if (Q.s3_4.state !== 'done') s.flags.martMoved = true; }
+    for (const g of s.gear || []) if (g.wtype === 'holy') g.name = HOLY_NAME;
+    s.v = 13;
+  }
   s.skills = s.skills || {}; for (const id of Object.keys(s.skills)) if (!SKILL_BY_ID[id]) delete s.skills[id];
-  s.skillSet = (s.skillSet || []).map((id) => (id && SKILL_BY_ID[id] ? id : null)); while (s.skillSet.length < 4) s.skillSet.push(null);
+  s.skillSet = fitSlots(s);
   s.uniques = s.uniques || {}; s.equipped = s.equipped || {}; if (s.equipped.weapon2 === undefined) s.equipped.weapon2 = null;
   // v0.15.1: one unique skill a player, the one unlocked first -> any later one goes, its points come back
   { const H = uniquesHeld(s).sort((a, b) => (s.uniques[a.id].at || 0) - (s.uniques[b.id].at || 0)); if (H.length > 1) { const gone = H.slice(1).map((u) => u.id); s.flags.uniqueOne = { keep: H[0].id, gone, n: gone.reduce((n, id) => n + forgetUnique(s, id), 0) }; } }
@@ -156,9 +163,9 @@ export function computeStats(save, buffs = {}, hpRatio = 1) {
   // 二刀流 (v0.6): a second one-handed sword in the left hand, once the unique skill is unlocked
   const w2 = dualOff(save, w);
   const itemType = (w && w.wtype) || 'sword', wtype = w2 ? 'dual' : itemType; const wt = w2 ? DUAL_TYPE : itemType === 'holy' ? HOLY_TYPE : WEAPON_TYPES[itemType] || WEAPON_TYPES.sword; // (神聖剣: the set's own shield)
-  const pas = { atkP: 0, hpP: 0, crit: 0, critDmg: 0, aspd: 0, mspd: 0, parryWin: 0, guard: 0, parryHeal: 0, parryDmg: 0, lastStand: 0, combo4: 0, dodgeCrit: 0, iframe: 0, leech: 0, poiseP: 0, potion: 0, regen: 0, valor: 0, wmul: 0, cdr: 0, mart: 0, martCd: 0, calm: 0, shake: 0 };
+  const pas = { atkP: 0, hpP: 0, crit: 0, critDmg: 0, aspd: 0, mspd: 0, parryWin: 0, guard: 0, parryHeal: 0, parryDmg: 0, lastStand: 0, guardSta: 0, combo4: 0, dodgeCrit: 0, iframe: 0, leech: 0, poiseP: 0, potion: 0, regen: 0, valor: 0, wmul: 0, cdr: 0 };
   // weapon-tree passives (s.wt) only count while that weapon type is equipped
-  for (const id in save.skills) { const s = SKILL_BY_ID[id]; const r = save.skills[id]; if (!s || !r || !s.per) continue; if (s.wt && s.wt !== wtype && s.wt !== MARTIAL) continue; for (const k in s.per) pas[k] = (pas[k] || 0) + s.per[k] * r; }
+  for (const id in save.skills) { const s = SKILL_BY_ID[id]; const r = save.skills[id]; if (!s || !r || !s.per) continue; if (s.wt && s.wt !== wtype) continue; for (const k in s.per) pas[k] = (pas[k] || 0) + s.per[k] * r; }
   let atk = B.atk + str * PER_POINT.strAtk * LS;
   let hp = B.hp + vit * PER_POINT.vitHp * LS;
   let def = B.def + vit * PER_POINT.vitDef * LS;
@@ -198,6 +205,7 @@ export function computeStats(save, buffs = {}, hpRatio = 1) {
   const mspd = Math.max(0.35, Math.min(1.6, (1 + pas.mspd + aff.mspd + wMove) * armMove * (1 - Math.min(0.6, over * 1.5))));
   const staRegen = STA.regen * (1 + (buffs.staRegen || 0));
   const staMax = B.sta + vit * PER_POINT.vitSta + (buffs.staMax || 0); // v0.5.1: VIT +1 max stamina per point
+  const guard = Math.min(0.94, 0.7 + pas.guard + shieldGuard);
   return {
     level: lv, atk: Math.round(atk * atkMul), maxHp: Math.round(hp * hpMul), def: Math.round(def), own, strength, load: Math.round(load * 10) / 10, over, wMove,
     aspd, skillSpd: Math.min(1.5, 1 + (aspdRaw - 1) * 0.6) * (1 - Math.min(0.5, over * 1.2)), mspd, moveSpeed: 6.0 * mspd,
@@ -209,9 +217,8 @@ export function computeStats(save, buffs = {}, hpRatio = 1) {
     dmgTaken, dodgeMul, staCost, armHeavy: ah,
     leech: aff.leech + pas.leech, weapon: w, weapon2: w2, dual: !!w2, itemType, wtype, range: wt.range, arc: wt.arc, wmul: wt.mul, poise: (wt.poise || 1) * (1 + pas.poiseP),
     hasShield: !!shieldItem || !!wt.holy, shield: shieldItem, holy: !!wt.holy, cdr: Math.min(0.5, aff.cdr + pas.cdr),
-    parryWin: 0.22 * (1 + pas.parryWin), guard: Math.min(0.94, 0.7 + pas.guard + shieldGuard), parryHeal: pas.parryHeal, parryDmg: pas.parryDmg,
+    parryWin: 0.22 * (1 + pas.parryWin), guard: wt.holy ? 1 : guard, guardSta: (1.7 - guard) * (1 - pas.guardSta), parryHeal: pas.parryHeal, parryDmg: pas.parryDmg,
     lastStand: pas.lastStand > 0, combo: 4, finisher: pas.combo4 > 0 ? 0.3 : 0, dodgeCrit: pas.dodgeCrit > 0, iframe: 0.24 + pas.iframe,
-    mart: 1 + pas.mart, martCd: pas.martCd, calm: pas.calm, shake: pas.shake, // 体術 (v0.12): its power and pause, how slowly a boss gets used to the player, how much a kick makes it forget
     potion: 1 + pas.potion, regen: pas.regen, valor: pas.valor > 0,
     maxSta: Math.round(staMax), staRegen, staFull: STA.delay + staMax / staRegen,
     // stamina: attacks cost a little (more with a heavier weapon); overloaded (v5), one swing takes at least half the stamina
@@ -226,12 +233,14 @@ export function addExp(save, n) {
   if (save.level >= MAX_LEVEL) save.exp = 0; // EXP past the level cap is not kept
   return gained;
 }
-// 体術 (v0.13): learnt all at once from the master, with its five plain blows; forgotten (old saves, developer mode) with the
-// points spent on the rest given back (returns how many)
-export function learnMartial(save, floor) { if (martialOn(save)) return false; save.martial = { at: Date.now(), floor }; save.skills = { ...save.skills, ...baseSkills(save) }; return true; }
+// 体術 (v0.13): learnt all at once from the master: its five plain blows, and two skill slots for them (v0.16); forgotten (old
+// saves, developer mode) with the points an old save had spent on it given back (returns how many)
+export function learnMartial(save, floor) { if (martialOn(save)) return false; save.martial = { at: Date.now(), floor }; save.skills = { ...save.skills, ...baseSkills(save) }; save.skillSet = fitSlots(save); return true; }
+// the kicks and the passives beyond the plain blows (gone in v0.16): away with them, and the points they cost come back (returns how many)
+function dropOldMartial(save) { let n = 0; const S = save.skills || {}; for (const id in OLD_MART_COST) if (S[id] !== undefined) { n += (S[id] || 0) * OLD_MART_COST[id]; delete S[id]; } save.skillPoints = (save.skillPoints || 0) + n; return n; }
 export function forgetMartial(save) {
-  let n = 0; const S = save.skills || {}; for (const id of Object.keys(S)) { const k = SKILL_BY_ID[id]; if (k && k.tree === MARTIAL) { n += (S[id] || 0) * (k.cost || 0); delete S[id]; } }
-  save.skillPoints = (save.skillPoints || 0) + n; save.skillSet = (save.skillSet || []).map((id) => (id && SKILL_BY_ID[id] && SKILL_BY_ID[id].tree === MARTIAL ? null : id)); save.martial = null; return n;
+  const n = dropOldMartial(save), S = save.skills || {}, of = (id) => !!(SKILL_BY_ID[id] && SKILL_BY_ID[id].tree === MARTIAL); for (const id of Object.keys(S)) if (of(id)) delete S[id];
+  save.martial = null; save.skillSet = fitSlots(save, (save.skillSet || []).map((id) => (id && of(id) ? null : id))); return n;
 }
 // a unique skill taken away (v0.15.1: an old save that holds two; developer mode), with the points spent on its tree given back
 // (returns how many). 二刀流: the left hand is empty again. 神聖剣: the set goes with it, and another weapon is taken in hand

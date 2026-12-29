@@ -26,7 +26,7 @@ const HAND = [
     lv: [7, 13], dungeon: { enemies: ['hay_golem', 'stall_bat', 'pen_bull', 'chain_goat'], guard: 'horn_keeper', lv: [13, 14] },
     boss: { id: 'taurgan', type: 'taurgan', name: 'タウルガン・ザ・ホーン', title: '荒角の牧草地の覇者', lv: 15, ai: 'taurgan', scale: 2.3, hp: 6700, drops: 'taurgan' } },
   { id: 3, title: '霧纏う幽玄の森', town: '霧の村 ノクスヴェイル', theme: 'mistwood', seed: 3307, mirror: false,
-    zones: [ { name: '月影の小径', enemies: ['wisp', 'shadow_wolf'] }, { name: '朽ちた墓所', enemies: ['skeleton', 'wisp'] }, { name: '霧の湖畔', enemies: ['shadow_wolf', 'skeleton'] }, { name: '亡霊の回廊', enemies: ['skeleton', 'wisp_dark'] }, { name: '古城の外郭', enemies: ['skeleton', 'shadow_wolf'], elite: { type: 'knight_boss', name: '彷徨う近衛騎士', scale: 1.05 } } ],
+    zones: [ { name: '月影の小径', enemies: ['wisp', 'shadow_wolf'] }, { name: '朽ちた墓所', enemies: ['skeleton', 'wisp'] }, { name: '霧の湖畔', enemies: ['shadow_wolf', 'bandit', 'skeleton', 'bandit'] }, { name: '亡霊の回廊', enemies: ['skeleton', 'wisp_dark'] }, { name: '古城の外郭', enemies: ['skeleton', 'shadow_wolf'], elite: { type: 'knight_boss', name: '彷徨う近衛騎士', scale: 1.05 } } ],
     lv: [14, 20], dungeon: { enemies: ['skeleton', 'wisp_dark', 'shadow_wolf'], lv: [20, 21] },
     boss: { id: 'knight_boss', type: 'knight_boss', name: '亡霊騎士王ヴァルガ', title: '霧城の守護者', lv: 22, ai: 'knight', scale: 2.2, hp: 10600 } },
 ];

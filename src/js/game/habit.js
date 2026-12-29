@@ -13,7 +13,7 @@ export const HABIT = {
   dmg: 0.55, // damage taken off at the most
   evade: 0.28, from: 0.3, // chance to slip a blow at the most, and the familiarity it starts at
   mates: 0.8, // each fighter beside the player: learning is divided by 1 + mates x n
-  forget: 1, forgetArt: 2.6, // a blow of another style makes it forget as much as it would teach; a kick (体術) much more
+  forget: 1, forgetArt: 2.6, // a blow of another style makes it forget as much as it would teach; a blow of 体術 much more
   ally: 1.5, // the blows of the others
   same: 0.5, sameFrom: 5, // the same move again and again: up to 50 % faster, from the 5th on
 };
@@ -28,14 +28,14 @@ export const dmgMul = (f) => 1 - HABIT.dmg * clamp((f - 0.08) / 0.92, 0, 1);
 export const evadeP = (f) => HABIT.evade * clamp((f - HABIT.from) / (1 - HABIT.from), 0, 1);
 export const learnRate = (mates) => 1 / (1 + HABIT.mates * Math.max(0, mates));
 const drop = (H, keep, d) => { for (const k in H.v) if (!keep.includes(k)) { H.v[k] -= d; if (H.v[k] <= 0) delete H.v[k]; } };
-// a blow of the player lands: raw = its damage before the familiarity. o: { mates, art, move, swing, calm (skill: learnt slower), shake (skill: forgets more) }
+// a blow of the player lands: raw = its damage before the familiarity. o: { mates, art, move, swing }
 export function learnBlow(b, st, raw, o = {}) {
   const H = habitOf(b), share = raw / b.maxHp;
   if (o.swing !== H.swing) { H.swing = o.swing; H.streak = o.move === H.move ? H.streak + 1 : 1; H.move = o.move; } // (a move of many blows counts once)
   const mono = 1 + HABIT.same * clamp((H.streak - HABIT.sameFrom + 1) / 8, 0, 1);
-  const g = (share / HABIT.full) * learnRate(o.mates || 0) * mono * (1 - (o.calm || 0));
+  const g = (share / HABIT.full) * learnRate(o.mates || 0) * mono;
   for (const k of new Set([st.t, st.u])) H.v[k] = Math.min(1, (H.v[k] || 0) + g);
-  drop(H, [st.t, st.u], (share / HABIT.full) * (o.art ? HABIT.forgetArt : HABIT.forget) * (1 + (o.shake || 0)));
+  drop(H, [st.t, st.u], (share / HABIT.full) * (o.art ? HABIT.forgetArt : HABIT.forget));
 }
 // a companion's blow: the boss has to watch it too
 export function allyBlow(b, raw) { if (b.habit) drop(b.habit, [], (raw / b.maxHp / HABIT.full) * HABIT.ally); }

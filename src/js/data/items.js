@@ -271,8 +271,9 @@ export function holyStats(floor) {
   const sw = genEquipment(floor, 'weapon', HOLY_IV, new RNG(7), 'sword'), sh = genEquipment(floor, 'shield', HOLY_IV, new RNG(7));
   return { floor, tier: sw.tier, atk: Math.round(sw.atk * HOLY_TYPE.mul), def: sh.def, hp: sh.hp, guard: 0.12, weight: sw.weight + sh.weight, durBase: sw.durBase, value: sw.value + sh.value };
 }
+export const HOLY_NAME = '〈〈神聖剣〉〉セイクリッド・オース';
 export function genHoly(floor) {
-  const it = { uid: newUid(), slot: 'weapon', wtype: 'holy', name: '神聖剣《セイクリッド・オース》', iv: HOLY_IV, plus: 0, affixes: [], up: {}, prof: newProf(), noBreak: true, bound: true, grade: 4, tint: { ...HOLY_TINT }, ...holyStats(floor) };
+  const it = { uid: newUid(), slot: 'weapon', wtype: 'holy', name: HOLY_NAME, iv: HOLY_IV, plus: 0, affixes: [], up: {}, prof: newProf(), noBreak: true, bound: true, grade: 4, tint: { ...HOLY_TINT }, ...holyStats(floor) };
   it.dur = maxDurOf(it); return it;
 }
 export function syncHoly(it, floor) {
