@@ -14,6 +14,8 @@ export class CollisionWorld {
       }
   }
   addCircle(x, z, r, tag, camH = 0, ly) { const o = { type: 'c', x, z, r, tag, h: camH }; if (ly) { o.ly0 = ly[0]; o.ly1 = ly[1]; } this.circles.push(o); this._insert(o, x - r, z - r, x + r, z + r); if (camH > 0) this.camCircles.push(o); return o; }
+  // take a box out again (v0.18: what grew out of the floor and is gone)
+  drop(o) { const r = Math.hypot(o.hx, o.hz); for (let ix = Math.floor((o.x - r) / CELL); ix <= Math.floor((o.x + r) / CELL); ix++) for (let iz = Math.floor((o.z - r) / CELL); iz <= Math.floor((o.z + r) / CELL); iz++) { const a = this.grid.get(this._key(ix, iz)), i = a ? a.indexOf(o) : -1; if (i >= 0) a.splice(i, 1); } for (const L of [this.boxes, this.camBoxes]) { const i = L.indexOf(o); if (i >= 0) L.splice(i, 1); } }
   // a circle that has moved (v0.18: the trees that walk)
   moveCircle(o, x, z) {
     for (let ix = Math.floor((o.x - o.r) / CELL); ix <= Math.floor((o.x + o.r) / CELL); ix++) for (let iz = Math.floor((o.z - o.r) / CELL); iz <= Math.floor((o.z + o.r) / CELL); iz++) { const a = this.grid.get(this._key(ix, iz)), i = a ? a.indexOf(o) : -1; if (i >= 0) a.splice(i, 1); }

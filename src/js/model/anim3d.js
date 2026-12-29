@@ -817,7 +817,7 @@ export class QuadAnimator3D {
     if (this.hurtT > 0) { const k = Math.pow(this.hurtT, 1.4); ch.body += 0.18 * k; ch.head += 0.3 * k; ch.rootX -= 0.08 * k; this.hurtT = Math.max(0, this.hurtT - dt / 0.3); }
     let dead = 0; if (this.deadT >= 0) { this.deadT = Math.min(1, this.deadT + dt / 0.6); dead = 1 - Math.pow(1 - this.deadT, 3); }
     const cr = this.cr = damp(this.cr || 0, st.crouch ? 1 : 0, st.crouch ? 4 : 14, dt); if (cr > 0.01) { ch.rootY -= m.hipY * 0.44 * cr; ch.head -= 0.3 * cr; } // (v0.11: lying in wait in the grass)
-    const cl = this.cl = damp(this.cl || 0, st.cling ? 1 : 0, 10, dt); // (v0.18: flat against a trunk, head down)
+    const cl = this.cl = damp(this.cl || 0, st.cling || 0, 10, dt); // (v0.18: flat against a trunk, head down; -1: running up it)
     b.root.rotation.set(1.5 * cl, 0, 1.4 * dead + 1.32 * dn * (1 - dead)); b.root.position.y = 0;
     b.body.position.set(0, b.body.userData.rest.y + ch.rootY - Math.max(dead, dn) * m.hipY * 0.3, ch.rootX);
     b.body.rotation.set(-ch.body, Math.sin(ph) * 0.04 * ww + Math.sin(this.t * 17) * 0.1 * gn, Math.sin(ph * 2) * 0.03 * ww + (extra.roll || 0));

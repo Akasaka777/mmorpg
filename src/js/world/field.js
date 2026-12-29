@@ -159,7 +159,7 @@ export function buildField(floor, quality = 'high') {
   const col = new CollisionWorld(); col.bounds = { type: 'circle', x: ICX, z: ICZ, r: ISLAND_R - 4 };
   const B = new Builder(theme, rng);
   const S = new Scatter(group, theme);
-  const tree = (x, z, s = 1) => { S.tree(x, H(x, z), z, s, rng.range(0, 6.28)); col.addCircle(x, z, 0.55 * s); };
+  const tree = (x, z, s = 1) => { S.tree(x, H(x, z), z, s, rng.range(0, 6.28)); col.addCircle(x, z, 0.55 * s, 'tree'); };
   // lake (a park of the city)
   const wt = T.waterTex().clone(); wt.needsUpdate = true; wt.repeat.set(8, 8);
   const water = new THREE.Mesh(new THREE.CircleGeometry(lakeR + 2, 48), new THREE.MeshToonMaterial({ map: wt, color: floor.theme === 'volcano' ? 0xff7a3a : floor.theme === 'snow' ? 0xcfeaff : 0xffffff, transparent: true, opacity: 0.92 }));

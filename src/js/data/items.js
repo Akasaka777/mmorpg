@@ -45,6 +45,15 @@ export const ITEMS = {
   bone: { name: '古びた骨片', type: 'mat', tier: 3, price: 24, icon: 'bone', color: '#e9e2cc', desc: '霧の森に眠る兵の骨。' },
   ecto: { name: '霊光の欠片', type: 'mat', tier: 3, price: 30, icon: 'gem', color: '#9fe0ff', desc: '淡く光る不思議な結晶。' },
   steel: { name: '黒鋼片', type: 'mat', tier: 3, price: 36, icon: 'ore', color: '#5a5470', desc: '亡霊騎士の鎧の欠片。' },
+  // floor 3 (v0.18): what the folk of the tree king's forest leave
+  moss_antler: { name: '苔むした枝角', type: 'mat', tier: 3, price: 25, icon: 'bone', color: '#a3b56a', desc: 'モス・ディアの角。苔がしっとりと息づいている。' },
+  bark_shell: { name: '樹皮の殻', type: 'mat', tier: 3, price: 26, icon: 'fur', color: '#8a6546', desc: '樹皮そっくりの硬い殻。鎧の裏打ちによい。' },
+  treant_twig: { name: '樹精の小枝', type: 'mat', tier: 3, price: 28, icon: 'fang', color: '#a8794c', desc: '折ってもまだ動く枝。柄や弓の材になる。' },
+  hard_nut: { name: '鉄割りの木の実', type: 'mat', tier: 3, price: 22, icon: 'gem', color: '#b5793e', desc: '槌でも割れないほど硬い木の実。磨くと飾りになる。' },
+  viper_fang: { name: 'とげ蛇の牙', type: 'mat', tier: 3, price: 27, icon: 'fang', color: '#d8e0a8', desc: '細く反った牙。刃先に鋭さを足す。' },
+  sprout_seed: { name: '芽吹きの種', type: 'mat', tier: 3, price: 30, icon: 'jelly', color: '#a8d85a', desc: 'シード・ピクシーがまく種。手の中でほのかに温かい。' },
+  amber_sap: { name: '琥珀の樹液', type: 'mat', tier: 3, price: 29, icon: 'jelly', color: '#f0a838', desc: '透きとおった樹液のかたまり。固まると革より丈夫になる。' },
+  heart_wood: { name: '黄金の心材', type: 'mat', tier: 3, price: 48, icon: 'ore', color: '#ffc83a', desc: 'ハート・トレントの胸の木目。金色の年輪が渦を巻く。' },
   star: { name: '星鉄', type: 'mat', tier: 4, price: 60, icon: 'ore', color: '#cfe3ff', desc: '空の高みで採れる金属。' },
   scale: { name: '竜鱗', type: 'mat', tier: 5, price: 110, icon: 'gem', color: '#7fe0c0', desc: '伝説の竜の鱗。' },
   aether: { name: '天銀', type: 'mat', tier: 6, price: 200, icon: 'gem', color: '#ffe9a6', desc: '神域の輝きを宿す銀。' },
@@ -60,7 +69,7 @@ export const ITEMS = {
 // v0.5.1: the item belt holds recovery and buff items (switched in battle with the next / prev keys, used with the use key)
 export const BELT_TYPES = ['potion', 'buff'];
 export const BELT_MAX = 8;
-export const MAT_BY_TIER = { 1: ['jelly', 'fur', 'fang', 'stinger'], 2: ['iron', 'wing', 'core', 'bull_hide', 'bull_horn', 'goat_milk', 'beetle_shell', 'mole_claw', 'down', 'gold_hay'], 3: ['bone', 'ecto', 'steel'], 4: ['star'], 5: ['scale'], 6: ['aether'], 7: ['mist_fur', 'frost_plume', 'frost_scale', 'silver_core', 'snow_jelly'] };
+export const MAT_BY_TIER = { 1: ['jelly', 'fur', 'fang', 'stinger'], 2: ['iron', 'wing', 'core', 'bull_hide', 'bull_horn', 'goat_milk', 'beetle_shell', 'mole_claw', 'down', 'gold_hay'], 3: ['bone', 'ecto', 'steel', 'moss_antler', 'bark_shell', 'treant_twig', 'hard_nut', 'viper_fang', 'sprout_seed', 'amber_sap'], 4: ['star'], 5: ['scale'], 6: ['aether'], 7: ['mist_fur', 'frost_plume', 'frost_scale', 'silver_core', 'snow_jelly'] };
 export const F50_MATS = MAT_BY_TIER[7];
 export function tierOfFloor(f) { return f <= 1 ? 1 : f <= 2 ? 2 : f <= 3 ? 3 : f <= 30 ? 4 : f <= 65 ? 5 : 6; }
 

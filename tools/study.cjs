@@ -9,7 +9,7 @@ module.exports = async (floor = 1) => {
   const ok = (name, cond, extra = '') => { if (!cond) fails++; console.log((cond ? 'PASS ' : 'FAIL ') + name + (extra ? '  ' + extra : '')); };
   const J = JSON.stringify;
   await require('./testlock.cjs')(p);
-  await p.goto('http://localhost:8080/'); await p.waitForFunction(() => window.__ready, null, { timeout: 90000 }); await ev(() => { window.__R.render = () => {}; });
+  await p.goto(`http://localhost:${process.env.PORT || 8080}/`); await p.waitForFunction(() => window.__ready, null, { timeout: 90000 }); await ev(() => { window.__R.render = () => {}; });
   await ev(() => localStorage.clear()); await p.click('text=はじめから'); await p.waitForTimeout(400); await p.click('#cGo'); await p.waitForTimeout(1200); await ev(() => { window.__dbg.steps = 10; });
   const talk = async () => { for (let i = 0; i < 80; i++) { const d = await ev(() => { const g = window.__AG.game, ui = window.__AG.ui; if (ui.narr.open) ui.advanceNarr(); if (ui.dlg.open) { ui.advanceDialog(); ui.advanceDialog(); } return g && !g.cutscene && !ui.narr.open && !ui.dlg.open; }); if (d && i > 2) break; await p.waitForTimeout(200); } }; await talk();
   if (floor !== 1) { await ev((n) => { const g = window.__AG.game; g.save.unlocked = n; g.loadFloor(n, 'town'); }, floor); await talk(); }

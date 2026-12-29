@@ -11,6 +11,7 @@ import { clamp, wrapAngle, rand, damp } from '../core/util.js';
 import { afterimage3D } from '../model/fx3d.js';
 import { Projectile } from './enemy.js';
 import { mitigate } from '../data/levels.js';
+import { boundFeet } from './forest.js';
 
 const STEP = { slash1: { mul: 1.0, lunge: 0.9, knock: 0.5, poise: 1, stop: 0.05 }, slash2: { mul: 1.1, lunge: 0.8, knock: 0.5, poise: 1, stop: 0.05 }, slash3: { mul: 1.3, lunge: 1.4, knock: 1.0, poise: 2, stop: 0.07 }, slash4: { mul: 1.8, lunge: 1.6, knock: 2.0, poise: 3, stop: 0.1, aoe: 1.2 },
   thrust: { mul: 1.6, lunge: 1.9, knock: 1.3, poise: 2.5, stop: 0.08 }, // v0.5.2: the held attack (one lunging thrust)
@@ -42,7 +43,7 @@ export class Player extends Actor {
     this.state = 'move'; this.combo = 0; this.comboWindow = 0; this.queued = false;
     this.parryT = 0; this.parryCd = 0; this.dodgeT = 0; this.dodgeCd = 0; this.iframe = 0; this.dodgeDir = [0, 1];
     this.cd = {}; this.counterT = 0; this.openFoes = new Map(); this.lastStandCd = 0; this.hurtT = 0; this.dashT = 0; this.hitSet = new Set();
-    this.moveDir = [0, 0]; this.ghostT = 0; this.invuln = 0; this.fortressT = 0; this.combatT = 99; this.milkT = 0; this.featherT = 0;
+    this.moveDir = [0, 0]; this.ghostT = 0; this.invuln = 0; this.fortressT = 0; this.combatT = 99; this.milkT = 0; this.featherT = 0; this.rootT = 0; this.bleedT = 0; this.bleedK = 0;
     this.calmT = 0; this.pendAct = null; // seconds without attacking (5 s: the weapon is put away), action waiting for the draw
     this.sta = this.stats.maxSta; this.staDelay = 0; this.staFlash = 0; this.exhausted = false; this.sprinting = false; // stamina (v2.9)
     this.refreshTrail();
@@ -104,7 +105,7 @@ export class Player extends Actor {
     for (const k in this.buffs) { const b = this.buffs[k]; if (b.t > 0) { b.t -= dt; if (b.t <= 0) { delete this.buffs[k]; this.recompute(); } } }
     this.parryT = Math.max(0, this.parryT - dt); this.parryCd = Math.max(0, this.parryCd - dt); this.dodgeCd = Math.max(0, this.dodgeCd - dt);
     this.iframe = Math.max(0, this.iframe - dt); this.counterT = Math.max(0, this.counterT - dt); for (const [e, t] of this.openFoes) { if (t <= dt || e.dead) this.openFoes.delete(e); else this.openFoes.set(e, t - dt); } this.lastStandCd = Math.max(0, this.lastStandCd - dt);
-    this.comboWindow = Math.max(0, this.comboWindow - dt); this.invuln = Math.max(0, this.invuln - dt); this.fortressT = Math.max(0, this.fortressT - dt); this.combatT += dt; this.calmT += dt; this.milkT = Math.max(0, this.milkT - dt); this.featherT = Math.max(0, this.featherT - dt);
+    this.comboWindow = Math.max(0, this.comboWindow - dt); this.invuln = Math.max(0, this.invuln - dt); this.fortressT = Math.max(0, this.fortressT - dt); this.combatT += dt; this.calmT += dt; this.milkT = Math.max(0, this.milkT - dt); this.featherT = Math.max(0, this.featherT - dt); this.rootT = Math.max(0, this.rootT - dt); this.strug = Math.max(0, (this.strug || 0) - dt); if (this.bleedT > 0) this.bleed(dt);
     if (S.valor && ((this.hp / S.maxHp < 0.4) !== this._valorOn)) { this._valorOn = this.hp / S.maxHp < 0.4; this.recompute(); }
     if (S.regen && this.combatT > 4 && !this.dead && this.hp < S.maxHp) this.heal(S.maxHp * S.regen * dt);
     this.updateStamina(dt);
@@ -127,6 +128,7 @@ export class Player extends Actor {
       else if ((this.pressT += dt) >= HOLD_T) { this.pressOn = false; atkHold = true; }
     }
     const dodgePressed = I && I.act('dodge'), jumpPressed = I && I.act('jump'), dashHeld = I && I.held('dash');
+    if (this.rootT > 0 && (dodgePressed || jumpPressed || (has && !this._had))) this.struggle(); this._had = has;
     let targetSpeed = 0, allowTurn = true;
     if (this.state === 'tired') this.state = 'move';
     const tired = this.exhausted && !g.godMode, slow = (tired ? TIRED_MOVE : 1) * (this.slowT > 0 ? this.slowK : 1); if (this.slowT > 0) this.slowT -= dt;
@@ -141,7 +143,7 @@ export class Player extends Actor {
         if (drawing && !this.anim.drawing) { this.state = 'move'; this.runPending(); break; } // the draw finished (or was cut short)
         if (atkTap || atkHold) { const kind = atkHold ? 'thrust' : 'attack'; if (this.needDraw()) this.startDraw({ kind }); else if (atkHold) this.startThrust(); else this.startAttack(this.nextStep()); break; }
         if (dodgePressed) { this.pendAct = null; if (this.startDodge()) break; }
-        if (jumpPressed && !this.airborne) { if (this.canSpend(STA.jump)) { this.useSta(STA.jump); this.jump(); } else this.staDeny(); }
+        if (jumpPressed && !this.airborne && !(this.rootT > 0)) { if (this.canSpend(STA.jump)) { this.useSta(STA.jump); this.jump(); } else this.staDeny(); }
         if (guardHeld && !this.airborne) { if (this.needDraw()) this.startDraw({ kind: 'guard' }); else { this.state = 'guard'; break; } }
         const sk = I && this.skillKey(I); if (sk && this.useSkill(sk)) break;
         if (!drawing && I && I.act('itemUse')) { if (this.useBelt()) break; }
@@ -216,6 +218,12 @@ export class Player extends Actor {
     // footfalls come from the run cycle itself: a puff of dust and a step sound each time a foot lands
     if (this.speed > 3 && this.anim.stepped) { g.fx.dust(new THREE.Vector3(this.x, this.y + 0.05, this.z), 2, g.area && g.area.theme ? g.area.theme.path : '#d8ccb0'); g.audio.play('step', { vol: 0.16, rate: rand(0.9, 1.15) }); }
   }
+  // v0.18: roots about the feet: nothing moves them until they let go (each tug loosens them a little); arms and guard stay free
+  moveBy(dx, dz) { if (this.rootT > 0 && !this.dead) return; super.moveBy(dx, dz); }
+  struggle() { if (this.strug > 0.1) return; this.strug = 0.2; this.rootT = Math.max(0.05, this.rootT - 0.24); this.game.audio.play('rustle', { vol: 0.4, rate: 1.5 }); }
+  bind(t) { if (this.rootT <= 0) { this.game.popText(this, '足が縛られた！', 'break', 0.4); this.game.audio.play('creak', { vol: 0.5, rate: 1.4 }); } this.rootT = Math.max(this.rootT, t); this.sprinting = false; this.vx = this.vz = 0; boundFeet(this); }
+  // a wound that goes on bleeding: a little health every half second (it never kills)
+  bleed(dt) { const w = this.bleedT; this.bleedT -= dt; if (Math.floor(w * 2) === Math.floor(this.bleedT * 2) || this.dead) return; const d = Math.min(this.hp - 1, Math.max(1, Math.round(this.stats.maxHp * 0.006))); if (d < 1) return; this.hp -= d; this.game.popText(this, String(Math.round(d)), 'hurt', 0.2); this.game.fx.burst(new THREE.Vector3(this.x, this.y + 0.8 + this.lift, this.z), { n: 4, color: '#c8323a', speed: 1.6, size: 0.12, frame: 0, gravity: 9, life: 0.5, alpha: true }); }
   jump() { this.vy = 7.4; this.lift = 0.01; this.game.audio.play('dodge', { vol: 0.5, rate: 1.3 }); this.game.fx.dust(new THREE.Vector3(this.x, this.y + 0.05, this.z), 4); }
   skillKey(I) {
     if (this.exhausted && !this.game.godMode) { for (let i = 1; i <= slotCount(this.save); i++) if (I.act('skill' + i)) { this.staDeny(); break; } return null; } // sword skills need stamina
@@ -231,13 +239,15 @@ export class Player extends Actor {
   // on the player's own storey, and neither under the ground nor flying overhead (v0.14: the wasps; a guardian's leap is another matter)
   inReach(e) { return Math.abs(e.y - this.y) <= 3 && !e.gone && (e.isBoss || (e.lift || 0) - this.lift < 1.5); }
   // teeth in a leg (v0.14): the feet are slow for a while (k: what is left of the pace)
-  applySlow(k, t) { this.slowK = this.slowT > 0 ? Math.min(this.slowK, k) : k; this.slowT = Math.max(this.slowT || 0, t); }
+  applySlow(k, t, why = '足に噛みつかれた') { this.slowWhy = why; this.slowK = this.slowT > 0 ? Math.min(this.slowK, k) : k; this.slowT = Math.max(this.slowT || 0, t); }
   // what else a blow does (v0.15): trip (thrown off the feet), stagger (reeling), milk (in the eyes), feather (no steady aim); seconds each
   ailing(A) {
     const g = this.game;
     if (A.trip || A.stagger) { const t = A.trip || A.stagger; this.anim.stop(); this.anim.play('guard_break'); this.state = 'hurt'; this.hurtT = t; this.pendAct = null; if (A.trip) { this.fall(t + 0.1); g.fx.dust(new THREE.Vector3(this.x, this.y + 0.1, this.z), 10); this.invuln = Math.max(this.invuln, t + 0.35); } g.popText(this, A.trip ? '転倒！' : 'よろめき', 'break', 0.4); }
     if (A.milk) { this.milkT = Math.max(this.milkT, A.milk); g.ui.splash(this.milkT); g.popText(this, '視界が悪い！', 'break', 0.4); }
     if (A.feather) this.dazzle(A.feather);
+    if (A.root) this.bind(A.root); if (A.sap) { this.applySlow(0.5, A.sap, '樹液が体にまとわりつく'); g.popText(this, '樹液まみれ！', 'break', 0.4); }
+    if (A.bleed) { if (this.bleedT <= 0) g.popText(this, '出血！', 'break', 0.4); this.bleedT = Math.max(this.bleedT, A.bleed); }
   }
   dazzle(t) { if (this.featherT <= 0) this.game.popText(this, '狙いが定まらない！', 'break', 0.4); this.featherT = Math.max(this.featherT, t); }
   autoAim(maxD = 5.5) {
@@ -316,6 +326,7 @@ export class Player extends Actor {
     if (any && g.checkUniques) g.checkUniques(); // a unique skill may unlock with the proficiency (二刀流: the second sword at Lv70)
   }
   startDodge() {
+    if (this.rootT > 0) return false; // (v0.18: held fast)
     if (this.dodgeCd > 0) return false;
     if (!this.canSpend(STA.dodge)) { this.staDeny(); return false; }
     this.useSta(STA.dodge);
@@ -538,7 +549,7 @@ export class Player extends Actor {
     this.anim.play('drink', { speed: 1.1, onEvent: (ev) => {
       if (ev !== 'use' || this.dead || !(this.save.inv[id] > 0)) return;
       this.save.inv[id]--; if (this.save.inv[id] <= 0) delete this.save.inv[id];
-      const amt = Math.round(this.heal((it.heal * this.stats.maxHp + it.flat) * this.stats.potion));
+      this.bleedT = 0; const amt = Math.round(this.heal((it.heal * this.stats.maxHp + it.flat) * this.stats.potion));
       this.game.fx.heal(new THREE.Vector3(this.x, this.y, this.z)); this.game.audio.play('potion'); this.game.popText(this, '+' + amt, 'heal');
     } });
     return true;
@@ -613,6 +624,6 @@ export class Player extends Actor {
     if (S.hasShield && !S.holy && !g.duel) { const sv = this.save; sv.shieldParries = (sv.shieldParries || 0) + 1; if (src && (src.isBoss || src.isAreaBoss)) sv.bossParries = (sv.bossParries || 0) + 1; if (g.checkUniques) g.checkUniques(); } // (神聖剣's condition; v0.16.1: duels do not count)
   }
   die() { this.dead = true; this.state = 'dead'; this.anim.die(); this.game.audio.play('down'); this.game.onPlayerDeath(); }
-  revive() { this.dead = false; this.openFoes.clear(); this.state = 'move'; this.hp = this.stats.maxHp; this.sta = this.stats.maxSta; this.exhausted = false; this.model.resetPose(); this.anim = new (this.anim.constructor)(this.model); this.cd = {}; this.invuln = 2; this.lift = 0; this.vy = 0; }
+  revive() { this.dead = false; this.rootT = this.bleedT = 0; this.openFoes.clear(); this.state = 'move'; this.hp = this.stats.maxHp; this.sta = this.stats.maxSta; this.exhausted = false; this.model.resetPose(); this.anim = new (this.anim.constructor)(this.model); this.cd = {}; this.invuln = 2; this.lift = 0; this.vy = 0; }
 }
 const BIP_HITS = { flurry: 5, ultimate: 5, meteor: 6, twin: 2, cross: 2, dcross: 2, drush: 9, dult: 10 };

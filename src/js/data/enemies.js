@@ -3,6 +3,7 @@ import { MAX_LEVEL, killExp, ENEMY_GROWTH } from './levels.js';
 // attacks: anim = animator action, windup/active/recover = telegraph timings, shape = hit shape.
 const PROWL = '相手を見つけると近づき、周りを回って隙をうかがう', TURN = '攻撃を外した直後に向きを直す間'; // (floor 1, v0.14)
 const SLOW = 'ゆっくり近づき、のけぞりにくい', REST = '大振りのあと、腕が止まる間'; // (floor 2, v0.15)
+const SWARM = '壁や物陰から近づき、数で囲む', BELLY = 'ひっくり返って腹が見えた時', ROOTED = 'ほとんど動かず、近づく相手を攻撃する', STRETCH = 'つるを伸ばしきった時', LURK = '地面や物陰から不意に現れる', NECK = '噛みつきで体が伸びた時'; // (floor 3, v0.18)
 // the plain blows the beasts of floor 1 share: a short shove, a blow while turning about, a short hop
 const ram = (dmg, range = 2.0) => ({ label: '短い体当たり', anim: 'q_ram', range, windup: 0.5, active: 0.2, recover: 0.5, dmg, lunge: range, fit: true, shape: 'arc', arc: 76, reach: 0.75 });
 const turn = (dmg, reach = 1.35) => ({ label: '向きを変えての一撃', anim: 'q_turn', range: reach - 0.1, windup: 0.62, active: 0.24, recover: 0.55, dmg, lunge: 0.7, shape: 'arc', arc: 120, reach });
@@ -129,6 +130,54 @@ export const ENEMIES = {
   // elites
   bandit_boss: { name: '黒鴉団首領', cast: 'bandit_boss', hp: 140, atk: 16, def: 7, speed: 4.4, radius: 0.7, aggro: 14, poise: 6, exp: 5, cr: 6, elite: true, drops: [['gem', 0.6], ['iron', 1], ['potion_m', 0.6]],
     attacks: [{ anim: 'e_slash', range: 2.9, windup: 0.8, active: 0.15, recover: 0.7, dmg: 1.3, lunge: 1.4, shape: 'arc', arc: 90, reach: 2.8 }, { anim: 'e_sweep', range: 3.2, windup: 0.95, active: 0.2, recover: 0.9, dmg: 1.4, shape: 'circle', reach: 3.2, cd: 4 }, { anim: 'e_throw', range: 12, minRange: 5, windup: 0.7, active: 0.15, recover: 0.6, dmg: 0.8, projectile: 'knife', count: 3, cd: 4 }] },
+  // ---- floor 3 (v0.18): the forest 樹王の森 and its labyrinth. Its ways are in game/forest.js.
+  // wait: hidden from the start (a heap of leaves, a trunk, a root of the floor), waitP: how many of them; still: hardly leaves its place;
+  // cast: a blow breaks it off; tip / tumble: guarded / missed it ends on its back; open: how long the arm (the neck) stays stretched out
+  moss_deer: { name: 'モス・ディア', cast: 'moss_deer', hp: 64, atk: 12, def: 5, speed: 5.2, radius: 0.5, aggro: 13, poise: 3, exp: 1.0, cr: 0.95, prowl: 4.4, miss: 1.2, drops: [['moss_antler', 0.4], ['bark_shell', 0.1]],
+    info: ['苔むした角', '苔の癒やし', '立ち止まって体力を少し治す', PROWL, TURN],
+    attacks: [ram(1.05, 2.2), turn(1.1, 1.6), { name: '苔の癒やし', anim: 'q_mend', when: 'hurt', range: 20, minRange: 3, windup: 0.5, active: 2.6, recover: 0.4, mend: 0.16, cast: true, mute: true, cd: 16 }] },
+  bark_spider: { name: 'バーク・スパイダー', cast: 'bark_spider', hp: 44, atk: 12, def: 7, speed: 4.6, radius: 0.52, scale: 0.86, aggro: 14, poise: 3, exp: 0.75, cr: 0.8, pack: true, brood: 3, sneak: 3.3, wait: 'bark', waitP: 0.7, drops: [['bark_shell', 0.35], ['viper_fang', 0.08]],
+    info: ['樹皮の殻と牙', '樹皮化け', '幹に張り付き、下を通る相手へ落ちる', SWARM, BELLY],
+    attacks: [{ label: '横へのすばやい移動', anim: 'q_side', range: 2.8, windup: 0.32, active: 0.24, recover: 0.06, dmg: 0.6, side: 2.6, shape: 'circle', reach: 0.3, then: { label: '回り込んでの噛みつき', anim: 'q_jab', range: 9, windup: 0.3, active: 0.18, recover: 0.6, dmg: 0.9, lunge: 2.8, fit: true, shape: 'arc', arc: 60, reach: 0.7, tip: 1.6 }, cd: 3 },
+      { label: 'のしかかり', anim: 'q_press', special: 'leap', range: 4.6, windup: 0.65, active: 0.46, recover: 0.7, dmg: 1.15, reach: 1.05, lift: 1.2, far: 5, tumble: 1.9 },
+      { name: '樹皮化け', anim: 'q_press', how: 'bark', when: 'trunk', special: 'leap', range: 9, windup: 0.5, active: 0.36, recover: 0.7, dmg: 1.45, reach: 1.2, far: 5, tumble: 2.4, cd: 11 }] },
+  trentis: { name: 'トレンティス', mix: true, cast: 'trentis', hp: 98, atk: 13.5, def: 7, speed: 0.9, radius: 0.45, aggro: 12, poise: 5, exp: 1.25, cr: 1.2, still: 3, drops: [['treant_twig', 0.45], ['bark_shell', 0.15], ['potion_m', 0.05]],
+    info: ['枝の腕', '小枝打ち', '枝を伸ばして足を払う', ROOTED, STRETCH],
+    attacks: [{ label: 'つるの打撃', anim: 'e_vine', range: 3.5, windup: 0.8, active: 0.3, recover: 1.35, dmg: 1.1, shape: 'line', beam: 3.7, open: 1.2, fx: 'vine' },
+      { label: '種や胞子の弾', anim: 'e_seed', range: 12, minRange: 3, windup: 0.75, active: 0.3, recover: 0.7, dmg: 0.8, projectile: 'seed', count: 3, projSpeed: 11.5, fan: 0.24 },
+      { name: '小枝打ち', anim: 'e_twig', range: 2.5, windup: 0.85, active: 0.3, recover: 1.1, dmg: 1.0, shape: 'arc', arc: 150, reach: 2.6, fx: 'sweep', wood: true, open: 0.95, ground: true, ail: { trip: 0.9 }, cd: 8 }] },
+  nuts_squirrel: { name: 'ナッツ・スクワレル', cast: 'nuts_squirrel', hp: 38, atk: 10.5, def: 2, speed: 5.6, radius: 0.32, aggro: 13, poise: 1, exp: 0.85, cr: 0.9, prowl: 3.8, miss: 1.1, drops: [['hard_nut', 0.5], ['fur', 0.15]],
+    info: ['硬い木の実', '木の実投げ', '樹上から木の実を続けて投げる', PROWL, TURN],
+    attacks: [turn(0.95, 1.15), hop(1.0, 3.4), { name: '木の実投げ', anim: 'q_lob', how: 'perch', when: 'perch', range: 12, windup: 0.2, active: 0.2, recover: 0.2, dmg: 0.7, count: 5, every: 0.55, cd: 11 }] },
+  thorn_viper: { name: 'ソーン・バイパー', mix: true, cast: 'thorn_viper', hp: 60, atk: 13, def: 5, speed: 3.9, radius: 0.4, aggro: 11, poise: 2.5, exp: 1.05, cr: 1.0, wait: 'litter', waitP: 0.75, ambush: 3.3, drops: [['viper_fang', 0.4], ['potion_s', 0.1]],
+    info: ['とげの生えた尾', 'とげ巻き', '巻き付いて出血させる', LURK, NECK],
+    attacks: [{ label: '噛みつき', anim: 's_bite', range: 2.6, windup: 0.55, active: 0.3, recover: 1.2, dmg: 1.15, shape: 'line', beam: 2.2, lunge: 0.5, fit: true, open: 1.05 }, { label: '尾の打撃', anim: 's_tail', range: 2.3, windup: 0.6, active: 0.4, recover: 0.6, dmg: 0.95, shape: 'circle', reach: 1.75, lunge: 0.6, fit: true },
+      { name: 'とげ巻き', anim: 's_coil', range: 2.9, windup: 0.75, active: 0.35, recover: 0.8, dmg: 0.7, lunge: 2.6, fit: true, shape: 'arc', arc: 70, reach: 0.75, slow: [0.5, 2.3], latch: 2.3, wrap: true, ail: { bleed: 7 }, cd: 9 },
+      { label: '不意打ちの噛みつき', anim: 's_burst', out: true, when: 'caged', range: 4, windup: 0.42, active: 0.3, recover: 1.2, dmg: 1.2, lunge: 2.2, shape: 'arc', arc: 70, reach: 1.1, open: 1.0 }] },
+  // in the labyrinth
+  ring_beetle: { name: 'リング・ビートル', cast: 'ring_beetle', hp: 66, atk: 13, def: 9, speed: 4.2, radius: 0.48, aggro: 13, poise: 3.5, exp: 0.9, cr: 0.9, pack: true, brood: 3, sneak: 3.3, drops: [['bark_shell', 0.35], ['steel', 0.15]],
+    info: ['年輪模様の殻', '幹削り', '床を削って段差を作る', SWARM, BELLY],
+    attacks: [{ label: '前脚での突き', anim: 'q_jab', range: 1.9, windup: 0.5, active: 0.18, recover: 0.55, dmg: 1.0, lunge: 1.7, fit: true, shape: 'arc', arc: 60, reach: 0.75, tip: 1.7 },
+      { label: '横へのすばやい移動', anim: 'q_side', range: 2.8, windup: 0.32, active: 0.24, recover: 0.06, dmg: 0.6, side: 2.6, shape: 'circle', reach: 0.3, then: { label: '回り込んでの突き', anim: 'q_jab', range: 9, windup: 0.3, active: 0.18, recover: 0.6, dmg: 0.95, lunge: 3.0, fit: true, shape: 'arc', arc: 60, reach: 0.75, tip: 1.7 }, cd: 3 },
+      { name: '幹削り', anim: 'q_carve', range: 2.6, when: 'floor', windup: 0.95, active: 0.24, recover: 0.6, dmg: 1.2, shape: 'arc', arc: 80, reach: 1.6, fx: 'carve', ail: { trip: 0.8 }, tumble: 2.2, cd: 10 }] },
+  seed_pixie: { name: 'シード・ピクシー', cast: 'seed_pixie', fly: true, hp: 42, atk: 12.5, def: 2, speed: 4.4, radius: 0.32, aggro: 14, poise: 1, exp: 1.05, cr: 1.05, shy: 6.5, drops: [['sprout_seed', 0.5], ['ecto', 0.15]],
+    info: ['どんぐりの杖', '芽吹きの種', '種から小さな根を出す', '距離を取り、仲間の後ろから使う', '詠唱中。攻撃すると止まる'],
+    attacks: [{ label: '追尾する弾', anim: 'f_cast', range: 12, windup: 1.05, active: 0.3, recover: 0.6, dmg: 0.95, cast: true, projectile: 'sprite', projSpeed: 6.5, homing: 2.0 }, { label: '足元の爆発', anim: 'f_burst', range: 11, windup: 1.15, active: 0.3, recover: 0.7, dmg: 1.15, cast: true, mute: true, fx: 'blast', reach: 1.6 },
+      { name: '芽吹きの種', anim: 'f_seed', range: 11, windup: 1.25, active: 0.5, recover: 0.7, dmg: 0.6, count: 4, cast: true, mute: true, fx: 'sprout', cd: 10 }] },
+  sap_slime: { name: 'サップ・スライム', cast: 'sap_slime', hp: 92, atk: 13, def: 4, speed: 1.9, radius: 0.5, scale: 0.88, aggro: 12, poise: 4, exp: 1.1, cr: 1.05, hop: 1.2, drops: [['amber_sap', 0.5], ['jelly', 0.2]],
+    info: ['樹液の体', '樹液垂らし', '天井から落ちて動きを遅くする', 'ゆっくり跳ねて、集まりながら近づく', '着地して体がつぶれた時'],
+    attacks: [{ label: '体当たり', anim: 'b_tackle', range: 2.3, windup: 0.7, active: 0.34, recover: 1.05, dmg: 1.0, lunge: 2.6, shape: 'arc', arc: 70, reach: 1.0, flat: 0.95 }, { label: '体を伸ばす打撃', anim: 'b_stretch', range: 2.4, windup: 0.8, active: 0.3, recover: 0.8, dmg: 1.05, shape: 'line', beam: 2.3 },
+      { name: '樹液垂らし', anim: 'b_drop', how: 'ceiling', when: 'ceiling', range: 10, windup: 0.5, active: 0.4, recover: 1.75, dmg: 1.4, reach: 1.5, flat: 1.65, cd: 12 }] },
+  root_snake: { name: 'ルート・スネーク', mix: true, cast: 'root_snake', hp: 80, atk: 13.5, def: 6, speed: 3.3, radius: 0.4, aggro: 11, poise: 3, exp: 1.15, cr: 1.1, wait: 'root', waitP: 0.8, drops: [['treant_twig', 0.3], ['viper_fang', 0.25]],
+    info: ['根の体', '根に紛れる', '床の根のふりをして足を縛る', LURK, NECK],
+    attacks: [{ label: '噛みつき', anim: 's_bite', range: 2.6, windup: 0.55, active: 0.3, recover: 1.2, dmg: 1.15, shape: 'line', beam: 2.1, lunge: 0.5, fit: true, open: 1.05 }, { label: '尾の打撃', anim: 's_tail', range: 2.3, windup: 0.6, active: 0.4, recover: 0.6, dmg: 0.95, shape: 'circle', reach: 1.7, lunge: 0.6, fit: true },
+      { name: '根に紛れる', anim: 's_coil', how: 'root', range: 8, windup: 0.42, active: 0.3, recover: 0.95, dmg: 0.85, shape: 'circle', reach: 1.7, ail: { root: 2.2 }, cd: 17 }] },
+  heart_treant: { name: 'ハート・トレント', mix: true, cast: 'heart_treant', hp: 330, atk: 19, def: 8, speed: 1.0, radius: 0.66, scale: 1.45, aggro: 13, poise: 14, exp: 4.4, cr: 4.0, still: 4, guard: true, with: ['seed_pixie', 'ring_beetle'], drops: [['heart_wood', 1], ['treant_twig', 0.8], ['potion_m', 0.5]],
+    info: ['太い根の腕', '年輪の守り', '輪の形の壁で仲間を守る', 'ボス部屋の手前を守る。' + ROOTED, STRETCH],
+    attacks: [{ label: 'つるの打撃', anim: 'e_vine', range: 5.2, windup: 0.9, active: 0.3, recover: 1.5, dmg: 1.15, shape: 'line', beam: 5.4, open: 1.35, fx: 'vine' },
+      { label: '種や胞子の弾', anim: 'e_seed', range: 13, minRange: 3.6, windup: 0.85, active: 0.3, recover: 0.8, dmg: 0.8, projectile: 'seed', count: 5, projSpeed: 12, fan: 0.2 },
+      { label: '根の突き上げ', anim: 'e_root', range: 12, windup: 0.9, active: 0.4, recover: 1.2, dmg: 1.05, fx: 'roots', roots: 3, reach: 1.3, mute: true },
+      { name: '年輪の守り', anim: 'e_ring', range: 13, when: 'ward', windup: 1.0, active: 0.4, recover: 0.8, ward: 9, fx: 'ward', mute: true, cd: 21 }] },
 };
 // field elites reuse a base archetype with boosted stats
 export function eliteOf(type) { const b = ENEMIES[type]; return { ...b, hp: b.hp * 4, atk: b.atk * 1.35, def: b.def * 1.4, poise: b.poise + 4, exp: b.exp * 4, cr: b.cr * 5, elite: true, drops: [...b.drops.map(([i, r]) => [i, Math.min(1, r * 2.5)]), ['gem', 0.5], ['potion_m', 0.5]] }; }

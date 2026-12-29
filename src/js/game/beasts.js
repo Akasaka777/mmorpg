@@ -11,7 +11,7 @@ import { clamp, wrapAngle, rand, TAU } from '../core/util.js';
 const P3 = (x, y, z) => new THREE.Vector3(x, y, z);
 const EARTH = '#8a6a48', CEIL = 9.0; // the labyrinth's ceilings (labyrinth.js: WH)
 const HIDE = {}, STATES = {}; // more hiding places and states (pasture.js)
-export const WAYS_OF = { HIDE, STATES };
+export const WAYS_OF = { HIDE, STATES, LIE: {}, WAIT: {} }; // (LIE: what lying down in such a place does; WAIT: hidden from the start, forest.js)
 const BUSY = ['attack', 'skill', 'drink', 'hurt'];
 const facing = (e, p) => Math.abs(wrapAngle(e.angleTo(p) - e.face));
 const say = (e, a) => { if (a.name) e.game.popText(e, a.name, a.big ? 'bigart' : 'art', 0.35 + Math.max(0, e.lift)); };
@@ -112,7 +112,7 @@ export function leapStep(e, a, dt) {
   if (e.tele) { g.fx.removeTelegraph(e.tele); e.tele = null; }
   for (const p of e.victims()) if (Math.abs(p.y - e.y) < 2.6 && Math.hypot(p.x - e.x, p.z - e.z) < a.reach + p.radius && (big || g.clearLine(e, p))) e.noteHit(p.takeHit({ dmg: e.atk * a.dmg, src: e, knock: a.knock || (big ? 2.5 : 1.2), heavy: big || a.dmg >= 1.4, ground: !!a.ground, ail: a.ail }), a, p);
   if (e.state !== 'active') return; // (parried)
-  e.state = 'recover'; e.wt = 0; if (a.ring) g.addHazard({ type: 'ring', x: e.x, y: e.y, z: e.z, r0: e.radius + 1, r1: a.ring, dur: 1.0, width: 1.1, dmg: e.atk * (a.ringDmg || 1), src: e, color: '#ff7a5a' });
+  e.state = 'recover'; e.wt = 0; if (a.tumble) WAYS_OF.land(e, a); if (a.ring) g.addHazard({ type: 'ring', x: e.x, y: e.y, z: e.z, r0: e.radius + 1, r1: a.ring, dur: 1.0, width: 1.1, dmg: e.atk * (a.ringDmg || 1), src: e, color: '#ff7a5a' });
   if (a.flat) { e.flatT = e.openT = a.flat; } else if (a.open) e.openT = a.open;
   if (e.crash && a.reel && !e.landed) e.reel(a.reel); e.crash = false;
 }
@@ -151,13 +151,14 @@ export const HOW = {
 // ---- hiding places
 export function lie(e, H) {
   const g = e.game, c = P3(e.x, e.y + 0.5, e.z); e.hide = H; e.state = 'lurk'; e.rustleT = rand(0.8, 2); e.look = 0;
-  if (H.kind === 'leaf') { e.lift = 0; e.hidden = true; g.fx.leaves(c, 14, 0.5); g.audio.play('rustle', { vol: 0.4 }); if (!e.leaf) { e.leaf = leafPlant(); g.world.add(e.leaf); } e.leaf.visible = true; e.leaf.position.set(e.x, g.area.heightAt(e.x, e.z, e.y), e.z); e.leaf.rotation.y = rand(0, TAU); }
+  if (WAYS_OF.LIE[H.kind]) WAYS_OF.LIE[H.kind](e, H);
+  else if (H.kind === 'leaf') { e.lift = 0; e.hidden = true; g.fx.leaves(c, 14, 0.5); g.audio.play('rustle', { vol: 0.4 }); if (!e.leaf) { e.leaf = leafPlant(); g.world.add(e.leaf); } e.leaf.visible = true; e.leaf.position.set(e.x, g.area.heightAt(e.x, e.z, e.y), e.z); e.leaf.rotation.y = rand(0, TAU); }
   else if (H.kind === 'grass') { g.fx.leaves(c, 12, 0.6); g.audio.play('rustle', { vol: 0.6 }); }
   else { e.hidden = e.gone = true; g.fx.dust(c, 8, H.kind === 'ambush' ? undefined : EARTH); if (H.kind === 'ambush') { g.fx.leaves(c, 36, e.scale); g.audio.play('rustle', { vol: 0.9 }); } }
 }
-export function unhide(e) { e.hide = null; e.hidden = e.gone = false; if (e.leaf) e.leaf.visible = false; if (e.mound) e.mound.visible = false; if (e.cage && e.cage.up) { e.lair = false; e.cage.burst(); } }
+export function unhide(e) { if (e.hide && WAYS_OF.leave) WAYS_OF.leave(e, e.hide); e.hide = null; e.hidden = e.gone = false; if (e.leaf) e.leaf.visible = false; if (e.mound) e.mound.visible = false; if (e.cage && e.cage.up) { e.lair = false; e.cage.burst(); } }
 // a wasp that waits as a leaf from the start (or again, back at its place)
-export function layLow(e) { if (e.kind.disguise) lie(e, { kind: 'leaf', t: 1e9, wait: true, a: e.kind.attacks.find((a) => a.how === 'leaf') }); }
+export function layLow(e) { if (e.kind.wait) WAYS_OF.WAIT[e.kind.wait](e); else if (e.kind.disguise) lie(e, { kind: 'leaf', t: 1e9, wait: true, a: e.kind.attacks.find((a) => a.how === 'leaf') }); }
 // lying hidden in the middle of a fight (or, a leaf, until somebody comes by)
 export function hidden(e, dt, p, dP, ok) {
   const g = e.game, H = e.hide; H.t -= dt; if (!ok && !H.wait) { unhide(e); e.lift = 0; e.state = e.isBoss ? 'chase' : 'return'; return; }
@@ -205,7 +206,7 @@ export function wild(e, dt, p, dP, ok) {
       if (C.who[0] === e && ((C.who.every((o) => o.placed)) || C.t > 2.4)) { for (const o of C.who) { o.call = null; o.face = o.angleTo(p); o.startAttack(fit(o, { ...C.a, how: null, name: null }, p)); } return 0; }
       if (d < 0.35) { e.turnTo(e.angleTo(p), 12, dt); return 0; } e.turnTo(Math.atan2(dx, dz), 12, dt); return K.speed * 1.35; }
     case 'latch': { // its teeth in a leg: whoever it hangs on to can hardly walk; a dodge or a blow gets it off
-      const G = e.grip, off = p.state === 'dodge'; e.wt += dt; if (!ok || off || e.wt > G.t) { letGo(e, off); return 0; }
+      const G = e.grip, off = p.state === 'dodge'; e.wt += dt; if (!ok || off || e.wt > G.t) { letGo(e, off); return 0; } if (G.wrap) { WAYS_OF.coil(e, p); if (p.applySlow) p.applySlow(G.k, 0.3, 'ヘビに巻き付かれた'); return 0; }
       const r = e.radius + p.radius + 0.02; [e.x, e.z] = g.area.col.resolve(p.x + Math.sin(G.a) * r, p.z + Math.cos(G.a) * r, e.radius * 0.6, e.y); e.face = e.angleTo(p); if (p.applySlow) p.applySlow(G.k, 0.3); return 0; }
     case 'dig': { e.wt += dt; const s = clamp((e.wt - 0.55) / 0.6, 0, 1); e.lift = -s * (e.height + 0.2); if (Math.random() < dt * 30) g.fx.dust(P3(e.x + e.dirX() * 0.5, e.y + 0.1, e.z + e.dirZ() * 0.5), 2, EARTH);
       if (e.wt >= 1.2) { const a = e.digA; if (a.under) { lie(e, { kind: 'mound', t: a.under, a }); e.lift = 0; return 0; } lie(e, { kind: 'earth', t: 0.7 + a.clods * 0.62, a }); e.lift = 0; for (let i = 0; i < a.clods; i++) g.addHazard({ type: 'burst', delay: 0.2 + i * 0.62, r: 1.5, windup: 0.95, dmg: e.atk * a.dmg, soft: true, fall: CEIL, src: e, color: EARTH }); } return 0; }
@@ -215,7 +216,7 @@ export function wild(e, dt, p, dP, ok) {
   }
   return 0;
 }
-export function latch(e, a, p) { e.state = 'latch'; e.wt = 0; e.grip = { t: a.latch, k: a.slow[0], a: Math.atan2(e.x - p.x, e.z - p.z) }; e.anim.stop(); if (e.tele) { e.game.fx.removeTelegraph(e.tele); e.tele = null; } }
+export function latch(e, a, p) { e.state = 'latch'; e.wt = 0; e.grip = { t: a.latch, k: a.slow[0], a: Math.atan2(e.x - p.x, e.z - p.z), wrap: a.wrap }; e.gripFace = null; e.anim.stop(); if (e.tele) { e.game.fx.removeTelegraph(e.tele); e.tele = null; } }
 export function letGo(e, thrown) { e.grip = null; e.plan = null; e.cur = null; e.state = 'chase'; e.atkCd = rand(1.2, 2); if (thrown) { e.staggerT = 0.9; e.state = 'stagger'; } }
 
 // ------------------------------------------------------------------ calling others

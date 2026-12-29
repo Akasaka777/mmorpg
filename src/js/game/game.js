@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { CameraRig } from './camera.js';
 import { FX } from '../render/fx.js';
 import { Player } from './player.js';
-import { Enemy } from './enemy.js';
+import { Enemy, Projectile } from './enemy.js';
 import { Boss } from './boss.js';
 import { layLow, roomFor, denAt, holesAt } from './beasts.js';
 import { penUp } from './pasture.js';
@@ -269,6 +269,7 @@ export class Game {
     for (const p of this.projectiles) p.dispose();
     for (const c of this.chests) this.world.remove(c.mesh);
     for (const b of this.beacons) this.world.remove(b.mesh);
+    for (const h of this.hazards) if (h.end) h.end(); this.wards = []; this.ledges = [];
     this.enemies = []; this.npcs = []; this.projectiles = []; this.hazards = []; this.chests = []; this.beacons = []; this.storyActors = {}; this.allies = [];
     for (const g of this.ghosts) g.update(99); this.ghosts = [];
     for (const S of this.stampedes || []) S.end(); this.stampedes = []; if (this.showers) this.showers.dispose(); this.showers = null; this.herd = null;
@@ -392,16 +393,17 @@ export class Game {
     const f = this.floorDef, dl = f.dungeon.lv, k = this.inTower ? this.towerK : -9;
     const T = this.towerMobs || (this.towerMobs = this.towerPosts(lab, f));
     for (const s of T) {
-      if (s.e && s.e.dead) s.e = (s.kin || []).find((o) => !o.dead) || null; if (s.up && !s.e) { s.up = false; s.deadAt = this.time; }
+      if (s.e && s.e.dead) s.e = s.face === undefined && (s.kin || []).find((o) => !o.dead) || null; /* (before the doors only the warden itself counts, not its company) */ if (s.up && !s.e) { s.up = false; s.deadAt = this.time; }
       const near = this.inTower && Math.abs(s.sp.k - k) <= 1;
       if (near && !s.e && this.time - s.deadAt > (s.wait || 150)) {
-        const lo = Math.min(dl[1], dl[0] - 1 + s.sp.k), hi = Math.min(dl[1] + 1, lo + 1), id = s.id || pick(f.dungeon.enemies), K = ENEMIES[id], n = K.brood || 1; s.kin = []; s.up = true;
+        const lo = Math.min(dl[1], dl[0] - 1 + s.sp.k), hi = Math.min(dl[1] + 1, lo + 1), id = s.id || pick(f.dungeon.enemies), K = ENEMIES[id], n = K.brood || 1; for (const e of s.kin || []) if (!e.dead) { e.dead = true; e.remove = true; } s.kin = []; s.up = true;
         for (let i = 0; i < n; i++) { // (a litter keeps together)
           const a = i / n * Math.PI * 2 + s.sp.x, [x, z] = n > 1 ? this.area.col.resolve(s.sp.x + Math.sin(a) * 1.1, s.sp.z + Math.cos(a) * 1.1, K.radius, s.sp.y) : [s.sp.x, s.sp.z];
-          const e = this.spawnEnemy(K, K.guard ? hi : rand(lo, hi + 0.99) | 0, x, z, { id, y: s.sp.y }); s.kin.push(e); e.brood = s.kin; if (s.face !== undefined) e.face = e.post = s.face;
+          const e = this.spawnEnemy(K, K.guard ? hi : rand(lo, hi + 0.99) | 0, x, z, { id, y: s.sp.y }); s.kin.push(e); e.brood = s.kin; if (s.face !== undefined) e.face = e.post = s.face; if (K.wait && Math.random() < K.waitP) layLow(e);
         }
+        for (const [i, q] of (K.with || []).entries()) { const W = ENEMIES[q], a = s.face + (i % 2 ? -1 : 1) * 1.15, [x, z] = this.area.col.resolve(s.sp.x + Math.sin(a) * 2.4, s.sp.z + Math.cos(a) * 2.4, W.radius, s.sp.y), e = this.spawnEnemy(W, lo, x, z, { id: q, y: s.sp.y }); e.face = e.post = s.face; s.kin.push(e); } // (v0.18: the warden does not stand alone)
         s.e = s.kin[0]; if (K.cage) penUp(s.e); if (K.den) denAt(this, s.sp.x, s.sp.z, s.sp.y); if (K.burrow) holesAt(this, s.sp.x, s.sp.z, s.sp.y);
-      } else if (!near && s.e && !s.kin.some((e) => !e.dead && AT_IT.has(e.state))) { for (const e of s.kin) if (!e.dead) { e.dead = true; e.remove = true; } s.e = null; s.up = false; }
+      } else if (!near && (s.e || (s.kin && s.kin.some((e) => !e.dead))) && !s.kin.some((e) => !e.dead && AT_IT.has(e.state))) { for (const e of s.kin) if (!e.dead) { e.dead = true; e.remove = true; } s.e = null; s.up = false; s.kin = []; }
     }
     if (this.inTower && k >= lab.top - 1 && !this.bossSkip && !this.boss) this.spawnBoss();
   }
@@ -485,13 +487,13 @@ export class Game {
       if (this.player && Math.hypot(x - this.player.x, z - this.player.z) < 16 && this.zones.length && zone.alive.length) continue;
       const [rx, rz] = this.area.col.resolve(x, z, 0.8);
       if (kind.brood) return this.spawnBrood(zone, id, kind, rx, rz);
-      const e = this.spawnEnemy(kind, rand(zone.lv[0], zone.lv[1] + 0.99) | 0, rx, rz, { id, zone, leaf: Math.random() < (kind.disguise || 0) });
+      const e = this.spawnEnemy(kind, rand(zone.lv[0], zone.lv[1] + 0.99) | 0, rx, rz, { id, zone, leaf: Math.random() < (kind.disguise || kind.waitP || 0) });
       zone.alive.push(e); return e;
     }
   }
   // a litter out in the field (v0.15): it counts as two of the zone's monsters
   spawnBrood(zone, id, kind, x, z) {
-    const kin = [], lv = rand(zone.lv[0], zone.lv[1] + 0.99) | 0; for (let i = 0; i < kind.brood; i++) { const a = i / kind.brood * Math.PI * 2, [rx, rz] = this.area.col.resolve(x + Math.sin(a) * 1.0, z + Math.cos(a) * 1.0, kind.radius); const e = this.spawnEnemy(kind, lv, rx, rz, { id, zone }); e.brood = kin; kin.push(e); }
+    const kin = [], lv = rand(zone.lv[0], zone.lv[1] + 0.99) | 0; for (let i = 0; i < kind.brood; i++) { const a = i / kind.brood * Math.PI * 2, [rx, rz] = this.area.col.resolve(x + Math.sin(a) * 1.0, z + Math.cos(a) * 1.0, kind.radius); const e = this.spawnEnemy(kind, lv, rx, rz, { id, zone }); e.brood = kin; kin.push(e); if (kind.wait && kind.waitP > 0 && (i ? kin[0].hide : Math.random() < kind.waitP)) layLow(e); }
     zone.alive.push(...kin); return kin[0];
   }
   spawnElite(zone) {
@@ -637,6 +639,8 @@ export class Game {
     });
   }
   addProjectile(p) { this.projectiles.push(p); }
+  // something thrown from a height at whoever is meant (v0.18): o = { kind, at, y, speed, dmg, lead (seconds), ail, heavy }
+  throwFrom(e, o) { const p = o.at, x = p.x + (p.vx || 0) * (o.lead || 0) * 4, z = p.z + (p.vz || 0) * (o.lead || 0) * 4, d = Math.max(0.6, Math.hypot(x - e.x, z - e.z)), ang = Math.atan2(x - e.x, z - e.z) + (o.off || 0), q = new Projectile(this, { kind: o.kind, x: e.x, y: o.y, z: e.z, ang, speed: o.speed, vy: (p.y + 0.95 - o.y) / (d / o.speed), dmg: e.atk * o.dmg, owner: e, ail: o.ail, heavy: o.heavy, knock: o.knock }); this.addProjectile(q); return q; }
   addStampede(o) { const S = new Stampede(this, o); this.stampedes.push(S); return S; } // (v0.15: a run of bulls, herd.js)
   addHazard(h) { h.t = 0; h.hit = false; if (h.type === 'burst') h.state = 'wait'; this.hazards.push(h); }
   addGhost(g) { this.ghosts.push(g); }
@@ -662,7 +666,10 @@ export class Game {
   }
   onTreeWakes() { if (this.save.flags.treeWoke) return; this.save.flags.treeWoke = true; this.ui.toast('道のわきの大木が、根を引き抜いて動き出した！', 'warn'); this.msg('system', '森の奥の木は、近づく者に気づくと道へ歩み出て枝を振るう。地面の印の外へ出るか、振り終わるのを待って通り抜けよう。樹守の灯籠に火がともれば、そのまわりの木は静かになる。'); }
   // a wolf leaps out of it
-  onAmbush(e) { const hop = e && e.kindId === 'grass_rabbit'; this.ui.toast(hop ? '草むらからグラス・ラビットが跳び出してきた！' : '草むらから狼が飛びかかってきた！', 'warn'); if (hop) return; if (!this.save.flags.ambushed) { this.save.flags.ambushed = true; this.msg('system', '背の高い草むらには狼が潜んでいる。草が不自然に揺れたら、身構えよう。'); } }
+  onAmbush(e) {
+    const W = { thorn_viper: ['落ち葉の下からソーン・バイパーが飛び出した！', 'viperSeen', '落ち葉のかたまりが動いたら、下にヘビがいる。離れて待つか、先に近づく前に身構えよう。'], bark_spider: ['樹の幹からバーク・スパイダーが落ちてきた！', 'spiderSeen', '幹に樹皮そっくりのクモが張り付いていることがある。真下を通らず回り込むか、跳び上がって先に打ち落とそう。'], root_snake: ['床の根がルート・スネークに変わった！', 'rootSeen', '床の根にまぎれたヘビは、足元に来た者を縛る。根のそばを通るときは気をつけよう。動けなくなったら、移動や回避のキーを何度も押すと早くほどける。'] }[e && e.kindId];
+    if (W) { this.ui.toast(W[0], 'warn'); if (!this.save.flags[W[1]]) { this.save.flags[W[1]] = true; this.msg('system', W[2]); } return; }
+    const hop = e && e.kindId === 'grass_rabbit'; this.ui.toast(hop ? '草むらからグラス・ラビットが跳び出してきた！' : '草むらから狼が飛びかかってきた！', 'warn'); if (hop) return; if (!this.save.flags.ambushed) { this.save.flags.ambushed = true; this.msg('system', '背の高い草むらには狼が潜んでいる。草が不自然に揺れたら、身構えよう。'); } }
   onAggro(e) { if (e.elite || e.isElite) this.ui.toast(`強敵《${e.name}》が現れた！`, 'warn'); }
   onPlayerHit(e) { this.lastPlayerHit = this.time; }
   onEnemyKilled(e) {
