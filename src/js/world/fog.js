@@ -4,7 +4,7 @@ export class Fog {
     this.world = world; this.N = N; this.ox = ox; this.oz = oz; this.cells = new Uint8Array(N * N);
     if (data) { try { const bin = atob(data); for (let i = 0; i < this.cells.length && i < bin.length * 8; i++) this.cells[i] = (bin.charCodeAt(i >> 3) >> (i & 7)) & 1; } catch (e) { /* ignore corrupt data */ } }
     this.canvas = document.createElement('canvas'); this.canvas.width = this.canvas.height = N; this.g = this.canvas.getContext('2d');
-    this.redraw(); this.dirty = false;
+    this.redraw(); this.dirty = false; this.shut = null; // (shut(x, z): ground that stays dark however near the player comes, v0.16)
   }
   idx(x, z) { const N = this.N; const i = Math.floor(((x - this.ox) / this.world + 0.5) * N), j = Math.floor(((z - this.oz) / this.world + 0.5) * N); if (i < 0 || j < 0 || i >= N || j >= N) return -1; return j * N + i; }
   explored(x, z) { const k = this.idx(x, z); return k >= 0 && this.cells[k] === 1; }
@@ -15,7 +15,7 @@ export class Fog {
     for (let j = Math.max(0, j0); j <= Math.min(N - 1, j1); j++) for (let i = Math.max(0, i0); i <= Math.min(N - 1, i1); i++) {
       const cx = (i + 0.5) / N * this.world - this.world / 2 + this.ox, cz = (j + 0.5) / N * this.world - this.world / 2 + this.oz;
       if ((cx - x) ** 2 + (cz - z) ** 2 > r * r) continue;
-      const k = j * N + i; if (!this.cells[k]) { this.cells[k] = 1; changed = true; this.g.clearRect(i, j, 1, 1); }
+      const k = j * N + i; if (!this.cells[k] && !(this.shut && this.shut(cx, cz))) { this.cells[k] = 1; changed = true; this.g.clearRect(i, j, 1, 1); }
     }
     void cs; if (changed) this.dirty = true; return changed;
   }

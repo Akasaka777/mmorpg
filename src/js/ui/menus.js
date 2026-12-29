@@ -39,6 +39,7 @@ export function profHtml(it) {
     <div class="psub">効果 ${ef.length}/${MAX_EFFECTS}${next ? `　次の効果：熟練度 Lv${next}` : ''}（戦闘で敵に当てる・倒すと上がる）</div></div>`;
 }
 const slotName = SLOT_LABEL;
+const lairsOf = (n) => getFloor(n).zones.filter((z) => z.areaBoss).map((z) => z.areaBoss.name); // the area bosses of a floor
 const SENS_MIN = 0.1, SENS_MAX = 3; // mouse sensitivity (v0.13: in steps of 1 %)
 const pctOf = (v) => Math.round((v || 0) * 100) + '%';
 const TWO_HANDED = (wt) => wt !== 'holy' && (!WEAPON_TYPES[wt] || !WEAPON_TYPES[wt].shield); // (神聖剣: its own shield)
@@ -613,7 +614,7 @@ export class Menus {
     const g = this.game, A = g.area, inT = g.inTower && A.lab; const fog = inT ? g.towerFog(g.towerK) : g.fog;
     const pctE = fog ? Math.round(fog.ratio(inT ? (x, z) => Math.hypot(x - A.lab.x, z - A.lab.z) < A.lab.rin : A.onIsland || null) * 100) : 0;
     const info = !inT
-      ? `<div class="kv"><span>層</span><b>${esc(this.game.floorDef.name)}《${esc(this.game.floorDef.title)}》</b></div><div class="kv"><span>探索率</span><b>${pctE}%</b></div><div class="kv"><span>迷宮楼</span><b>${this.game.towerFound() ? `発見済み（到達 ${(this.game.towerInfo().max || 0) + 1}階）` : '未発見'}</b></div>`
+      ? `<div class="kv"><span>層</span><b>${esc(this.game.floorDef.name)}《${esc(this.game.floorDef.title)}》</b></div><div class="kv"><span>探索率</span><b>${pctE}%</b></div><div class="kv"><span>王国</span><b>${g.kingdomOpen() ? esc(A.countryName) : '未発見'}</b></div><div class="kv"><span>村</span><b>発見 ${(A.villages || []).filter((v) => fog && fog.explored(v.c[0], v.c[1])).length}か所</b></div><div class="kv"><span>迷宮楼</span><b>${this.game.towerFound() ? `発見済み（到達 ${(this.game.towerInfo().max || 0) + 1}階）` : '未発見'}</b></div>`
       : `<div class="kv"><span>現在地</span><b>迷宮楼 ${g.towerK + 1}階 / 全${A.lab.levels}階</b></div><div class="kv"><span>この階の探索率</span><b>${pctE}%</b></div>`;
     return {
       title: 'Map　マップ', cls: 'wide',
@@ -700,8 +701,8 @@ export class Menus {
       <div class="card"><h3>ユニークスキル</h3><div class="dbtns">${UNIQUES.map((u) => (uniqueOn(this.s, u.id) ? b('uqoff_' + u.id, `《${u.name}》を未習得に戻す`) : b('uq_' + u.id, `《${u.name}》を解放`, '', uniquesHeld(this.s).length > 0))).join('')}${b('swords', '片手直剣を2本生成')}</div><small class="note">通常は条件（${UNIQUES.map((u) => `${u.name}：${u.condText}`).join(' / ')}）を満たすと解放される。解放できるのは1人に1つまで。ほかのスキルを試すときは、先に今のスキルを未習得に戻す（使ったスキルポイントは返還される）。</small></div>
       <div class="card"><h3>体術</h3><div class="dbtns">${martialOn(this.s) ? b('martoff', '体術を未習得に戻す') : b('marton', '体術を習得', '')}</div><small class="note">通常は第3層のクエスト「奪われた型の書」（師範ハクエン）を達成すると習得し、体術専用のスキルスロットが2つ増える。</small></div>
       <div class="card"><h3>装備生成</h3><div class="set"><label>部位</label><select id="dvSlot">${SLOTS.map((k) => `<option value="${k}">${slotName[k]}</option>`).join('')}</select><label style="width:auto">武器種</label><select id="dvWt">${WTYPE_IDS.map((k) => `<option value="${k}">${WEAPON_TYPES[k].label}</option>`).join('')}</select>${dv.ivShow ? `<label style="width:auto">個体値</label><select id="dvIv">${['r', 1, 25, 50, 75, 100].map((v) => `<option value="${v}">${v === 'r' ? 'ランダム' : v}</option>`).join('')}</select>` : ''}${b('gear', '生成する', '')}</div><div class="dbtns" style="margin-top:8px">${b('prof10', '武器の熟練度 +10')}${b('prof100', '武器の熟練度を最大に')}</div></div>
-      <div class="card"><h3>層を選んで移動</h3><div class="set"><label>層</label><select id="dvFloor">${Array.from({ length: MAX_FLOOR }, (_, i) => i + 1).map((n) => `<option value="${n}" ${n === (this._dvFloorN || g0.floorN) ? 'selected' : ''}>第${n}層${n === g0.floorN ? '（現在）' : ''}</option>`).join('')}</select><label style="width:auto">行き先</label><select id="dvWhere">${[['town', '街'], ['entrance', '迷宮楼の前'], ['towerTop', '塔の最上階（ボス）']].map(([k, l]) => `<option value="${k}" ${k === (this._dvWhere || 'town') ? 'selected' : ''}>${l}</option>`).join('')}</select>${b('floor', '移動する', '')}</div><small class="note">1〜${MAX_FLOOR}層のどこへでも移動できます（その層までを解放済みにします）。</small></div>
-      <div class="card"><h3>ワープ・進行</h3><div class="dbtns">${b('town', '街へ')}${b('tower', '迷宮楼の前へ')}${b('top', '塔の最上階へ')}${b('next', '次の層へ')}${b('unlock', '全層を解放')}${b('kill', '周囲の敵を全滅')}${b('boss1', 'ボスHPを1に')}</div></div>
+      <div class="card"><h3>層を選んで移動</h3><div class="set"><label>層</label><select id="dvFloor">${Array.from({ length: MAX_FLOOR }, (_, i) => i + 1).map((n) => `<option value="${n}" ${n === (this._dvFloorN || g0.floorN) ? 'selected' : ''}>第${n}層${n === g0.floorN ? '（現在）' : ''}</option>`).join('')}</select><label style="width:auto;white-space:nowrap">行き先</label><select id="dvWhere" style="min-width:0;flex:0 1 auto">${[['town', '街'], ['entrance', '迷宮楼の前'], ['towerTop', '塔の最上階（ボス）'], ...lairsOf(this._dvFloorN || g0.floorN).map((nm, i) => ['lair' + i, `エリアボス前：${nm}`])].map(([k, l]) => `<option value="${k}" ${k === (this._dvWhere || 'town') ? 'selected' : ''}>${l}</option>`).join('')}</select>${b('floor', '移動する', '')}</div><small class="note">1〜${MAX_FLOOR}層のどこへでも移動できます（その層までを解放済みにします）。</small></div>
+      <div class="card"><h3>ワープ・進行</h3><div class="dbtns">${b('town', '街へ')}${lairsOf(g0.floorN).map((nm, i) => b('lair' + i, `エリアボス前へ：${esc(nm)}`)).join('')}${b('tower', '迷宮楼の前へ')}${b('top', '塔の最上階へ')}${b('next', '次の層へ')}${b('unlock', '全層を解放')}${b('kill', '周囲の敵を全滅')}${b('boss1', 'ボスHPを1に')}</div></div>
       <div class="card"><button class="btn small red" data-devoff>開発者モードを無効にする</button></div>`;
   }
   // individual values are hidden; developer mode can show them (switch 「個体値を表示」)
@@ -712,7 +713,7 @@ export class Menus {
     this.bind('[data-devoff]', () => { st.dev = false; g.dev = {}; this.applySettings(); this.ui.devInfo(null); p.recompute(); this.render(); });
     this.bind('[data-dtg]', (d) => { g.dev[d.dtg] = d.v === '1'; if (d.dtg === 'reveal' && g.fog) { if (g.dev.reveal) g.fog.revealAll(); } if (d.dtg === 'fast') p.recompute(); this.render(); });
     for (const id of ['dvSlot', 'dvWt', 'dvIv', 'dvWhere']) { const el = $('#' + id, this.el); if (el) { if (this['_' + id]) el.value = this['_' + id]; el.onchange = () => { this['_' + id] = el.value; }; } }
-    { const el = $('#dvFloor', this.el); if (el) el.onchange = () => { this._dvFloorN = Number(el.value); }; }
+    { const el = $('#dvFloor', this.el); if (el) el.onchange = () => { this._dvFloorN = Number(el.value); if ((this._dvWhere || '').startsWith('lair')) this._dvWhere = lairsOf(this._dvFloorN).length ? 'lair0' : 'town'; this.render(); }; } // (the area bosses differ from floor to floor)
     this.bind('[data-dact]', (d) => {
       // the save / player as they are now (a load swaps the save object)
       const k = d.dact, s = this.s, p = this.p; const lvUp = (n) => { const b = s.level; for (let i = 0; i < n && s.level < MAX_LEVEL; i++) { s.exp = 0; s.level++; s.statPoints += 3; s.skillPoints++; } g.onLevelUp(b, s.level); };
@@ -723,7 +724,7 @@ export class Menus {
         // v0.5.2: every material, recovery and buff item x99
         case 'allItems': { let n = 0; for (const id in ITEMS) { const t = ITEMS[id].type; if (t === 'mat' || t === 'potion' || t === 'buff') { s.inv[id] = Math.max(s.inv[id] || 0, 99); n++; } } this.ui.toast(`素材・回復・バフアイテム ${n}種を 99個ずつ入手`, 'good'); break; }
         // v0.5.2: travel to any floor 1-100 (town / the labyrinth tower's door / its top)
-        case 'floor': { const n = Math.max(1, Math.min(MAX_FLOOR, this._dvFloorN || g.floorN)), where = this._dvWhere || 'town'; s.unlocked = Math.max(s.unlocked, n); if (where !== 'town') g.towerInfo(n).found = true; this.close(); g.ui.fade(1, () => { g.loadFloor(n, where); if (where === 'towerTop') g.bossSkip = false; p.hp = p.stats.maxHp; g.saveGame(); g.ui.fade(0); }); return; }
+        case 'floor': { const n = Math.max(1, Math.min(MAX_FLOOR, this._dvFloorN || g.floorN)), where = this._dvWhere || 'town'; s.unlocked = Math.max(s.unlocked, n); if (where === 'entrance' || where === 'towerTop') g.towerInfo(n).found = true; this.close(); g.ui.fade(1, () => { g.loadFloor(n, where); if (where === 'towerTop') g.bossSkip = false; p.hp = p.stats.maxHp; g.saveGame(); g.ui.fade(0); }); return; }
         case 'gear': { const slot = this._dvSlot || 'weapon', wt = this._dvWt || 'sword', iv = !g.dev.ivShow || !this._dvIv || this._dvIv === 'r' ? null : Number(this._dvIv); const it = genEquipment(Math.max(1, g.floorN), slot, iv, new RNG(Math.random() * 1e9), slot === 'weapon' ? wt : undefined); s.gear.push(it); this.ui.toast(`生成：${it.name}${this.showIV() ? `（個体値 ${it.iv}）` : ''}`, 'good'); break; }
         case 'prof10': case 'prof100': { const w = equippedItem(s, 'weapon'); if (!w) break; const P = w.prof || (w.prof = { lv: 1, xp: 0, atk: 0, wt: 0, dur: 0 }); const to = k === 'prof10' ? Math.min(PROF_MAX, P.lv + 10) : PROF_MAX; while (P.lv < to) addProf(w, profNext(P.lv) - P.xp); p.recompute(); p.lookDirty = true; if (p.refreshTrail) p.refreshTrail(); this.ui.toast(`${w.name}：熟練度 Lv${P.lv}（効果 ${w.affixes.length}）`, 'good'); g.checkUniques(); break; }
         case 'swords': for (let i = 0; i < 2; i++) { const it = genEquipment(Math.max(1, g.floorN), 'weapon', null, new RNG(Math.random() * 1e9), 'sword'); s.gear.push(it); } this.ui.toast('片手直剣を2本生成した', 'good'); break;
@@ -734,6 +735,7 @@ export class Menus {
         case 'unlock': s.unlocked = MAX_FLOOR; this.ui.toast(`全${MAX_FLOOR}層を解放しました（天輪門から移動）`, 'good'); break;
         case 'kill': for (const e of g.enemies) if (!e.dead && !e.isBoss && !e.duelist && Math.hypot(e.x - p.x, e.z - p.z) < 60) e.takeDamage(e.hp, { dir: [0, 0] }); break;
         default:
+          if (k.startsWith('lair')) { this.close(); g.warpLair(Number(k.slice(4))); return; }
           if (k === 'marton') { this.close(); g.learnMartialArts(); return; }
           if (k === 'martoff') { forgetMartial(s); p.recompute(); this.ui.skillEls = null; this.ui.toast('体術を未習得に戻した', 'good'); break; }
           if (k.startsWith('uq_')) { this.close(); g.unlockUnique(k.slice(3)); return; }
@@ -747,7 +749,7 @@ export class Menus {
   pop_logout() {
     return {
       title: 'Logout　ログアウト',
-      body: `<div class="card logout"><p class="lg">《ログアウトの権能は、塔の頂に預けられている》</p><p style="color:var(--sub)">――それでも、現実のあなたは休むことができる。冒険の記録はセーブされ、次はここから再開できます。</p>
+      body: `<div class="card logout"><p class="lg">《ログアウトの権能は、塔の頂に預けられている》</p><p style="color:var(--sub)">――それでも、現実のあなたは休むことができる。冒険の記録はセーブされ、次はこの場所から再開できます。<br><small>（守護者・エリアボスとの戦闘中や決闘中は、その手前から再開します）</small></p>
         <div class="acts"><button class="btn" data-ltitle>セーブしてタイトルへ戻る</button>${window.agNative ? '<button class="btn red" data-lquit>セーブしてゲームを終了</button>' : ''}<button class="btn sub" data-lcancel>キャンセル</button></div></div>`,
     };
   }
@@ -1127,7 +1129,7 @@ export class Menus {
   openGate() {
     this.mode = 'gate'; const s = this.s, g = this.game;
     const n = s.unlocked; const rows = [];
-    for (let i = n; i >= 1; i--) { const f = getFloor(i); rows.push(`<div class="li ${i === g.floorN ? 'sel' : ''}" data-floor="${i}"><div class="d"><b>${f.name}　${esc(f.title)}</b><small>${esc(f.town)}　推奨Lv ${f.lv[0]}〜${f.boss.lv}${s.cleared.includes(i) ? '　✔ 攻略済み' : ''}</small></div>${i === g.floorN ? '<span class="eq">現在地</span>' : '<button class="btn small">転移</button>'}</div>`); }
+    for (let i = n; i >= 1; i--) { const f = getFloor(i); rows.push(`<div class="li ${i === g.floorN ? 'sel' : ''}" data-floor="${i}"><div class="d"><b>${f.name}　${esc(f.title)}</b><small>${g.kingdomOpen(i) ? esc(f.town) : '？？？（未到達の街）'}　推奨Lv ${f.lv[0]}〜${f.boss.lv}${s.cleared.includes(i) ? '　✔ 攻略済み' : ''}</small></div>${i === g.floorN ? '<span class="eq">現在地</span>' : '<button class="btn small">転移</button>'}</div>`); }
     this.frame('天輪門', [], '', `<div style="color:var(--sub);margin-bottom:10px">到達した層の街へ一瞬で移動できる。（到達：第${n}層）</div><div class="list">${rows.join('')}</div>`, () => {});
     this.bind('[data-floor]', (d) => { const i = Number(d.floor); if (i === g.floorN) return; this.close(); this.ui.audio.play('warp'); g.travel(i); });
   }

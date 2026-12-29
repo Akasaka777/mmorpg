@@ -94,10 +94,10 @@ export class Game {
     this.save = save; this.running = true;
     this.player = new Player(this, save);
     this.ensureQuests();
-    this.loadFloor(save.floor || 1, 'town');
+    this.loadFloor(save.floor || 1, isNew ? 'town' : 'resume');
     if (!save.flags.kingdomNews) { save.flags.kingdomNews = true; this.msg('system', '王国の各地に新しい施設ができた。王城の書記官（王国の手配書・魔物図鑑）、中央市場の屋台（料理）、国内を結ぶ乗合馬車。また、回避・ジャンプ・ダッシュ・ガードにはスタミナを使うようになった。'); }
     if (isNew) { await this.runScene('prologue'); await this.runScene('opening'); }
-    else this.ui.toast(`おかえりなさい、${save.name}さん`);
+    else this.ui.toast(`おかえりなさい、${save.name}さん${this.resumed ? `（${this.resumed}から再開）` : ''}`);
     if (save.flags.statRefund) {
       const n = save.flags.statRefund; delete save.flags.statRefund;
       this.msg('system', `能力値が「筋力・敏捷・器用さ・生命力・運」の5種類に変わったため、振っていたステータスポイント${n}を返還した。装備には重さと耐久力が加わった。装備の重さの合計が筋力を超えていると、移動・攻撃が遅くなりスタミナが減り続けるので、まずは筋力（STR）にポイントを振ろう。`);
@@ -135,13 +135,52 @@ export class Game {
       this.msg('system', `スキルツリーが「共通」と武器ごとのツリーに分かれたため、習得済みのスキルをリセットし、スキルポイント${n}を返還した。`);
       setTimeout(() => this.ui.toast(`スキルツリーが武器別になりました。スキルポイント${n}を返還しました（Esc → STATUS → Skills）`, 'good'), 1800);
     }
-    this.saveGame();
+    this.entered = true; this.saveGame();
   }
   stop() { this.running = false; this.clearArea(); if (this.player) { this.player.dispose(); this.player = null; } this.audio.music(null); }
   saveGame() {
     if (!this.save) return;
-    this.storeFog();
+    this.storeFog(); this.storePlace();
     try { localStorage.setItem(SAVE_KEY, JSON.stringify(this.save)); this.ui.saveIcon(); } catch (e) { console.warn('save failed', e); }
+  }
+  // v0.16: the game goes on where the player logged out. Every save notes the spot (floor, place, level, facing, HP and
+  // stamina); out of a fight that cannot be taken up in the middle, the player is put before its door instead
+  storePlace() {
+    const A = this.area, p = this.player, s = this.save; if (!this.entered || !A || A.kind !== 'field' || !p) return;
+    if (p.dead) { s.place = null; return; } // (whoever has fallen wakes in the town)
+    const L = { f: this.floorN, m: A.fogKey, x: p.x, z: p.z, y: p.y, face: p.face, hp: p.hp / p.stats.maxHp, sta: p.sta / p.stats.maxSta }, lab = A.lab;
+    const at = (x, z, tx, tz, y) => { L.x = x; L.z = z; L.y = y === undefined ? A.heightAt(x, z) : y; L.face = Math.atan2(tx - x, tz - z); };
+    if (this.inTower && lab && lab.arenaAt(p.x, p.z, p.y)) { // the guardian's hall: once it is beaten one may stay, else back to the room before the doors
+      if (!this.bossFight && (this.bossSkip || (this.boss && this.boss.dead))) L.skip = true; else at(lab.sanct.x, lab.sanct.z, lab.bdPos[0], lab.bdPos[1], lab.sanct.y);
+    }
+    if (this.duel) { const n = this.npcs.find((q) => q.role === (this.duel.venue === 'colo' ? 'colo' : 'trainer')); if (n) at(n.x + Math.sin(n.face) * 2.6, n.z + Math.cos(n.face) * 2.6, n.x, n.z); L.hp = L.sta = 1; }
+    if (!this.inTower) for (const AB of this.areaBosses) { // an area boss: before the gate of its ground
+      if (!AB.boss || AB.boss.dead) continue; const G = AB.zone.ground;
+      if (G ? Math.hypot(p.x - G.c[0], p.z - G.c[1]) < G.r + 12 : AB.fight) { const [x, z] = G ? this.gateSpot(G) : A.col.resolve(AB.home[0], AB.home[1] + 40, 1); at(x, z, AB.home[0], AB.home[1]); break; }
+    }
+    for (const k of ['x', 'z', 'y', 'face', 'hp', 'sta']) L[k] = Math.round(L[k] * 1000) / 1000;
+    s.place = L;
+  }
+  // the way in to an area boss's ground, a few steps outside the gate
+  gateSpot(G) { const d = G.r + 14, [x, z] = [G.c[0] + Math.sin(G.ga) * d, G.c[1] + Math.cos(G.ga) * d]; return this.area.col.resolve(x, z, 0.6); }
+  // before the i-th area boss of this floor (developer mode): outside its gate, facing in
+  lairDoor(i) {
+    const id = (this.floorDef.zones.filter((z) => z.areaBoss)[i] || {}).areaBoss, z = id && this.zones.find((q) => q.areaBoss && q.areaBoss.id === id.id); if (!z) return null;
+    const at = z.ground ? this.gateSpot(z.ground) : this.area.col.resolve(z.c[0], z.c[1] + z.r + 30, 0.6); return { at, face: Math.atan2(z.c[0] - at[0], z.c[1] - at[1]) };
+  }
+  warpLair(i) { const q = this.lairDoor(i); if (q) this.teleportTo(q.at[0], q.at[1], undefined, q.face); }
+  // is the noted spot still good? (the same map, open ground)
+  placeOf(n) {
+    const L = this.save.place, A = this.area; if (!L || L.f !== n || L.m !== A.fogKey || ![L.x, L.z, L.y].every(Number.isFinite) || !A.onIsland(L.x, L.z)) return null;
+    const [x, z] = A.col.resolve(L.x, L.z, 0.45, L.y); return Math.hypot(x - L.x, z - L.z) < 2 ? { ...L, x, z } : null;
+  }
+  // v0.16: the kingdom and the villages stay off the map, and without a name, until the player has reached them
+  kingdomOpen(n = this.floorN) { return ((this.save.kingdom || {}).open || []).includes(n) || (n === this.floorN && this.devFlag('reveal')); }
+  discoverKingdom(quiet) {
+    const A = this.area, K = this.save.kingdom, n = this.floorN; K.open = K.open || []; if (K.open.includes(n)) return;
+    K.open.push(n); this.fog.shut = null; A.revealCountry(this.fog);
+    if (quiet) return;
+    this.ui.toast(`${A.countryName}に到着した！ マップに記録されました`, 'good'); this.audio.play('quest'); this.msg('system', `${this.floorDef.name}の${A.countryName}／${this.floorDef.town}に到着した。`); this.saveGame();
   }
   storeFog() {
     if (this.fog && this.area && this.fog.dirty) { this.save.explored[this.area.fogKey] = this.fog.serialize(); this.fog.dirty = false; }
@@ -154,7 +193,7 @@ export class Game {
   setupFog() {
     const A = this.area; const field = A.kind === 'field';
     this.fog = new Fog(A.fogWorld, A.fogN || (field ? 128 : 72), this.save.explored[A.fogKey] || null, ...(A.fogOrigin || [0, 0]));
-    if (field) { this.fog.reveal(A.townCenter[0], A.townCenter[1], A.townR + 30); if (A.revealCountry) A.revealCountry(this.fog); }
+    if (field && A.revealCountry) { if (((this.save.kingdom || {}).open || []).includes(this.floorN)) A.revealCountry(this.fog); else this.fog.shut = (x, z) => A.countryEdge(x, z) < 12; } // (v0.16)
     if (field && this.towerFound()) this.fog.reveal(A.tower[0], A.tower[1], LAB_R + 14);
     if (field && A.exitAt) this.fog.reveal(A.exitAt[0], A.exitAt[1], 40);
     if (this.devFlag('reveal')) this.fog.revealAll();
@@ -256,21 +295,27 @@ export class Game {
     const A = this.area;
     // where the player arrives: the town, the tower gate, the exit of the tower of the floor below (after a guardian falls,
     // v3.0), or the top of this floor's tower (coming back down from the floor above)
-    let at = A.spawn, face = A.spawnFace, y;
-    if (where === 'entrance') { const dx = A.entrance[0] - A.tower[0], dz = A.entrance[1] - A.tower[1], l = Math.hypot(dx, dz); at = [A.entrance[0] + dx / l * 3, A.entrance[1] + dz / l * 3]; face = Math.atan2(dx, dz); }
+    let at = A.spawn, face = A.spawnFace, y; const back = where === 'resume' ? this.placeOf(n) : null; if (where === 'resume' && !back) where = 'town';
+    if (back) { at = [back.x, back.z]; y = back.y + 0.3; face = back.face; this.bossSkip = !!back.skip; }
+    else if (where === 'entrance') { const dx = A.entrance[0] - A.tower[0], dz = A.entrance[1] - A.tower[1], l = Math.hypot(dx, dz); at = [A.entrance[0] + dx / l * 3, A.entrance[1] + dz / l * 3]; face = Math.atan2(dx, dz); }
     else if (where === 'exit' && A.exit) { at = A.exit.spawn; face = A.exit.spawnFace; y = A.exit.y; }
+    else if (where.startsWith('lair')) { const q = this.lairDoor(Number(where.slice(4)) || 0); if (q) { at = q.at; face = q.face; } else where = 'town'; } // (developer mode, v0.16)
     else if (where === 'towerTop' && A.lab) { const a = A.lab.arena, ang = Math.atan2(A.lab.bdPos[0] - a.x, A.lab.bdPos[1] - a.z); at = [a.x + Math.sin(ang) * 6, a.z + Math.cos(ang) * 6]; face = ang; y = a.y; this.bossSkip = true; }
     p.x = at[0]; p.z = at[1]; p.y = A.heightAt(at[0], at[1], y); p.face = face; p.vx = p.vz = 0; p.lift = 0; p.vy = 0;
     this.cam.yaw = face + Math.PI; this.cam.pitch = 0.36; this.cam.inited = false; this.cam.focus = null;
-    this.setupFog(); this.spawnParty(); this.updateTowerSeal();
+    if (back) { p.hp = Math.max(1, Math.round(p.stats.maxHp * (back.hp ?? 1))); p.sta = p.stats.maxSta * (back.sta ?? 1); p.invuln = 3; }
+    const town = A.isTown(p.x, p.z), home = A.countryEdge(p.x, p.z) < 1;
+    this.setupFog(); if (home) this.discoverKingdom(true);
+    this.spawnParty(); this.updateTowerSeal();
     this.ui.setMinimap(this.area.minimap);
-    this.ui.floorBanner(f.name, where === 'town' ? `${A.countryName || f.town}　${f.town}` : f.title);
+    this.resumed = back ? A.areaName(p.x, p.z, p.y) : null;
+    this.ui.floorBanner(f.name, home && !back ? `${A.countryName || f.town}　${f.town}` : f.title);
     if (this.save.cleared.includes(n)) { this.towerInfo().found = true; if (A.lab) { const a = A.lab.arena; this.spawnStairs(a.x, a.z, a.y); } }
-    this.audio.music(where === 'town' ? 'town' : where === 'towerTop' ? 'dungeon' : 'field');
-    this.lastArea = null; this.inTown = where === 'town';
+    this.audio.music(town ? 'town' : where === 'towerTop' || (back && A.lab && A.lab.areaName(p.x, p.z, p.y)) ? 'dungeon' : 'field');
+    this.lastArea = null; this.inTown = town;
     console.log(`floor ${n} built in ${Math.round(performance.now() - t0)}ms`);
-    this.ui.chatLine(`【システム】${f.name}《${f.title}》に到着しました。`);
-    if (this.lastMsgFloor !== n) { this.lastMsgFloor = n; this.msg('system', `${f.name}《${f.title}》／${f.town}に到着した。`); }
+    this.ui.chatLine(back ? `【システム】${f.name}《${f.title}》　${this.resumed}から再開しました。` : `【システム】${f.name}《${f.title}》に到着しました。`);
+    if (this.lastMsgFloor !== n) { this.lastMsgFloor = n; if (!back) this.msg('system', home ? `${f.name}《${f.title}》／${f.town}に到着した。` : `${f.name}《${f.title}》に到着した。`); }
   }
   // ---------------------------------------------------------------- the labyrinth tower (v3.0)
   // it stands in the field: its gate opens with F and the levels inside are walked into without any loading
@@ -1148,8 +1193,8 @@ export class Game {
     }
     this.R.followShadow(follow);
     this.animateArea(dt);
-    // autosave in town
-    this.autosaveT += dt; if (this.autosaveT > 45 && this.inTownNow()) { this.autosaveT = 0; this.saveGame(); }
+    // autosave: everywhere (v0.16; it used to be the towns only), but not in the middle of a fight or a scene
+    this.autosaveT += dt; if (this.autosaveT > 45 && this.entered && !p.dead && !this.cutscene && !this.bossFight && !this.duel && p.combatT > 4 && !this.areaBosses.some((q) => q.fight)) { this.autosaveT = 0; this.saveGame(); }
     if (I.hitAny('escape') && !this.cutscene) this.ui.toggleMenu();
     else if (I.actAny('map') && !this.cutscene) { const M = this.ui.menus; if (M.pop === 'map' && this.ui.modal.classList.contains('on')) M.close(); else if (!this.ui.modalOpen()) M.openPopup('map', true); }
     this.ui.updateHud(this);
@@ -1189,6 +1234,7 @@ export class Game {
     if (A.kind === 'field') {
       const town = A.isTown(p.x, p.z);
       if (town !== this.inTown) { this.inTown = town; if (!this.duel) this.audio.music(town ? 'town' : 'field'); if (town) { this.saveGame(); this.player.hp = Math.min(this.player.stats.maxHp, this.player.hp + this.player.stats.maxHp * 0.3); } }
+      if (!this.inTower && this.fog && this.fog.shut && A.countryEdge(p.x, p.z) < 0.5) this.discoverKingdom();
       if (town && p.hp < p.stats.maxHp && !this.duel) p.heal(p.stats.maxHp * 0.04 * dt);
       const td = Math.hypot(p.x - A.tower[0], p.z - A.tower[1]) - LAB_R; // from the tower's wall
       if (A.towerGroup) A.towerGroup.visible = this.devFlag('reveal') || (A.towerGroup.visible ? td < 175 : td < 155); // the tower only shows up close

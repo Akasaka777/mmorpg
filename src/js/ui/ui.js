@@ -185,7 +185,8 @@ export class UI {
     const seen = (x, z) => !data.fog || data.fog.explored(x, z);
     const lab = A.lab, inT = game.inTower && lab, tk = game.towerK, same = (y) => !inT || Math.abs(y - p.y) < 3.5; // inside the tower: only this level
     for (const e of game.enemies) if (!e.dead && e.state !== 'dormant' && e.state !== 'lurk' && same(e.y) && Math.hypot(e.x - p.x, e.z - p.z) < R * 1.2) dot(e.x, e.z, e.isBoss ? '#ff3030' : e.elite || e.duelist ? '#ff9a3a' : '#ff5a6a', (e.isBoss ? 3.5 : e.elite ? 2.4 : 1.4) * R / 60);
-    if (!inT) for (const n of game.npcs) if (n.role !== 'spectator') dot(n.x, n.z, n.isPlayer ? '#8fd8ff' : '#ffe08a', 1.3 * R / 60);
+    const kin = game.kingdomOpen(); // (v0.16: nothing of the kingdom shows before it is reached)
+    if (!inT) for (const n of game.npcs) if (n.role !== 'spectator' && (kin || A.countryEdge(n.x, n.z) > 0)) dot(n.x, n.z, n.isPlayer ? '#8fd8ff' : '#ffe08a', 1.3 * R / 60);
     for (const m of game.party || []) if (same(m.y)) dot(m.x, m.z, '#8fffc0', 1.6 * R / 60);
     for (const b of game.beacons) if (!b.lit) icon(b.pos[0], b.pos[1], () => { g.fillStyle = '#ffb040'; g.rotate(Math.PI / 4); g.fillRect(-7, -7, 14, 14); });
     for (const ch of game.chests) if (!ch.opened && same(ch.y) && seen(ch.pos[0], ch.pos[1])) dot(ch.pos[0], ch.pos[1], '#ffd36b', 1.8 * R / 60);
@@ -238,8 +239,9 @@ export class UI {
     const label = (x, z, t, col = '#fff6dc', size = 22, dy = 0) => { const X = tx(x), Y = tz(z) + dy * s0; g.font = `800 ${size}px AGRound, sans-serif`; g.textAlign = 'center'; g.lineWidth = 6; g.strokeStyle = 'rgba(20,14,26,0.9)'; g.strokeText(t, X, Y); g.fillStyle = col; g.fillText(t, X, Y); };
     const glyph = (x, z, fn, sc = 1.4) => { g.save(); g.translate(tx(x), tz(z)); g.scale(sc, sc); fn(); g.restore(); };
     if (!inT) {
-      for (const l of A.mapLabels || []) label(l.x, l.z, l.t, l.col, l.size);
-      label(A.townCenter[0], A.townCenter[1], A.floor.town, '#ffe7a6', 24, 4);
+      const kin = game.kingdomOpen(); // v0.16: the kingdom's names stay off the map until it is reached, a village's until its ground is explored
+      for (const l of A.mapLabels || []) if (l.v ? seen(l.v[0], l.v[1]) : kin) label(l.x, l.z, l.t, l.col, l.size);
+      if (kin) label(A.townCenter[0], A.townCenter[1], A.floor.town, '#ffe7a6', 24, 4);
       for (const lm of A.landmarks || []) if (seen(lm.pos[0], lm.pos[1])) label(lm.pos[0], lm.pos[1], lm.name, '#e8f0ff', 19);
       for (const z of game.zones || []) if (z.tier === 4 && (z.elite || z.areaBoss) && seen(z.c[0], z.c[1])) { g.strokeStyle = 'rgba(255,154,58,0.85)'; g.lineWidth = 3; g.setLineDash([8, 6]); g.beginPath(); g.arc(tx(z.c[0]), tz(z.c[1]), z.r * s, 0, 7); g.stroke(); g.setLineDash([]); }
       for (const z of game.zones || []) if (z.ground && seen(z.c[0], z.c[1])) { g.strokeStyle = 'rgba(255,90,90,0.9)'; g.lineWidth = 3; g.setLineDash([10, 6]); g.beginPath(); g.arc(tx(z.c[0]), tz(z.c[1]), (z.r + 6) * s, 0, 7); g.stroke(); g.setLineDash([]); label(z.c[0], z.c[1], z.ground.label, '#ffb3a6', 20, 4); } // v0.5.3: an area boss's own ground

@@ -31,7 +31,7 @@ export function newSave(name, app) {
     v: 13, name: name || 'カイ', app, level: 1, exp: 0, cr: 120,
     statPoints: 0, stats: { str: 0, agi: 0, dex: 0, vit: 0, luk: 0 }, skillPoints: 1, skills: baseSkills(), skillSet: [null, null, null, null],
     inv: { potion_s: 5, feather: 1 }, belt: ['potion_s'], beltI: 0, gear, equipped: { weapon: gear[0].uid, weapon2: null, body: gear[1].uid, lower: gear[2].uid, feet: gear[3].uid, shield: null, head: null, hands: null }, uniques: {}, martial: null,
-    floor: 1, unlocked: 1, cleared: [], quests: {}, flags: {}, kills: {}, playTime: 0, chests: {}, beacons: {}, explored: {}, towers: {}, party: [], duelWins: 0, messages: [], kingdom: { renown: 0, codex: {} },
+    floor: 1, unlocked: 1, cleared: [], quests: {}, flags: {}, kills: {}, playTime: 0, chests: {}, beacons: {}, explored: {}, towers: {}, party: [], duelWins: 0, messages: [], kingdom: { renown: 0, codex: {}, open: [] }, place: null,
     settings: null, created: Date.now(),
   };
 }
@@ -109,12 +109,14 @@ export function migrateSave(s) {
   // v10 -> v11 (v0.13): 体術 is learnt from a master -> the points spent on it before that come back
   if (s.v === 10) { const n = forgetMartial(s); if (n > 0) s.flags.martRefund = n; s.v = 11; }
   // v11 -> v12 (v0.15): floor 2 became the pastures 荒角の牧草地: its map is explored anew, and a delivery that asked for other goods starts over
-  if (s.v === 11) { for (const k of Object.keys(s.explored)) if (k === 'r2' || k.startsWith('v53t2_')) delete s.explored[k]; for (const id of ['s2_2', 's2_3', 'k2_c']) { const q = s.quests && s.quests[id]; if (q && q.state !== 'done') { q.state = 'active'; q.n = 0; } } s.v = 12; }
+  if (s.v === 11) { for (const k of Object.keys(s.explored)) if (k === 'r2' || k === 'v3r2' || k.startsWith('v53t2_')) delete s.explored[k]; for (const id of ['s2_2', 's2_3', 'k2_c']) { const q = s.quests && s.quests[id]; if (q && q.state !== 'done') { q.state = 'active'; q.n = 0; } } s.v = 12; }
   // v12 -> v13 (v0.16): 体術 is the five plain blows and no more -> the points spent beyond them come back; its quest went from floor 5 to floor 3
   if (s.v === 12) {
     const n = dropOldMartial(s); if (n > 0) s.flags.martPlain = n;
     const Q = s.quests || {}; if (Q.s5_1) { Q.s3_4 = Q.s5_1; delete Q.s5_1; if (Q.s3_4.state !== 'done') s.flags.martMoved = true; }
     for (const g of s.gear || []) if (g.wtype === 'holy') g.name = HOLY_NAME;
+    // the map hides a kingdom until it is reached: the floors this save has been to are known already
+    s.kingdom = s.kingdom || { renown: 0, codex: {} }; s.kingdom.open = [...new Set([s.floor || 1, ...Object.keys(s.explored).map((k) => /^(?:v3)?r(\d+)$/.exec(k)).filter(Boolean).map((m) => Number(m[1]))])].sort((a, b) => a - b);
     s.v = 13;
   }
   s.skills = s.skills || {}; for (const id of Object.keys(s.skills)) if (!SKILL_BY_ID[id]) delete s.skills[id];
@@ -122,7 +124,7 @@ export function migrateSave(s) {
   s.uniques = s.uniques || {}; s.equipped = s.equipped || {}; if (s.equipped.weapon2 === undefined) s.equipped.weapon2 = null;
   // v0.15.1: one unique skill a player, the one unlocked first -> any later one goes, its points come back
   { const H = uniquesHeld(s).sort((a, b) => (s.uniques[a.id].at || 0) - (s.uniques[b.id].at || 0)); if (H.length > 1) { const gone = H.slice(1).map((u) => u.id); s.flags.uniqueOne = { keep: H[0].id, gone, n: gone.reduce((n, id) => n + forgetUnique(s, id), 0) }; } }
-  s.kingdom = s.kingdom || { renown: 0, codex: {} }; s.kingdom.codex = s.kingdom.codex || {};
+  s.kingdom = s.kingdom || { renown: 0, codex: {} }; s.kingdom.codex = s.kingdom.codex || {}; s.kingdom.open = s.kingdom.open || [];
   // v0.5.1: the item belt (Q used to drink the best potion) -> the recovery and buff items the player has, potions first
   if (!Array.isArray(s.belt)) { const inv = s.inv || {}; s.belt = ['potion_s', 'potion_m', 'potion_l', 'tonic_atk', 'tonic_spd'].filter((id) => inv[id] > 0); if (!s.belt.length) s.belt = ['potion_s']; s.beltI = 0; }
   // v2.7: the level cap went from 200 to 99 -> higher saves are set to Lv99 (allocated points and skills are kept)

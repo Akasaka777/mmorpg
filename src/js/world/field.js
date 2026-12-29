@@ -550,12 +550,13 @@ export function buildField(floor, quality = 'high') {
   const city = { streets, blocks, castle: castleRect, lake: L.lake, lakeR, MK, mkR, TC, townR, foot: halls.foot };
   const minimap = drawMap(theme, terrain, allPaths, B, S, L, lakeR, city, springR, { H: relief ? H : null, walls: wallLines, lvAt: terr3 ? (x, z) => Math.round(terr3.levelAt(x, z) / terr3.STEP) : null, villages, pillars, exit, colo, lairs, tall, ranch });
   const mapLabels = [
+    // (v0.16) v: a village's name, shown once its ground is on the map; everything else belongs to the kingdom and waits until that is opened
     { x: 0, z: 196, t: country, col: '#ffe7a6', size: 30 },
     { x: CASTLE[0], z: CASTLE[1] + 4, t: '王城', col: '#fff6dc', size: 22 },
     { x: MK[0], z: MK[1] + 4, t: '中央市場', col: '#fff6dc', size: 18 },
     { x: 0, z: WALL_Z + 26, t: '北門', col: '#fff6dc', size: 18 },
     ...stations.map((st) => ({ x: st.cart[0], z: st.cart[1] + 9, t: '乗合馬車', col: '#ffd9a0', size: 14 })),
-    ...villages.map((v) => ({ x: v.c[0], z: v.c[1] - v.r - 10, t: v.name, col: '#ffe7a6', size: 22 })),
+    ...villages.map((v) => ({ x: v.c[0], z: v.c[1] - v.r - 10, t: v.name, col: '#ffe7a6', size: 22, v: v.c })),
     { x: royalBoard[0] + 4, z: royalBoard[1] - 9, t: '王国の手配書', col: '#ffd9a0', size: 14 },
     { x: COLC[0], z: COLC[1] + 4, t: 'コロシアム', col: '#fff6dc', size: 20 },
   ];

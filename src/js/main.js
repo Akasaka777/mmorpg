@@ -69,6 +69,7 @@ async function boot() {
   requestAnimationFrame(loop);
   hideBoot();
   window.addEventListener('ag-title', () => toTitle(app));
+  window.addEventListener('pagehide', () => { const g = app.game; if (app.mode === 'game' && g && g.running && g.entered) g.saveGame(); }); // v0.16: the window closed without logging out
   window.addEventListener('ag-locklost', () => { const g = app.game; if (app.mode === 'game' && g && !g.cutscene && !ui.modalOpen()) ui.menus.open('status'); });
   toTitle(app, true);
   window.__ready = true;
@@ -78,7 +79,7 @@ function hideBoot() { const b = document.getElementById('boot'); if (b) { b.clas
 function toTitle(app, first) {
   const { ui, R, audio } = app;
   if (app.game) { app.game.stop(); app.game = null; }
-  ui.showHud(false); ui.menus.el.classList.remove('on', 'ring'); ui.setGame(null);
+  ui.showHud(false); ui.cinematic(false); ui.menus.el.classList.remove('on', 'ring'); ui.setGame(null);
   app.input.wantLock = false; app.input.exitLock();
   if (!app.title) { app.title = new TitleScene(R); app.title.build(app.settings.quality); }
   app.mode = 'title';

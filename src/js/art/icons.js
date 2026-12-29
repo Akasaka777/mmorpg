@@ -119,8 +119,8 @@ export function skillIcon(skillId) {
       case 'parry_heal': heart(g, '#8fffb0'); sword(62, 50, 0.6, 0.7); break;
       case 'last_stand': g.fillStyle = '#ff5a5a'; g.font = '900 56px sans-serif'; g.textAlign = 'center'; g.fillText('不', 48, 66); break;
       case 'spd_up': boot(g); break;
-      // 体術 (v0.12): the boot that kicks and the way it goes
-      case 'martial_root': swoosh(g, 48, 48, 36, -2.7, 0.2, '#9ff0d8'); swoosh(g, 48, 48, 36, 0.5, 3.3, '#5fc8b0'); kickBoot(g, 48, 48, -0.9, 0.85); break;
+      // 体術 (v0.12): a fist and the way it goes round
+      case 'martial_root': swoosh(g, 48, 48, 36, -2.7, 0.2, '#9ff0d8'); swoosh(g, 48, 48, 36, 0.5, 3.3, '#5fc8b0'); centred(g, (q) => { q.translate(12, 12); q.scale(0.8, 0.8); fistGlyph(q, 1, false); }); break;
       case 'm_head': g.strokeStyle = '#ffd36b'; g.lineWidth = 6; g.lineCap = 'round'; for (const a of [-1.0, -0.5, 0, 0.5, 1.0]) { g.beginPath(); g.moveTo(66 + Math.cos(a) * 8, 40 + Math.sin(a) * 10); g.lineTo(66 + Math.cos(a) * 20, 40 + Math.sin(a) * 26); g.stroke(); } g.lineCap = 'butt'; headGlyph(g, 40, 50); break;
       case 'm_fist_r': fistGlyph(g, 1); break;
       case 'm_fist_l': fistGlyph(g, -1); break;
@@ -162,9 +162,9 @@ function heart(g, col) { g.beginPath(); g.moveTo(48, 80); g.bezierCurveTo(10, 56
 function boot(g, dx = 0) { g.beginPath(); g.moveTo(34 + dx, 16); g.lineTo(56 + dx, 16); g.lineTo(56 + dx, 56); g.lineTo(80 + dx, 66); g.lineTo(80 + dx, 80); g.lineTo(30 + dx, 80); g.closePath(); g.fillStyle = '#b07a4a'; g.strokeStyle = INK; g.lineWidth = 5; g.stroke(); g.fill(); }
 function swoosh(g, x, y, r, a0, a1, col) { g.lineCap = 'round'; g.strokeStyle = INK; g.lineWidth = 10; g.beginPath(); g.arc(x, y, r, a0, a1); g.stroke(); g.strokeStyle = col; g.lineWidth = 5; g.beginPath(); g.arc(x, y, r, a0, a1); g.stroke(); g.lineCap = 'butt'; }
 // (v0.13) a closed fist flying to the side (d = 1: right, -1: left), and a head bowed into its blow
-function fistGlyph(g, d) {
+function fistGlyph(g, d, lines = true) {
   g.save(); if (d < 0) { g.translate(96, 0); g.scale(-1, 1); } g.lineCap = 'round';
-  for (const [y, x0] of [[34, 12], [50, 6], [66, 14]]) { g.strokeStyle = '#9ff0d8'; g.lineWidth = 6; g.beginPath(); g.moveTo(x0, y); g.lineTo(28, y); g.stroke(); } g.lineCap = 'butt';
+  if (lines) for (const [y, x0] of [[34, 12], [50, 6], [66, 14]]) { g.strokeStyle = '#9ff0d8'; g.lineWidth = 6; g.beginPath(); g.moveTo(x0, y); g.lineTo(28, y); g.stroke(); } g.lineCap = 'butt';
   g.beginPath(); g.roundRect(32, 36, 18, 28, 5); g.fillStyle = '#5b4650'; g.strokeStyle = INK; g.lineWidth = 5; g.fill(); g.stroke();
   g.beginPath(); g.roundRect(46, 28, 28, 44, 10); g.fillStyle = '#f6d3b8'; g.fill(); g.stroke();
   for (let i = 0; i < 4; i++) { g.beginPath(); g.roundRect(64, 28 + i * 11, 18, 11, 5); g.fillStyle = '#fbe0c8'; g.fill(); g.lineWidth = 3.5; g.stroke(); }
