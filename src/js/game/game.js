@@ -626,10 +626,9 @@ export class Game {
     });
   }
   spawnBeacons() {
-    if (!(this.floorN === 3)) return;
-    const spots = this.area.beaconSpots;
+    const spots = this.area.beaconSpots; if (this.floorN !== 3 || !spots) return;
     [0, 1, 2].forEach((i) => {
-      const zc = spots[i]; const [x, z] = this.area.col.resolve(zc[0] + 6, zc[1] - 6, 1.5); const key = '3:' + i;
+      const [x, z] = spots[i]; const key = '3:' + i;
       const g = wardenLamp(i); // (v0.18: a lamp of the forest wardens)
       const fire = new THREE.Sprite(new THREE.SpriteMaterial({ map: flameTex(), color: 0xffa040, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })); fire.position.y = 1.98; fire.scale.setScalar(0.95); fire.visible = !!this.save.beacons[key]; g.add(fire); if (fire.visible) g.userData.lit(true);
       g.position.set(x, this.area.heightAt(x, z), z); this.world.add(g);

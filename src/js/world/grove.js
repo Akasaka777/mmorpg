@@ -125,7 +125,7 @@ export function wardenLamp(i = 0) {
     L.push(st(put(cyl(0.34, 0.84, 0.3, 6), 0, 2.42, 0), 2, 2.7), st(put(cyl(0.12, 0.36, 0.2, 6), 0, 2.66, 0), 2, 2.8), wood(put(new THREE.SphereGeometry(0.115, 10, 8), 0, 2.83, 0)), wood(put(new THREE.ConeGeometry(0.045, 0.16, 6), 0, 2.98, 0)));
     for (let k = 0; k < 11; k++) { const a = k * 2.4, r = 0.3 + 0.36 * ((k * 0.618) % 1); L.push(moss(put(new THREE.SphereGeometry(0.13 + 0.05 * Math.sin(k * 3), 8, 6).scale(1.3, 0.42, 1.3), Math.sin(a) * r, 2.67 - r * 0.42, Math.cos(a) * r))); } for (let k = 0; k < 8; k++) { const a = k * 2.1 + 0.6; L.push(moss(put(new THREE.SphereGeometry(0.15, 8, 6).scale(1.5, 0.4, 1.2), Math.sin(a) * 0.7, 0.24, Math.cos(a) * 0.7))); }
     const plain = (q) => { q = q.index ? q.toNonIndexed() : q; for (const n of Object.keys(q.attributes)) if (!['position', 'normal', 'color'].includes(n)) q.deleteAttribute(n); return q; }, root = (q) => plain(painted(q, (x, y, z) => (nz.noise(x * 3, y * 3 + z) > 0.15 ? '#9a744c' : '#7f5c3c')));
-    for (let k = 0; k < 5; k++) { const a = k * Math.PI * 2 / 5 + 0.3, P = [[1.5, -0.12, 0], [0.98, 0.2, 0.25], [0.6, 0.5, 0.55], [0.4, 0.9, 1.0], [0.34, 1.28, 1.6], [0.44, 1.46, 2.0]].map(([r, y, t]) => [Math.sin(a + t) * r, y, Math.cos(a + t) * r]); L.push(root(limb(P, [0.13, 0.12, 0.095, 0.075, 0.055, 0.025], 7, 1, 0.12, k + 3))); }
+    for (let k = 0; k < 5; k++) { const a = k * Math.PI * 2 / 5 + 0.3, P = [[1.8, -0.5, -0.12], [1.5, -0.1, 0], [0.98, 0.2, 0.25], [0.6, 0.5, 0.55], [0.4, 0.9, 1.0], [0.34, 1.28, 1.6], [0.44, 1.46, 2.0]].map(([r, y, t]) => [Math.sin(a + t) * r, y, Math.cos(a + t) * r]); L.push(root(limb(P, [0.13, 0.13, 0.12, 0.095, 0.075, 0.055, 0.025], 7, 1, 0.12, k + 3))); }
     _lamp = mergeGeometries(L.map(plain));
   }
   const m = new THREE.Mesh(_lamp, toonMat({ color: 0xffffff, vertexColors: true })); m.castShadow = m.receiveShadow = true; g.add(m, addOutline(m, 0.022, 0x3c3230)); g.rotation.y = i * 1.3;
@@ -209,6 +209,15 @@ export function planWalkers({ seed, paths, gate, far, free, at, grove }) {
     const x = ax + (bx - ax) * u / L, z = az + (bz - az) * u / L, k = clamp((Math.hypot(x - gate[0], z - gate[1]) - 90) / far, 0, 1), nx = -(bz - az) / L, nz = (bx - ax) / L; let ok = false;
     for (const s of rng.chance(0.5) ? [1, -1] : [-1, 1]) { const o = rng.range(6.6, 8.2), hx = x + nx * s * o, hz = z + nz * s * o, wx = x + nx * s * 1.3, wz = z + nz * s * 1.3; if (ok || at(hx, hz) < 5.6 || !free(hx, hz, 2.6) || !free(wx, wz, 2.2) || grove.near(hx, hz, 2.6) || grove.near(wx, wz, 2.4) || out.some((q) => Math.hypot(q.x - hx, q.z - hz) < 26)) continue; out.push({ x: hx, z: hz, hx, hz, wx, wz, k, s: rng.range(0.92, 1.18), face: Math.atan2(x - hx, z - hz), seed: rng.range(0, 6) }); ok = true; }
     u += ok ? rng.range(70, 110) * (1.35 - k * 0.7) : 12; } run = u - L; } } return out;
+}
+
+// the three lamps of the wardens: beside the roads of the deep forest, each where it calms the most trees, far from one another
+export function planLamps({ paths, at, free, grove, trees }) {
+  const C = [], out = []; for (const p of paths) for (let i = 0; i < p.length - 1; i++) { const [ax, az] = p[i], [bx, bz] = p[i + 1], L = Math.hypot(bx - ax, bz - az); for (let u = 8; u < L; u += 16) for (const s of [1, -1]) {
+    const x = ax + (bx - ax) * u / L - (bz - az) / L * s * 5.6, z = az + (bz - az) * u / L + (bx - ax) / L * s * 5.6; if (at(x, z) < 4.6 || !free(x, z, 1.8) || grove.near(x, z, 2.2) || trees.some((q) => Math.hypot(q.hx - x, q.hz - z) < 8 || Math.hypot(q.wx - x, q.wz - z) < 7)) continue;
+    C.push({ x, z, n: trees.reduce((n, q) => n + (q.k > 0.5 && Math.hypot(q.hx - x, q.hz - z) < LAMP_R * 0.92 ? 1 : 0), 0) }); } }
+  for (const gap of [520, 380, 240, 0]) while (out.length < 3) { const b = C.filter((c) => out.every((o) => Math.hypot(o[0] - c.x, o[1] - c.z) >= Math.max(gap, 12))).sort((a, c) => c.n - a.n)[0]; if (!b || (gap && b.n < 2)) break; out.push([b.x, b.z]); }
+  return out;
 }
 
 // ------------------------------------------------------------------ shafts of light between the crowns (木漏れ日), round the player
