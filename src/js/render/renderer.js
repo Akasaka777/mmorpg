@@ -4,7 +4,7 @@ import { clamp } from '../core/util.js';
 import { anime } from './cel.js';
 import { bodyDetail } from '../model/builder.js';
 import { setTexSize } from '../model/avatar/atlas.js';
-import { updateGraph } from './graph.js';
+import { updateGraph, oneFrame } from './graph.js';
 
 const SHADOW_EVERY = 1 / 72; // (s) the shadows are drawn anew at most this often: at 60 pictures a second with each, at 144 with every other one
 
@@ -111,6 +111,6 @@ export class Renderer {
   }
   render() {
     const now = performance.now() / 1000; if (now - this.shadowAt > SHADOW_EVERY - 0.001) { this.shadowAt = now; this.renderer.shadowMap.needsUpdate = true; }
-    updateGraph(this.scene); this.renderer.render(this.scene, this.camera);
+    updateGraph(this.scene); oneFrame(() => this.renderer.render(this.scene, this.camera));
   }
 }

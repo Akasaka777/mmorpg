@@ -320,15 +320,17 @@ export class UI {
   updateHud(game) {
     const p = game.player, s = game.save; if (!p) return;
     if (!this.skillEls) this.buildSkills(game);
-    $('#hLv').textContent = s.level; $('#hName').textContent = s.name;
+    // (v0.17.1: only what has changed is written: any writing, even of the same words, has the browser lay the page out anew)
+    const H = this.hudWas || (this.hudWas = new Map()), text = (q, t) => { t = String(t); if (H.get(q) !== t) { H.set(q, t); $(q).textContent = t; } }, wide = (q, k) => { const w = (k * 100).toFixed(1) + '%', n = q + ' w'; if (H.get(n) !== w) { H.set(n, w); $(q).style.width = w; } };
+    text('#hLv', s.level); text('#hName', s.name);
     const r = clamp(p.hp / p.stats.maxHp, 0, 1);
-    $('#hHp').style.width = r * 100 + '%'; this.hpShown = Math.max(r, this.hpShown - 0.004); if (r > this.hpShown) this.hpShown = r; $('#hHpT').style.width = this.hpShown * 100 + '%';
-    $('#hHpTx').textContent = `${Math.ceil(p.hp)} / ${p.stats.maxHp}`; $('#hHpBar').classList.toggle('low', r < 0.3);
+    wide('#hHp', r); this.hpShown = Math.max(r, this.hpShown - 0.004); if (r > this.hpShown) this.hpShown = r; wide('#hHpT', this.hpShown);
+    text('#hHpTx', `${Math.ceil(p.hp)} / ${p.stats.maxHp}`); $('#hHpBar').classList.toggle('low', r < 0.3);
     document.getElementById('vignette').classList.toggle('low', r < 0.25 && !p.dead);
-    const sr = clamp(p.sta / p.stats.maxSta, 0, 1); const sb = $('#hStaBar'); $('#hSta').style.width = sr * 100 + '%';
+    const sr = clamp(p.sta / p.stats.maxSta, 0, 1); const sb = $('#hStaBar'); wide('#hSta', sr);
     sb.classList.toggle('over', p.stats.over > 0); sb.classList.toggle('ex', p.exhausted); sb.classList.toggle('deny', p.staFlash > 0); sb.classList.toggle('run', p.sprinting);
-    $('#hExp').style.width = (s.level >= MAX_LEVEL ? 100 : Math.min(100, s.exp / expToNext(s.level) * 100)) + '%';
-    $('#hCr').textContent = `✦ ${fmt(s.cr)} クラウン${s.statPoints || s.skillPoints ? `　<未振りポイントあり>` : ''}`;
+    wide('#hExp', s.level >= MAX_LEVEL ? 1 : Math.min(1, s.exp / expToNext(s.level)));
+    { const pts = !!(s.statPoints || s.skillPoints); if (s.cr !== this._cr || pts !== this._pts) { this._cr = s.cr; this._pts = pts; text('#hCr', `✦ ${fmt(s.cr)} クラウン${pts ? `　<未振りポイントあり>` : ''}`); } }
     // v0.5.2: buffs and debuffs as icons next to the name (time left in the corner; the name as a tooltip)
     let bf = Object.entries(p.buffs).filter(([, b]) => b.t > 0).map(([k, b]) => { const gk = buffGlyph(k, b); return stIcon(gk, false, `${b.name}（残り${b.t > 99 ? Math.ceil(b.t / 60) + '分' : Math.ceil(b.t) + '秒'}）`, stTime(b.t), k === 'meal' ? ST_COLOR.meal : undefined); }).join('');
     if (p.counterT > 0) bf += stIcon('counter', false, '反撃チャンス（攻撃が必ずクリティカル）', '');
@@ -344,13 +346,13 @@ export class UI {
     for (const e of this.skillEls) {
       if (!e.s) continue;
       const ok = p.artOk(e.s); e.d.classList.toggle('lock', !ok);
-      const cd = p.cd[e.s.id] || 0; const cdMax = p.cdOf(e.s); e.cd.style.setProperty('--p', (ok ? Math.min(1, cd / cdMax) * 100 : 0) + '%'); e.t.textContent = ok && cd > 0 ? Math.ceil(cd) : '';
+      const cd = p.cd[e.s.id] || 0; const cdMax = p.cdOf(e.s); const cp = (ok ? Math.min(1, cd / cdMax) * 100 : 0).toFixed(1) + '%', ct = ok && cd > 0 ? String(Math.ceil(cd)) : ''; if (cp !== e.wasP) { e.wasP = cp; e.cd.style.setProperty('--p', cp); } if (ct !== e.wasT) { e.wasT = ct; e.t.textContent = ct; }
     }
     this.updateBelt(game); this.updateKeys(game.input);
-    $('#hFloor').textContent = `${game.floorDef.name}　${game.inTower ? `迷宮楼 ${game.towerK + 1}F` : game.floorDef.title}`;
-    if (this.boss) { const b = this.boss; const br = clamp(b.hp / b.maxHp, 0, 1); $('#hBossF').style.width = br * 100 + '%'; this.bossShown = Math.max(br, this.bossShown - 0.003); $('#hBossT').style.width = this.bossShown * 100 + '%'; $('#hBoss').classList.toggle('rage', b.phase === 2); this.habitGauge(b, p); if (b.dead) this.bossBar(null); }
+    text('#hFloor', `${game.floorDef.name}　${game.inTower ? `迷宮楼 ${game.towerK + 1}F` : game.floorDef.title}`);
+    if (this.boss) { const b = this.boss; const br = clamp(b.hp / b.maxHp, 0, 1); wide('#hBossF', br); this.bossShown = Math.max(br, this.bossShown - 0.003); wide('#hBossT', this.bossShown); $('#hBoss').classList.toggle('rage', b.phase === 2); this.habitGauge(b, p); if (b.dead) this.bossBar(null); }
     if (!this._qtT || game.time - this._qtT > 0.5) { this._qtT = game.time; this.refreshQuest(); }
-    this.drawMinimap(game);
+    const t = performance.now(); if (t - (this.mmAt || 0) > 15 || this.mm.data !== this.mmOf) { this.mmAt = t; this.mmOf = this.mm.data; this.drawMinimap(game); } // (the small map turns with the view: 60 times a second at the most)
   }
   refreshQuest() {
     const g = this.game; if (!g || !g.save) return;

@@ -225,6 +225,8 @@ export class ModelType {
   dispose() { for (const g of [this.geometry, this.hull, this.meta.farGeometry, this.meta.farHull, this.meta.lowGeometry, this.meta.lowHull, this.meta.map]) if (g) g.dispose(); }
 }
 
+// the room a figure may take up in any of its motions: a good deal more than it does standing still
+function roomOf(type) { if (!type.room) { const g = type.geometry; if (!g.boundingSphere) g.computeBoundingSphere(); const s = g.boundingSphere; type.room = new THREE.Sphere(s.center.clone(), s.radius * 1.7 + 0.8); } return type.room; }
 // One instance of a model in the scene
 export class Model3D {
   constructor(type, o = {}) {
@@ -238,9 +240,9 @@ export class Model3D {
     this.mesh.add(bones[0]);
     const sk = new THREE.Skeleton(bones);
     this.mesh.bind(sk);
-    this.mesh.castShadow = o.shadow !== false; this.mesh.receiveShadow = false; this.mesh.frustumCulled = false;
+    this.mesh.castShadow = o.shadow !== false; this.mesh.receiveShadow = false; this.mesh.boundingSphere = roomOf(type); // (out of sight it is not drawn, v0.17.1)
     this.root.add(this.mesh);
-    if (type.hull) { this.outline = new THREE.SkinnedMesh(type.hull, skinnedOutlineMat()); this.outline.bind(sk); this.outline.frustumCulled = false; this.root.add(this.outline); }
+    if (type.hull) { this.outline = new THREE.SkinnedMesh(type.hull, skinnedOutlineMat()); this.outline.bind(sk); this.outline.boundingSphere = roomOf(type); this.root.add(this.outline); }
     this.extras = [];
     for (const a of type.attachments) { const m = a.factory(); if (m) { this.b[a.bone].add(m); this.extras.push(m); } }
     for (const b of bones) if (b.name.startsWith('fist')) b.scale.setScalar(1e-4); // (shown by the animator only; after the skeleton is bound at full size)
@@ -249,7 +251,7 @@ export class Model3D {
   setScale(s) { this.scale = s; this.root.scale.setScalar(s); }
   // 2 = every part, 1 = without the small ones (stitches, rivets, laces ...), 0 = the light model for the distance
   setDetail(l) { if (this.detail === l) return; this.detail = l; const t = this.type, m = t.meta; this.mesh.geometry = l > 1 ? t.geometry : l ? m.farGeometry : m.lowGeometry; if (this.outline) this.outline.geometry = l > 1 ? t.hull : l ? m.farHull : m.lowHull; }
-  flash(v, color) { this.u.uFlash.value = v; if (color) this.u.uFlashColor.value.set(color); }
+  flash(v, color) { if (!v && !this.u.uFlash.value) return; this.u.uFlash.value = v; if (color && color !== this.lit) { this.lit = color; this.u.uFlashColor.value.set(color); } }
   resetPose() { for (const b of this.bones) { b.rotation.set(0, 0, 0); b.position.copy(b.userData.rest); b.scale.setScalar(b.name.startsWith('fist') ? 1e-4 : 1); } } // (fists: shown by the animator only)
   worldOf(name, local, out = new THREE.Vector3()) { const b = this.b[name]; out.copy(local || _zero); this.root.updateMatrixWorld(); return b.localToWorld(out); }
   dispose() { if (!this.gone) { this.gone = true; this.type.users--; } this.mat.dispose(); for (const e of this.extras) { e.traverse((o) => { if (o.material) { if (o.material.map && o.userData.ownMap) o.material.map.dispose(); o.material.dispose(); } }); } }
