@@ -77,7 +77,7 @@ export class Game {
   constructor(R, input, ui, audio, settings) {
     this.R = R; this.input = input; this.ui = ui; this.audio = audio; this.settings = settings;
     this.scene = R.scene; this.world = new THREE.Group(); this.world.name = 'actors'; this.scene.add(this.world);
-    this.cam = new CameraRig(R.camera); this.fx = new FX(this.scene);
+    this.cam = new CameraRig(R.camera); this.fx = new FX(this.scene); this.fx.ground = (x, z, y) => (this.area && this.area.heightAt && !this.inTower ? this.area.heightAt(x, z, y) : NaN); // (the floors of the labyrinth are level)
     this.enemies = []; this.npcs = []; this.projectiles = []; this.hazards = []; this.ghosts = []; this.chests = []; this.beacons = []; this.storyActors = {}; this.allies = []; this.party = []; this.dev = {};
     this.stampedes = []; this.showers = null; this.herd = null; this.wetK = 0; // v0.15
     this.hitstopT = 0; this.slowT = 0; this.slowScale = 1; this.time = 0;

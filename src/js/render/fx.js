@@ -143,13 +143,21 @@ export class FX {
   telegraph(o) {
     const mat = decalMat(); mat.uniforms.color.value.set(o.color || 0xff3b3b);
     let geo, m;
-    if (o.kind === 'line') { geo = new THREE.PlaneGeometry(o.width * 2, o.length); geo.translate(0, o.length / 2, 0); mat.uniforms.kind.value = 1; }
-    else { geo = new THREE.PlaneGeometry(o.r * 2, o.r * 2); mat.uniforms.arc.value = o.kind === 'arc' ? (o.arc || 90) * Math.PI / 180 : Math.PI * 2; }
+    const cut = (l) => Math.min(18, Math.max(2, Math.ceil(l / 0.9)));
+    if (o.kind === 'line') { geo = new THREE.PlaneGeometry(o.width * 2, o.length, cut(o.width * 2), cut(o.length)); geo.translate(0, o.length / 2, 0); mat.uniforms.kind.value = 1; }
+    else { geo = new THREE.PlaneGeometry(o.r * 2, o.r * 2, cut(o.r * 2), cut(o.r * 2)); mat.uniforms.arc.value = o.kind === 'arc' ? (o.arc || 90) * Math.PI / 180 : Math.PI * 2; }
     m = new THREE.Mesh(geo, mat); m.rotation.x = -Math.PI / 2; m.rotation.z = (o.angle || 0) + Math.PI;
-    m.position.set(o.x, o.y + 0.08, o.z); m.renderOrder = 4;
+    m.position.set(o.x, o.y + 0.08, o.z); m.renderOrder = 4; m.frustumCulled = false; this.drape(m);
     this.scene.add(m);
     const d = { m, t: 0, dur: o.dur, follow: o.follow, done: false, linger: 0 };
     this.decals.push(d); return d;
+  }
+  // the mark follows the lie of the land (v0.18): on a slope a flat one would vanish into the hill. ground(x, z, y): set by the game
+  drape(m) {
+    if (!this.ground) return; const p = m.position, u = m.userData, a = m.rotation.z; if (u.at && Math.hypot(p.x - u.at[0], p.z - u.at[2]) < 0.04 && Math.abs(p.y - u.at[1]) < 0.02 && Math.abs(a - u.at[3]) < 0.01) return; u.at = [p.x, p.y, p.z, a];
+    const q = m.geometry.attributes.position, c = Math.cos(a), s = Math.sin(a), y = p.y - 0.08, h0 = this.ground(p.x, p.z, y + 0.3), near = Math.abs(h0 - y) < 1.2; let bent = false;
+    for (let i = 0; i < q.count; i++) { const lx = q.getX(i), ly = q.getY(i), h = this.ground(p.x + lx * c - ly * s, p.z - lx * s - ly * c, y + 0.3), d = h - y, on = near && Math.abs(d) > 0.02 && Math.abs(h - h0) < 0.5 + Math.hypot(lx, ly) * 0.9; q.setZ(i, on ? d + 0.03 : 0); if (on) bent = true; } // (another storey, a cliff: it stays flat there)
+    if (bent || u.bent) q.needsUpdate = true; u.bent = bent;
   }
   removeTelegraph(d) { if (d && !d.done) { d.done = true; d.linger = 0.12; } }
   setAmbient(kind) { this.ambient = kind; }
@@ -186,7 +194,7 @@ export class FX {
     }
     for (let i = this.decals.length - 1; i >= 0; i--) {
       const d = this.decals[i]; d.t += dt;
-      if (d.follow) { const f = d.follow(); if (f) { d.m.position.set(f.x, f.y + 0.08, f.z); if (f.angle !== undefined) d.m.rotation.z = f.angle + Math.PI; } }
+      if (d.follow) { const f = d.follow(); if (f) { d.m.position.set(f.x, f.y + 0.08, f.z); if (f.angle !== undefined) d.m.rotation.z = f.angle + Math.PI; this.drape(d.m); } }
       d.m.material.uniforms.prog.value = Math.min(1, d.t / d.dur);
       if (d.done) { d.linger -= dt; d.m.material.uniforms.alpha.value = Math.max(0, d.linger / 0.12); if (d.linger <= 0) { this.scene.remove(d.m); d.m.geometry.dispose(); d.m.material.dispose(); this.decals.splice(i, 1); } }
     }
