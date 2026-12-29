@@ -4,6 +4,9 @@ import { clamp } from '../core/util.js';
 import { anime } from './cel.js';
 import { bodyDetail } from '../model/builder.js';
 import { setTexSize } from '../model/avatar/atlas.js';
+import { updateGraph } from './graph.js';
+
+const SHADOW_EVERY = 1 / 72; // (s) the shadows are drawn anew at most this often: at 60 pictures a second with each, at 144 with every other one
 
 export class Renderer {
   constructor(container) {
@@ -12,11 +15,11 @@ export class Renderer {
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     anime(this.renderer);
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap; this.renderer.shadowMap.autoUpdate = false; this.shadowAt = 0;
     this.canvas = this.renderer.domElement;
     this.canvas.id = 'gl';
     container.appendChild(this.canvas);
-    this.scene = new THREE.Scene();
+    this.scene = new THREE.Scene(); this.scene.matrixWorldAutoUpdate = false; // (graph.js does it)
     this.camera = new THREE.PerspectiveCamera(50, 16 / 9, 0.3, 1400);
     this.quality = 'high';
     this.pixelRatioCap = 1.5;
@@ -68,7 +71,7 @@ export class Renderer {
         top: { value: new THREE.Color(0x4f8fd8) }, horizon: { value: new THREE.Color(0xcfe8f7) }, bottom: { value: new THREE.Color(0xeaf3fa) },
         sunDir: { value: new THREE.Vector3(0.4, 0.5, 0.3).normalize() }, sunColor: { value: new THREE.Color(0xfff6d8) }, time: { value: 0 },
       },
-      vertexShader: `varying vec3 vDir; void main(){ vDir = normalize(position); vec4 p = modelViewMatrix * vec4(position,1.0); gl_Position = projectionMatrix * p; gl_Position.z = gl_Position.w * 0.99999; }`,
+      vertexShader: `varying vec3 vDir; void main(){ vDir = normalize(position); vec4 p = modelViewMatrix * vec4(position,1.0); gl_Position = projectionMatrix * p; gl_Position.z = gl_Position.w; }`,
       fragmentShader: `uniform vec3 top; uniform vec3 horizon; uniform vec3 bottom; uniform vec3 sunDir; uniform vec3 sunColor; varying vec3 vDir;
         float h2(vec2 p){ p = fract(p * vec2(127.31, 311.77)); p += dot(p, p + 34.53); return fract(p.x * p.y); }
         float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h2(i), h2(i + vec2(1.0, 0.0)), f.x), mix(h2(i + vec2(0.0, 1.0)), h2(i + vec2(1.0, 1.0)), f.x), f.y); }
@@ -87,7 +90,7 @@ export class Renderer {
         }`,
     });
     const m = new THREE.Mesh(geo, mat);
-    m.frustumCulled = false; m.renderOrder = -10;
+    m.frustumCulled = false; m.renderOrder = 100; // (after everything solid: only what is left open is painted, v0.17.1)
     return m;
   }
   applyTheme(t) {
@@ -106,5 +109,8 @@ export class Renderer {
     this.sun.target.position.copy(target);
     this.sky.position.copy(this.camera.position);
   }
-  render() { this.renderer.render(this.scene, this.camera); }
+  render() {
+    const now = performance.now() / 1000; if (now - this.shadowAt > SHADOW_EVERY - 0.001) { this.shadowAt = now; this.renderer.shadowMap.needsUpdate = true; }
+    updateGraph(this.scene); this.renderer.render(this.scene, this.camera);
+  }
 }

@@ -19,6 +19,7 @@ import { planRanch, lairWalls } from './ranch.js';
 import { Builder } from './buildings.js';
 import { Halls } from './interiors.js';
 import { batchPieces } from './batch.js';
+import { freshPacks } from '../render/pack.js';
 import { CollisionWorld, STEP_UP } from './collision.js';
 import { makeRelief } from './relief.js';
 import { planTerraces } from './terraces.js';
@@ -36,6 +37,7 @@ const smooth = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t
 export function countryName(f) { const t = f.town.includes(' ') ? f.town.split(' ').pop() : f.town; return t + '王国'; }
 
 export function buildField(floor, quality = 'high') {
+  freshPacks();
   const theme = { ...THEMES[floor.theme], style: styleOf(floor) }; // v2.11: each floor builds its towns in its own style
   const rng = new RNG(floor.seed);
   const LAY = layoutOf(floor.id), { R, islandEdge, countryEdge, wallZ: WALL_Z, wallR: WALL_R } = LAY, [ICX, ICZ] = LAY.isle, MID = LAY.isle;
