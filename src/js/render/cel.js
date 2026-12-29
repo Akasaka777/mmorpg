@@ -25,6 +25,10 @@ vec3 getGradientIrradiance( vec3 normal, vec3 lightDirection ) {
     #else
       directLight.color *= ${s};
     #endif`);
+  // a lamp that is out, or too far away to reach this point, is not worked out at all (v0.17.1)
+  C.lights_fragment_begin = C.lights_fragment_begin.replace(/(pointLight = pointLights\[ i \];)([\s\S]*?RE_Direct\([^;]*;)/, (_, a, b) => `${a}
+		if ( pointLight.color.r + pointLight.color.g + pointLight.color.b > 0.0 && ( pointLight.distance == 0.0 || distance( pointLight.position, geometryPosition ) < pointLight.distance ) ) {${b}
+		}`);
   // the soft edge of a cast shadow takes 16 looks at the shadow map; six of them tell whether there is an edge at all (v0.17.1: a line across the 4 x 4 points always crosses one of the six)
   C.shadowmap_pars_fragment = C.shadowmap_pars_fragment.replace('return step( compare, unpackRGBAToDepth( texture2D( depths, uv ) ) );', 'return step( compare, unpackRGBAToDepth( textureLod( depths, uv, 0.0 ) ) );')
     .replace(/(uv -= f \* texelSize;\s*)(shadow = \(\s*texture2DCompare\( shadowMap, uv, shadowCoord\.z \) \+[\s\S]*?\) \* \( 1\.0 \/ 9\.0 \);)(\s*#elif defined\( SHADOWMAP_TYPE_VSM \))/, (_, a, b, c) => `${a}

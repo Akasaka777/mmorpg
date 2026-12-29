@@ -60,12 +60,12 @@ async function boot() {
   const guard = (fn) => { try { fn(); } catch (e) { const k = String(e && e.message); if (!seen.has(k)) { seen.add(k); console.error('frame error', e); } } };
   const loop = (now) => {
     requestAnimationFrame(loop);
-    const dt = Math.min(0.05, Math.max(0, (now - last) / 1000)); last = now;
+    const now0 = performance.now(), dt = Math.min(0.05, Math.max(0, (now - last) / 1000)); last = now;
     if (app.mode === 'title' && app.title) guard(() => app.title.update(dt));
     else if (app.game) { const n = (window.__dbg && window.__dbg.steps) || 1; for (let i = 0; i < n; i++) { guard(() => app.game.update(n > 1 ? 0.05 : dt)); if (i < n - 1) input.endFrame(); } }
     guard(() => ui.frame(dt, app.mode === 'game' ? app.game : null));
     guard(() => R.render());
-    input.endFrame();
+    input.endFrame(); const w = performance.now() - now0; R.workMs = R.workMs === undefined ? w : R.workMs + (w - R.workMs) * 0.05; // (what the processor needs for a picture: developer mode's display)
   };
   requestAnimationFrame(loop);
   hideBoot();
@@ -178,7 +178,7 @@ function fieldTest(R) {
   else if (view === 'gate') { cam.position.set(tc[0], 8, tc[1] - 60); cam.lookAt(tc[0], 3, tc[1] - 20); }
   R.followShadow(new THREE.Vector3(cam.position.x, 0, cam.position.z - 20)); R.render(); window.__ready = true;
 }
-window.AG_VERSION = '0.17.0.0'; // vW.X.Y.Z (W: 0 until the official release, then 1)
+window.AG_VERSION = '0.17.1.0'; // vW.X.Y.Z (W: 0 until the official release, then 1)
 // debug helpers exposed for automated testing
 window.__dbg = {
   steps: 1,

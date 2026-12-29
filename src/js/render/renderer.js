@@ -8,6 +8,15 @@ import { updateGraph, oneFrame } from './graph.js';
 
 const SHADOW_EVERY = 1 / 72; // (s) the shadows are drawn anew at most this often: at 60 pictures a second with each, at 144 with every other one
 
+class CardClock {
+  constructor(gl) { this.gl = gl; this.x = gl.getExtension('EXT_disjoint_timer_query_webgl2'); this.open = []; this.ms = null; this.sum = 0; this.n = 0; this.skip = 0; }
+  begin() { if (!this.x || this.open.length > 3 || this.skip++ % 4) return null; const q = this.gl.createQuery(); this.gl.beginQuery(this.x.TIME_ELAPSED_EXT, q); return q; }
+  end(q) {
+    const gl = this.gl; gl.endQuery(this.x.TIME_ELAPSED_EXT); this.open.push(q); const bad = gl.getParameter(this.x.GPU_DISJOINT_EXT);
+    while (this.open.length && gl.getQueryParameter(this.open[0], gl.QUERY_RESULT_AVAILABLE)) { const d = this.open.shift(); if (!bad) { this.sum += gl.getQueryParameter(d, gl.QUERY_RESULT) / 1e6; if (++this.n >= 8) { this.ms = this.sum / this.n; this.sum = this.n = 0; } } gl.deleteQuery(d); }
+  }
+}
+
 export class Renderer {
   constructor(container) {
     this.container = container;
@@ -111,6 +120,9 @@ export class Renderer {
   }
   render() {
     const now = performance.now() / 1000; if (now - this.shadowAt > SHADOW_EVERY - 0.001) { this.shadowAt = now; this.renderer.shadowMap.needsUpdate = true; }
-    updateGraph(this.scene); oneFrame(() => this.renderer.render(this.scene, this.camera));
+    updateGraph(this.scene); const q = this.clock && this.clock.begin(); oneFrame(() => this.renderer.render(this.scene, this.camera)); if (q) this.clock.end(q);
   }
+  // how long the graphics card takes for a picture (developer mode's display, v0.17.1); null where the browser does not tell
+  timeCard(on) { if (!on) { this.clock = null; return null; } if (!this.clock) this.clock = new CardClock(this.renderer.getContext()); return this.clock.ms; }
+  cardName() { if (this._card === undefined) { const gl = this.renderer.getContext(), x = gl.getExtension('WEBGL_debug_renderer_info'), n = String((x && gl.getParameter(x.UNMASKED_RENDERER_WEBGL)) || ''), m = /^ANGLE \([^,]*, *([^,]*?)(?: \(0x[0-9a-f]+\))?(?: Direct3D.*| OpenGL.*)?(?:,.*)?\)$/i.exec(n); this._card = (m ? m[1] : n).trim() || '不明'; } return this._card; }
 }
