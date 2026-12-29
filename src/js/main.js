@@ -11,6 +11,7 @@ import { getType, CAST_IDS, playerType, playerSpec } from './data/cast.js';
 import { Model3D } from './model/builder.js';
 import { makeAnimator3D } from './model/anim3d.js';
 import { buildField } from './world/field.js';
+import * as LAYOUT from './world/layout.js';
 import { getFloor } from './data/floors.js';
 import { styleOf } from './world/styles.js';
 import { SKILL_BY_ID, UNIQUES, uniquesHeld, artUsable } from './data/skills.js';
@@ -177,7 +178,7 @@ function fieldTest(R) {
   else if (view === 'gate') { cam.position.set(tc[0], 8, tc[1] - 60); cam.lookAt(tc[0], 3, tc[1] - 20); }
   R.followShadow(new THREE.Vector3(cam.position.x, 0, cam.position.z - 20)); R.render(); window.__ready = true;
 }
-window.AG_VERSION = '0.16.1.0'; // vW.X.Y.Z (W: 0 until the official release, then 1)
+window.AG_VERSION = '0.17.0.0'; // vW.X.Y.Z (W: 0 until the official release, then 1)
 // debug helpers exposed for automated testing
 window.__dbg = {
   steps: 1,
@@ -196,6 +197,7 @@ window.__dbg = {
   v6: { uniquesMet, uniquesHeld, forgetUnique, dualOff, UNIQUES, artUsable, DUAL_TYPE, OFF_ATK }, // v0.6: unique skills (二刀流)
   v61: { HOLY_TYPE, genHoly, syncHoly, holyStats, SHEATH_POS, sheathPosOf, sheathKey }, // v0.6.1: 神聖剣, carry spots
   v12: { habit, DROP_RATE, genBossDrop, Projectile }, // v0.12: 慣れ, the drops
+  v17: { ...LAYOUT, buildField }, // v0.17: where every floor's kingdom, shops, roads and towers stand
   v5: { addProf, profNext, profStage, PROF_EFFECT_LV, PROF_MAX, AFFIXES, MAX_EFFECTS, applyUpgrade, rollIV, ivMul, initGearV5, gradeOf, upOf, upIdsOf, gearMain, gearWeight }, // v5: individual values, proficiency, upgrade points
 };
 

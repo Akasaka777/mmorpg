@@ -1,4 +1,4 @@
-// Mechanics verification (v2): node tools/mech.cjs <outdir>
+// Mechanics verification (v2): node tools/mech.cjs <outdir> [a|b|c]
 // combat defence, results popup, stats, sword-skill set, weapon types, smith, shop, potion, gear, guild,
 // jump / dodge / camera look-up, minimap orientation, wall push-back, fog of war, party, duel, ring menu,
 // developer mode, save & continue, level cap / EXP table (v2.7), field relief and the terraced country (v2.8),
@@ -10,7 +10,7 @@
 // v0.6: the skill menu (equipped weapon tab only, no common tree), Quests under MAP, the unique skill 二刀流 (unlock, two swords, skills).
 // v0.6.1: one STR point = +2 strength (points given back), where a put-away weapon is carried, the 二刀流 fixes, the unique skill 神聖剣.
 const { chromium } = require('playwright');
-const out = process.argv[2] || '.';
+const out = process.argv[2] || '.', runs = (k) => !process.argv[3] || process.argv[3] === k; // (parts a, b, c can run at the same time: node tools/mech.cjs <outdir> [a|b|c])
 (async () => {
   const b = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
   const p = await b.newPage({ viewport: { width: 1280, height: 720 } }); p.setDefaultTimeout(90000); // (the world is drawn without a graphics card here: loading may take half a minute)
@@ -29,6 +29,7 @@ const out = process.argv[2] || '.';
   await ev(() => { window.__dbg.steps = 10; });
   for (let i = 0; i < 100; i++) { const d = await ev(() => { const g = window.__AG.game, ui = window.__AG.ui; if (ui.narr.open) ui.advanceNarr(); if (ui.dlg.open) { ui.advanceDialog(); ui.advanceDialog(); } return g && !g.cutscene && !ui.narr.open; }); if (d && i > 3) break; await p.waitForTimeout(300); }
   await ev(() => { window.__dbg.steps = 1; });
+  if (runs('a')) {
   // --- ring menu: Esc drops 5 icons, context list, popup, Esc steps back
   const colX = () => ev(() => { const r = document.querySelector('.rcol').getBoundingClientRect(); return Math.round(r.left + r.width / 2); });
   await p.keyboard.press('Escape'); await p.waitForTimeout(1000);
@@ -283,8 +284,8 @@ const out = process.argv[2] || '.';
   ok('tower: hidden from afar, shown up close', !tw.vis0 && tw.vis1, JSON.stringify(tw));
   // --- v2.2 country (unchanged size) inside the v3.0 round island (diameter ~2.4 km) with a wide wild around it
   const ct = await ev(() => {
-    const g = window.__AG.game, A = g.area; let land = 0, town = 0; const st = 5;
-    for (let x = -1250; x <= 1250; x += st) for (let z = -2050; z <= 450; z += st) if (A.onIsland(x, z)) { land++; if (A.isTown(x, z) && !A.villageAt(x, z, 4)) town++; }
+    const g = window.__AG.game, A = g.area; let land = 0, town = 0; const st = 5, [cx, cz] = A.islandCenter;
+    for (let x = cx - 1250; x <= cx + 1250; x += st) for (let z = cz - 1250; z <= cz + 1250; z += st) if (A.onIsland(x, z)) { land++; if (A.isTown(x, z) && !A.villageAt(x, z, 4)) town++; }
     const m2 = st * st;
     const out = (x, z) => A.col.resolve(x, z, 0.5).map(Math.round);
     const wall = out(398, 0), wallS = out(0, 398);
@@ -293,10 +294,10 @@ const out = process.argv[2] || '.';
       clamp: A.townClamp(0, 0), clampE: A.townClamp(380, 0), clampOut: A.townClamp(600, -300),
       fog: g.fog.explored(150, 200) && g.fog.explored(-200, 60) && !g.fog.explored(-600, -800), name: A.countryName, area: A.areaName(200, 100), areaOut: A.areaName(600, 0),
       tower: A.onIsland(A.tower[0], A.tower[1]) && A.countryEdge(A.tower[0], A.tower[1]) > 250, zones: A.zones.every((z) => A.countryEdge(z.c[0], z.c[1]) > z.r && A.onIsland(z.c[0], z.c[1])) && A.zones.length >= 30, nz: A.zones.length,
-      north: out(0, -2100), side: out(1300, -785), south: out(0, 500), wall, wallS, ratio: +g.fog.ratio(A.onIsland).toFixed(2),
+      coast: [[0, -1300], [1300, 0], [0, 1300], [-1300, 0]].map(([a, b]) => { const q = A.col.resolve(cx + a, cz + b, 0.5); return Math.round(Math.hypot(q[0] - cx, q[1] - cz)); }), wall, wallS, ratio: +g.fog.ratio(A.onIsland).toFixed(2),
     };
   });
-  ok('v3.0 round island: ~2.4 km across (~4.5M m²), country size unchanged (~377k m²), a wider wild; bounds follow the coast', ct.country > 360 && ct.country < 395 && ct.island > 4300 && ct.island < 4750 && ct.wild > 3800 && ct.north[1] > -1990 && ct.north[1] < -1970 && ct.side[0] > 1180 && ct.side[0] < 1200 && ct.south[1] > 400 && ct.south[1] < 420 && ct.ratio > 0.04 && ct.ratio < 0.3, JSON.stringify(ct));
+  ok('v3.0 round island: ~2.4 km across (~4.5M m²), country size unchanged (~377k m²), a wider wild; bounds follow the coast', ct.country > 360 && ct.country < 395 && ct.island > 4300 && ct.island < 4750 && ct.wild > 3800 && ct.coast.every((d) => d > 1180 && d < 1200) && ct.ratio > 0.04 && ct.ratio < 0.3, JSON.stringify(ct));
   ok('country walled all round (curved wall blocks), revealed on the map, monsters kept out; tower and zones in the wild', ct.clamp && ct.clamp[1] < -160 && ct.clampE && Math.hypot(ct.clampE[0], ct.clampE[1]) > 398 && ct.clampOut === null && Math.abs(Math.hypot(ct.wall[0], ct.wall[1]) - 398) > 1.2 && Math.abs(ct.wallS[1] - 398) > 1.2 && ct.fog && ct.tower && ct.zones && ct.areaOut !== ct.area, JSON.stringify(ct));
   // --- v2.5 natural walk / run cycle on the player's own rig: planted feet move with the ground (no sliding),
   // footfalls at a natural cadence, a flight phase when running; toe and lower coat-tail joints exist
@@ -425,14 +426,16 @@ const out = process.argv[2] || '.';
     tick.push([await ev(() => window.__AG.game.floorN), +(t1 - t0).toFixed(2)]);
   }
   ok('developer mode: skipping to floor 3 and beyond keeps the game running', tick.every(([, dt]) => dt > 0.1) && tick[tick.length - 1][0] >= 4, JSON.stringify(tick));
+  }
+  if (runs('b')) {
   // --- v2.8 relief: meadow (草原) floors keep a level country (the lake aside) and no hills; the other floors get random hills and valleys,
   // and on some of them the country stands on terraces: retaining walls (that stop you), sloping streets and stairs (that you climb)
   const settle = async () => { for (let i = 0; i < 40; i++) { const d = await ev(() => { const g = window.__AG.game, ui = window.__AG.ui; if (ui.narr.open) ui.advanceNarr(); if (ui.dlg.open) { ui.advanceDialog(); ui.advanceDialog(); } return !g.cutscene && !ui.narr.open && !ui.dlg.open; }); if (d && i > 2) break; await p.waitForTimeout(250); } };
   const reliefOf = (n) => ev((n) => {
     const g = window.__AG.game; g.loadFloor(n); const A = g.area; const hs = [];
-    for (let x = -800; x <= 800; x += 25) for (let z = -1500; z <= -200; z += 25) if (Math.hypot(x, z + 585) < 880) hs.push(A.heightAt(x, z));
+    const L = A.lay, [cx, cz] = A.islandCenter; for (let x = cx - 1000; x <= cx + 1000; x += 25) for (let z = cz - 1000; z <= cz + 1000; z += 25) if (Math.hypot(x - cx, z - cz) < 1000 && A.countryEdge(x, z) > 40) hs.push(A.heightAt(x, z));
     hs.sort((a, b) => a - b); let cmax = 0, cmin = 0;
-    for (let x = -380; x <= 380; x += 9) for (let z = -158; z <= 395; z += 9) if (Math.hypot(x, z) < 395 && !A.areaName(x, z).includes('鏡の湖') && !A.areaName(x, z).includes('コロシアム')) { const h = A.heightAt(x, z); cmax = Math.max(cmax, h); cmin = Math.min(cmin, h); }
+    for (let x = 20 - L.R; x <= L.R - 20; x += 9) for (let z = L.wallZ + 4; z <= L.R - 5; z += 9) if (Math.hypot(x, z) < L.R - 5 && !A.areaName(x, z).includes('鏡の湖') && !A.areaName(x, z).includes('コロシアム')) { const h = A.heightAt(x, z); cmax = Math.max(cmax, h); cmin = Math.min(cmin, h); }
     const gate = [A.heightAt(0, A.wallZ - 1.5), A.heightAt(0, A.wallZ + 1.5)];
     return { theme: A.floor.theme, relief: A.relief, ter: A.terraces && { walls: A.terraces.walls, stairs: A.terraces.stairs, notches: A.terraces.notches }, spread: +(hs[Math.floor(hs.length * 0.95)] - hs[Math.floor(hs.length * 0.05)]).toFixed(1), city: [+cmin.toFixed(2), +cmax.toFixed(2)], gate: gate.map((v) => +v.toFixed(2)), towerY: +A.towerY.toFixed(2), seal: A.seal ? +A.seal.position.y.toFixed(2) : null };
   }, n);
@@ -444,7 +447,7 @@ const out = process.argv[2] || '.';
   ok('v2.8 the tower stands on its hill (seal and door follow it)', r3.relief === true && r3.spread > 10 && r3.seal !== null && Math.abs(r3.seal - (r3.towerY + 5.05)) < 0.02, JSON.stringify(r3));
   // (v0.15: floor 2 has become a ranch; about a quarter of the floors have a level country, so the first canyon floor with a terraced one)
   let r2 = null; for (const n of (await ev(() => { const o = []; for (let n = 4; n <= 100; n++) if (window.__dbg.lvl.getFloor(n).theme === 'canyon') o.push(n); return o; })).slice(0, 5)) { r2 = await reliefOf(n); await settle(); if (r2.ter) break; }
-  ok('v2.8 canyon floor: random hills and valleys, a terraced country, level at the north gate', r2.relief === true && r2.spread > 15 && r2.ter && r2.ter.walls > 20 && r2.ter.stairs + r2.ter.notches > 4 && r2.city[1] - r2.city[0] >= 3.4 && Math.abs(r2.gate[0] - r2.gate[1]) < 0.4, JSON.stringify(r2));
+  ok('v2.8 canyon floor: random hills and valleys, a terraced country, level at the main gate', r2.relief === true && r2.spread > 15 && r2.ter && r2.ter.walls > 20 && r2.ter.stairs + r2.ter.notches > 4 && r2.city[1] - r2.city[0] >= 3.4 && Math.abs(r2.gate[0] - r2.gate[1]) < 0.4, JSON.stringify(r2));
   // the camera stops in front of a house standing on a raised block (its collider is measured from the block, not from 0)
   const hs8 = await ev(() => { const A = window.__AG.game.area, col = A.col;
     for (const o of col.camBoxes) { if (!(o.hx > 3 && o.hz > 3 && A.heightAt(o.x, o.z) >= 3.4 && Math.hypot(o.x, o.z) < 330)) continue;
@@ -508,7 +511,7 @@ const out = process.argv[2] || '.';
   const sa = await ev(() => { const g = window.__AG.game, P = g.player, s = g.save; const m0 = P.stats.strength; s.statPoints++; window.__AG.ui.menus.openPopup('player', true); document.querySelector('[data-alloc="str"]').click(); const m1 = P.stats.strength; const ids = [...document.querySelectorAll('[data-alloc]')].map((b) => b.dataset.alloc); window.__AG.ui.menus.close();
     const mig = window.__dbg.lvl.migrateSave({ v: 3, level: 5, exp: 0, statPoints: 2, stats: { atk: 4, aspd: 2, mspd: 0, hp: 3, sta: 1 }, skills: { core: 1 }, gear: [{ uid: 'x', slot: 'weapon', wtype: 'great', floor: 2, rarity: 1, plus: 3, atk: 30, affixes: [] }], equipped: { weapon: 'x' }, inv: {}, flags: {} });
     const G = mig.gear[0]; return { m0, m1, ids, pts: mig.statPoints, st: mig.stats, refund: mig.flags.statRefund, v: mig.v, gear: { w: G.weight, dur: G.dur, sharp: G.up.sharp }, renown: mig.kingdom && mig.kingdom.renown }; });
-  ok('v4 five attributes (v0.6.1: STR raises strength by 2); v3 saves get every point back and gear gets weight / durability / sharpness', sa.m1 === sa.m0 + 2 && sa.ids.join() === 'str,agi,dex,vit,luk' && sa.pts === 12 && sa.refund === 10 && sa.v === 13 && Object.values(sa.st).every((v) => v === 0) && sa.gear.w > 50 && sa.gear.dur > 100 && sa.gear.sharp === 15 && sa.renown === 0, JSON.stringify(sa));
+  ok('v4 five attributes (v0.6.1: STR raises strength by 2); v3 saves get every point back and gear gets weight / durability / sharpness', sa.m1 === sa.m0 + 2 && sa.ids.join() === 'str,agi,dex,vit,luk' && sa.pts === 12 && sa.refund === 10 && sa.v === 14 && Object.values(sa.st).every((v) => v === 0) && sa.gear.w > 50 && sa.gear.dur > 100 && sa.gear.sharp === 15 && sa.renown === 0, JSON.stringify(sa));
   // --- v4 base values, crit (multiplier + power on top), weak points, attack stamina, weight / overload, durability, heavy
   const v4 = await ev(() => {
     const L = window.__dbg.lvl, g = window.__AG.game, P = g.player, res = {};
@@ -846,6 +849,8 @@ const out = process.argv[2] || '.';
     window.__AG.ui.menus.close(); P.x = A.townCenter[0]; P.z = A.townCenter[1] - 6; P.y = A.heightAt(P.x, P.z); return res;
   });
   ok('v3.0 a duel at the colosseum: arranged by the receptionist, fought on the sand while the crowd cheers; leaving the sand forfeits', cd.who === 'colo' && cd.title === 'コロシアムの決闘' && cd.venue === 'colo' && cd.inArena && cd.opp && cd.cheer >= 6 && !cd.after && cd.cheer2 === 0, JSON.stringify(cd));
+  }
+  if (runs('c')) {
   // --- v4.2 floor 50 (氷核の心臓部 / 氷結の雪原): five new monsters, the area boss Coaris in its lair, the guardian Valgrim, named drops
   await ev(() => { const ui = window.__AG.ui; ui.menus.close(); const g = window.__AG.game; if (g.duel) g.endDuel(null, true); });
   {
@@ -1075,7 +1080,7 @@ const out = process.argv[2] || '.';
       const W = m.gear[0], A = m.gear[1];
       return { v: m.v, w: [W.iv, W.grade, W.rarity, W.name, W.up.sharp, W.up.speed, W.prof && W.prof.lv, W.affixes.length, +(W.dur / L.maxDurOf(W)).toFixed(2)], a: [A.iv, A.grade, A.up.sturdy, A.up.sharp, +(A.dur / L.maxDurOf(A)).toFixed(2), A.prof] };
     });
-    ok('v5 old saves: rarity -> IV in its band (legend 81-100), look kept; +N -> 5 points each; proficiency Lv1 with old effects; wear ratio kept', mg.v === 13 && mg.w[0] >= 81 && mg.w[0] <= 100 && mg.w[1] === 4 && mg.w[2] === undefined && mg.w[3] === '天空のソード' && mg.w[4] === 10 && mg.w[5] === 5 && mg.w[6] === 1 && mg.w[7] === 2 && Math.abs(mg.w[8] - 0.5) < 0.02 && mg.a[0] >= 41 && mg.a[0] <= 60 && mg.a[1] === 2 && mg.a[2] === 15 && mg.a[3] === undefined && Math.abs(mg.a[4] - 0.25) < 0.02 && mg.a[5] === undefined, JSON.stringify(mg));
+    ok('v5 old saves: rarity -> IV in its band (legend 81-100), look kept; +N -> 5 points each; proficiency Lv1 with old effects; wear ratio kept', mg.v === 14 && mg.w[0] >= 81 && mg.w[0] <= 100 && mg.w[1] === 4 && mg.w[2] === undefined && mg.w[3] === '天空のソード' && mg.w[4] === 10 && mg.w[5] === 5 && mg.w[6] === 1 && mg.w[7] === 2 && Math.abs(mg.w[8] - 0.5) < 0.02 && mg.a[0] >= 41 && mg.a[0] <= 60 && mg.a[1] === 2 && mg.a[2] === 15 && mg.a[3] === undefined && Math.abs(mg.a[4] - 0.25) < 0.02 && mg.a[5] === undefined, JSON.stringify(mg));
   }
   // ================================================================ v0.5.1
   {
@@ -1355,7 +1360,7 @@ const out = process.argv[2] || '.';
     ok('v0.6 unique 二刀流: unlocked at Lv60 with two 片手直剣 at proficiency Lv70 and three guardians from floor 15 up beaten alone (banner); its tab always shows, set apart (UNIQUE)', u6.cond === '-|-|-|-|-|dual|dual' && u6.unl && u6.banner && u6.t1 === 'sword,dual*@sword' && u6.tDag2 === 'dagger,dual*@dagger' && u6.gap >= 30 && u6.tDual === 'sword,dual*@dual', JSON.stringify({ cond: u6.cond, unl: u6.unl, banner: u6.banner, t1: u6.t1, tDag2: u6.tDag2, gap: u6.gap, tDual: u6.tDual }));
     ok('v0.6 二刀流 equipment: two swords in click order = right / left hand (a non-sword restarts the pick); one = a plain 片手直剣', u6.init && u6.mixed && u6.order && u6.hands === '右手,左手' && u6.note && u6.eq.R && u6.eq.L && u6.eq.wt === 'dual' && u6.eq.item === 'sword' && u6.eq.dual && u6.eq.b2 && u6.eq.sh2 && u6.eq.ad && u6.eq.ms === 'dual' && !u6.eq.shield && u6.eq.slotL && u6.oneHand === '選択' && u6.one.R && u6.one.L === null && u6.one.wt === 'sword' && !u6.one.b2 && !u6.one.ad && u6.atkDual > u6.atkOne, JSON.stringify({ eq: u6.eq, one: u6.one, hands: u6.hands, oneHand: u6.oneHand, atk: [u6.atkDual, u6.atkOne] }));
     ok('v0.6 二刀流 combat: combo right / left / both / both; dual skills only while dual, sword skills only with one sword; proficiency to the striking sword; a broken right sword hands over the left', u6.combo === 'dual1:R,dual2:L,dual3:B,dual4:B' && u6.artDual.join() === 'true,false,false' && u6.artOne.join() === 'false,true' && u6.prof.every(Boolean) && u6.brk.R && u6.brk.L === null && u6.brk.wt === 'sword', JSON.stringify({ combo: u6.combo, artDual: u6.artDual, artOne: u6.artOne, prof: u6.prof, brk: u6.brk }));
-    ok('v0.6 old saves: the common tree\'s skill points are refunded (weapon trees kept); uniques / left-hand slot added', u6.mig.v === 13 && u6.mig.sp === 1 + 2 + 3 && u6.mig.gone && u6.mig.kept && u6.mig.flag === 5 && u6.mig.uq === 'object' && u6.mig.w2, JSON.stringify(u6.mig));
+    ok('v0.6 old saves: the common tree\'s skill points are refunded (weapon trees kept); uniques / left-hand slot added', u6.mig.v === 14 && u6.mig.sp === 1 + 2 + 3 && u6.mig.gone && u6.mig.kept && u6.mig.flag === 5 && u6.mig.uq === 'object' && u6.mig.w2, JSON.stringify(u6.mig));
     // every 二刀流 sword skill and the combo / thrust / sheathe / draw clips run to the end without errors
     const errs6 = errs.length;
     await ev(() => { const g = window.__AG.game, s = g.save, P = g.player, M = window.__AG.ui.menus, L = window.__dbg.lvl; window.__dbg.steps = 4;
@@ -1419,7 +1424,7 @@ const out = process.argv[2] || '.';
       s.level = lv0; s.equipped.weapon = w0; s.equipped.shield = sh0; s.sheathPos = sp0; P.recompute(); P.refreshLook();
       return r;
     });
-    ok('v0.6.1 STR: one point = +2 strength (was +10); a v8 save gets its STR points back to place again', u61.str.v === 13 && u61.str.str === 0 && u61.str.pts === 9 && u61.str.flag === 7 && u61.str.per === 20 && u61.strDesc, JSON.stringify(u61.str));
+    ok('v0.6.1 STR: one point = +2 strength (was +10); a v8 save gets its STR points back to place again', u61.str.v === 14 && u61.str.str === 0 && u61.str.pts === 9 && u61.str.flag === 7 && u61.str.per === 20 && u61.strDesc, JSON.stringify(u61.str));
     ok('v0.6.1 carry spots: 片手直剣 hip / back (slung), 短剣 back of the waist / hip, 二刀流 both hips / crossed on the back; each with its own draw / sheathe, kept per type', u61.swHip.k === 'hipL' && u61.swBack.k === 'backD' && u61.swBack.draw === 'draw_sword_back' && u61.dgBack.k === 'back' && u61.dgHip.k === 'hipL' && u61.dgHip.sh === 'sheathe_dagger_hip' && u61.dualHip.k === 'hipL' && u61.dualHip.k2 === 'hipL' && u61.dualBack.k === 'backD' && u61.dualBack.k2 === 'backD' && u61.dualBack.sh === 'sheathe_dual_back' && u61.swKept === 'backD' && u61.saved === '{"sword":"back","dagger":"hip","dual":"back"}' && u61.btns.length === 3, JSON.stringify({ swHip: u61.swHip, swBack: u61.swBack, dgBack: u61.dgBack, dgHip: u61.dgHip, dualHip: u61.dualHip, dualBack: u61.dualBack, kept: u61.swKept, saved: u61.saved, btns: u61.btns }));
     ok('v0.6.1 二刀流: both swords are put away at once; the held thrust is the right hand\'s alone', u61.dsync && u61.thrust === 'dual_thrust:R', JSON.stringify({ sync: u61.dsync, thrust: u61.thrust }));
     ok('v0.6.1 unique 神聖剣: Lv60 + 1000 parries with a shield (200 of bosses) + three guardians alone, but not beside 二刀流 (one unique skill a player, v0.15.1); the sword-and-shield set is handed over (bound, unbreakable)', u61.hcond === '-|-|-|-|holy|-' && u61.held === 'dual,false,false,1' && u61.p99 === 999 && !u61.early && u61.unl && u61.banner && u61.item && u61.item.bound && u61.item.nb && u61.item.fl >= 1, JSON.stringify({ hcond: u61.hcond, held: u61.held, p99: u61.p99, early: u61.early, unl: u61.unl, banner: u61.banner, item: u61.item }));
@@ -1483,6 +1488,7 @@ const out = process.argv[2] || '.';
     await p.keyboard.press('Escape'); await p.waitForTimeout(300);
     const ti2 = await ev(() => ({ open: document.querySelector('#modal').classList.contains('on'), title: getComputedStyle(document.querySelector('.title')).visibility, btn: !!document.elementFromPoint(...(() => { const r = document.querySelector('.title [data-a="set"]').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()).closest('[data-a="set"]') }));
     ok('v0.5.1 title settings: its own screen above the title (buttons hidden), tabs 設定 / キー配置, Esc returns to the title', ti.onTop && ti.title === 'hidden' && ti.tabs === '設定,キー配置' && tk >= 16 && !ti2.open && ti2.title === 'visible' && ti2.btn, JSON.stringify({ ti, tk, ti2 }));
+  }
   }
   console.log(errs.join('\n') || 'no errors');
   console.log(fails ? `${fails} FAILED` : 'ALL PASSED');
