@@ -201,7 +201,8 @@ export class GroundCover {
     const mat = () => { const m = new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: toonMat({}).gradientMap }); m.userData.u = this.u; return m; }; this.hue = new THREE.Color(th.grass); this.nz = new Noise2D((o.seed || 1) + 5);
     const cell = lush > 0.8 ? 0.62 : 0.85, dry = lush < 0.5; this.layers = [{ cell, N: o.N, geo: bladesGeo(3, { n: dry ? 9 : 11, spread: 0.44, h: dry ? 0.32 : 0.3, w: dry ? 0.013 : 0.021, lean: dry ? 0.75 : 0.55 }), mat: swayMat(mat(), 0.05, 'ground'), kind: 'grass' }];
     clutter(th).forEach((c, i) => this.layers.push({ cell: 1.9, N: Math.round(o.N * cell / 1.9), geo: c.g, mat: swayMat(mat(), c.sway ? 0.04 : 0, 'ground'), kind: 'bit', p: c.p, i }));
-    for (const l of this.layers) { const n = l.N * l.N; l.m = new THREE.InstancedMesh(l.geo, l.mat, n); l.m.count = 0; l.m.frustumCulled = false; l.m.receiveShadow = true; l.at = new Int32Array(n * 2).fill(-1e9); l.mat4 = new Float32Array(n * 16); l.rgb = new Float32Array(n * 3); l.live = new Uint8Array(n); l.m.setColorAt(0, new THREE.Color(1, 1, 1)); this.group.add(l.m); }
+    // (v0.17.1: each kind lies in blocks, so what is behind the camera is not drawn)
+    for (const l of this.layers) { const n = l.N * l.N, B = (l.B = l.kind === 'grass' ? 4 : 2), cap = (Math.ceil(l.N / B) + 2) ** 2; l.m = []; for (let i = 0; i < B * B; i++) { const m = new THREE.InstancedMesh(l.geo, l.mat, cap); m.count = 0; m.visible = false; m.receiveShadow = true; m.still = true; m.boundingSphere = new THREE.Sphere(); m.setColorAt(0, new THREE.Color(1, 1, 1)); this.group.add(m); l.m.push(m); } l.at = new Int32Array(n * 2).fill(-1e9); l.mat4 = new Float32Array(n * 16); l.rgb = new Float32Array(n * 3); l.live = new Uint8Array(n); }
     this.R = this.layers[0].cell * o.N / 2; this.last = null;
   }
   update(x, z) {
@@ -214,8 +215,12 @@ export class GroundCover {
         if (al > 0) { if (l.kind === 'grass') { const t = this.nz.noise(px * 0.09, pz * 0.09) * 0.8 + 0.5, w = this.lush * al * clamp(0.62 + t * 0.6, 0.3, 1.15); if (rnd(i, j, 3) < w) sc = (0.62 + 0.5 * clamp(t, 0, 1.2)) * (0.8 + rnd(i, j, 4) * 0.45) * (0.55 + 0.45 * al); } else if (rnd(i, j, kk + 3) < l.p * (0.35 + 0.65 * al)) sc = 0.75 + rnd(i, j, kk + 4) * 0.6; }
         if (sc > 0) { e.set(0, rnd(i, j, kk + 5) * 6.283, 0); q.setFromEuler(e); v.set(px, o.height(px, pz) - 0.015, pz); s.set(sc * (l.kind === 'grass' ? 1.15 : 1), sc, sc * (l.kind === 'grass' ? 1.15 : 1)); m4.compose(v, q, s); if (l.kind === 'grass') { o.colour(px, pz, c); c.lerp(this.hue, 0.3).multiplyScalar(0.94 + rnd(i, j, 6) * 0.16); } else c.setScalar(0.95 + rnd(i, j, kk + 6) * 0.1); l.live[k] = 1; m4.toArray(l.mat4, k * 16); c.toArray(l.rgb, k * 3); }
       }
-      if (!n) continue; const M = l.m.instanceMatrix.array, C = l.m.instanceColor.array; let w = 0; for (let k = 0; k < N * N; k++) if (l.live[k]) { M.set(l.mat4.subarray(k * 16, k * 16 + 16), w * 16); C.set(l.rgb.subarray(k * 3, k * 3 + 3), w * 3); w++; }
-      l.m.count = w; l.m.instanceMatrix.needsUpdate = true; l.m.instanceColor.needsUpdate = true;
+      if (!n) continue; const B = l.B, x0 = (ci - h) * cell, z0 = (cj - h) * cell, side = N * cell / B, box = l.m.map(() => [1e9, -1e9, 1e9, -1e9, 1e9, -1e9]); for (const m of l.m) m.count = 0;
+      for (let k = 0; k < N * N; k++) if (l.live[k]) {
+        const px = l.mat4[k * 16 + 12], py = l.mat4[k * 16 + 13], pz = l.mat4[k * 16 + 14], bi = clamp(Math.floor((px - x0) / side), 0, B - 1) * B + clamp(Math.floor((pz - z0) / side), 0, B - 1), m = l.m[bi], b = box[bi], w = m.count; if (w >= m.instanceMatrix.count) continue; m.count++;
+        m.instanceMatrix.array.set(l.mat4.subarray(k * 16, k * 16 + 16), w * 16); m.instanceColor.array.set(l.rgb.subarray(k * 3, k * 3 + 3), w * 3); if (px < b[0]) b[0] = px; if (px > b[1]) b[1] = px; if (py < b[2]) b[2] = py; if (py > b[3]) b[3] = py; if (pz < b[4]) b[4] = pz; if (pz > b[5]) b[5] = pz;
+      }
+      l.m.forEach((m, i) => { const b = box[i], c = m.count; m.visible = c > 0; if (!c) return; m.boundingSphere.center.set((b[0] + b[1]) / 2, (b[2] + b[3]) / 2 + 0.2, (b[4] + b[5]) / 2); m.boundingSphere.radius = Math.hypot(b[1] - b[0], b[3] - b[2], b[5] - b[4]) / 2 + 0.9; for (const [q, s] of [[m.instanceMatrix, 16], [m.instanceColor, 3]]) { q.clearUpdateRanges(); q.addUpdateRange(0, c * s); q.needsUpdate = true; } });
     }
   }
 }

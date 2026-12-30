@@ -20,6 +20,7 @@ import { planGrove, planWalkers, planLamps, Walkers, Shafts } from './grove.js';
 import { Builder } from './buildings.js';
 import { Halls } from './interiors.js';
 import { batchPieces } from './batch.js';
+import { freshPacks } from '../render/pack.js';
 import { CollisionWorld, STEP_UP } from './collision.js';
 import { makeRelief } from './relief.js';
 import { planTerraces } from './terraces.js';
@@ -37,6 +38,7 @@ const smooth = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t
 export function countryName(f) { const t = f.town.includes(' ') ? f.town.split(' ').pop() : f.town; return t + '王国'; }
 
 export function buildField(floor, quality = 'high') {
+  freshPacks();
   const theme = { ...THEMES[floor.theme], style: styleOf(floor) }; // v2.11: each floor builds its towns in its own style
   const rng = new RNG(floor.seed);
   const LAY = layoutOf(floor.id), { R, islandEdge, countryEdge, wallZ: WALL_Z, wallR: WALL_R } = LAY, [ICX, ICZ] = LAY.isle, MID = LAY.isle;
@@ -336,7 +338,6 @@ export function buildField(floor, quality = 'high') {
     v.wander = []; for (let i = 0; i < 10; i++) v.wander.push(at(vr.range(0, Math.PI * 2), vr.range(3, 10)));
   }
   // ---------------- batching
-  const statics = B.batch(); group.add(statics);
   const lod = [];
   // colliders: their heights (used to stop the camera) are measured from the ground they stand on
   const addCols = (list) => { for (const c of list) { const gy = relief ? H(c.x, c.z) : 0; if (c.t === 'b') { const o = c.opts || {}; col.addBox(c.x, c.z, c.hx, c.hz, c.a, gy ? { ...o, y0: (o.y0 ?? -5) + gy } : o); } else col.addCircle(c.x, c.z, c.r, null, c.h && gy ? Math.max(0.1, c.h + gy) : c.h || 0, c.ly); } };
@@ -354,9 +355,9 @@ export function buildField(floor, quality = 'high') {
     const loose = new THREE.Group(); for (const o of [...halls.inner.root.children]) if (!o.userData.noBatch && Math.hypot(o.position.x - hb.x, o.position.z - hb.z) < r) loose.add(o);
     const lg = batchPieces(loose); group.add(lg); lod.push({ g: lg, x0: hb.x - r, x1: hb.x + r, z0: hb.z - r, z1: hb.z + r, d: 60 });
   }
-  addBatch(halls.inner);
+  addCols(halls.inner.colliders); // (batched together with B, below)
   const inLight = new THREE.PointLight(0xffc890, 0, 15, 1.2); inLight.position.set(TC[0], 3.5, TC[1]); group.add(inLight);
-  for (const ch of chunkB.values()) addBatch(ch.B, { x0: ch.x0, x1: ch.x1, z0: ch.z0, z1: ch.z1 });
+  for (const ch of chunkB.values()) addCols(ch.B.colliders); group.add(batchPieces([...chunkB.values()].map((ch) => ch.B.root), { far: true })); // (v0.17.1: the houses of all quarters together)
   const towerGroup = lab.group; group.add(towerGroup);
   let wallLines = [];
   if (terr3) {
@@ -473,7 +474,7 @@ export function buildField(floor, quality = 'high') {
   const royalBoard = [castle.gate[0] + 12, castle.gate[1] + 1.5]; const clerkPos = [castle.gate[0] + 15.5, castle.gate[1] - 0.5];
   BS.board(royalBoard[0], cy(royalBoard[0], royalBoard[1]), royalBoard[1], Math.PI);
   for (const c of BS.colliders) { const gy = relief ? H(c.x, c.z) : 0; if (c.t === 'b') { const o = c.opts || {}; col.addBox(c.x, c.z, c.hx, c.hz, c.a, gy ? { ...o, y0: (o.y0 ?? -5) + gy } : o); } else col.addCircle(c.x, c.z, c.r, null, c.h && gy ? Math.max(0.1, c.h + gy) : c.h || 0); }
-  BS.colliders.length = 0; group.add(BS.batch());
+  BS.colliders.length = 0; group.add(batchPieces([B.root, BS.root, halls.inner.root])); // (all that stands about, v0.17.1: together, so it takes few draw calls)
   // the market's food stalls: the two that face the avenue as one walks in from the north
   const stallAt = (k, r) => { const a = (k / 8) * Math.PI * 2 + Math.PI / 8; return [MK[0] + Math.cos(a) * r, MK[1] + Math.sin(a) * r]; };
   // ---------------- interactables, NPC spots, chests

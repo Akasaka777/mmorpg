@@ -124,7 +124,7 @@ export class Terrain {
       geo.setAttribute('color', new THREE.BufferAttribute(col, 3)); geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
       geo.setIndex(w * hgt > 65535 ? new THREE.BufferAttribute(new Uint32Array(idx), 1) : new THREE.BufferAttribute(new Uint16Array(idx), 1));
       geo.computeBoundingSphere();
-      const m = new THREE.Mesh(geo, mat); m.receiveShadow = true; group.add(m);
+      const m = new THREE.Mesh(geo, mat); m.receiveShadow = true; m.still = true; m.renderOrder = 50; group.add(m); // (after what stands on it: most of the ground is hidden behind something)
       this.tiles.push({ g: m, x0: b.x0 + ti * this.rx, x1: b.x0 + i1 * this.rx, z0: b.z0 + tj * this.rz, z1: b.z0 + j1 * this.rz });
     }
     return group;
@@ -179,12 +179,12 @@ export class Scatter {
     for (const t of tiles.values()) {
       const box = { x0: t.x0 - 6, x1: t.x1 + 6, z0: t.z0 - 6, z1: t.z1 + 6 };
       const cull = (g) => g.traverse((m) => { if (m.isInstancedMesh) { m.computeBoundingSphere(); m.frustumCulled = true; } }); // per-tile culling (also in the shadow pass)
-      if (t.trees.length || t.rocks.length) { const g = new THREE.Group(); this._buildSet(g, t.trees, t.rocks, [], [], kit, M); cull(g); this.group.add(g); out.push({ g, ...box }); }
+      if (t.trees.length || t.rocks.length) { const g = new THREE.Group(), ink = new THREE.Group(); this._buildSet(g, t.trees, t.rocks, [], [], kit, M, ink); g.add(ink); cull(g); for (const m of [...g.children, ...ink.children]) m.still = true; this.group.add(g); out.push({ g, ...box }, { g: ink, ...box, d: 200, detail: true }); } // (their outlines are thinner than a pixel from there on, v0.17.1)
       if (t.grass.length || t.flowers.length) { const g = new THREE.Group(); this._buildSet(g, [], [], t.grass, t.flowers, kit, M); cull(g); this.group.add(g); out.push({ g, ...box, small: true }); }
     }
     nearT(); return out;
   }
-  _buildSet(g, trees, rocks, grass, flowers, kit, M) {
+  _buildSet(g, trees, rocks, grass, flowers, kit, M, ink = g) {
     const th = this.theme, m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), v = new THREE.Vector3(), sc = new THREE.Vector3();
     if (trees.length) {
       const tm = new THREE.InstancedMesh(kit.trunk, M.trunk, trees.length);
@@ -195,8 +195,8 @@ export class Scatter {
         e.set(0, t.rot, 0); q.setFromEuler(e); sc.setScalar(t.s); v.set(t.x, t.y - 0.1, t.z); m4.compose(v, q, sc);
         tm.setMatrixAt(i, m4); if (cm) { cm.setMatrixAt(i, m4); c.set(t.col || th.leaves[Math.abs((t.x * 7 + t.z * 13) | 0) % th.leaves.length]); cm.setColorAt(i, c); }
       });
-      tm.castShadow = true; tm.receiveShadow = true; g.add(tm); g.add(addOutline(tm, 0.03));
-      if (cm) { cm.castShadow = true; cm.receiveShadow = true; g.add(cm); g.add(addOutline(cm, 0.036, inkFor(M.canopy, th.leaves[0]))); }
+      tm.castShadow = true; tm.receiveShadow = true; g.add(tm); ink.add(addOutline(tm, 0.03));
+      if (cm) { cm.castShadow = true; cm.receiveShadow = true; g.add(cm); ink.add(addOutline(cm, 0.036, inkFor(M.canopy, th.leaves[0]))); }
       const set = { trees, meshes: cm ? [tm, cm] : [tm] }; if (kit.snow) { const sm = new THREE.InstancedMesh(kit.snow, M.snow, trees.length); sm.instanceMatrix.copy(tm.instanceMatrix); sm.receiveShadow = true; g.add(sm); set.meshes.push(sm); } this.sets.push(set);
     }
     if (rocks.length) {
@@ -204,7 +204,7 @@ export class Scatter {
         const list = rocks.filter((r) => r.v % 3 === vi); if (!list.length) continue;
         const rm = new THREE.InstancedMesh(rockKit(vi, th), M.rock, list.length);
         list.forEach((r, i) => { e.set(0, r.rot, 0); q.setFromEuler(e); sc.set(r.s, r.s * 0.85, r.s); v.set(r.x, r.y - 0.15 * r.s, r.z); m4.compose(v, q, sc); rm.setMatrixAt(i, m4); });
-        rm.castShadow = true; rm.receiveShadow = true; g.add(rm); g.add(addOutline(rm, 0.035));
+        rm.castShadow = true; rm.receiveShadow = true; g.add(rm); ink.add(addOutline(rm, 0.035));
       }
     }
     if (grass.length) {

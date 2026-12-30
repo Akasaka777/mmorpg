@@ -9,11 +9,24 @@ const POP_STYLE = {
   art: { col: '#ffe2a8', size: 19, stroke: '#5a2410' }, bigart: { col: '#ffb27a', size: 34, stroke: '#4a0f10' }, // (v0.14: the name of what a beast is about to do)
 };
 export class Overlay {
-  constructor(canvas) { this.c = canvas; this.g = canvas.getContext('2d'); this.pops = []; this.dpr = 1; this.resize(); window.addEventListener('resize', () => this.resize()); }
-  resize() { this.dpr = Math.min(2, window.devicePixelRatio || 1); this.c.width = Math.round(innerWidth * this.dpr); this.c.height = Math.round(innerHeight * this.dpr); this.w = innerWidth; this.h = innerHeight; this.k = Math.min(this.w / 1280, this.h / 720); }
+  constructor(canvas) { this.c = canvas; this.g = canvas.getContext('2d'); this.pops = []; this.words = new Map(); this.used = true; if (document.fonts && document.fonts.addEventListener) document.fonts.addEventListener('loadingdone', () => this.words.clear()); // (a font that comes late)
+    this.dpr = 1; this.resize(); window.addEventListener('resize', () => this.resize()); }
+  resize() { if (this.words) this.words.clear(); this.used = true; this.dpr = Math.min(2, window.devicePixelRatio || 1); this.c.width = Math.round(innerWidth * this.dpr); this.c.height = Math.round(innerHeight * this.dpr); this.w = innerWidth; this.h = innerHeight; this.k = Math.min(this.w / 1280, this.h / 720); }
   pop(x, y, z, text, kind = 'dmg') { this.pops.push({ x: x + (Math.random() - 0.5) * 0.5, y, z: z + (Math.random() - 0.5) * 0.5, text, kind, t: 0, life: kind === 'bigart' ? 1.9 : kind === 'art' ? 1.35 : kind === 'parry' || kind === 'break' ? 1.1 : 0.85 }); if (this.pops.length > 60) this.pops.shift(); }
   project(cam, x, y, z) { v.set(x, y, z).project(cam); if (v.z > 1) return null; return [(v.x * 0.5 + 0.5) * this.w, (-v.y * 0.5 + 0.5) * this.h, v.z]; }
-  clear() { this.g.setTransform(1, 0, 0, 1, 0, 0); this.g.clearRect(0, 0, this.c.width, this.c.height); }
+  // (v0.17.1: with nothing written on it, the layer is taken off the screen instead of being wiped and laid over the picture each time)
+  clear() { const on = this.used; this.used = false; if (!on) { if (this.shown !== false) { this.shown = false; this.c.style.visibility = 'hidden'; } return; } this.g.setTransform(1, 0, 0, 1, 0, 0); this.g.clearRect(0, 0, this.c.width, this.c.height); }
+  use() { this.used = true; if (this.shown === false) { this.shown = true; this.c.style.visibility = 'visible'; } }
+  // words with a dark edge, painted once and then only laid in place (a name stays the same for minutes). zoom: drawn that much larger or smaller
+  word(t, x, y, px, weight, fill, edge, lw, zoom = 1) {
+    const D = this.dpr, key = `${t}|${px}|${weight}|${fill}|${edge}|${lw}`; let c = this.words.get(key);
+    if (!c) {
+      if (this.words.size > 240) for (const k of [...this.words.keys()].slice(0, 120)) this.words.delete(k); if (!this.ruler) this.ruler = document.createElement('canvas').getContext('2d');
+      const font = `${weight} ${px}px AGRound, sans-serif`; this.ruler.font = font; const w = Math.ceil(this.ruler.measureText(t).width + lw * 2 + 4), h = Math.ceil(px * 1.5 + lw * 2); c = document.createElement('canvas'); c.width = Math.ceil(w * D); c.height = Math.ceil(h * D);
+      const g = c.getContext('2d'); g.scale(D, D); g.font = font; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round'; g.strokeStyle = edge; g.lineWidth = lw; g.strokeText(t, w / 2, h / 2); g.fillStyle = fill; g.fillText(t, w / 2, h / 2); c._w = w; c._h = h; this.words.set(key, c);
+    }
+    const w = c._w * zoom, h = c._h * zoom, X = zoom === 1 ? Math.round((x - w / 2) * D) / D : x - w / 2, Y = zoom === 1 ? Math.round((y - h / 2) * D) / D : y - h / 2; this.use(); this.g.drawImage(c, X, Y, c.width / D * zoom, c.height / D * zoom);
+  }
   draw(game, dt) {
     const g = this.g; this.clear(); g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     if (!game || !game.running || !game.area) { this.pops.length = 0; return; }
@@ -28,18 +41,16 @@ export class Overlay {
       const show = e.hp < e.maxHp || !['idle', 'return'].includes(e.state) || e.elite;
       if (!show || game.hiddenFromCam(e)) continue; // v0.12: not through a wall
       const s = this.project(cam, e.x, e.y + e.height + 0.35 + Math.max(0, e.lift || 0), e.z); if (!s) continue;
-      const w = (e.elite ? 86 : 54) * k, h = (e.elite ? 8 : 6) * k;
+      this.use(); const w = (e.elite ? 86 : 54) * k, h = (e.elite ? 8 : 6) * k;
       const x = s[0] - w / 2, y = s[1];
       g.fillStyle = 'rgba(20,14,26,0.8)'; g.beginPath(); g.roundRect(x - 2 * k, y - 2 * k, w + 4 * k, h + 4 * k, 4 * k); g.fill();
       g.fillStyle = '#4a1a24'; g.fillRect(x, y, w, h);
       const r = Math.max(0, e.hp / e.maxHp); e._shown = e._shown === undefined ? r : Math.max(r, e._shown - dt * 0.8);
       g.fillStyle = '#ffd0a0'; g.fillRect(x, y, w * e._shown, h);
       g.fillStyle = e.elite ? '#ff8a3a' : '#ff4a5a'; g.fillRect(x, y, w * r, h);
-      g.font = `700 ${Math.round((e.elite ? 13 : 11) * k)}px AGRound, sans-serif`;
-      const label = `Lv${e.lv} ${e.name}`;
-      g.strokeStyle = 'rgba(20,14,26,0.9)'; g.lineWidth = 3.5 * k; g.strokeText(label, s[0], y - 9 * k); g.fillStyle = e.elite ? '#ffcf7a' : '#ffffff'; g.fillText(label, s[0], y - 9 * k);
-      if (e.state === 'windup' && e.cur && e.cur.unblockable) { g.font = `900 ${Math.round(20 * k)}px AGRound`; g.fillStyle = '#ff2a6a'; g.strokeText('！', s[0] + w / 2 + 12 * k, y); g.fillText('！', s[0] + w / 2 + 12 * k, y); }
-      if (e.alertT > 0) { g.font = `900 ${Math.round(26 * k)}px AGRound`; g.fillStyle = '#ffdd44'; g.strokeText('!', s[0], y - 28 * k); g.fillText('!', s[0], y - 28 * k); }
+      this.word(`Lv${e.lv} ${e.name}`, s[0], y - 9 * k, Math.round((e.elite ? 13 : 11) * k), 700, e.elite ? '#ffcf7a' : '#ffffff', 'rgba(20,14,26,0.9)', 3.5 * k);
+      if (e.state === 'windup' && e.cur && e.cur.unblockable) this.word('！', s[0] + w / 2 + 12 * k, y, Math.round(20 * k), 900, '#ff2a6a', 'rgba(20,14,26,0.9)', 3.5 * k);
+      if (e.alertT > 0) this.word('!', s[0], y - 28 * k, Math.round(26 * k), 900, '#ffdd44', 'rgba(20,14,26,0.9)', 3.5 * k);
     }
     // npcs / allies
     const pRoom = p && game.area.roomAt ? game.area.roomAt(p.x, p.z) : null;
@@ -52,11 +63,9 @@ export class Overlay {
       const s = this.project(cam, n.x, n.y + n.height + 0.25, n.z); if (!s) continue;
       if (this.hudBlocked(s[0], s[1])) continue;
       if (n.name && !game.cutscene && n.role !== 'spectator') {
-        g.font = `700 ${Math.round(12 * k)}px AGRound, sans-serif`;
-        g.strokeStyle = 'rgba(20,14,26,0.85)'; g.lineWidth = 3.5 * k; g.strokeText(n.name, s[0], s[1]);
-        g.fillStyle = n.isCompanion ? '#8fffc0' : n.isPlayer ? '#9fe0ff' : n.role === 'guard' ? '#d0d6e0' : '#fff2b0'; g.fillText(n.name, s[0], s[1]);
+        this.word(n.name, s[0], s[1], Math.round(12 * k), 700, n.isCompanion ? '#8fffc0' : n.isPlayer ? '#9fe0ff' : n.role === 'guard' ? '#d0d6e0' : '#fff2b0', 'rgba(20,14,26,0.85)', 3.5 * k);
         const mark = game.ui.npcMarker(n);
-        if (mark) { const bob = Math.sin(game.time * 4) * 3 * k; g.font = `900 ${Math.round(24 * k)}px AGRound`; g.lineWidth = 4 * k; g.strokeText(mark, s[0], s[1] - 22 * k + bob); g.fillStyle = mark === '？' ? '#7fffb0' : '#ffd84a'; g.fillText(mark, s[0], s[1] - 22 * k + bob); }
+        if (mark) this.word(mark, s[0], s[1] - 22 * k + Math.sin(game.time * 4) * 3 * k, Math.round(24 * k), 900, mark === '？' ? '#7fffb0' : '#ffd84a', 'rgba(20,14,26,0.85)', 4 * k);
       }
       if (n.bubble) this.bubble(g, s[0], s[1] - 30 * k, n.bubble, k);
     }
@@ -68,14 +77,14 @@ export class Overlay {
       const st = POP_STYLE[q.kind] || POP_STYLE.dmg;
       const sc = u < 0.15 ? 0.6 + (u / 0.15) * 0.7 : u < 0.3 ? 1.3 - (u - 0.15) / 0.15 * 0.3 : 1;
       g.globalAlpha = u > 0.7 ? 1 - (u - 0.7) / 0.3 : 1;
-      g.font = `900 ${Math.round(st.size * sc * k)}px AGRound, sans-serif`;
-      g.strokeStyle = st.stroke; g.lineWidth = 5 * k; g.strokeText(q.text, s[0], s[1]); g.fillStyle = st.col; g.fillText(q.text, s[0], s[1]);
+      this.word(q.text, s[0], s[1], Math.round(st.size * k), 900, st.col, st.stroke, 5 * k, sc);
       g.globalAlpha = 1;
     }
   }
   // keep world labels out of the fixed HUD panels (minimap + quest column, player panel)
   hudBlocked(x, y) { const k = this.k; return (x > this.w - 290 * k && y < 380 * k) || (x < 370 * k && y < 150 * k); }
   bubble(g, x, y, text, k) {
+    this.use();
     g.font = `700 ${Math.round(12 * k)}px AGRound, sans-serif`;
     const w = Math.min(260 * k, g.measureText(text).width + 20 * k), h = 24 * k;
     g.fillStyle = 'rgba(255,255,255,0.95)'; g.strokeStyle = '#2b1d29'; g.lineWidth = 2.5 * k;

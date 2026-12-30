@@ -91,7 +91,7 @@ export class Grove {
       const f = []; for (let i = 3; i < N - 3; i += rng.int(2, 5)) { const p = P[i], a = this._n(R, i), s = rng.sign(); if (p[2] + p[3] < 0.5) continue; const y = Y[i] + p[2]; if (rng.chance(0.4)) { const h = rng.range(-0.1, 0.5) * p[3]; for (let k = 0; k < 3; k++) f.push(bracket(p[0] + a[0] * s * (p[3] * 0.95) + rng.range(-0.3, 0.3), y + h + k * 0.2, p[1] + a[1] * s * (p[3] * 0.95) + rng.range(-0.3, 0.3), Math.atan2(a[0] * s, a[1] * s), rng.range(0.12, 0.26))); } else f.push(fern(p[0] + rng.range(-0.3, 0.3), y + p[3] * 0.9, p[1] + rng.range(-0.3, 0.3), rng.range(0.5, 0.95), rng)); }
       for (let i = 2; i < N - 2; i++) { const p = P[i]; if (p[2] - p[3] < 1.4) continue; for (let k = 0; k < 2; k++) f.push(beard(p[0] + rng.range(-0.5, 0.5) * p[3], Y[i] + p[2] - p[3] * 0.8, p[1] + rng.range(-0.5, 0.5) * p[3], rng.range(0.3, 0.85), rng.range(0, 3))); }
       if (f.length) { const q = new THREE.Mesh(mergeGeometries(f), FM); q.receiveShadow = true; near.add(q); }
-      group.add(near); lod.push({ g: near, ...box, d: 55, detail: true });
+      m.still = near.still = true; group.add(near); lod.push({ g: near, ...box, d: 55, detail: true });
       // what it stops: nothing under an arch, a leap where it is low, everything else is a wall
       for (let i = 0; i < N - 1;) {
         const kind = (j) => { const p = P[j], top = p[2] + p[3], bot = p[2] - p[3]; return bot > 1.95 ? 0 : top < 0.3 ? 0 : top <= 1.02 ? 1 : 2; }, k = kind(i); if (!k) { i++; continue; }
@@ -256,5 +256,5 @@ export function hallOfRoots({ theme, x, z, y, R, stumps, door, put, seed }) {
     const tg = new THREE.BufferGeometry(); tg.setAttribute('position', new THREE.Float32BufferAttribute(tp, 3)); tg.setAttribute('uv', new THREE.Float32BufferAttribute(tu, 2)); tg.setIndex(ti); tg.computeVertexNormals(); const tm = new THREE.Mesh(tg, ringM); tm.receiveShadow = true; G.add(tm);
     for (let i = 0; i < 5; i++) { const a = i * 1.257 + s.x, e = [s.x + Math.sin(a) * (s.r + 1.3), y - 0.05, s.z + Math.cos(a) * (s.r + 1.3)]; P.push(paint(bough([s.x + Math.sin(a) * s.r * 0.86, y + 0.3, s.z + Math.cos(a) * s.r * 0.86], e, 0.24, 0.05, { seed: i + 5, n: 4, arch: 0.05 }))); }
   }
-  const m = new THREE.Mesh(merge(P), M); m.receiveShadow = true; m.castShadow = true; G.add(m, addOutline(m, 0.03, ink)); put(G); return G;
+  const m = new THREE.Mesh(merge(P), M); m.receiveShadow = true; m.castShadow = true; G.add(m, addOutline(m, 0.03, ink)); G.still = true; put(G); return G;
 }
