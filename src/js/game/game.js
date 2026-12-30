@@ -655,10 +655,10 @@ export class Game {
   }
   // v0.18: the forest of the tree king: the trees that are awake, the shafts of light, the lamps of the wardens that calm the trees
   updateGrove(dt) {
-    const A = this.area, W = A && A.walkers, p = this.player; if (!W) return; W.group.visible = !this.inTower; if (!this.inTower) W.update(dt, this, this.beacons.filter((b) => b.lit).map((b) => b.pos));
+    const A = this.area, W = A && A.walkers, p = this.player; if (!W) return; W.group.visible = !this.inTower; if (this.inTower) for (const w of W.list) W.halt(w, this); else W.update(dt, this, this.beacons.filter((b) => b.lit).map((b) => b.pos));
     if (A.shafts) A.shafts.update(dt, p.x, p.z, this.inTower ? 0 : 1);
   }
-  onTreeWakes() { if (this.save.flags.treeWoke) return; this.save.flags.treeWoke = true; this.ui.toast('道のわきの大木が、根を引き抜いて動き出した！', 'warn'); this.msg('system', '森の奥の木は、近づく者に気づくと道へ歩み出て枝を振るう。地面の印の外へ出るか、振り終わるのを待って通り抜けよう。樹守の灯籠に火がともれば、そのまわりの木は静かになる。'); }
+  onTreeWakes() { if (this.save.flags.treeWoke) return; this.save.flags.treeWoke = true; this.ui.toast('道のわきの大木が、根を引き抜いて動き出した！', 'warn'); this.msg('system', '森の奥の木は、近づく者に気づくと道へ歩み出て枝を振るう。地面の印の外へ出るか、振り終わるのを待って通り抜けよう。幹はとても硬く、どんな攻撃も1しか通らない。樹守の灯籠に火がともれば、そのまわりの木は静かになる。'); }
   // a wolf leaps out of it
   onAmbush(e) {
     const W = { thorn_viper: ['落ち葉の下からソーン・バイパーが飛び出した！', 'viperSeen', '落ち葉のかたまりが動いたら、下にヘビがいる。離れて待つか、先に近づく前に身構えよう。'], bark_spider: ['樹の幹からバーク・スパイダーが落ちてきた！', 'spiderSeen', '幹に樹皮そっくりのクモが張り付いていることがある。真下を通らず回り込むか、跳び上がって先に打ち落とそう。'], root_snake: ['床の根がルート・スネークに変わった！', 'rootSeen', '床の根にまぎれたヘビは、足元に来た者を縛る。根のそばを通るときは気をつけよう。動けなくなったら、移動や回避のキーを何度も押すと早くほどける。'] }[e && e.kindId];

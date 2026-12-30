@@ -1,7 +1,8 @@
-// Floor 3 as redone in v0.18 (樹王の森): node tools/floor3.cjs <outdir> [land,gear,bosses]
-// land: its data, the great roots across the ways, the trees that wake further in and the wardens' lamps that calm them, the map; gear: the
+// Floor 3 as redone in v0.18 (樹王の森): node tools/floor3.cjs <outdir> [land,trees,gear,bosses]
+// land: its data, the great roots across the ways, the trees that wake further in and the wardens' lamps that calm them, the map; trees: striking
+// the trees that are awake, and the marks of their blows (v0.18.1.1); gear: the
 // three named sets; bosses: the area bosses on ground of their own, the guardian, quests, older saves. (How they fight: tools/beasts3.cjs)
-const out = process.argv[2] || '.', part = (process.argv[3] || 'land,gear,bosses').split(',');
+const out = process.argv[2] || '.', part = (process.argv[3] || 'land,trees,gear,bosses').split(',');
 (async () => {
   const { p, ev, ok, J, errs, end } = await require('./study.cjs')(3);
   const SETS = {
@@ -46,6 +47,39 @@ const out = process.argv[2] || '.', part = (process.argv[3] || 'land,gear,bosses
     ok('the three lamps of the wardens: lit one by one (the main quest), the trees round them stay calm; shafts of light between the crowns', tr.it === '樹守の灯籠/火を灯す' && tr.dark && tr.lit && tr.q.join() === '1,active' && tr.calm === true && tr.round.every((n) => n >= 2) && tr.apart > 200 && tr.done.join() === '3,ready' && tr.shafts, J([tr.it, tr.q, tr.near, tr.calm, tr.done, tr.round, tr.apart]));
     const mp = await ev(async () => { const g = window.__AG.game; g.fog.revealAll(); window.__AG.ui.menus.openPopup('map', true); await wait(300); return document.querySelector('#modal .legend').textContent; }); await p.screenshot({ path: out + '/f3_map.png' }); await ev(() => window.__AG.ui.menus.close());
     ok('the map shows the roots, the trees that wake and the lamps', ['大樹の根', '動き出す木', '樹守の灯籠'].every((t) => mp.includes(t)) && !mp.includes('柵・石垣'), mp.slice(0, 200));
+  }
+
+  if (part.includes('trees')) {
+    // --- v0.18.1.1: the trees that are awake can be struck: every blow takes 1, whatever it is worth; and the mark of their own blow goes away
+    const st = await ev(async () => {
+      const g = window.__AG.game, W = g.area.walkers, P = g.player, SK = window.__AG.SKILL_BY_ID, res = { art: {}, none: [] }, L = [...W.list].sort((a, b) => a.k - b.k); clearMobs(); tough();
+      const w = [...L].reverse().find((q) => q.k > 0.7 && Math.abs(g.area.heightAt(q.wx, q.wz) - g.area.heightAt(q.wx + 2, q.wz + 2)) < 0.6), side = (r, a = 0) => put(w.x + Math.sin(w.face + a) * r, w.z + Math.cos(w.face + a) * r), marks = () => g.fx.decals.length;
+      // its own blows: the mark is there while it draws back and gone with the blow, five times over
+      put(w.wx + Math.sin(w.face) * 8, w.wz + Math.cos(w.face) * 8); fast(4); await until(() => { side(8); return Math.hypot(w.x - w.wx, w.z - w.wz) < 0.4; }, 20); fast(1); const m = { most: 0, after: 0, n: 0, late: 0 }; let was = null;
+      fast(2); await until(() => { side(2.2); const S = w.swing; if (S) { m.most = Math.max(m.most, marks()); if (S.t > 1.22 + 0.3) m.late = Math.max(m.late, marks()); } if (was && !S) { m.n++; m.after = Math.max(m.after, marks()); } was = S; return m.n >= 5; }, 60); fast(1); res.mark = m;
+      // …and when the swing never comes to its end: far away all of a sudden, into the tower, or put to sleep
+      const begun = async () => { w.cd = 0; w.calm = 0; await until(() => { side(2.2); return w.swing && marks() > 0; }, 12); return !!w.swing; }, gone = async () => !!(await until(() => !w.swing && marks() === 0, 2));
+      res.left = [await begun()]; put(w.wx + 200, w.wz); res.left.push(await gone()); res.left.push(await begun()); g.inTower = true; g.updateGrove(0.016); g.inTower = false; res.left.push(!w.swing && await gone());
+      // the blows themselves: a combo, a thrust, all the arts of every weapon, 体術, a flying cut
+      const pops = [], pop = g.ui.overlay.pop; g.ui.overlay.pop = function (x, y, z, t, k, ...a) { pops.push([String(t), k]); return pop.call(this, x, y, z, t, k, ...a); }; const strike = W.strike; W.strike = () => {}; const calls = [], chop = W.chop; W.chop = function (q, ...a) { const h = q.hp; const v = chop.call(this, q, ...a); calls.push(h - q.hp); return v; };
+      const one = async (go, sec = 4) => { await until(() => { side(2.1); return P.state === 'move' && W.awake(g).includes(w); }, 8); g.projectiles.length = 0; side(2.1); P.face = Math.atan2(w.x - P.x, w.z - P.z) + 0.6; w.hp = w.maxHp; calls.length = 0; P.moveDir = [0, 0]; go(); await wait(30); await until(() => P.state === 'move' && !g.projectiles.length, sec); return [calls.length, w.maxHp - w.hp, calls.every((c) => c === 1)]; };
+      window.__dbg.gear(3, 90, 'sword'); P.anim.setArmed(true); const A = P.stats.atk; res.blow = await one(() => P.startAttack(0)); res.face = Math.abs(Math.atan2(Math.sin(P.angleTo(w) - P.face), Math.cos(P.angleTo(w) - P.face))) < 0.5; res.thrust = await one(() => P.startThrust());
+      P.stats.atk = 5e6; res.strong = await one(() => P.startAttack(1)); P.stats.atk = A; g.dev.oneHit = true; res.oneHit = await one(() => P.startAttack(2)); g.dev.oneHit = false; const xp = JSON.stringify([g.save.exp, g.save.cr, g.save.kills]);
+      fast(2); const seen = new Set(); for (const s of Object.values(SK)) { if (!s.kind || !s.mul || s.kind === 'fortress' || seen.has(s.kind)) continue; seen.add(s.kind); P.cd = {}; const r = await one(() => P.startSkill(s), 6); res.art[s.kind] = r[0]; if (!r[0] || r[0] !== r[1] || !r[2]) res.none.push([s.kind, ...r]); } fast(1);
+      { const Q = window.__dbg.v12.Projectile; res.wave = await one(() => { const q = new Q(g, { kind: 'pwave', x: P.x, y: P.y + 1.1, z: P.z, ang: Math.atan2(w.x - P.x, w.z - P.z), speed: 14, dmg: 900, owner: P, life: 0.9, size: 1 }); q.hostile = false; q.pierce = true; g.addProjectile(q); }); }
+      res.pops = [...new Set(pops.filter((q) => ['dmg', 'crit'].includes(q[1])).map((q) => q.join()))].join(';'); res.same = xp === JSON.stringify([g.save.exp, g.save.cr, g.save.kills]);
+      // out of reach, behind the back: nothing; a foe beside it is meant before the tree is
+      side(6); P.face = P.angleTo(w); calls.length = 0; P.startAttack(0); await until(() => P.state === 'move', 3); res.far = calls.length; await one(() => { P.face = P.angleTo(w) + Math.PI; P.startAttack(0); }); res.behind = calls.length;
+      { side(2.1); const [ex, ez] = [P.x + Math.sin(w.face) * 1.6, P.z + Math.cos(w.face) * 1.6], e = g.spawnEnemy(E.moss_deer, 10, ex, ez, { id: 'moss_deer', y: P.y }); e.update = () => {}; P.face = Math.atan2(ex - P.x, ez - P.z) + 1.2; const b = P.autoAim(5); res.first = b === e; clearMobs(); await wait(60); }
+      // it holds out for as many blows as it has life, then sleeps, goes home and is no longer struck; left alone it mends
+      res.max = w.maxHp; w.hp = 40; w.hitT = 0; fast(6); await until(() => { side(8); return w.hp === w.maxHp; }, 60); res.mends = w.hp === w.maxHp; fast(1); W.strike = strike; w.hp = w.maxHp; res.again = await begun(); W.strike = () => {}; w.hp = 1; w.hitT = 0; side(2.1); P.face = P.angleTo(w); P.state = 'move'; P.startAttack(0); await until(() => w.calm > 0, 3); res.sleep = [w.calm > 150, w.hp === w.maxHp, w.swing === null, pops.some((q) => q[0] === '眠りについた')]; res.clean = await gone(); fast(4); await until(() => { side(6); return Math.hypot(w.x - w.hx, w.z - w.hz) < 0.3 && !W.awake(g).includes(w); }, 60); fast(1); res.home = Math.hypot(w.x - w.hx, w.z - w.hz) < 0.3; side(2.1); P.face = P.angleTo(w); P.state = 'move'; calls.length = 0; P.startAttack(0); await until(() => P.state === 'move', 3); res.asleep = calls.length;
+      // near the kingdom they only sway: a tree like any other
+      const a = L[0]; put(a.x + 2.1, a.z); await wait(700); P.face = P.angleTo(a); calls.length = 0; P.startAttack(0); await until(() => P.state === 'move', 3); res.sway = calls.length; delete W.strike; delete W.chop; delete g.ui.overlay.pop; return res; });
+    ok('the mark of a tree\'s blow lies there while it draws back and is gone with the blow; none is left behind when one runs off, goes into the tower or it falls asleep', st.mark.n >= 5 && st.mark.most === 1 && st.mark.late === 0 && st.mark.after === 0 && st.left.every(Boolean) && st.clean, J([st.mark, st.left, st.clean]));
+    ok('a tree that is awake can be struck: a combo step, a thrust and a flying cut take 1 each, a hundred thousand times the strength or 一撃 as well', [st.blow, st.thrust, st.strong, st.oneHit, st.wave].every((r) => r.join() === '1,1,true') && st.face && st.pops === '1,dmg', J([st.blow, st.thrust, st.strong, st.oneHit, st.wave, st.face, st.pops]));
+    ok('  all arts of every weapon and 体術 reach it, 1 for each of their blows', st.none.length === 0 && Object.keys(st.art).length > 15, J([st.none, st.art]));
+    ok('  not from afar nor behind the back, a foe beside it is meant first; nothing is won from it', st.far === 0 && st.behind === 0 && st.first && st.same, J([st.far, st.behind, st.first, st.same]));
+    ok('  after a hundred blows it sleeps, goes home and stands there like any other tree; left alone it mends; those that only sway are not struck', st.max === 100 && st.mends && st.sleep.every(Boolean) && st.home && st.asleep === 0 && st.sway === 0, J([st.max, st.mends, st.again, st.sleep, st.home, st.asleep, st.sway]));
   }
 
   if (part.includes('gear')) {

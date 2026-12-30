@@ -41,16 +41,15 @@ export class Overlay {
       const show = e.hp < e.maxHp || !['idle', 'return'].includes(e.state) || e.elite;
       if (!show || game.hiddenFromCam(e)) continue; // v0.12: not through a wall
       const s = this.project(cam, e.x, e.y + e.height + 0.35 + Math.max(0, e.lift || 0), e.z); if (!s) continue;
-      this.use(); const w = (e.elite ? 86 : 54) * k, h = (e.elite ? 8 : 6) * k;
-      const x = s[0] - w / 2, y = s[1];
-      g.fillStyle = 'rgba(20,14,26,0.8)'; g.beginPath(); g.roundRect(x - 2 * k, y - 2 * k, w + 4 * k, h + 4 * k, 4 * k); g.fill();
-      g.fillStyle = '#4a1a24'; g.fillRect(x, y, w, h);
-      const r = Math.max(0, e.hp / e.maxHp); e._shown = e._shown === undefined ? r : Math.max(r, e._shown - dt * 0.8);
-      g.fillStyle = '#ffd0a0'; g.fillRect(x, y, w * e._shown, h);
-      g.fillStyle = e.elite ? '#ff8a3a' : '#ff4a5a'; g.fillRect(x, y, w * r, h);
+      const y = s[1], w = (e.elite ? 86 : 54) * k; this.bar(s, e, dt, w, (e.elite ? 8 : 6) * k, e.elite ? '#ff8a3a' : '#ff4a5a');
       this.word(`Lv${e.lv} ${e.name}`, s[0], y - 9 * k, Math.round((e.elite ? 13 : 11) * k), 700, e.elite ? '#ffcf7a' : '#ffffff', 'rgba(20,14,26,0.9)', 3.5 * k);
       if (e.state === 'windup' && e.cur && e.cur.unblockable) this.word('！', s[0] + w / 2 + 12 * k, y, Math.round(20 * k), 900, '#ff2a6a', 'rgba(20,14,26,0.9)', 3.5 * k);
       if (e.alertT > 0) this.word('!', s[0], y - 28 * k, Math.round(26 * k), 900, '#ffdd44', 'rgba(20,14,26,0.9)', 3.5 * k);
+    }
+    // the trees that are awake (v0.18.1.1): once struck
+    if (!game.cutscene && !game.inTower && game.area.walkers) for (const w of game.area.walkers.list) {
+      if (w.hp >= w.maxHp) { w._shown = 1; continue; } if (!p || Math.hypot(w.x - p.x, w.z - p.z) > 32) continue;
+      const s = this.project(cam, w.x, w.y + 3.1 * w.s, w.z); if (!s) continue; this.bar(s, w, dt, 70 * k, 6 * k, '#ff4a5a'); this.word('動き出す木', s[0], s[1] - 9 * k, Math.round(11 * k), 700, '#ffffff', 'rgba(20,14,26,0.9)', 3.5 * k);
     }
     // npcs / allies
     const pRoom = p && game.area.roomAt ? game.area.roomAt(p.x, p.z) : null;
@@ -80,6 +79,11 @@ export class Overlay {
       this.word(q.text, s[0], s[1], Math.round(st.size * k), 900, st.col, st.stroke, 5 * k, sc);
       g.globalAlpha = 1;
     }
+  }
+  // what is left of e, under its name: s: where on the screen, w x h: how large
+  bar(s, e, dt, w, h, fill) {
+    const g = this.g, k = this.k, x = s[0] - w / 2, y = s[1], r = Math.max(0, e.hp / e.maxHp); this.use(); g.fillStyle = 'rgba(20,14,26,0.8)'; g.beginPath(); g.roundRect(x - 2 * k, y - 2 * k, w + 4 * k, h + 4 * k, 4 * k); g.fill();
+    g.fillStyle = '#4a1a24'; g.fillRect(x, y, w, h); e._shown = e._shown === undefined ? r : Math.max(r, e._shown - dt * 0.8); g.fillStyle = '#ffd0a0'; g.fillRect(x, y, w * e._shown, h); g.fillStyle = fill; g.fillRect(x, y, w * r, h);
   }
   // keep world labels out of the fixed HUD panels (minimap + quest column, player panel)
   hudBlocked(x, y) { const k = this.k; return (x > this.w - 290 * k && y < 380 * k) || (x < 370 * k && y < 150 * k); }

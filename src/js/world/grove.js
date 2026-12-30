@@ -149,9 +149,10 @@ function walkerKit(theme) {
   const hang = M4().makeRotationZ(-0.5).setPosition(0.3, 3.7, 0.05), far = merge([bole.clone(), turned(arm, hang), flip(turned(arm, hang)), ...[0, 1, 2, 3, 4, 5].map((i) => turned(foot, M4().makeRotationY(i * 1.047 + 0.3)))]);
   return (_kit = { theme: theme.trunk, far, bole, foot, arm, crown: merge(cl.map((c, i) => cushion(c, 2, { ...S, seed: i + 1 }))), cards: sprays(cl, 380, 0.98, S), leaf: merge(acl.map((c, i) => cushion(c, 2, { ...AS, seed: i + 11 }))), leafCards: sprays(acl, 90, 0.7, AS), farLeaf: (() => { const L = merge(acl.map((c, i) => cushion(c, 1, { ...AS, seed: i + 11 }))); return merge([...cl.map((c, i) => cushion(c, 1, { ...S, seed: i + 1 })), turned(L, hang), flip(turned(L, hang))]); })() });
 }
+const WALKER_HP = 100, WALKER_SLEEP = 180, WALKER_REST = 30; // blows it stands, seconds asleep after them, seconds left alone till it has mended
 export class Walker {
   constructor(o, theme, M) {
-    Object.assign(this, o); const K = walkerKit(theme); this.root = new THREE.Group(); this.s = o.s; this.root.scale.setScalar(o.s); this.x = o.x; this.z = o.z; this.face = o.face; this.wake = 0; this.gait = o.seed; this.lean = 0; this.turn = 0; this.swing = null; this.cd = 0; this.calm = 0;
+    Object.assign(this, o); const K = walkerKit(theme); this.root = new THREE.Group(); this.s = o.s; this.root.scale.setScalar(o.s); this.x = o.x; this.z = o.z; this.face = o.face; this.wake = 0; this.gait = o.seed; this.lean = 0; this.turn = 0; this.swing = null; this.cd = 0; this.calm = 0; this.hp = this.maxHp = WALKER_HP; this.hitT = 0; this.jolt = 0; this.radius = 0.62 * o.s;
     const add = (p, g, m, ot, ink, shadow = true) => { const q = new THREE.Mesh(g, m); q.castShadow = shadow; q.receiveShadow = true; p.add(q); if (ot) p.add(addOutline(q, ot, ink)); return q; };
     this.whole = new THREE.Group(); this.root.add(this.whole); add(this.whole, K.far, M.trunk); add(this.whole, K.farLeaf, M.canopy); this.whole.visible = false; // (two pieces from afar)
     this.fine = new THREE.Group(); this.root.add(this.fine); this.body = new THREE.Group(); this.fine.add(this.body); add(this.body, K.bole, M.trunk, 0.03, inkFor(M.trunk)); add(this.body, K.crown, M.canopy, 0.034, inkFor(M.canopy, theme.leaves[0])); add(this.body, K.cards, M.cards, 0, 0, false);
@@ -160,8 +161,9 @@ export class Walker {
     this.feet = [0, 1, 2, 3, 4, 5].map((i) => { const p = new THREE.Group(); p.rotation.y = i * 1.047 + 0.3; const q = new THREE.Group(); p.add(q); add(q, K.foot, M.trunk, 0.024, inkFor(M.trunk)); this.fine.add(p); return q; });
     this.pose(0, 0);
   }
+  get y() { return this.root.position.y; }
   pose(t, move) {
-    const w = this.wake, sw = Math.sin(t * 0.8 + this.gait), b = this.body; b.rotation.set(this.lean * 0.16 + Math.sin(t * 1.1 + this.gait) * 0.012 + move * Math.sin(this.gait * 3) * 0.05, this.turn, sw * (0.014 + w * 0.012) + move * Math.sin(this.gait * 6.4) * 0.07); b.position.y = move * Math.abs(Math.sin(this.gait * 6.4)) * 0.22;
+    const w = this.wake, sw = Math.sin(t * 0.8 + this.gait), b = this.body; b.rotation.set(this.lean * 0.16 + Math.sin(t * 1.1 + this.gait) * 0.012 + move * Math.sin(this.gait * 3) * 0.05, this.turn, sw * (0.014 + w * 0.012) + move * Math.sin(this.gait * 6.4) * 0.07 + this.jolt * Math.sin(t * 42) * 0.04); b.position.y = move * Math.abs(Math.sin(this.gait * 6.4)) * 0.22;
     const S = this.swing, k = S ? S.k : 0; this.arms.forEach((a, i) => { const on = S && S.arm === i; a.rotation.set(0, on ? -1.25 + k * 2.3 : -0.15 * w + Math.sin(t * 0.9 + i * 2 + this.gait) * 0.05, on ? 0.12 - Math.sin(k * 3.14) * 0.2 : -0.42 * (1 - w) - 0.1 + Math.sin(t * 1.3 + i) * 0.04); });
     this.feet.forEach((f, i) => { const u = this.gait * 6.4 + i * 1.7; f.rotation.set(move * Math.max(0, Math.sin(u)) * -0.5, move * Math.cos(u) * 0.3, 0); f.position.y = -0.04 + move * Math.max(0, Math.sin(u)) * 0.12; });
   }
@@ -179,8 +181,8 @@ export class Walkers {
   update(dt, g, lamps = []) {
     const p = g.player; this.t += dt; if (!p) return;
     for (const w of this.list) {
-      const d = Math.hypot(p.x - w.x, p.z - w.z); w.fine.visible = d < 48; w.whole.visible = !w.fine.visible; if (d > 100) { if (w.away && d > 130) { w.x = w.hx; w.z = w.hz; w.away = false; this.put(w); } continue; }
-      const near = d < 34 && !p.dead && !g.cutscene && Math.abs(p.y - w.root.position.y) < 8, hush = w.calm > 0 || lamps.some((q) => Math.hypot(q[0] - w.hx, q[1] - w.hz) < LAMP_R); w.calm = Math.max(0, w.calm - dt); w.cd = Math.max(0, w.cd - dt);
+      const d = Math.hypot(p.x - w.x, p.z - w.z); w.fine.visible = d < 48; w.whole.visible = !w.fine.visible; if (d > 100) { this.halt(w, g); w.hp = w.maxHp; if (w.away && d > 130) { w.x = w.hx; w.z = w.hz; w.away = false; this.put(w); } continue; }
+      const near = d < 34 && !p.dead && !g.cutscene && Math.abs(p.y - w.root.position.y) < 8, hush = w.calm > 0 || lamps.some((q) => Math.hypot(q[0] - w.hx, q[1] - w.hz) < LAMP_R); w.calm = Math.max(0, w.calm - dt); w.cd = Math.max(0, w.cd - dt); w.jolt = damp(w.jolt, 0, 7, dt); if (w.hp < w.maxHp && (w.hitT += dt) > WALKER_REST) w.hp = w.maxHp;
       w.wake = damp(w.wake, near && !hush ? clamp(w.k * 1.3, 0.12, 1) : 0, 1.6, dt); for (const e of w.eyes) e.visible = w.wake > 0.3;
       const to = Math.atan2(p.x - w.x, p.z - w.z), look = wrapAngle(to - w.face), stir = w.wake > 0.2 && w.k > 0.28; let move = 0;
       w.turn = damp(w.turn, stir ? clamp(look, -0.9, 0.9) : 0, 2.2, dt); w.lean = damp(w.lean, stir && d < 16 ? w.wake : 0, 2, dt);
@@ -191,12 +193,22 @@ export class Walkers {
       this.strike(w, dt, g, p, d, look, hush); w.pose(this.t, w.move);
     }
   }
+  // those that can be struck (v0.18.1.1): the ones that are awake; one that only sways, or has been calmed, is a tree like any other
+  awake(g) { return g.inTower ? [] : this.list.filter((w) => w.swing || (w.wake > 0.2 && w.k > 0.28)); }
+  // a blow, however strong, takes 1 off it. With nothing left it falls asleep for a while and goes home; left alone it mends. q: who struck
+  chop(w, g, q) {
+    const dx = q.x - w.x, dz = q.z - w.z, l = Math.hypot(dx, dz) || 1, y = clamp(q.y + 1.2, w.y + 0.6, w.y + 3 * w.s), at = new V3(w.x + dx / l * w.radius, y, w.z + dz / l * w.radius); w.hp--; w.hitT = 0; w.jolt = 1;
+    g.ui.overlay.pop(at.x + dx / l * 0.3, y + 0.5, at.z + dz / l * 0.3, '1', 'dmg'); g.fx.hitSpark(at, '#ffe0a0', false); g.fx.burst(at, { n: 7, color: '#8a6546', speed: 4, size: 0.18, frame: 7, gravity: 11, vy: 2.5, life: 0.6, alpha: true }); g.fx.leaves(new V3(w.x, w.y + 4.2 * w.s, w.z), 3, 1.2); g.audio.play('hit', { vol: 0.8, rate: rand(0.62, 0.72) });
+    if (w.hp > 0) return; this.halt(w, g); w.hp = w.maxHp; w.calm = Math.max(w.calm, WALKER_SLEEP); g.ui.overlay.pop(w.x, w.y + 3.4 * w.s, w.z, '眠りについた', 'art'); g.fx.leaves(new V3(w.x, w.y + 4.2 * w.s, w.z), 40, 2.2); g.audio.play('creak', { vol: 0.8, rate: 0.5 });
+  }
+  // a swing broken off (or over): its mark goes from the ground with it
+  halt(w, g) { if (w.swing) { g.fx.removeTelegraph(w.swing.tel); w.swing = null; } }
   // the bough: it draws back (the ground shows how far it reaches), sweeps across, and is slow to rise again
   strike(w, dt, g, p, d, look, hush) {
     const R = 3.9 * w.s, S = w.swing; if (!S) { if (w.k < 0.5 || hush || w.cd > 0 || w.wake < 0.5 || d > R + 0.4 || Math.abs(look) > 1.5 || p.dead || g.cutscene || g.duel) return; const a = w.face + w.turn, y = w.root.position.y; w.swing = { t: 0, k: 0, a, arm: look > 0 ? 0 : 1, hit: false, tel: g.fx.telegraph({ kind: 'arc', r: R, arc: 120, x: w.x, y: y + 0.08, z: w.z, angle: a, dur: 1.15, color: 0xffa040 }) }; g.audio.play('creak', { vol: 0.6, rate: 0.6 }); return; }
     S.t += dt; S.k = S.t < 1.15 ? -0.12 * Math.sin(Math.min(1, S.t / 0.5) * 1.57) : S.t < 1.42 ? (S.t - 1.15) / 0.27 : S.t < 2.2 ? 1 : 1 - clamp((S.t - 2.2) / 0.7, 0, 1);
-    if (!S.hit && S.t >= 1.22) { S.hit = true; g.audio.play('swing', { vol: 0.7, rate: 0.6 }); for (const q of [p, ...(g.party || [])]) { const dx = q.x - w.x, dz = q.z - w.z; if (q.dead || Math.hypot(dx, dz) > R + q.radius || Math.abs(wrapAngle(Math.atan2(dx, dz) - S.a)) > 1.05 || Math.abs(q.y - w.root.position.y) > 3) continue; q.takeHit({ dmg: Math.round(q.stats && q.stats.maxHp ? 18 + g.floorDef.lv[1] * 1.4 : 30), src: { x: w.x, z: w.z, y: w.root.position.y, lv: g.floorDef.lv[0] + 2, onParried() {} }, knock: 2.4, heavy: true, dir: [dx, dz] }); } g.fx.leaves(new V3(w.x + Math.sin(S.a) * 2.5, w.root.position.y + 2, w.z + Math.cos(S.a) * 2.5), 12, 1.4); }
-    if (S.t > 2.9) { w.swing = null; w.cd = rand(2.2, 3.6); }
+    if (!S.hit && S.t >= 1.22) { S.hit = true; g.fx.removeTelegraph(S.tel); g.audio.play('swing', { vol: 0.7, rate: 0.6 }); for (const q of [p, ...(g.party || [])]) { const dx = q.x - w.x, dz = q.z - w.z; if (q.dead || Math.hypot(dx, dz) > R + q.radius || Math.abs(wrapAngle(Math.atan2(dx, dz) - S.a)) > 1.05 || Math.abs(q.y - w.root.position.y) > 3) continue; q.takeHit({ dmg: Math.round(q.stats && q.stats.maxHp ? 18 + g.floorDef.lv[1] * 1.4 : 30), src: { x: w.x, z: w.z, y: w.root.position.y, lv: g.floorDef.lv[0] + 2, onParried() {} }, knock: 2.4, heavy: true, dir: [dx, dz] }); } g.fx.leaves(new V3(w.x + Math.sin(S.a) * 2.5, w.root.position.y + 2, w.z + Math.cos(S.a) * 2.5), 12, 1.4); }
+    if (S.t > 2.9) { this.halt(w, g); w.cd = rand(2.2, 3.6); }
   }
   put(w) { w.root.position.set(w.x, this.H(w.x, w.z), w.z); this.col.moveCircle(w.box, w.x, w.z); Object.assign(w.lod, { x0: w.x - 4, x1: w.x + 4, z0: w.z - 4, z1: w.z + 4 }); }
   // fire near them: they shrink back for a while

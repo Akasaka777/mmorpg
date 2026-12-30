@@ -361,6 +361,7 @@ export class Projectile {
       }
     } else {
       for (const e of g.enemies) { if (e.dead || e.friendly || e.state === 'dormant' || (this.hitSet && this.hitSet.has(e)) || Math.abs(e.y + 1 - this.y) > 2.6) continue; if (Math.hypot(e.x - this.x, e.z - this.z) < this.radius + e.radius) { const raw = Math.max(1, Math.round(mitigate(this.dmg, e.def, g.player.stats.level))), dmg = this.pierce ? g.player.pastHabit(e, raw, null, this.move, this.swing) : raw; if (dmg === null) { this.hitSet.add(e); continue; } if (g.bossFight && e === g.bossFight.boss) g.soloBlow(); e.takeDamage(dmg, { crit: !this.pierce, knock: 1, dir: [this.vx, this.vz].map((v) => v / Math.hypot(this.vx, this.vz)), poise: 4 }); g.onPlayerHit(e, dmg); g.fx.hitSpark(new THREE.Vector3(e.x, e.y + 1, e.z), '#ffe08a', true); g.audio.play('hit_crit'); if (this.pierce) this.hitSet.add(e); else { this.done = true; break; } } }
+      if (!this.done) for (const w of g.player.trees()) { if ((this.hitSet && this.hitSet.has(w)) || this.y < w.y - 0.5 || this.y > w.y + 4.5 * w.s || Math.hypot(w.x - this.x, w.z - this.z) > this.radius + w.radius) continue; g.area.walkers.chop(w, g, this); if (this.pierce) this.hitSet.add(w); else { this.done = true; break; } } // (v0.18.1.1)
     }
     const col = g.area.col; if (col && this.kind !== 'wave' && this.kind !== 'pwave') { const [rx, rz] = col.resolve(this.x, this.z, 0.1, this.y - 1, this.y - g.area.heightAt(this.x, this.z, this.y - 1)); if (Math.abs(rx - this.x) + Math.abs(rz - this.z) > 0.01) this.done = true; }
     if (this.life <= 0) this.done = true;

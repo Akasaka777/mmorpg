@@ -256,8 +256,21 @@ export class Player extends Actor {
     const g = this.game; const want = Math.hypot(this.moveDir[0], this.moveDir[1]) > 0 ? Math.atan2(this.moveDir[0], this.moveDir[1]) : this.face;
     let best = null, bs = 1e9;
     for (const e of g.enemies) { if (e.dead || e.state === 'dormant' || e.state === 'lurk' || e.friendly || !this.inReach(e)) continue; const d = this.distTo(e) - e.radius; if (d > maxD) continue; const da = Math.abs(wrapAngle(this.angleTo(e) - want)); if (da > 1.9) continue; const s = d + da * 2.2; if (s < bs && g.clearLine(this, e)) { bs = s; best = e; } }
+    const tree = best ? null : this.treeAhead(Math.min(maxD, this.stats.range + 1), want);
     if (this.featherT > 0) { this.face = want + rand(-0.75, 0.75); return Math.random() < 0.35 ? best : null; } // (feathers all about: the strike goes astray)
-    this.face = best ? this.angleTo(best) : want; return best;
+    this.face = best ? this.angleTo(best) : tree ? this.angleTo(tree) : want; return best;
+  }
+  // the trees that are awake (v0.18.1.1): no foes like the others (nothing is won from them), so they are looked for apart. The nearest one ahead
+  trees() { const g = this.game, W = g.area && g.area.walkers; return W ? W.awake(g) : []; }
+  treeAhead(maxD, want) { let best = null, bs = 1e9; for (const w of this.trees()) { const d = this.distTo(w) - w.radius, da = Math.abs(wrapAngle(this.angleTo(w) - want)); if (d > maxD || da > 1.2 || Math.abs(w.y - this.y) > 3 || d + da >= bs || !this.game.clearLine(this, w)) continue; bs = d + da; best = w; } return best; }
+  // a blow that reaches some of them: 1 off each, whatever it would do to a foe
+  chop(range, arc, x = this.x, z = this.z, o = {}) {
+    const g = this.game; let n = 0;
+    for (const w of this.trees()) {
+      if (this.hitSet.has(w) || Math.abs(w.y - this.y) > 3) continue; const d = Math.hypot(w.x - x, w.z - z) - w.radius; if (d > range || (arc < Math.PI && d > 0.4 && Math.abs(wrapAngle(Math.atan2(w.x - x, w.z - z) - this.face)) > arc) || !g.clearLine(this, w)) continue;
+      this.hitSet.add(w); g.area.walkers.chop(w, g, this); n++; this.combatT = 0; g.hitstop(o.stop || 0.05); if (!o.noWear && !o.art) this.wearSwing();
+    }
+    return n;
   }
   // the weapon is put away (or on its way into the scabbard): it has to be drawn before attacking / guarding
   needDraw() { return this.anim.canSheathe && !this.anim.armed; }
@@ -410,10 +423,10 @@ export class Player extends Actor {
     const s = this.skill;
     if (s.kind === 'thrust') {
       if (this.dashT > 0) { this.dashT -= dt; const sp = 36; this.moveBy(this.dirX() * sp * dt, this.dirZ() * sp * dt); this.ghostT -= dt; if (this.ghostT <= 0) { this.ghostT = 0.035; this.game.addGhost(afterimage3D(this.game.world, this.model, 0x9fd0ff, 0.25)); }
-        for (const e of this.game.enemies) { if (e.dead || this.hitSet.has(e) || e.friendly || !this.inReach(e)) continue; if (this.distTo(e) < e.radius + 1.6 && this.game.clearLine(this, e)) { this.hitSet.add(e); this.dealDamage(e, { mul: s.mul, knock: 1.6, poise: 4, stop: 0.07 }); } } }
+        for (const e of this.game.enemies) { if (e.dead || this.hitSet.has(e) || e.friendly || !this.inReach(e)) continue; if (this.distTo(e) < e.radius + 1.6 && this.game.clearLine(this, e)) { this.hitSet.add(e); this.dealDamage(e, { mul: s.mul, knock: 1.6, poise: 4, stop: 0.07 }); } } this.chop(1.6, Math.PI); }
     } else if (s.kind === 'sram') {
       if (this.dashT > 0) { this.dashT -= dt; const sp = 22; this.moveBy(this.dirX() * sp * dt, this.dirZ() * sp * dt); this.ghostT -= dt; if (this.ghostT <= 0) { this.ghostT = 0.05; this.game.addGhost(afterimage3D(this.game.world, this.model, 0xffe9a0, 0.22)); }
-        for (const e of this.game.enemies) { if (e.dead || this.hitSet.has(e) || e.friendly || !this.inReach(e)) continue; if (this.distTo(e) < e.radius + 1.2 && this.game.clearLine(this, e)) { this.hitSet.add(e); this.dealDamage(e, { mul: s.mul * 0.5, knock: 0.6, poise: 6, stop: 0.05, stun: 0.8 }); if ((e.x - this.x) * this.dirX() + (e.z - this.z) * this.dirZ() > 0.3 * this.distTo(e)) this.dashT = 0; } } } // (the shield meets one in front: the charge stops there and the bash lands on it)
+        for (const e of this.game.enemies) { if (e.dead || this.hitSet.has(e) || e.friendly || !this.inReach(e)) continue; if (this.distTo(e) < e.radius + 1.2 && this.game.clearLine(this, e)) { this.hitSet.add(e); this.dealDamage(e, { mul: s.mul * 0.5, knock: 0.6, poise: 6, stop: 0.05, stun: 0.8 }); if ((e.x - this.x) * this.dirX() + (e.z - this.z) * this.dirZ() > 0.3 * this.distTo(e)) this.dashT = 0; } } if (this.chop(1.2, 1.2)) this.dashT = 0; } // (the shield meets one in front: the charge stops there and the bash lands on it)
     } else if (s.kind === 'mhead') { if (this.dashT > 0) { this.dashT -= dt; if (!this.game.nearestEnemy(this, 1.0)) this.moveBy(this.dirX() * 9 * dt, this.dirZ() * 9 * dt); }
     } else if (s.kind === 'mfist' || s.kind === 'mfoot') { if (u < 0.42 && !this.game.nearestEnemy(this, 1.0)) { const sp = (s.kind === 'mfist' ? 0.7 : 0.55) / (this.anim.act.cur.dur * 0.42); this.moveBy(this.dirX() * sp * dt, this.dirZ() * sp * dt); }
     } else if (s.kind === 'smash' || s.kind === 'nova') { if (u > 0.16 && u < 0.56) { const sp = 3.2 / (this.anim.act.cur.dur * 0.4); this.moveBy(this.dirX() * sp * dt, this.dirZ() * sp * dt); } }
@@ -433,6 +446,7 @@ export class Player extends Actor {
       if (!g.clearLine(this, e)) continue; // v0.12: nor through a wall
       this.hitSet.add(e); this.dealDamage(e, o); n++;
     }
+    n += this.chop(range + (o.aoe || 0), arc, cx, cz, o);
     if (n === 0) g.audio.play('whiff', { vol: 0.25 });
     return n;
   }
